@@ -11,9 +11,9 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
     private readonly double? _height;
     private Dictionary<uint, double>? _previousHeights;
     private HashSet<uint>? _previousHiddenRows;
-    private List<(DrawingShapeModel Shape, double OldHeight)>? _previousShapeHeights;
-    private List<(PictureModel Picture, double OldHeight)>? _previousPictureHeights;
-    private List<(TextBoxModel TextBox, double OldHeight)>? _previousTextBoxHeights;
+    private List<(DrawingShapeModel Shape, double OldHeight, uint OldHiddenAtEdge)>? _previousShapeHeights;
+    private List<(PictureModel Picture, double OldHeight, uint OldHiddenAtEdge)>? _previousPictureHeights;
+    private List<(TextBoxModel TextBox, double OldHeight, uint OldHiddenAtEdge)>? _previousTextBoxHeights;
 
     public string Label => _height.HasValue ? "Set Row Height" : "AutoFit Row Height";
 
@@ -104,9 +104,9 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
         && _previousHiddenRows is not null
         && SameMap(_previousHeights, RangeSnapshot.Capture(sheet.RowHeights, _startRow, _endRow))
         && RangeSnapshot.Capture(sheet.HiddenRows, _startRow, _endRow).SetEquals(_previousHiddenRows)
-        && (_previousShapeHeights?.TrueForAll(e => e.Shape.Height.Equals(e.OldHeight)) ?? true)
-        && (_previousPictureHeights?.TrueForAll(e => e.Picture.Height.Equals(e.OldHeight)) ?? true)
-        && (_previousTextBoxHeights?.TrueForAll(e => e.TextBox.Height.Equals(e.OldHeight)) ?? true);
+        && (_previousShapeHeights?.TrueForAll(e => e.Shape.Height.Equals(e.OldHeight) && e.Shape.HiddenRowsAtBottomEdge == e.OldHiddenAtEdge) ?? true)
+        && (_previousPictureHeights?.TrueForAll(e => e.Picture.Height.Equals(e.OldHeight) && e.Picture.HiddenRowsAtBottomEdge == e.OldHiddenAtEdge) ?? true)
+        && (_previousTextBoxHeights?.TrueForAll(e => e.TextBox.Height.Equals(e.OldHeight) && e.TextBox.HiddenRowsAtBottomEdge == e.OldHiddenAtEdge) ?? true);
 
     internal static bool SameMap(Dictionary<uint, double> left, Dictionary<uint, double> right) =>
         left.Count == right.Count
@@ -121,14 +121,23 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
             RangeSnapshot.Restore(sheet.HiddenRows, _startRow, _endRow, _previousHiddenRows);
 
         if (_previousShapeHeights is not null)
-            foreach (var (shape, oldHeight) in _previousShapeHeights)
+            foreach (var (shape, oldHeight, oldHiddenAtEdge) in _previousShapeHeights)
+            {
                 shape.Height = oldHeight;
+                shape.HiddenRowsAtBottomEdge = oldHiddenAtEdge;
+            }
         if (_previousPictureHeights is not null)
-            foreach (var (picture, oldHeight) in _previousPictureHeights)
+            foreach (var (picture, oldHeight, oldHiddenAtEdge) in _previousPictureHeights)
+            {
                 picture.Height = oldHeight;
+                picture.HiddenRowsAtBottomEdge = oldHiddenAtEdge;
+            }
         if (_previousTextBoxHeights is not null)
-            foreach (var (textBox, oldHeight) in _previousTextBoxHeights)
+            foreach (var (textBox, oldHeight, oldHiddenAtEdge) in _previousTextBoxHeights)
+            {
                 textBox.Height = oldHeight;
+                textBox.HiddenRowsAtBottomEdge = oldHiddenAtEdge;
+            }
     }
 
     private static bool IsValidRowRange(uint startRow, uint endRow) =>
@@ -147,9 +156,9 @@ public sealed class SetColumnWidthCommand : IWorkbookCommand
     private Dictionary<uint, double>? _previousWidths;
     private HashSet<uint>? _previousHiddenCols;
     private HashSet<uint>? _previousEntryWidenedCols;
-    private List<(DrawingShapeModel Shape, double OldWidth)>? _previousShapeWidths;
-    private List<(PictureModel Picture, double OldWidth)>? _previousPictureWidths;
-    private List<(TextBoxModel TextBox, double OldWidth)>? _previousTextBoxWidths;
+    private List<(DrawingShapeModel Shape, double OldWidth, uint OldHiddenAtEdge)>? _previousShapeWidths;
+    private List<(PictureModel Picture, double OldWidth, uint OldHiddenAtEdge)>? _previousPictureWidths;
+    private List<(TextBoxModel TextBox, double OldWidth, uint OldHiddenAtEdge)>? _previousTextBoxWidths;
 
     public string Label => _width.HasValue ? "Set Column Width" : "AutoFit Column Width";
 
@@ -228,9 +237,9 @@ public sealed class SetColumnWidthCommand : IWorkbookCommand
         && RangeSnapshot.Capture(sheet.HiddenCols, _startCol, _endCol).SetEquals(_previousHiddenCols)
         && _previousEntryWidenedCols is not null
         && RangeSnapshot.Capture(sheet.EntryWidenedColumns, _startCol, _endCol).SetEquals(_previousEntryWidenedCols)
-        && (_previousShapeWidths?.TrueForAll(e => e.Shape.Width.Equals(e.OldWidth)) ?? true)
-        && (_previousPictureWidths?.TrueForAll(e => e.Picture.Width.Equals(e.OldWidth)) ?? true)
-        && (_previousTextBoxWidths?.TrueForAll(e => e.TextBox.Width.Equals(e.OldWidth)) ?? true);
+        && (_previousShapeWidths?.TrueForAll(e => e.Shape.Width.Equals(e.OldWidth) && e.Shape.HiddenColumnsAtRightEdge == e.OldHiddenAtEdge) ?? true)
+        && (_previousPictureWidths?.TrueForAll(e => e.Picture.Width.Equals(e.OldWidth) && e.Picture.HiddenColumnsAtRightEdge == e.OldHiddenAtEdge) ?? true)
+        && (_previousTextBoxWidths?.TrueForAll(e => e.TextBox.Width.Equals(e.OldWidth) && e.TextBox.HiddenColumnsAtRightEdge == e.OldHiddenAtEdge) ?? true);
 
     public void Revert(ICommandContext ctx)
     {
@@ -243,14 +252,23 @@ public sealed class SetColumnWidthCommand : IWorkbookCommand
             RangeSnapshot.Restore(sheet.EntryWidenedColumns, _startCol, _endCol, _previousEntryWidenedCols);
 
         if (_previousShapeWidths is not null)
-            foreach (var (shape, oldWidth) in _previousShapeWidths)
+            foreach (var (shape, oldWidth, oldHiddenAtEdge) in _previousShapeWidths)
+            {
                 shape.Width = oldWidth;
+                shape.HiddenColumnsAtRightEdge = oldHiddenAtEdge;
+            }
         if (_previousPictureWidths is not null)
-            foreach (var (picture, oldWidth) in _previousPictureWidths)
+            foreach (var (picture, oldWidth, oldHiddenAtEdge) in _previousPictureWidths)
+            {
                 picture.Width = oldWidth;
+                picture.HiddenColumnsAtRightEdge = oldHiddenAtEdge;
+            }
         if (_previousTextBoxWidths is not null)
-            foreach (var (textBox, oldWidth) in _previousTextBoxWidths)
+            foreach (var (textBox, oldWidth, oldHiddenAtEdge) in _previousTextBoxWidths)
+            {
                 textBox.Width = oldWidth;
+                textBox.HiddenColumnsAtRightEdge = oldHiddenAtEdge;
+            }
     }
 
     private static bool IsValidColumnRange(uint startCol, uint endCol) =>
@@ -305,9 +323,13 @@ internal static class DrawingAnchorResizeHelper
     /// name="sheet"/> -- it measures each item's current pixel span using the sheet's still-live old
     /// widths. An item that only partially overlaps a resized column is scaled by the fraction of
     /// that column's old width it actually covers, so a shape anchored mid-column keeps its
-    /// unaffected portion accurate. Returns the (item, old width) pairs actually changed, for undo.
+    /// unaffected portion accurate. A hidden column the item spans (inside it, under its anchor, or
+    /// one of the <see cref="IDrawingHiddenEdgeSpan.HiddenColumnsAtRightEdge"/> at its right edge)
+    /// widens it by the column's new width when shown again, and a column it spans to its right
+    /// edge that is hidden is counted there, as Excel's to-marker keeps it. Returns the items
+    /// actually changed with their old width and edge count, for undo.
     /// </summary>
-    internal static List<(T Item, double OldExtent)> ResizeForColumnRange<T>(
+    internal static List<(T Item, double OldExtent, uint OldHiddenAtEdge)> ResizeForColumnRange<T>(
         IReadOnlyList<T> items,
         Sheet sheet,
         uint startCol,
@@ -317,74 +339,23 @@ internal static class DrawingAnchorResizeHelper
         Func<T, double> getOffsetX,
         Func<T, double> getWidth,
         Action<T, double> setWidth)
-    {
-        var changed = new List<(T, double)>();
-        if (items.Count == 0)
-            return changed;
-
-        // Pre-mutation left-edge pixel position of every column from 1..endCol, in the coordinate
-        // space the objects are currently rendered in.
-        var columnLeft = new double[endCol + 1];
-        var oldColumnWidth = new double[endCol + 1];
-        double running = 0;
-        for (uint col = 1; col <= endCol; col++)
-        {
-            columnLeft[col] = running;
-            var w = ColumnPixelWidth(sheet, col);
-            oldColumnWidth[col] = w;
-            running += w;
-        }
-
-        foreach (var item in items)
-        {
-            var anchor = getAnchor(item);
-            if (anchor.Col < 1 || anchor.Col > endCol)
-                continue; // anchored at/after the resize range's right edge -- unaffected
-
-            var itemLeft = columnLeft[anchor.Col] + getOffsetX(item);
-            var itemWidth = getWidth(item);
-            var itemRight = itemLeft + itemWidth;
-
-            double totalDelta = 0;
-            for (var col = Math.Max(startCol, 1u); col <= endCol; col++)
-            {
-                var oldWidth = oldColumnWidth[col];
-                if (oldWidth <= 0)
-                {
-                    // A hidden column strictly inside the object is under it in full, so showing it
-                    // again widens the object by the column's new width, as Excel does. One at the
-                    // object's edge can't be told apart from the cell next to it and is left alone.
-                    if (columnLeft[col] > itemLeft && columnLeft[col] < itemRight)
-                        totalDelta += EffectiveNewColumnWidth(sheet, col, width);
-                    continue;
-                }
-
-                var newWidth = EffectiveNewColumnWidth(sheet, col, width);
-                var delta = newWidth - oldWidth;
-                if (delta == 0)
-                    continue;
-
-                var colLeft = columnLeft[col];
-                var colRight = colLeft + oldWidth;
-                var overlap = Math.Min(itemRight, colRight) - Math.Max(itemLeft, colLeft);
-                if (overlap <= 0)
-                    continue;
-
-                totalDelta += delta * (overlap / oldWidth);
-            }
-
-            if (totalDelta == 0)
-                continue;
-
-            changed.Add((item, itemWidth));
-            setWidth(item, Math.Max(0, itemWidth + totalDelta));
-        }
-
-        return changed;
-    }
+        where T : IDrawingHiddenEdgeSpan =>
+        ResizeAlongAxis(
+            items,
+            startCol,
+            endCol,
+            CellAddress.MaxCol,
+            col => ColumnPixelWidth(sheet, col),
+            col => EffectiveNewColumnWidth(sheet, col, width),
+            item => getAnchor(item).Col,
+            getOffsetX,
+            getWidth,
+            setWidth,
+            item => item.HiddenColumnsAtRightEdge,
+            (item, count) => item.HiddenColumnsAtRightEdge = count);
 
     /// <summary>Row-axis counterpart of <see cref="ResizeForColumnRange{T}"/>; see its remarks.</summary>
-    internal static List<(T Item, double OldExtent)> ResizeForRowRange<T>(
+    internal static List<(T Item, double OldExtent, uint OldHiddenAtEdge)> ResizeForRowRange<T>(
         IReadOnlyList<T> items,
         Sheet sheet,
         uint startRow,
@@ -394,58 +365,206 @@ internal static class DrawingAnchorResizeHelper
         Func<T, double> getOffsetY,
         Func<T, double> getHeight,
         Action<T, double> setHeight)
+        where T : IDrawingHiddenEdgeSpan =>
+        ResizeAlongAxis(
+            items,
+            startRow,
+            endRow,
+            CellAddress.MaxRow,
+            row => RowPixelHeight(sheet, row),
+            row => EffectiveNewRowHeight(sheet, row, height),
+            item => getAnchor(item).Row,
+            getOffsetY,
+            getHeight,
+            setHeight,
+            item => item.HiddenRowsAtBottomEdge,
+            (item, count) => item.HiddenRowsAtBottomEdge = count);
+
+    /// <summary>
+    /// Hiding or showing columns: the same resize as <see cref="ResizeForColumnRange{T}"/> with the
+    /// columns going to zero, or back to their own width. Must be called BEFORE the hidden state changes.
+    /// </summary>
+    internal static List<(T Item, double OldExtent, uint OldHiddenAtEdge)> ResizeForColumnVisibility<T>(
+        IReadOnlyList<T> items,
+        Sheet sheet,
+        uint startCol,
+        uint endCol,
+        bool hidden,
+        Func<T, CellAddress> getAnchor,
+        Func<T, double> getOffsetX,
+        Func<T, double> getWidth,
+        Action<T, double> setWidth)
+        where T : IDrawingHiddenEdgeSpan =>
+        ResizeAlongAxis(
+            items,
+            startCol,
+            endCol,
+            CellAddress.MaxCol,
+            col => ColumnPixelWidth(sheet, col),
+            col => hidden ? 0 : ColumnPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth)),
+            item => getAnchor(item).Col,
+            getOffsetX,
+            getWidth,
+            setWidth,
+            item => item.HiddenColumnsAtRightEdge,
+            (item, count) => item.HiddenColumnsAtRightEdge = count);
+
+    /// <summary>Row-axis counterpart of <see cref="ResizeForColumnVisibility{T}"/>.</summary>
+    internal static List<(T Item, double OldExtent, uint OldHiddenAtEdge)> ResizeForRowVisibility<T>(
+        IReadOnlyList<T> items,
+        Sheet sheet,
+        uint startRow,
+        uint endRow,
+        bool hidden,
+        Func<T, CellAddress> getAnchor,
+        Func<T, double> getOffsetY,
+        Func<T, double> getHeight,
+        Action<T, double> setHeight)
+        where T : IDrawingHiddenEdgeSpan =>
+        ResizeAlongAxis(
+            items,
+            startRow,
+            endRow,
+            CellAddress.MaxRow,
+            row => RowPixelHeight(sheet, row),
+            row => hidden ? 0 : sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight),
+            item => getAnchor(item).Row,
+            getOffsetY,
+            getHeight,
+            setHeight,
+            item => item.HiddenRowsAtBottomEdge,
+            (item, count) => item.HiddenRowsAtBottomEdge = count);
+
+    /// <summary>Puts back what one of the resizes above changed, for undo.</summary>
+    internal static void Restore<T>(
+        List<(T Item, double OldExtent, uint OldHiddenAtEdge)>? changed,
+        Action<T, double> setExtent,
+        Action<T, uint> setHiddenAtEdge)
     {
-        var changed = new List<(T, double)>();
+        if (changed is null)
+            return;
+        foreach (var (item, oldExtent, oldHiddenAtEdge) in changed)
+        {
+            setExtent(item, oldExtent);
+            setHiddenAtEdge(item, oldHiddenAtEdge);
+        }
+    }
+
+    private const double EdgeTolerancePixels = 0.01;
+
+    private static List<(T Item, double OldExtent, uint OldHiddenAtEdge)> ResizeAlongAxis<T>(
+        IReadOnlyList<T> items,
+        uint start,
+        uint end,
+        uint maxIndex,
+        Func<uint, double> oldSize,
+        Func<uint, double> newSize,
+        Func<T, uint> getAnchorIndex,
+        Func<T, double> getOffset,
+        Func<T, double> getExtent,
+        Action<T, double> setExtent,
+        Func<T, uint> getHiddenAtEdge,
+        Action<T, uint> setHiddenAtEdge)
+        where T : IDrawingHiddenEdgeSpan
+    {
+        var changed = new List<(T, double, uint)>();
         if (items.Count == 0)
             return changed;
 
-        var rowTop = new double[endRow + 1];
-        var oldRowHeight = new double[endRow + 1];
-        double running = 0;
-        for (uint row = 1; row <= endRow; row++)
-        {
-            rowTop[row] = running;
-            var h = RowPixelHeight(sheet, row);
-            oldRowHeight[row] = h;
-            running += h;
-        }
-
+        start = Math.Max(start, 1u);
         foreach (var item in items)
         {
-            var anchor = getAnchor(item);
-            if (anchor.Row < 1 || anchor.Row > endRow)
+            // Only an object that moves and sizes with cells changes size with them.
+            if (item.DrawingAnchorKind != ChartDrawingAnchorKind.TwoCell)
                 continue;
 
-            var itemTop = rowTop[anchor.Row] + getOffsetY(item);
-            var itemHeight = getHeight(item);
-            var itemBottom = itemTop + itemHeight;
+            var anchorIndex = getAnchorIndex(item);
+            if (anchorIndex < 1 || anchorIndex > end)
+                continue; // anchored past the resized range -- unaffected
 
+            // An object whose first cell is hidden, and stays hidden, has no place on the sheet to
+            // measure from (one whose whole span is hidden keeps a placeholder size from load), so
+            // only a change to that cell itself moves it.
+            if (oldSize(anchorIndex) <= 0 && (anchorIndex < start || newSize(anchorIndex) <= 0))
+                continue;
+
+            double anchorLeft = 0;
+            for (uint index = 1; index < anchorIndex; index++)
+                anchorLeft += oldSize(index);
+
+            var itemStart = anchorLeft + getOffset(item);
+            var extent = getExtent(item);
+            var itemEnd = itemStart + extent;
+            var hiddenAtEdge = getHiddenAtEdge(item);
+
+            // Walk the cells the item spans from its anchor, summing how the resize changes it and
+            // remembering, in order, the cells it spans in full with their new size.
             double totalDelta = 0;
-            for (var row = Math.Max(startRow, 1u); row <= endRow; row++)
+            uint edgeTaken = 0;
+            var seenVisible = false;
+            var fullySpanned = new List<double>();
+            var position = anchorLeft;
+            for (var index = anchorIndex; index <= maxIndex; index++)
             {
-                var oldHeight = oldRowHeight[row];
-                if (oldHeight <= 0)
-                    continue;
+                var size = oldSize(index);
+                var isResized = index >= start && index <= end;
+                double fraction;
+                if (size > 0)
+                {
+                    if (position >= itemEnd - EdgeTolerancePixels && (seenVisible || extent > 0))
+                        break;
+                    var overlap = Math.Min(itemEnd, position + size) - Math.Max(itemStart, position);
+                    seenVisible = true;
+                    if (overlap <= 0)
+                    {
+                        position += size;
+                        continue;
+                    }
 
-                var newHeight = EffectiveNewRowHeight(sheet, row, height);
-                var delta = newHeight - oldHeight;
-                if (delta == 0)
-                    continue;
+                    fraction = overlap / size;
+                }
+                else if (position > itemStart + EdgeTolerancePixels && position < itemEnd - EdgeTolerancePixels)
+                {
+                    fraction = 1; // hidden inside the item
+                }
+                else if (!seenVisible && Math.Abs(position - itemStart) <= EdgeTolerancePixels && extent > 0)
+                {
+                    fraction = 1; // hidden under the item's anchor, before its first visible cell
+                }
+                else if (Math.Abs(position - itemEnd) <= EdgeTolerancePixels && edgeTaken < hiddenAtEdge)
+                {
+                    edgeTaken++;
+                    fraction = 1; // hidden at the item's far edge, which its to-marker spans
+                }
+                else
+                {
+                    break;
+                }
 
-                var rowTopPx = rowTop[row];
-                var rowBottomPx = rowTopPx + oldHeight;
-                var overlap = Math.Min(itemBottom, rowBottomPx) - Math.Max(itemTop, rowTopPx);
-                if (overlap <= 0)
-                    continue;
-
-                totalDelta += delta * (overlap / oldHeight);
+                var resized = isResized ? newSize(index) : size;
+                if (isResized)
+                    totalDelta += (resized - size) * fraction;
+                if (fraction >= 1 - 1e-9)
+                    fullySpanned.Add(resized);
+                else
+                    fullySpanned.Clear(); // a partly spanned cell ends any run of hidden ones before it
+                position += size;
             }
 
-            if (totalDelta == 0)
+            // The hidden cells the item spans at its far edge after the resize: the run of fully
+            // spanned cells that are now zero-sized at the end of what it spans.
+            uint newHiddenAtEdge = 0;
+            for (var k = fullySpanned.Count - 1; k >= 0 && fullySpanned[k] <= 0; k--)
+                newHiddenAtEdge++;
+            if (fullySpanned.Count > 0 && newHiddenAtEdge == fullySpanned.Count)
+                newHiddenAtEdge = 0; // everything it spans is hidden: no edge to speak of
+
+            if (totalDelta == 0 && newHiddenAtEdge == hiddenAtEdge)
                 continue;
 
-            changed.Add((item, itemHeight));
-            setHeight(item, Math.Max(0, itemHeight + totalDelta));
+            changed.Add((item, extent, hiddenAtEdge));
+            setExtent(item, Math.Max(0, extent + totalDelta));
+            setHiddenAtEdge(item, newHiddenAtEdge);
         }
 
         return changed;

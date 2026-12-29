@@ -556,6 +556,8 @@ internal static class DuplicateSheetDrawingCloner
             // every clone (Duplicate Sheet, Ctrl+C/Ctrl+V, paste-carry), reintroducing the original
             // r127 move/resize defect for the copy even though the source object stayed protected.
             DrawingAnchorKind = textBox.DrawingAnchorKind,
+            HiddenColumnsAtRightEdge = textBox.HiddenColumnsAtRightEdge,
+            HiddenRowsAtBottomEdge = textBox.HiddenRowsAtBottomEdge,
             // R97-model-drawing-hyperlink-2-2: carry the object-level hyperlink forward -- without
             // this, a text box's hyperlink was only ever preserved by re-reading it from the SOURCE
             // package keyed by cNvPr@name (XlsxWorksheetDrawingObjectWriter's R95 mechanism), which a
@@ -623,6 +625,8 @@ internal static class DuplicateSheetDrawingCloner
             ThemeEffectStyleIndex = shape.ThemeEffectStyleIndex,
             // R127B-clone-editas-parity: see the matching comment on CloneTextBox's DrawingAnchorKind copy.
             DrawingAnchorKind = shape.DrawingAnchorKind,
+            HiddenColumnsAtRightEdge = shape.HiddenColumnsAtRightEdge,
+            HiddenRowsAtBottomEdge = shape.HiddenRowsAtBottomEdge,
             // R97-model-drawing-hyperlink-2-2: see the matching comment on CloneTextBox's Hyperlink copy.
             Hyperlink = shape.Hyperlink,
             // A source-loaded shape's on-disk part is preserved by keying source drawing parts by
@@ -755,6 +759,8 @@ internal static class DuplicateSheetDrawingCloner
             IsDecorative = picture.IsDecorative,
             // R127B-clone-editas-parity: see the matching comment on CloneTextBox's DrawingAnchorKind copy.
             DrawingAnchorKind = picture.DrawingAnchorKind,
+            HiddenColumnsAtRightEdge = picture.HiddenColumnsAtRightEdge,
+            HiddenRowsAtBottomEdge = picture.HiddenRowsAtBottomEdge,
             // R111-model-drawing-object-lock-1-1 precedent (mirrors CloneDrawingShape.Locked): without
             // this, an explicitly-unlocked picture (Format Picture > Properties > Locked unchecked)
             // silently reverted to the locked default on every clone, re-locking it against move/resize

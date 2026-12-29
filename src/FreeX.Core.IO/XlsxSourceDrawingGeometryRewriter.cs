@@ -183,7 +183,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
                 if (anchor is not null &&
                     RewriteAnchorGeometry(
                         anchor, sheet, picture.Anchor, picture.Width, picture.Height, picture.AnchorOffsetX, picture.AnchorOffsetY,
-                        picture.SourceLoadedWidthPixels, picture.SourceLoadedHeightPixels))
+                        picture.SourceLoadedWidthPixels, picture.SourceLoadedHeightPixels, picture))
                 {
                     changed = true;
                 }
@@ -265,7 +265,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
                 if (anchor is not null &&
                     RewriteAnchorGeometry(
                         anchor, sheet, textBox.Anchor, textBox.Width, textBox.Height, textBox.AnchorOffsetX, textBox.AnchorOffsetY,
-                        textBox.SourceLoadedWidthPixels, textBox.SourceLoadedHeightPixels))
+                        textBox.SourceLoadedWidthPixels, textBox.SourceLoadedHeightPixels, textBox))
                 {
                     changed = true;
                 }
@@ -289,7 +289,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
                 if (anchor is not null &&
                     RewriteAnchorGeometry(
                         anchor, sheet, shape.Anchor, shape.Width, shape.Height, shape.AnchorOffsetX, shape.AnchorOffsetY,
-                        shape.SourceLoadedWidthPixels, shape.SourceLoadedHeightPixels))
+                        shape.SourceLoadedWidthPixels, shape.SourceLoadedHeightPixels, shape))
                 {
                     changed = true;
                 }
@@ -1377,6 +1377,11 @@ internal static class XlsxSourceDrawingGeometryRewriter
     /// marker (implicitly) accounted for. See XlsxSourceDrawingGeometryRewriterTests' R94_* tests.
     /// </param>
     /// <param name="sourceLoadedHeightPixels">The same baseline for <paramref name="heightPixels"/>.</param>
+    /// <param name="hiddenEdge">
+    /// How many hidden columns (rows) at the object's right (bottom) edge it spans, so a measured
+    /// to-marker lands past those and before any other hidden ones after them, as Excel's does. Null
+    /// puts it past every hidden one there.
+    /// </param>
     internal static bool RewriteAnchorGeometry(
         XElement anchor,
         Sheet sheet,
@@ -1386,7 +1391,8 @@ internal static class XlsxSourceDrawingGeometryRewriter
         double offsetXPixels,
         double offsetYPixels,
         double? sourceLoadedWidthPixels = null,
-        double? sourceLoadedHeightPixels = null)
+        double? sourceLoadedHeightPixels = null,
+        IDrawingHiddenEdgeSpan? hiddenEdge = null)
     {
         // R72-io-drawing-anchors-4-2: an absoluteAnchor has xdr:pos/xdr:ext, never xdr:from/xdr:to, so it
         // must be handled independently of (and before) the from-null guard below -- that guard is only
@@ -1493,7 +1499,8 @@ internal static class XlsxSourceDrawingGeometryRewriter
                     ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth),
                     MaxColumnIndex,
                     column => sheet.IsColEffectivelyHidden(column),
-                    column => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth)));
+                    column => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth)),
+                    hiddenEdge?.HiddenColumnsAtRightEdge);
                 changed |= SetIndexElement(to, "col", toCol);
                 changed |= SetOffsetElement(to, "colOff", toColOffset);
             }
@@ -1508,7 +1515,8 @@ internal static class XlsxSourceDrawingGeometryRewriter
                     sheet.DefaultRowHeight,
                     MaxRowIndex,
                     row => sheet.IsRowEffectivelyHidden(row),
-                    row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight));
+                    row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight),
+                    hiddenEdge?.HiddenRowsAtBottomEdge);
                 changed |= SetIndexElement(to, "row", toRow);
                 changed |= SetOffsetElement(to, "rowOff", toRowOffset);
             }
@@ -1857,21 +1865,34 @@ internal static class XlsxSourceDrawingGeometryRewriter
     // Mirrors XlsxWorksheetChartWriter.ToMarkerIndex: walks columns/rows from index 0 accumulating pixel
     // sizes (skipping hidden/zero-size ones) until the remaining distance fits within the next column/row,
     // returning its zero-based index and the leftover sub-cell offset in pixels.
+    private const double HiddenEdgeTolerancePixels = 0.01;
+
     private static (uint Index, double Offset) ToMarkerIndex(
         double pixels,
         double defaultSize,
         uint maxIndex,
         Func<uint, bool> isHidden,
-        Func<uint, double> getSize)
+        Func<uint, double> getSize,
+        uint? hiddenAtEnd = null)
     {
         var remaining = Math.Max(0, pixels);
         var index = 0u;
+        var hiddenTakenAtEnd = 0u;
         while (index < maxIndex)
         {
             var oneBasedIndex = index + 1;
             var size = isHidden(oneBasedIndex) ? 0 : Math.Max(0, getSize(oneBasedIndex));
             if (size <= 0)
             {
+                // Reached the far edge exactly: the hidden cells after it belong to the object only
+                // as far as it spans them.
+                if (hiddenAtEnd is { } spanned && remaining <= HiddenEdgeTolerancePixels && pixels > 0)
+                {
+                    if (hiddenTakenAtEnd >= spanned)
+                        return (index, 0);
+                    hiddenTakenAtEnd++;
+                }
+
                 index++;
                 continue;
             }

@@ -85,6 +85,10 @@ public sealed class R316_SourceLoadedPictureEditsSurviveTests
             "read from the image part itself, so a bogus content type is corrected rather than kept",
         [nameof(PictureModel.DrawingAnchorKind)] =
             "determined by the shape of the anchor element that was written, not stored separately",
+        [nameof(PictureModel.HiddenColumnsAtRightEdge)] =
+            "read from where the to-marker sits among the sheet's hidden columns, not stored separately",
+        [nameof(PictureModel.HiddenRowsAtBottomEdge)] =
+            "read from where the to-marker sits among the sheet's hidden rows, not stored separately",
         [nameof(PictureModel.SourceRowCount)] = "camera/linked-range geometry; meaningless for an image",
         [nameof(PictureModel.SourceColumnCount)] = "camera/linked-range geometry; meaningless for an image",
         [nameof(PictureModel.IsLinkedToSourceRange)] = "camera-picture state; meaningless for an image",

@@ -12,7 +12,7 @@ public sealed record PictureEmbeddedFile(string FileName, byte[] Bytes)
     public const int MaxBytes = 32 * 1024 * 1024;
 }
 
-public sealed class PictureModel
+public sealed class PictureModel : IDrawingHiddenEdgeSpan
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string? Name { get; set; }
@@ -144,6 +144,12 @@ public sealed class PictureModel
 
     /// <summary>See <see cref="SourceLoadedWidthPixels"/>; the same baseline for <see cref="Height"/>.</summary>
     public double? SourceLoadedHeightPixels { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenColumnsAtRightEdge { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenRowsAtBottomEdge { get; set; }
 
     /// <summary>
     /// The external relationship target (verbatim, e.g. an absolute path/URI such as
