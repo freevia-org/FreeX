@@ -315,6 +315,14 @@ internal static class ImportedSmartArtVisualPlanner
             case "diamond" when Only():
                 polygon = Points((w / 2, 0), (w, h / 2), (w / 2, h), (0, h / 2));
                 return true;
+            case "parallelogram" when Only("adj"):
+            case "trapezoid" when Only("adj"):
+                // DrawingML measures the slant against the shorter side, bounded by half the width.
+                var slant = Math.Clamp(Math.Min(w, h) * Math.Clamp(Guide("adj", 0.25), 0, 1), 0, w / 2);
+                polygon = kind == "parallelogram"
+                    ? Points((slant, 0), (w, 0), (w - slant, h), (0, h))
+                    : Points((slant, 0), (w - slant, 0), (w, h), (0, h));
+                return true;
             case "chevron" when Only("adj"):
                 var inset = Math.Min(w, h) * Math.Clamp(Guide("adj", 0.5), 0, 1);
                 polygon = Points((0, 0), (w - inset, 0), (w, h / 2), (w - inset, h), (0, h), (inset, h / 2));
