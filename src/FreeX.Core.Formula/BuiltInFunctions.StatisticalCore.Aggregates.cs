@@ -6,6 +6,18 @@ public static partial class BuiltInFunctions
 {
     private static ScalarValue Sum(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        // Excel validates direct arguments before visiting errors held in ranges or arrays.
+        // Keep the summation itself in original traversal order.
+        foreach (var arg in args)
+        {
+            if (arg is ErrorValue error) return error;
+            if (arg is DirectTextLiteralValue text)
+            {
+                if (!TryDirectTextNumber(text, out double value)) return ErrorValue.Value;
+                if (!double.IsFinite(value)) return ErrorValue.Num;
+            }
+        }
+
         double total = 0;
         foreach (var arg in args)
         {

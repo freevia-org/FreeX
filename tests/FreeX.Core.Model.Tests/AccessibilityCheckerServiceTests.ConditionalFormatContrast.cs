@@ -483,6 +483,13 @@ public sealed partial class AccessibilityCheckerServiceTests
     }
 
     [Fact]
+    public void FindIssues_UsesDirectSumErrorsBeforeArrayErrorsInConditionalFormats()
+    {
+        AssertFormulaPredicateContrastLocations("ERROR.TYPE(SUM({1,#REF!},\"a\"))=3", FormulaPredicateAllLocations);
+        AssertFormulaPredicateContrastLocations("ERROR.TYPE(SUM({1,#REF!},\"a\"))=4");
+    }
+
+    [Fact]
     public void FindIssues_UsesDirectLogicalErrorsBeforeArrayErrorsInConditionalFormats()
     {
         AssertFormulaPredicateContrastLocations("ERROR.TYPE(AND({TRUE,#N/A},1/0))=2", FormulaPredicateAllLocations);
