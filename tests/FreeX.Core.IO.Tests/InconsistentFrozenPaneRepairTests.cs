@@ -10,7 +10,7 @@ namespace FreeX.Core.IO.Tests;
 /// An older FreeX saved a frozen pane with a zero split and the bottom-right pane active (after a
 /// delete took every frozen column), which Excel refuses to open. Reopening such a file repairs
 /// the pane, in the sheet view and in custom views, so saving it (edited or not) writes a pane
-/// that names only the panes it makes, as Excel writes it.
+/// that names only the panes it makes. A valid zero split is left alone.
 /// </summary>
 public sealed class InconsistentFrozenPaneRepairTests
 {
@@ -36,7 +36,7 @@ public sealed class InconsistentFrozenPaneRepairTests
         foreach (var view in worksheet.Descendants(S + "sheetView").Concat(worksheet.Descendants(S + "customSheetView")))
         {
             var pane = view.Element(S + "pane")!;
-            ((string?)pane.Attribute(rowsFrozen ? "xSplit" : "ySplit")).Should().BeNull($"a {view.Name.LocalName} freezes only one side");
+            ((string?)pane.Attribute(rowsFrozen ? "xSplit" : "ySplit")).Should().BeOneOf([null, "0"], $"a {view.Name.LocalName} freezes only one side");
             ((string?)pane.Attribute("activePane")).Should().BeOneOf([expectedPane, null], view.Name.LocalName);
             view.Elements(S + "selection").Select(selection => (string?)selection.Attribute("pane"))
                 .Should().OnlyContain(name => name == null || name == expectedPane, $"a {view.Name.LocalName} keeps selections of its own panes only");
@@ -46,15 +46,59 @@ public sealed class InconsistentFrozenPaneRepairTests
         (reopened.FrozenRows, reopened.FrozenCols).Should().Be(rowsFrozen ? (3u, 0u) : (0u, 2u));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFrozenPaneThatFreezesNothing_IsDroppedWithItsPaneSelections(bool edit)
+    {
+        var loaded = new XlsxFileAdapter().Load(new MemoryStream(BrokenFile(rowsFrozen: true, bothSplitsZero: true)));
+        var sheet = loaded.GetSheet("Sheet1")!;
+        (sheet.FrozenRows, sheet.FrozenCols).Should().Be((0u, 0u));
+        if (edit)
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(42));
+
+        var worksheet = Worksheet(Save(loaded));
+        foreach (var view in worksheet.Descendants(S + "sheetView").Concat(worksheet.Descendants(S + "customSheetView")))
+        {
+            view.Element(S + "pane").Should().BeNull(view.Name.LocalName);
+            view.Elements(S + "selection").Select(selection => (string?)selection.Attribute("pane"))
+                .Should().OnlyContain(name => name == null, $"a {view.Name.LocalName} with no pane has only the top-left pane");
+        }
+    }
+
+    [Theory]
+    [InlineData("0", "3", "A4", "bottomLeft")]
+    [InlineData("2", "0", "C1", "topRight")]
+    public void AValidFrozenPane_WithAZeroSplit_IsSavedUnchanged(string xSplit, string ySplit, string topLeftCell, string activePane)
+    {
+        // An earlier FreeX wrote xSplit="0" (or ySplit="0") for a freeze on one side only, and Excel opens it.
+        var original = FileWithPane(xSplit, ySplit, topLeftCell, activePane, [activePane]);
+
+        var resaved = Save(new XlsxFileAdapter().Load(new MemoryStream(original)));
+
+        SheetBytes(resaved).Should().Equal(SheetBytes(original));
+    }
+
     /// <summary>The file an older FreeX wrote: one side frozen, its zero split written, bottom-right active.</summary>
-    private static byte[] BrokenFile(bool rowsFrozen)
+    private static byte[] BrokenFile(bool rowsFrozen, bool bothSplitsZero = false) =>
+        FileWithPane(
+            rowsFrozen || bothSplitsZero ? "0" : "2",
+            rowsFrozen && !bothSplitsZero ? "3" : "0",
+            rowsFrozen ? "A4" : "C1",
+            "bottomRight",
+            ["topRight", "bottomLeft", "bottomRight"]);
+
+    /// <summary>A sheet (and one custom view) with this frozen pane and a selection in each of these panes.</summary>
+    private static byte[] FileWithPane(string xSplit, string ySplit, string topLeftCell, string activePane, string[] selectionPanes)
     {
         var workbook = new Workbook("frozen");
         var sheet = workbook.AddSheet("Sheet1");
         for (uint row = 1; row <= 10; row++)
             for (uint col = 1; col <= 6; col++)
                 sheet.SetCell(new CellAddress(sheet.Id, row, col), new NumberValue(row * col));
-        if (rowsFrozen) sheet.FrozenRows = 3; else sheet.FrozenCols = 2;
+        sheet.FrozenRows = ySplit == "0" ? 0u : uint.Parse(ySplit);
+        sheet.FrozenCols = xSplit == "0" ? 0u : uint.Parse(xSplit);
+        if (sheet.FrozenRows == 0 && sheet.FrozenCols == 0) sheet.FrozenRows = 3;
         new SaveCustomViewCommand("View").Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
 
         var file = Save(workbook);
@@ -73,12 +117,12 @@ public sealed class InconsistentFrozenPaneRepairTests
                 view.Elements(S + "pane").Remove();
                 view.Elements(S + "selection").Remove();
                 var pane = new XElement(S + "pane",
-                    new XAttribute("xSplit", rowsFrozen ? "0" : "2"),
-                    new XAttribute("ySplit", rowsFrozen ? "3" : "0"),
-                    new XAttribute("topLeftCell", rowsFrozen ? "A4" : "C1"),
-                    new XAttribute("activePane", "bottomRight"),
+                    new XAttribute("xSplit", xSplit),
+                    new XAttribute("ySplit", ySplit),
+                    new XAttribute("topLeftCell", topLeftCell),
+                    new XAttribute("activePane", activePane),
                     new XAttribute("state", "frozen"));
-                var selections = new[] { "topRight", "bottomLeft", "bottomRight" }
+                var selections = selectionPanes
                     .Select(name => new XElement(S + "selection", new XAttribute("pane", name), new XAttribute("activeCell", "B2"), new XAttribute("sqref", "B2")));
                 view.AddFirst(pane, selections);
             }
@@ -89,6 +133,15 @@ public sealed class InconsistentFrozenPaneRepairTests
         }
 
         return output.ToArray();
+    }
+
+    private static byte[] SheetBytes(byte[] file)
+    {
+        using var archive = new ZipArchive(new MemoryStream(file), ZipArchiveMode.Read);
+        using var stream = archive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        return memory.ToArray();
     }
 
     private static XElement Worksheet(byte[] file)

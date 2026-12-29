@@ -26,6 +26,19 @@ internal static class XlsxWorksheetFrozenPaneSanitizer
         if (!HasInconsistentFrozenPane(packageStream))
             return false;
 
+        try
+        {
+            return Repair(packageStream);
+        }
+        finally
+        {
+            packageStream.Position = 0;
+        }
+    }
+
+    private static bool Repair(MemoryStream packageStream)
+    {
+
         packageStream.Position = 0;
         using var archive = new ZipArchive(packageStream, ZipArchiveMode.Update, leaveOpen: true);
         var changedAny = false;
@@ -59,9 +72,21 @@ internal static class XlsxWorksheetFrozenPaneSanitizer
     // Cheap pre-scan: only pay the unzip/parse/rezip cost for the rare files that need it.
     private static bool HasInconsistentFrozenPane(MemoryStream packageStream)
     {
-        packageStream.Position = 0;
-        using var archive = new ZipArchive(packageStream, ZipArchiveMode.Read, leaveOpen: true);
-        return archive.Entries.Where(XlsxPackagePath.IsWorksheetXmlEntry).Any(EntryHasInconsistentFrozenPane);
+        try
+        {
+            packageStream.Position = 0;
+            using var archive = new ZipArchive(packageStream, ZipArchiveMode.Read, leaveOpen: true);
+            return archive.Entries.Where(XlsxPackagePath.IsWorksheetXmlEntry).Any(EntryHasInconsistentFrozenPane);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or XmlException or IOException)
+        {
+            // Not a readable package (or a malformed worksheet): leave it to the load to report.
+            return false;
+        }
+        finally
+        {
+            packageStream.Position = 0;
+        }
     }
 
     // STREAMING scan of one worksheet part: skips sheetData and every other element without

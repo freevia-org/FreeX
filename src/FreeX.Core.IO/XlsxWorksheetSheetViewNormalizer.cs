@@ -121,15 +121,17 @@ internal static class XlsxWorksheetSheetViewNormalizer
     }
 
     /// <summary>
-    /// Whether a sheet view (or custom view) has a frozen pane that names a pane that does not
-    /// exist: frozen rows only (no <c>xSplit</c>) with the bottom-right pane active, say. Excel
-    /// refuses such a file; an older FreeX saved one after a delete took every frozen column.
+    /// Whether a sheet view (or custom view) has a frozen pane that Excel refuses: one that names a
+    /// pane it does not make (frozen rows only with the bottom-right pane active, say), in its
+    /// active pane or a selection, or one that freezes nothing. An older FreeX saved such a pane
+    /// after a delete took every frozen column or row. A zero split on its own is valid (FreeX
+    /// writes <c>xSplit="0"</c> for a rows-only freeze, and Excel opens it), so it is not flagged.
     /// </summary>
     public static bool HasInconsistentFrozenPane(XElement view) =>
         view.Element(WorksheetNs + "pane") is { } pane && FrozenPanes(pane) is { } panes &&
-        (pane.Attribute("activePane")?.Value is { } active && !panes.Contains(active) ||
-         view.Elements(WorksheetNs + "selection").Any(selection => selection.Attribute("pane")?.Value is { } name && !panes.Contains(name)) ||
-         pane.Attribute("xSplit")?.Value is "0" || pane.Attribute("ySplit")?.Value is "0");
+        (panes.Count == 1 ||
+         (pane.Attribute("activePane")?.Value ?? "topLeft") is var active && !panes.Contains(active) ||
+         view.Elements(WorksheetNs + "selection").Any(selection => (selection.Attribute("pane")?.Value ?? "topLeft") is var name && !panes.Contains(name)));
 
     /// <summary>
     /// Makes a frozen pane name only panes that exist, as Excel writes it: the active pane is the
@@ -154,7 +156,7 @@ internal static class XlsxWorksheetSheetViewNormalizer
 
         if (pane.Attribute("xSplit")?.Value is "0") pane.Attribute("xSplit")!.Remove();
         if (pane.Attribute("ySplit")?.Value is "0") pane.Attribute("ySplit")!.Remove();
-        if (pane.Attribute("activePane")?.Value is { } active && !panes.Contains(active))
+        if ((pane.Attribute("activePane")?.Value ?? "topLeft") is var active && !panes.Contains(active))
             pane.SetAttributeValue("activePane", panes.Contains("bottomRight") ? "bottomRight" : panes.Contains("bottomLeft") ? "bottomLeft" : "topRight");
         foreach (var selection in view.Elements(WorksheetNs + "selection")
                      .Where(selection => selection.Attribute("pane")?.Value is { } name && !panes.Contains(name))
