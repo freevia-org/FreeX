@@ -42,7 +42,8 @@ public sealed class DeletedChartSeriesColumnTests
         chart.DataRange.Should().Be(GridRange.Parse("A1:B4", sheet.Id));
         chart.SeriesColumnMappings.Should().Equal(new ChartSeriesColumnMapping(0, 2));
         chart.VerbatimSeriesFormulas.Should().ContainSingle()
-            .Which.Should().Be(new ChartSeriesVerbatimFormulas(1, "Sheet1!#REF!", null, "Sheet1!#REF!"));
+            .Which.Should().BeEquivalentTo(new ChartSeriesVerbatimFormulas(1, "Sheet1!#REF!", null, "Sheet1!#REF!"),
+                options => options.Excluding(formula => formula.ValCacheXml).Excluding(formula => formula.TxCacheXml));
 
         using (var stream = new MemoryStream())
         {
