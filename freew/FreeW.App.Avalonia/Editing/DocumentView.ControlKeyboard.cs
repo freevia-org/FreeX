@@ -57,6 +57,28 @@ public sealed partial class DocumentView
         if (_nestedCaret is not null)
             return NestedControlAtCaret() is { } nested && OperateNestedControl(nested, openMenu);
 
+        if (_shapeCaret is { } shape)
+        {
+            var anchor = _shapeSelectionAnchor ?? shape;
+            if (anchor.BlockIndex != shape.BlockIndex || anchor.RunIndex != shape.RunIndex
+                || anchor.TextParagraphIndex != shape.TextParagraphIndex || anchor.TextRunIndex != shape.TextRunIndex
+                || !TryGetShapeTextRun(shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, shape.TextRunIndex, out var shapeRun)
+                || Math.Min(anchor.Offset, shape.Offset) >= shapeRun.Text.Length)
+                return false;
+
+            return shapeRun.Control?.Kind switch
+            {
+                ContentControlKind.CheckBox when !openMenu =>
+                    ApplyShapeTextContentControlInteraction(shape, shapeRun, ContentControlInteractionPlanner.ToggleCheckBox),
+                ContentControlKind.DatePicker when openMenu => ShowContentControlCalendar(shapeRun,
+                    date => ApplyShapeTextContentControlInteraction(shape, shapeRun,
+                        item => ContentControlInteractionPlanner.SelectDate(item, date))),
+                ContentControlKind.DropDownList or ContentControlKind.ComboBox when openMenu =>
+                    OpenShapeTextContentControlMenu(shape, shapeRun),
+                _ => false
+            };
+        }
+
         if (_hfCaret is { } caret)
         {
             if (!TryGetHfContentControlAt(out var hit, allowTrailingEdge: true)

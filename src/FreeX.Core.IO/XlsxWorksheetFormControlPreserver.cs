@@ -123,7 +123,11 @@ internal static class XlsxWorksheetFormControlPreserver
 
             targetRoot.SetAttributeValue(XNamespace.Xmlns + "r", context.RelNs.NamespaceName);
             targetRoot.SetAttributeValue(XNamespace.Xmlns + "mc", McNs.NamespaceName);
-            InsertControlsInWorksheetOrder(targetRoot, context.WorkbookNs, CloneControlsBlock(sourceRoot, context.WorkbookNs, sheet));
+            // Excel refuses a file whose controls block is empty (a row or column delete can remove
+            // every control), so a block with no control left is not written at all.
+            var controls = CloneControlsBlock(sourceRoot, context.WorkbookNs, sheet);
+            if (EnumerateControlElements(controls, context.WorkbookNs + "control").Any())
+                InsertControlsInWorksheetOrder(targetRoot, context.WorkbookNs, controls);
             XlsxPackageXmlEditor.ReplaceXml(targetArchive, targetWorksheetPath, targetWorksheetXml);
             anyChange = true;
         }
@@ -335,7 +339,7 @@ internal static class XlsxWorksheetFormControlPreserver
         var sourceOffsets = ReadSourceControlAnchorOffsets(context, sourceWorksheetPath);
         foreach (var shape in root.Descendants(VmlNs + "shape"))
         {
-            var id = shape.Attribute("id")?.Value;
+            var id = VmlShapeId(shape);
             if (!TryResolveVmlShapeControl(id, controlsByShapeId, out var control))
                 continue;
 
@@ -636,7 +640,7 @@ internal static class XlsxWorksheetFormControlPreserver
         var changed = false;
         foreach (var shape in root.Descendants(VmlNs + "shape"))
         {
-            var id = shape.Attribute("id")?.Value;
+            var id = VmlShapeId(shape);
             if (!TryResolveVmlShapeControl(id, controlsByShapeId, out var control))
                 continue;
 
@@ -656,6 +660,13 @@ internal static class XlsxWorksheetFormControlPreserver
     /// prefixes are allowed, while uppercase markers, signs, leading zeroes, non-ASCII digits, and
     /// values outside <see cref="uint"/> are rejected.
     /// </summary>
+    // A control Excel's user renamed keeps its name in the shape's id ("MyButton") and its
+    // _x0000_s1025 id in o:spid, so o:spid is the one that carries the shape number.
+    private static readonly XNamespace VmlOfficeNs = "urn:schemas-microsoft-com:office:office";
+
+    private static string? VmlShapeId(XElement shape) =>
+        shape.Attribute(VmlOfficeNs + "spid")?.Value ?? shape.Attribute("id")?.Value;
+
     internal static bool TryResolveVmlShapeControl(
         string? id,
         IReadOnlyDictionary<uint, FormControlModel> controlsByShapeId,
@@ -826,10 +837,12 @@ internal static class XlsxWorksheetFormControlPreserver
                 // unconditionally silently downgrades a Mixed control to Unchecked on a
                 // full-rebuild save. Prefer the tri-state Value when it carries the "Mixed"
                 // reading; otherwise fall back to the two-state IsChecked (kept for controls
-                // whose Value was never populated, e.g. constructed purely in-memory).
+                // whose Value was never populated, e.g. constructed purely in-memory). A clear box
+                // has no checked attribute: checked in Excel, it is what Excel writes, and Excel
+                // refuses to open a file whose box says checked="Unchecked".
                 formControlPr.SetAttributeValue(
                     "checked",
-                    control.Value == 2 ? "Mixed" : control.IsChecked ? "Checked" : "Unchecked");
+                    control.Value == 2 ? "Mixed" : control.IsChecked ? "Checked" : null);
                 break;
 
             case FormControlKind.Spinner:
@@ -1019,9 +1032,8 @@ internal static class XlsxWorksheetFormControlPreserver
     /// (Excel commonly wraps each individual control in its own AlternateContent for forward
     /// compatibility — see the fixtures in <c>XlsxFormControlShiftPersistenceTests</c>), so the saved
     /// worksheet does not carry a hollow wrapper with no content. Stops at the enclosing
-    /// <c>&lt;controls&gt;</c> element itself, which is left in place (possibly empty — a
-    /// <c>controls</c> element with zero children is valid) since other controls may still live
-    /// alongside it.
+    /// <c>&lt;controls&gt;</c> element itself, which is left in place since other controls may still
+    /// live alongside it; a block left with no control is not written (Excel refuses an empty one).
     /// </summary>
     private static void RemoveControlElement(XElement element)
     {
@@ -1256,7 +1268,7 @@ internal static class XlsxWorksheetFormControlPreserver
         var changed = false;
         foreach (var shape in root.Descendants(VmlNs + "shape").ToList())
         {
-            var id = shape.Attribute("id")?.Value;
+            var id = VmlShapeId(shape);
             if (string.IsNullOrEmpty(id))
                 continue;
 

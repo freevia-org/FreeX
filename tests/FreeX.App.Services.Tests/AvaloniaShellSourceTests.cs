@@ -2048,7 +2048,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private Task PasteLinkFromClipboardAsync(string label, bool transpose = false, bool keepSourceColumnWidths = false)");
         source.Should().Contain("_session.PasteLinkFromClipboardAtActiveCell(text, transpose, keepSourceColumnWidths, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteSpecialExternalTextFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html)");
+        source.Should().Contain("_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed)");
         source.Should().Contain("private Task PastePictureFromClipboardAsync(string label, bool linkedPicture)");
         source.Should().Contain("_session.PastePictureFromClipboardAtActiveCell(text, linkedPicture, clipboardMarker: textRead.Marker)");
         source.Should().Contain("_session.SelectedRanges.Any(range => range.Contains(address))");

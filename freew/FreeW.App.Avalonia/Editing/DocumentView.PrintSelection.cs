@@ -16,6 +16,9 @@ public sealed partial class DocumentView
         if (selected is null)
             return null;
 
+        // Selection snapshots must use the source's layout compatibility rules as well as its page size.
+        DocumentModelCloner.CopyShellBase(source, selected);
+
         // The last selected block owns the final output section, regardless of selection direction.
         var last = ranges.Count == 0 ? null : ranges[^1].Paragraph;
         var blockIndex = last is null ? -1 : source.Blocks.FindIndex(block => block switch
@@ -27,7 +30,6 @@ public sealed partial class DocumentView
         var sectionIndex = blockIndex < 0 ? CurrentPageSettingsSectionIndex()
             : PageSettingsSectionResolver.ResolveSectionIndex(source, blockIndex);
         SetPageSettingsCommand.CopyTo(PageSettingsSectionResolver.Resolve(source, sectionIndex), selected.Page);
-        selected.DefaultParagraph = source.DefaultParagraph;
         selected.UseWordApplicationDefaultLineSpacing = source.UseWordApplicationDefaultLineSpacing;
         selected.UseWordApplicationDefaultRunFormatting = source.UseWordApplicationDefaultRunFormatting;
         // Selection output has no document headers or footers.

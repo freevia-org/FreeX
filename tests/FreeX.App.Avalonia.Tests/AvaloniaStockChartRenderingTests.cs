@@ -24,6 +24,42 @@ public sealed class AvaloniaStockChartRenderingTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(null, 15.0)]
+    [InlineData(45.0, 45.0)]
+    public async Task VolumeStockUsesIndependentPriceLabelRotationAndReversedVolumeAxis(
+        double? priceAngle, double expectedAngle)
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Stock, ShowLegend = false, YAxisReverseOrder = true,
+                YAxisLabelAngle = 15, SecondaryAxisLabelAngle = priceAngle,
+                SecondaryAxisNumberFormatCode = "0.00"
+            };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["Day 1", "Day 2"],
+                Series = [new ChartSeriesData
+                {
+                    SeriesIndex = 0, Values = [15, 18], HighValues = [18, 22],
+                    LowValues = [10, 12], VolumeValues = [100, 200]
+                }],
+                PlotArea = new PlotRect(40, 20, 400, 200), ChartWidth = 540, ChartHeight = 280,
+                TextMeasurer = new AvaloniaTextMeasurer()
+            });
+            var volumeAxis = Assert.IsType<AxisLayout>(layout.ValueAxis);
+            var priceAxis = Assert.IsType<AxisLayout>(layout.SecondaryValueAxis);
+            Assert.True(volumeAxis.Scale.Transform(0) < volumeAxis.Scale.Transform(100));
+            Assert.Equal(expectedAngle, priceAxis.LabelAngle);
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 540, 280);
+            var priceLabel = priceAxis.Ticks.First(tick => tick.Label.Contains('.')).Label;
+            var label = canvas.Children.OfType<TextBlock>().Single(item => item.Text == priceLabel);
+            Assert.Equal(expectedAngle, Assert.IsType<RotateTransform>(label.RenderTransform).Angle);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public void OhlcWithoutUpDownBars_RendersHighLowWickAndOpenCloseTicks()
     {

@@ -73,6 +73,7 @@ internal static class XlsxFutureFunctionPrefixer
     {
         if (string.IsNullOrEmpty(formula)) return formula;
         formula = WrapSpillReferences(formula);
+        formula = StoreImplicitIntersections(formula);
         formula = AddParameterPrefixes(formula);
 
         var output = new StringBuilder(formula.Length + 16);
@@ -299,6 +300,177 @@ internal static class XlsxFutureFunctionPrefixer
     /// (and <c>F1#:G5</c> as <c>_xlfn.ANCHORARRAY(F1):G5</c>). Writing the bare <c>#</c> makes the
     /// whole file unreadable to Excel.
     /// </summary>
+    /// <summary>
+    /// The @ operator is not part of the file format's formula grammar. Checked in Excel: it saves
+    /// <c>=@B3:B4*2</c> as <c>B3:B4*2</c> where the old implicit intersection gives the same value,
+    /// and otherwise as <c>_xlfn.SINGLE(...)</c> (<c>SUM(@B3:B4)</c> as
+    /// <c>SUM(_xlfn.SINGLE(B3:B4))</c>, <c>@INDEX(...)</c> as <c>_xlfn.SINGLE(INDEX(...))</c>); a call
+    /// to a user function written with @ is saved without it. Both forms open in Excel as the @
+    /// formula. FreeX wrote the @ as it is, which Excel cannot read. SINGLE is used for every
+    /// operand except a user function call: it means the same everywhere, so no list of which
+    /// function arguments implicitly intersect is needed.
+    /// </summary>
+    internal static string StoreImplicitIntersections(string formula)
+    {
+        if (formula.IndexOf('@') < 0) return formula;
+
+        List<Token> tokens;
+        try
+        {
+            tokens = new Lexer(formula).Tokenize().ToList();
+        }
+        catch (Exception)
+        {
+            return formula;
+        }
+
+        var edits = new List<(int Start, int End, string Text)>();
+        for (var index = 0; index < tokens.Count; index++)
+        {
+            if (tokens[index].Type != TokenType.ImplicitIntersection || index + 1 >= tokens.Count)
+                continue;
+
+            var last = OperandEnd(tokens, index + 1);
+            if (last < 0)
+                continue;
+
+            var start = tokens[index + 1].Position;
+            var end = last + 1 < tokens.Count
+                ? tokens[last + 1].Position
+                : formula.Length;
+            while (end > start && char.IsWhiteSpace(formula[end - 1]))
+                end--;
+            var at = tokens[index].Position;
+            if (at < 0 || start <= at || end > formula.Length || formula[at] != '@')
+                continue;
+
+            var operand = formula[start..end];
+            var userFunction = tokens[index + 1].Type == TokenType.FunctionName &&
+                !BuiltInFunctions.TryGet(tokens[index + 1].Value, out _);
+            edits.Add((at, end, userFunction ? operand : "SINGLE(" + operand + ")"));
+            index = last;
+        }
+
+        if (edits.Count == 0)
+            return formula;
+
+        var output = new StringBuilder(formula);
+        foreach (var (start, end, text) in edits.OrderByDescending(edit => edit.Start))
+            output.Remove(start, end - start).Insert(start, text);
+        return output.ToString();
+    }
+
+    /// <summary>
+    /// The reverse, for a loaded formula: Excel shows a stored <c>SINGLE(B3:B4)</c> as
+    /// <c>@B3:B4</c>. Only a SINGLE whose argument is one reference, name or function call is
+    /// turned back into @; any other argument keeps the SINGLE call, which means the same.
+    /// </summary>
+    internal static string ShowImplicitIntersections(string formula)
+    {
+        if (formula.IndexOf("SINGLE(", StringComparison.OrdinalIgnoreCase) < 0) return formula;
+
+        for (var pass = 0; pass < 8; pass++)
+        {
+            List<Token> tokens;
+            try
+            {
+                tokens = new Lexer(formula).Tokenize().ToList();
+            }
+            catch (Exception)
+            {
+                return formula;
+            }
+
+            var edits = new List<(int Start, int End, string Text)>();
+            for (var index = 0; index + 2 < tokens.Count; index++)
+            {
+                if (tokens[index].Type != TokenType.FunctionName ||
+                    !string.Equals(tokens[index].Value, "SINGLE", StringComparison.OrdinalIgnoreCase) ||
+                    tokens[index + 1].Type != TokenType.OpenParen)
+                {
+                    continue;
+                }
+
+                var close = OperandEnd(tokens, index + 1);
+                var last = OperandEnd(tokens, index + 2);
+                if (close < 0 || last != close - 1)
+                    continue;
+
+                var start = tokens[index].Position;
+                var argStart = tokens[index + 2].Position;
+                var argEnd = tokens[close].Position;
+                if (start < 0 || argEnd > formula.Length || formula[argEnd] != ')')
+                    continue;
+                edits.Add((start, argEnd + 1, "@" + formula[argStart..argEnd].TrimEnd()));
+                index = close;
+            }
+
+            if (edits.Count == 0)
+                return formula;
+
+            var output = new StringBuilder(formula);
+            foreach (var (start, end, text) in edits.OrderByDescending(edit => edit.Start))
+                output.Remove(start, end - start).Insert(start, text);
+            formula = output.ToString();
+        }
+
+        return formula;
+    }
+
+    // The index of the last token of the operand that starts at `first`, or -1 when it is not one
+    // of the shapes handled: a reference (optionally sheet-qualified, with ranges and table
+    // selectors), a name, a function call or a parenthesised expression.
+    private static int OperandEnd(List<Token> tokens, int first)
+    {
+        var index = first;
+        if (tokens[index].Type == TokenType.FunctionName)
+        {
+            index++;
+            if (index >= tokens.Count || tokens[index].Type != TokenType.OpenParen)
+                return -1;
+        }
+
+        if (tokens[index].Type == TokenType.OpenParen)
+        {
+            var depth = 0;
+            for (; index < tokens.Count; index++)
+            {
+                if (tokens[index].Type == TokenType.OpenParen) depth++;
+                else if (tokens[index].Type == TokenType.CloseParen && --depth == 0) return index;
+            }
+
+            return -1;
+        }
+
+        if (tokens[index].Type == TokenType.SheetQualifier)
+            index++;
+        if (index >= tokens.Count ||
+            tokens[index].Type is not (TokenType.CellRef or TokenType.RangeRef or TokenType.NamedRange))
+        {
+            return -1;
+        }
+
+        while (index + 1 < tokens.Count)
+        {
+            var next = tokens[index + 1].Type;
+            if (next == TokenType.StructuredReferenceSelector)
+            {
+                index++;
+            }
+            else if (next == TokenType.Colon && index + 2 < tokens.Count &&
+                     tokens[index + 2].Type is TokenType.CellRef or TokenType.RangeRef or TokenType.NamedRange)
+            {
+                index += 2;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return index;
+    }
+
     internal static string WrapSpillReferences(string formula)
     {
         if (formula.IndexOf('#') < 0) return formula;

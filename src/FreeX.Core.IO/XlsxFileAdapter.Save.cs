@@ -354,7 +354,7 @@ public sealed partial class XlsxFileAdapter
                     }
                     else if (hasExtent || staleBlockedExtent ||
                              (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.Value is ErrorValue { Code: "#SPILL!" }) ||
-                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0 && CallsAUserFunction(formula)))
+                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0 && CallsAUserFunction(cell.FormulaText!)))
                     {
                         // Either (a) a known 1x1 dynamic-array/CSE array result — hasExtent is true but
                         // the extent is exactly 1x1 (e.g. UNIQUE() collapsing to a single equal value),

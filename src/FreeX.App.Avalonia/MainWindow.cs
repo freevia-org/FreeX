@@ -29261,18 +29261,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!CanContinueClipboardPaste(pasteSession))
             return;
 
-        if (!textRead.Available)
+        if (!textRead.Available || textRead.ReadFailed)
         {
-            ShowEditIssue(UiText.Get("Clipboard_UnavailableOnPlatform"));
+            ShowEditIssue(textRead.ReadFailed ? ClipboardFeedbackPlanner.ReadFailed.FallbackText : UiText.Get("Clipboard_UnavailableOnPlatform"));
             return;
         }
 
         var (text, clipboardReadFailed) = (textRead.Text, textRead.ReadFailed);
-        var html = await TryGetClipboardHtmlAsync();
-        if (!CanContinueClipboardPaste(pasteSession))
-            return;
         var destination = _session.ActiveCell;
-        var result = _session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html);
+        // Text and Unicode Text explicitly use the plain-text clipboard representation.
+        // HTML table boundaries can differ from the text's tabs and newlines.
+        var result = _session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteSpecialTextFailed"));

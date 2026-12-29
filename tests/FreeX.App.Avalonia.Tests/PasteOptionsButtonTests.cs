@@ -265,7 +265,7 @@ public sealed class PasteOptionsButtonTests
 
     [Theory]
     [InlineData("PasteClipboardTextAsync", true)]
-    [InlineData("PasteSpecialExternalTextFromClipboardAsync", true)]
+    [InlineData("PasteSpecialExternalTextFromClipboardAsync", false)]
     [InlineData("PasteColumnWidthsFromClipboardAsync", false)]
     [InlineData("PasteCommentsFromClipboardAsync", false)]
     [InlineData("PasteDataValidationFromClipboardAsync", false)]
