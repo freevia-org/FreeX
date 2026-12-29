@@ -191,7 +191,7 @@ public sealed class R147_DeletedPictureMediaOrphanTests
         var methodEnd = source.IndexOf("    // Resolved (anchor cNvPr@name, media target path)", methodStart, StringComparison.Ordinal);
         var method = source[methodStart..methodEnd];
 
-        const string cacheDeclaration = "pictureAnchorMediaTargetsByDrawingPath = new Dictionary<string, (string AnchorName, string MediaTarget)[]>";
+        const string cacheDeclaration = "pictureAnchorMediaTargetsByDrawingPath = new Dictionary<string, (string AnchorName, int? AnchorId, string MediaTarget)[]>";
         method.Should().Contain($"{cacheDeclaration}(StringComparer.Ordinal)")
             .And.NotContain($"{cacheDeclaration}(StringComparer.OrdinalIgnoreCase)",
                 "drawing paths must retain exact ZIP-entry case semantics instead of conflating distinct ordinal paths")

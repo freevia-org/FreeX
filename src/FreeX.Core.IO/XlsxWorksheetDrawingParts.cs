@@ -105,7 +105,11 @@ internal sealed record XlsxPicturePackagePart(
     IReadOnlyDictionary<string, string>? DrawingLockAttributes = null,
     string? DrawingLockChildrenXml = null,
     bool PrintObject = true,
-    PictureEmbeddedFile? EmbeddedFile = null);
+    PictureEmbeddedFile? EmbeddedFile = null)
+{
+    /// <summary>The anchor's <c>xdr:cNvPr/@id</c>, which tells apart two objects with the same name.</summary>
+    public int? SourceObjectId { get; init; }
+}
 
 internal sealed record XlsxTextBoxPackagePart(
     string Text,
@@ -151,7 +155,11 @@ internal sealed record XlsxTextBoxPackagePart(
     IReadOnlyDictionary<string, string>? DrawingLockAttributes = null,
     string? DrawingLockChildrenXml = null,
     bool PrintObject = true,
-    DrawingShapeTextDocument? TextDocument = null);
+    DrawingShapeTextDocument? TextDocument = null)
+{
+    /// <summary>The anchor's <c>xdr:cNvPr/@id</c>, which tells apart two objects with the same name.</summary>
+    public int? SourceObjectId { get; init; }
+}
 
 internal sealed record XlsxShapePackagePart(
     DrawingShapeKind Kind,
@@ -652,7 +660,10 @@ internal static partial class XlsxWorksheetDrawingPartReader
                 DrawingLockAttributes: ReadOtherDrawingLockAttributes(pictureElement, "picLocks", includeAspect: true),
                 DrawingLockChildrenXml: ReadDrawingLockChildren(pictureElement, "picLocks"),
                 PrintObject: ReadPrintsWithSheet(pictureElement),
-                EmbeddedFile: XlsxPictureEmbeddedFile.Read(archive, drawingPath, pictureElement, relationshipTargets)));
+                EmbeddedFile: XlsxPictureEmbeddedFile.Read(archive, drawingPath, pictureElement, relationshipTargets))
+            {
+                SourceObjectId = ReadNonVisualDrawingObjectId(pictureElement),
+            });
         }
 
         return pictures;
@@ -1097,7 +1108,10 @@ internal static partial class XlsxWorksheetDrawingPartReader
                 DrawingLockAttributes: ReadOtherDrawingLockAttributes(shapeElement, "spLocks", includeAspect: false),
                 DrawingLockChildrenXml: ReadDrawingLockChildren(shapeElement, "spLocks"),
                 PrintObject: ReadPrintsWithSheet(shapeElement),
-                TextDocument: XlsxShapeTextDocumentCodec.Read(txBodyElement, hyperlinkRelsById)));
+                TextDocument: XlsxShapeTextDocumentCodec.Read(txBodyElement, hyperlinkRelsById))
+            {
+                SourceObjectId = ReadNonVisualDrawingObjectId(shapeElement),
+            });
             return;
         }
 
@@ -1569,14 +1583,8 @@ internal static partial class XlsxWorksheetDrawingPartReader
         return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
-    private static int? ReadNonVisualDrawingObjectId(XElement element)
-    {
-        XNamespace spreadsheetDrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
-        var value = element.Descendants(spreadsheetDrawingNs + "cNvPr").FirstOrDefault()?.Attribute("id")?.Value;
-        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id > 0
-            ? id
-            : null;
-    }
+    // Two objects with the same id in the file get distinct ids here (see XlsxDrawingObjectIds).
+    private static int? ReadNonVisualDrawingObjectId(XElement element) => XlsxDrawingObjectIds.Of(element);
 
     private static (string? Name, string? Title, string? Description) ReadNonVisualProperties(XElement element)
     {

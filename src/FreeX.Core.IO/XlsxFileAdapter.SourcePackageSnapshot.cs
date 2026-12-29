@@ -3368,7 +3368,7 @@ public sealed partial class XlsxFileAdapter
             // reintroduce the exact resurrection bug the full-rebuild merger fix (see
             // XlsxWorksheetDrawingObjectWriter.GetRewrittenSourceObjectNames) exists to prevent. Forcing
             // the full-save path here is what lets that merger fix actually run.
-            if (sheet.DeletedSourceDrawingObjectNames.Count > 0)
+            if (sheet.HasDeletedSourceDrawingObjects)
                 return true;
 
             if (sheet.TextBoxes.Any(textBox => !IsPatchSafeSourceTextBox(textBox)) ||

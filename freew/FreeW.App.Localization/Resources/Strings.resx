@@ -1477,6 +1477,7 @@
   <data name="MacMenu_SaveAs" xml:space="preserve"><value>Save As…</value></data>
   <data name="MacMenu_Close" xml:space="preserve"><value>Close</value></data>
   <data name="MacMenu_Settings" xml:space="preserve"><value>Settings…</value></data>
+  <data name="MacMenu_Quit" xml:space="preserve"><value>Quit FreeW</value></data>
   <data name="MacMenu_About" xml:space="preserve"><value>About FreeW</value></data>
   <data name="PrintSides_Label" xml:space="preserve"><value>Print on</value></data>
   <data name="PrintSides_PrinterDefault" xml:space="preserve"><value>Printer default</value></data>

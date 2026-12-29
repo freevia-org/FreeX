@@ -11111,6 +11111,20 @@ public sealed partial class DocumentView : Control
 
                 if (anchor.Position is not { } position)
                 {
+                    // Text-box paragraphs have no body/cell offset. Their shaped caret stops
+                    // retain the owning paragraph and run indices, including group-child paths.
+                    foreach (var shapeStop in _shapeTextCaretStops)
+                    {
+                        if (!TryGetShapeTextTarget(shapeStop.BlockIndex, shapeStop.RunIndex, shapeStop.ChildPath ?? Array.Empty<int>(),
+                                out _, out var shape)
+                            || shapeStop.TextParagraphIndex < 0 || shapeStop.TextParagraphIndex >= shape.TextParagraphs.Count
+                            || !ReferenceEquals(shape.TextParagraphs[shapeStop.TextParagraphIndex], anchor.Paragraph)
+                            || shapeStop.TextRunIndex < 0 || shapeStop.TextRunIndex >= anchor.Paragraph.Runs.Count
+                            || !ReferenceEquals(anchor.Paragraph.Runs[shapeStop.TextRunIndex], anchor.Run)) continue;
+                        var point = RotateAround(new Point(shapeStop.X, shapeStop.Y),
+                            new Point(shapeStop.RotationCenterX, shapeStop.RotationCenterY), shapeStop.RotationRadians);
+                        return Math.Clamp(RenderedPageIndexForPoint(point.X, point.Y), 0, Math.Max(0, _pageCount - 1));
+                    }
                     // A wrap boundary has both an end-of-line and a start-of-line stop.
                     // The latter belongs to the reference's first source character.
                     var stop = _nestedCaretStops.LastOrDefault(stop => stop.Block == block
@@ -20974,7 +20988,8 @@ public sealed partial class DocumentView : Control
             return false;
 
         if (IsEditingLocked && !shape.TextParagraphs.Any(p => ContentControlSpans(p).Any(s =>
-                ContentControlInteractionPlanner.CanEditExistingContentControl(p.Runs[s.FirstRunIndex], RestrictEditingPolicy))))
+                ContentControlInteractionPlanner.CanEditExistingContentControl(p.Runs[s.FirstRunIndex], RestrictEditingPolicy))
+                || p.Runs.Any(r => LegacyFormFieldInteractionPlanner.IsTabStop(r.ComplexField?.FormField, RestrictEditingPolicy))))
             return false;
 
         _activeShapeTextChildPath = childPath;
@@ -25126,7 +25141,10 @@ public sealed partial class DocumentView : Control
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         if (IsEditingLocked && _shapeCaret is not null)
         {
-            if (e.Key == Key.Tab && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
+            if ((e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None
+                    || e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)
+                && OpenProtectedShapeLegacyMenu()) { }
+            else if (e.Key == Key.Tab && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
                 ShapeTextTab(shift);
             else if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Back or Key.Delete)
                 EditProtectedShapeControl(null, backward: e.Key == Key.Back, delete: true);

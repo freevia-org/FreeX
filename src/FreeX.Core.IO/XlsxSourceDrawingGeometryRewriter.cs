@@ -448,6 +448,35 @@ internal static class XlsxSourceDrawingGeometryRewriter
         List<XElement> pictureElements,
         IReadOnlyList<PictureModel> sourcePictures)
     {
+        // First by the anchor's cNvPr id the picture was loaded with, which tells apart two pictures
+        // with the same name.
+        var matches = new List<(XElement, PictureModel)>();
+        var elementsById = new Dictionary<int, XElement>();
+        foreach (var element in pictureElements)
+        {
+            if (int.TryParse(element.Element(SpreadsheetDrawingNs + "nvPicPr")?.Element(SpreadsheetDrawingNs + "cNvPr")?.Attribute("id")?.Value,
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
+                elementsById.TryAdd(id, element);
+        }
+
+        var unmatchedPictures = new List<PictureModel>();
+        var matchedElements = new HashSet<XElement>();
+        foreach (var picture in sourcePictures)
+        {
+            if (picture.SourceXlsxObjectId is { } id && elementsById.TryGetValue(id, out var element) &&
+                ReadPictureCNvPrName(element) == (picture.SourceXlsxName ?? picture.Name) && matchedElements.Add(element))
+            {
+                matches.Add((element, picture));
+            }
+            else
+            {
+                unmatchedPictures.Add(picture);
+            }
+        }
+
+        sourcePictures = unmatchedPictures;
+        pictureElements = pictureElements.Where(element => !matchedElements.Contains(element)).ToList();
+
         var elementsByName = new Dictionary<string, Queue<XElement>>(StringComparer.Ordinal);
         var leftoverElements = new List<XElement>();
         foreach (var element in pictureElements)
@@ -468,7 +497,6 @@ internal static class XlsxSourceDrawingGeometryRewriter
             queue.Enqueue(element);
         }
 
-        var matches = new List<(XElement, PictureModel)>();
         var leftoverPictures = new List<PictureModel>();
         foreach (var picture in sourcePictures)
         {
@@ -1210,7 +1238,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
     /// marker (implicitly) accounted for. See XlsxSourceDrawingGeometryRewriterTests' R94_* tests.
     /// </param>
     /// <param name="sourceLoadedHeightPixels">The same baseline for <paramref name="heightPixels"/>.</param>
-    private static bool RewriteAnchorGeometry(
+    internal static bool RewriteAnchorGeometry(
         XElement anchor,
         Sheet sheet,
         CellAddress anchorCell,

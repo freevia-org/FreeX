@@ -8,6 +8,24 @@ namespace FreeW.App.Presentation.Tests.Editing;
 
 public sealed class DocumentNoteAnchorPlannerTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TextBoxReferencesRetainTheirOwnParagraphAndRun(bool footnote)
+    {
+        Run Reference(int id) => footnote ? Run.FootnoteReference(id) : Run.EndnoteReference(id);
+        var inner = new Paragraph { Runs = { new Run("box "), Reference(2) } };
+        var shape = new Shape(ShapeKind.TextBox, 120, 60);
+        shape.TextParagraphs.Add(inner);
+        var body = new Paragraph { Runs = { Reference(1), new Run("") { Shape = shape }, Reference(3) } };
+        var anchors = DocumentNoteAnchorPlanner.ReferencesInBlock(body, 4, footnote).ToArray();
+        anchors.Select(a => a.Id).Should().Equal(1, 2, 3);
+        anchors[1].Position.Should().BeNull();
+        anchors[1].Paragraph.Should().BeSameAs(inner);
+        anchors[1].Run.Should().BeSameAs(inner.Runs[1]);
+        anchors[1].ParagraphOffset.Should().Be(4);
+    }
+
     [Fact]
     public void ReferencesInBlock_ProjectsNestedReferencesWithoutInventingDirectCellCoordinates()
     {
