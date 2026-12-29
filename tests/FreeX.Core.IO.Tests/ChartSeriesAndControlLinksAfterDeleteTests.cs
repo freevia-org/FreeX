@@ -63,6 +63,10 @@ public sealed class ChartSeriesAndControlLinksAfterDeleteTests
 
         var pie = charts.Single().Descendants(C + "pieChart").Single();
         Formulas(pie).Should().Equal("Data!#REF!", "Data!$A$2:$A$6", "Data!#REF!");
+        // Excel keeps the series' last values; without them it opens the pie with no series.
+        pie.Descendants(C + "val").Single().Descendants(C + "numCache").Single()
+            .Elements(C + "pt").Select(pt => pt.Element(C + "v")!.Value)
+            .Should().Equal("120", "320", "420", "520", "620");
     }
 
     [Fact]

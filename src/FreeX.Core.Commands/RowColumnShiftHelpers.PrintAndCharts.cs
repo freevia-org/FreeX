@@ -1,3 +1,4 @@
+using Free.Shared.Drawing;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
@@ -210,7 +211,9 @@ internal static partial class RowColumnShiftHelpers
                     item.SeriesIndex,
                     ValFormula: sheetReference + "!#REF!",
                     CatFormula: categories,
-                    TxFormula: chart.FirstRowIsHeader ? sheetReference + "!#REF!" : null))
+                    TxFormula: chart.FirstRowIsHeader ? sheetReference + "!#REF!" : null,
+                    ValCacheXml: firstDataRow <= range.End.Row ? ChartSeriesCache.Of(dataSheet, new GridRange(new CellAddress(dataSheet.Id, firstDataRow, item.Column), new CellAddress(dataSheet.Id, range.End.Row, item.Column)), numeric: true) : null,
+                    TxCacheXml: chart.FirstRowIsHeader ? ChartSeriesCache.Of(dataSheet, new GridRange(new CellAddress(dataSheet.Id, range.Start.Row, item.Column), new CellAddress(dataSheet.Id, range.Start.Row, item.Column)), numeric: false) : null))
                 .ToList();
         }
 
@@ -267,6 +270,224 @@ internal static partial class RowColumnShiftHelpers
             else
             {
                 var conversion = ChartRowSeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
+                (restores ??= []).Add(() => conversion.Restore(chart));
+            }
+        }
+
+        return restores;
+    }
+
+    /// <summary>
+    /// Checked in Excel: deleting every column of a chart's data, or every row of its points, keeps
+    /// the chart with its series as #REF! (=SERIES(Data!$B$1,Data!#REF!,Data!#REF!,1) for the rows).
+    /// A chart described only by its data range has nothing left to describe then: FreeX wrote the
+    /// source file's stale chart parts beside it, or none. Before such a delete, the chart is stored
+    /// as independently referenced series, which the delete's formula rewrite turns into #REF!.
+    /// Charts that already carry such references are left alone. Undo with
+    /// <see cref="RestoreChartSeriesReferences"/>.
+    /// </summary>
+    /// <summary>
+    /// Before a delete, stores what each chart series that is its own reference into the deleted
+    /// band shows now (values, categories, sizes, name) as that reference's cache. A reference the
+    /// delete turns into #REF! keeps showing those, as in Excel; one that still resolves is written
+    /// from the cells anyway. Without this, a series whose cache came from the file kept the
+    /// file's values, which an earlier delete may already have made stale (a #REF! series with six
+    /// values against five categories). Runs before the cells move.
+    /// </summary>
+    internal static List<Action>? CacheChartSeriesReferencesBeforeDelete(Workbook workbook, Sheet dataSheet, bool rows, uint start, uint count)
+    {
+        List<Action>? restores = null;
+        var end = start + count - 1;
+        var sheetIds = workbook.Sheets.ToDictionary(sheet => sheet.Name, sheet => sheet.Id, StringComparer.OrdinalIgnoreCase);
+        foreach (var hostSheet in workbook.Sheets)
+        foreach (var chart in hostSheet.Charts)
+        {
+            if (chart.VerbatimSeriesFormulas is not { Count: > 0 } formulas)
+                continue;
+
+            for (var i = 0; i < formulas.Count; i++)
+            {
+                var entry = formulas[i];
+                var updated = entry with
+                {
+                    ValCacheXml = CacheOf(entry.ValFormula, numeric: true) ?? entry.ValCacheXml,
+                    CatCacheXml = CacheOf(entry.CatFormula, numeric: null) ?? entry.CatCacheXml,
+                    BubbleSizeCacheXml = CacheOf(entry.BubbleSizeFormula, numeric: true) ?? entry.BubbleSizeCacheXml,
+                    TxCacheXml = CacheOf(entry.TxFormula, numeric: false) ?? entry.TxCacheXml,
+                };
+                // A part already #REF! (deleted earlier) keeps one cached value per point of the parts
+                // that still resolve: deleting some of their points drops the same points from it,
+                // so a #REF! pie keeps a slice per category.
+                if ((PointsDeletedFrom(entry.CatFormula) ?? PointsDeletedFrom(entry.ValFormula) ?? PointsDeletedFromDataRange()) is { } dropped)
+                {
+                    // Without a cache of its own, a #REF! part shows the values the chart last drew.
+                    var shown = chart.EmbeddedSeriesData?.FirstOrDefault(series => series.SeriesIndex == entry.SeriesIndex);
+                    updated = updated with
+                    {
+                        ValCacheXml = IsReferenceError(entry.ValFormula)
+                            ? ChartSeriesCache.WithoutPoints(updated.ValCacheXml ?? ChartSeriesCache.OfNumbers(shown?.Values), dropped)
+                            : updated.ValCacheXml,
+                        CatCacheXml = IsReferenceError(entry.CatFormula)
+                            ? ChartSeriesCache.WithoutPoints(updated.CatCacheXml ?? ChartSeriesCache.OfCategories(shown?.Categories), dropped)
+                            : updated.CatCacheXml,
+                        BubbleSizeCacheXml = IsReferenceError(entry.BubbleSizeFormula)
+                            ? ChartSeriesCache.WithoutPoints(updated.BubbleSizeCacheXml ?? ChartSeriesCache.OfNumbers(shown?.SizeValues), dropped)
+                            : updated.BubbleSizeCacheXml,
+                    };
+                }
+                if (updated == entry)
+                    continue;
+
+                formulas[i] = updated;
+                (restores ??= []).Add(() =>
+                {
+                    if (chart.VerbatimSeriesFormulas is not { } current)
+                        return;
+                    var position = current.FindIndex(item => item.SeriesIndex == entry.SeriesIndex);
+                    if (position >= 0)
+                    {
+                        current[position] = current[position] with
+                        {
+                            ValCacheXml = entry.ValCacheXml,
+                            CatCacheXml = entry.CatCacheXml,
+                            BubbleSizeCacheXml = entry.BubbleSizeCacheXml,
+                            TxCacheXml = entry.TxCacheXml,
+                        };
+                    }
+                });
+            }
+
+            // Which points (offsets into the series) a delete across the points of this
+            // reference removes, when it is a single row or column on the data sheet.
+            (int Start, int Count, int Total)? PointsDeletedFrom(string? formula) =>
+                formula is not null && TryParseSeriesReference(formula, hostSheet.Id, sheetIds, out var range)
+                    ? PointsDeletedFromRange(range)
+                    : null;
+
+            // A chart whose categories still come from its data range (a series kept as #REF! by an
+            // earlier column delete): its points are the rows below the header.
+            (int Start, int Count, int Total)? PointsDeletedFromDataRange()
+            {
+                var range = chart.DataRange;
+                if (chart.SeriesInRows || !rows || range.Start.Sheet != dataSheet.Id)
+                    return null;
+                var firstRow = range.Start.Row + (chart.FirstRowIsHeader ? 1u : 0u);
+                return firstRow > range.End.Row
+                    ? null
+                    : PointsDeletedFromRange(new GridRange(
+                        new CellAddress(dataSheet.Id, firstRow, range.Start.Col),
+                        new CellAddress(dataSheet.Id, range.End.Row, range.Start.Col)));
+            }
+
+            (int Start, int Count, int Total)? PointsDeletedFromRange(GridRange range)
+            {
+                if (range.Start.Sheet != dataSheet.Id)
+                    return null;
+
+                // The points run along the delete only when the reference is one column (rows deleted)
+                // or one row (columns deleted).
+                if (rows ? range.Start.Col != range.End.Col : range.Start.Row != range.End.Row)
+                    return null;
+
+                var (low, high) = rows ? (range.Start.Row, range.End.Row) : (range.Start.Col, range.End.Col);
+                if (end < low || start > high)
+                    return null;
+
+                var first = Math.Max(start, low);
+                var last = Math.Min(end, high);
+                return ((int)(first - low), (int)(last - first + 1), (int)(high - low + 1));
+            }
+
+            static bool IsReferenceError(string? formula) =>
+                formula?.Contains("#REF!", StringComparison.Ordinal) == true;
+
+            // numeric: true for values, false for a name, null for categories (numbers if every
+            // filled cell is one, text otherwise).
+            string? CacheOf(string? formula, bool? numeric)
+            {
+                if (formula is null || !TryParseSeriesReference(formula, hostSheet.Id, sheetIds, out var range) ||
+                    range.Start.Sheet != dataSheet.Id)
+                {
+                    return null;
+                }
+
+                var (low, high) = rows ? (range.Start.Row, range.End.Row) : (range.Start.Col, range.End.Col);
+                if (end < low || start > high)
+                    return null;
+
+                return ChartSeriesCache.Of(dataSheet, range, numeric);
+            }
+        }
+
+        return restores;
+    }
+
+    /// <summary>A single-area chart series reference, such as <c>'Data'!$B$2:$B$6</c>.</summary>
+    private static bool TryParseSeriesReference(string formula, SheetId hostSheet, Dictionary<string, SheetId> sheetIds, out GridRange range)
+    {
+        range = default;
+        var text = formula.Trim();
+        if (text.StartsWith('=')) text = text[1..];
+        var bang = text.LastIndexOf('!');
+        var sheet = hostSheet;
+        if (bang >= 0)
+        {
+            var name = text[..bang];
+            if (name.Length > 1 && name[0] == '\'' && name[^1] == '\'')
+                name = name[1..^1].Replace("''", "'", StringComparison.Ordinal);
+            if (name.Contains(',') || name.StartsWith('[') || !sheetIds.TryGetValue(name, out sheet))
+                return false;
+            text = text[(bang + 1)..];
+        }
+
+        var parts = text.Replace("$", "", StringComparison.Ordinal).Split(':');
+        if (parts.Length is < 1 or > 2 ||
+            !CellAddress.TryParse(parts[0], sheet, out var first) ||
+            !CellAddress.TryParse(parts[^1], sheet, out var last))
+        {
+            return false;
+        }
+
+        range = new GridRange(first, last);
+        return true;
+    }
+
+    internal static List<Action>? GiveChartSeriesReferencesBeforeWholeDataDelete(Workbook workbook, Sheet dataSheet, bool rows, uint start, uint count)
+    {
+        List<Action>? restores = null;
+        var end = start + count - 1;
+        foreach (var hostSheet in workbook.Sheets)
+        foreach (var chart in hostSheet.Charts)
+        {
+            var range = chart.DataRange;
+            if (range.Start.Sheet != dataSheet.Id || chart.IsPivotChart || chart.Type == ChartType.Stock ||
+                chart.VerbatimSeriesFormulas is { Count: > 0 } || chart.EmbeddedSeriesData is { Count: > 0 })
+            {
+                continue;
+            }
+
+            // The points run down the rows of a column-series chart (across the columns of a
+            // row-series one), after the header.
+            var pointsDownRows = !chart.SeriesInRows;
+            var (first, last) = rows
+                ? (range.Start.Row + (pointsDownRows && chart.FirstRowIsHeader ? 1u : 0u), range.End.Row)
+                : (range.Start.Col + (!pointsDownRows && chart.FirstRowIsHeader ? 1u : 0u), range.End.Col);
+            if (first > last || start > first || end < last)
+                continue;
+
+            if (chart.Type is ChartType.Scatter or ChartType.Bubble)
+            {
+                var conversion = ChartXySeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
+                (restores ??= []).Add(() => conversion.Restore(chart));
+            }
+            else if (chart.SeriesInRows)
+            {
+                var conversion = ChartRowSeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
+                (restores ??= []).Add(() => conversion.Restore(chart));
+            }
+            else
+            {
+                var conversion = ChartColumnSeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
                 (restores ??= []).Add(() => conversion.Restore(chart));
             }
         }
@@ -820,6 +1041,10 @@ internal static partial class RowColumnShiftHelpers
     internal static void RemapChartSeriesFormattingForColumnDelete(ChartModel chart, SheetId sheetId, uint start, uint count)
     {
         if (chart.DataRange.Start.Sheet != sheetId) return;
+        // A chart whose series are independent references (data on another sheet, say) keeps a
+        // series whose cells are deleted, as #REF! (checked in Excel); the formula rewrite does that,
+        // so its series and their formatting keep their indexes.
+        if (chart.EmbeddedSeriesData is { Count: > 0 }) return;
         if (chart.SeriesColumnMappings.Count > 0) return;
         if (chart.SeriesInRows || chart.Type is ChartType.Bubble or ChartType.Scatter) return;
 
@@ -1186,6 +1411,10 @@ internal static partial class RowColumnShiftHelpers
     internal static void RemapChartSeriesFormattingForRowDelete(ChartModel chart, SheetId sheetId, uint start, uint count)
     {
         if (chart.DataRange.Start.Sheet != sheetId) return;
+        // A chart whose series are independent references (data on another sheet, say) keeps a
+        // series whose cells are deleted, as #REF! (checked in Excel); the formula rewrite does that,
+        // so its series and their formatting keep their indexes.
+        if (chart.EmbeddedSeriesData is { Count: > 0 }) return;
         if (!chart.SeriesInRows) return;
         if (chart.Type is ChartType.Bubble or ChartType.Scatter) return;
 
