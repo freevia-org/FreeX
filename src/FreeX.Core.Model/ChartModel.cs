@@ -1,7 +1,7 @@
 namespace FreeX.Core.Model;
 
 /// <summary>Lightweight chart definition stored on a Sheet.</summary>
-public sealed class ChartModel
+public sealed class ChartModel : IDrawingHiddenEdgeSpan
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string? Name { get; set; }
@@ -846,6 +846,12 @@ public sealed class ChartModel
     /// is twoCell); this behavior is distinct from <see cref="DrawingAnchorKind"/>, the physical element.
     /// </summary>
     public ChartDrawingAnchorEditAs? DrawingAnchorEditAs { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenColumnsAtRightEdge { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenRowsAtBottomEdge { get; set; }
 
     public CellColor? ResolveChartDefaultTextColor(WorkbookTheme theme) =>
         ChartDefaultTextThemeColor?.Resolve(theme) ?? ChartDefaultTextColor;

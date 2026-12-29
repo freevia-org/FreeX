@@ -92,6 +92,7 @@ internal static class XlsxDrawingAnchorApplier
             chart.Width = width;
         if (height > 0)
             chart.Height = height;
+        ApplyHiddenEdgeSpan(chart, anchor, sheet);
     }
 
     public static void ApplyToPicture(PictureModel picture, XlsxDrawingAnchor? anchor, Sheet sheet)

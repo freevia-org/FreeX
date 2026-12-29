@@ -935,7 +935,7 @@ internal static class XlsxWorksheetChartWriter
         XNamespace markupCompatNs)
     {
         var from = ToAnchorMarker(sheet, chart.Left, chart.Top);
-        var to = ToAnchorMarker(sheet, chart.Left + chart.Width, chart.Top + chart.Height);
+        var to = ToAnchorMarker(sheet, chart.Left + chart.Width, chart.Top + chart.Height, chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge);
         return new XElement(spreadsheetDrawingNs + "twoCellAnchor",
             chart.DrawingAnchorEditAs is { } editAs ? new XAttribute("editAs", editAs switch
             {
@@ -1110,21 +1110,32 @@ internal static class XlsxWorksheetChartWriter
     private const uint MaxColumnIndex = 16384;
     private const uint MaxRowIndex = 1048576;
 
-    private static AnchorMarker ToAnchorMarker(Sheet sheet, double left, double top) =>
+    // A to marker (hiddenColumnsAtEnd/hiddenRowsAtEnd given) that falls where hidden cells start
+    // spans only as many of them as the chart's own count says (IDrawingHiddenEdgeSpan), as Excel's
+    // marker does; a from marker there skips them to the next visible cell.
+    private static AnchorMarker ToAnchorMarker(Sheet sheet, double left, double top, uint? hiddenColumnsAtEnd = null, uint? hiddenRowsAtEnd = null) =>
         new(
-            ToMarkerIndex(left, ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), MaxColumnIndex, column => sheet.IsColEffectivelyHidden(column), column => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth))),
-            ToMarkerIndex(top, sheet.DefaultRowHeight, MaxRowIndex, row => sheet.IsRowEffectivelyHidden(row), row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight)));
+            ToMarkerIndex(left, ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), MaxColumnIndex, column => sheet.IsColEffectivelyHidden(column), column => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth)), hiddenColumnsAtEnd),
+            ToMarkerIndex(top, sheet.DefaultRowHeight, MaxRowIndex, row => sheet.IsRowEffectivelyHidden(row), row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight), hiddenRowsAtEnd));
 
-    private static MarkerAxis ToMarkerIndex(double pixels, double defaultSize, uint maxIndex, Func<uint, bool> isHidden, Func<uint, double> getSize)
+    private static MarkerAxis ToMarkerIndex(double pixels, double defaultSize, uint maxIndex, Func<uint, bool> isHidden, Func<uint, double> getSize, uint? hiddenAtEnd = null)
     {
         var remaining = Math.Max(0, pixels);
         var index = 0u;
+        var hiddenTaken = 0u;
         while (index < maxIndex)
         {
             var oneBasedIndex = index + 1;
             var size = isHidden(oneBasedIndex) ? 0 : Math.Max(0, getSize(oneBasedIndex));
             if (size <= 0)
             {
+                if (hiddenAtEnd is { } count && remaining <= 0.01 && pixels > 0.01)
+                {
+                    if (hiddenTaken >= count)
+                        return new MarkerAxis(index, 0);
+                    hiddenTaken++;
+                }
+
                 index++;
                 continue;
             }

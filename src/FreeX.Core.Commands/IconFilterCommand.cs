@@ -4,7 +4,7 @@ using FreeX.Core.Model;
 namespace FreeX.Core.Commands;
 
 /// <summary>Filters a worksheet or structured-table AutoFilter column by the effective conditional-format icon.</summary>
-public sealed class IconFilterCommand : IWorkbookCommand
+public sealed class IconFilterCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _range;

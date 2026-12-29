@@ -3,8 +3,11 @@ using FreeX.Core.Model;
 namespace FreeX.Core.Commands;
 
 /// <summary>Sets or clears explicit row heights with undo support.</summary>
-public sealed class SetRowHeightCommand : IWorkbookCommand
+public sealed class SetRowHeightCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
+    /// <inheritdoc />
+    public bool ResizesCellAnchoredDrawings => true;
+
     private readonly SheetId _sheetId;
     private readonly uint _startRow;
     private readonly uint _endRow;
@@ -146,8 +149,11 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
 }
 
 /// <summary>Sets or clears explicit column widths with undo support.</summary>
-public sealed class SetColumnWidthCommand : IWorkbookCommand
+public sealed class SetColumnWidthCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
+    /// <inheritdoc />
+    public bool ResizesCellAnchoredDrawings => true;
+
     private readonly SheetId _sheetId;
     private readonly uint _startCol;
     private readonly uint _endCol;
@@ -575,7 +581,7 @@ internal static class DrawingAnchorResizeHelper
 /// Excel's Format > Default Width (Standard Width): changes the sheet's standard column width,
 /// which every column without its own width follows.
 /// </summary>
-public sealed class SetDefaultColumnWidthCommand : IWorkbookCommand
+public sealed class SetDefaultColumnWidthCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly double _width;
