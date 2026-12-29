@@ -7,6 +7,31 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartRenderPlannerTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ComboLabels_CenterOnRenderedColumnsAndLinePoints(bool reversed)
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, Categories = { "A", "B", "C" } };
+        chart.CategoryAxis.ReverseOrder = reversed;
+        var labels = new ChartDataLabels { ShowValue = true };
+        chart.Series.Add(new ChartSeries { Values = { 120, 145, 98 }, DataLabels = labels });
+        chart.Series.Add(new ChartSeries { Values = { 2, 2, 3 }, OverrideChartType = ChartType.LineMarkers,
+            DataLabels = new ChartDataLabels { ShowValue = true } });
+        chart.Series.Add(new ChartSeries { Values = { 5, 6, 7 }, DataLabels = new ChartDataLabels { ShowValue = true } });
+        var plot = new ChartPlanRect(10, 20, 400, 300);
+        var plans = ChartRenderPlanner.BuildDataLabelPlans(chart, plot);
+        foreach (var column in ChartRenderPlanner.BuildColumnPrimitives(chart, plot))
+        {
+            var label = plans.Single(p => p.SeriesIndex == column.SeriesIndex && p.CategoryIndex == column.CategoryIndex);
+            (label.Bounds.X + label.Bounds.Width / 2).Should().BeApproximately(column.Bounds.X + column.Bounds.Width / 2, 1e-8);
+        }
+        var points = ChartRenderPlanner.BuildComboOverrideLineSeriesPrimitives(chart, plot).Single().Points;
+        foreach (var label in plans.Where(p => p.SeriesIndex == 1))
+            (label.Bounds.X + label.Bounds.Width / 2).Should().BeApproximately(points[label.CategoryIndex]!.Value.X, 1e-8);
+        plans.Should().HaveCount(9);
+    }
+
     [Fact]
     public void BuildScenePlan_ShowDataLabelsOverMaximumFiltersValuesBeyondExplicitAxisMaximum()
     {

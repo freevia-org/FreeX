@@ -613,11 +613,11 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             var name = CellBox(_seriesNames[i]);
             _seriesNameBoxes.Add(name);
             var menu = new ContextMenu();
-            var remove = new MenuItem { Header = UiText.Get("ChartLoc_RemoveSeriesButton"), IsEnabled = _seriesNames.Count > 1 };
+            var remove = new MenuItem { Header = UiText.Get("InsertChart_RemoveSeries_Label"), IsEnabled = _seriesNames.Count > 1 };
             remove.Click += (_, _) => ChangeSeries(index);
             menu.Items.Add(remove);
-            var left = new MenuItem { Header = UiText.Get("MainWindow_Header_MoveLeft"), IsEnabled = index > 0 };
-            var right = new MenuItem { Header = UiText.Get("MainWindow_Header_MoveRight"), IsEnabled = index + 1 < _seriesNames.Count };
+            var left = new MenuItem { Header = UiText.Get("InsertChart_MoveSeriesLeft_Label"), IsEnabled = index > 0 };
+            var right = new MenuItem { Header = UiText.Get("InsertChart_MoveSeriesRight_Label"), IsEnabled = index + 1 < _seriesNames.Count };
             left.Click += (_, _) => MoveSeries(index, index - 1);
             right.Click += (_, _) => MoveSeries(index, index + 1);
             menu.Items.Add(left);
@@ -786,8 +786,8 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             var (line, axis) = _seriesMenus[index];
             var options = _seriesOptions[index];
             line.IsVisible = axis.IsVisible = combo;
-            line.Header = options.PlotAsLine ? "Plot as columns" : "Plot as line";
-            axis.Header = options.UseSecondaryAxis ? "Use primary axis" : "Use secondary axis";
+            line.Header = options.PlotAsLine ? UiText.Get("InsertChart_PlotAsColumns_Label") : UiText.Get("InsertChart_PlotAsLine_Label");
+            axis.Header = options.UseSecondaryAxis ? UiText.Get("InsertChart_UsePrimaryAxis_Label") : UiText.Get("InsertChart_UseSecondaryAxis_Label");
             axis.IsEnabled = options.PlotAsLine;
         }
     }
