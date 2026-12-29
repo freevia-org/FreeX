@@ -970,3 +970,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-29: Avalonia chart axis editors can link and unlink number formats for horizontal, vertical and secondary axes. Focused headless checks cover undo, redo and XLSX persistence. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-29: Source-linked date-axis ticks use the current category cell number format, including transposed and cross-sheet references. Focused layout checks cover live style changes and stock category references. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-30: Linked category axes refresh numeric labels using the current source format, including transposed, filtered and cross-sheet categories. Focused layout checks cover live style changes and retained chart settings. Native Windows comparison remains open. No WPF tests ran.

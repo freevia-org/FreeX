@@ -92,6 +92,48 @@ public sealed class LiveChartAxisNumberFormatTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task LinkedCategoryAxisFormatsCurrentNumericLabels(bool transposed, bool referenced)
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Linked categories");
+            var host = workbook.AddSheet("Host");
+            var data = referenced ? workbook.AddSheet("Data") : host;
+            var first = referenced ? new CellAddress(data.Id, 2, 1)
+                : transposed ? new CellAddress(data.Id, 1, 2) : new CellAddress(data.Id, 2, 1);
+            var third = referenced ? new CellAddress(data.Id, 4, 1)
+                : transposed ? new CellAddress(data.Id, 1, 4) : new CellAddress(data.Id, 4, 1);
+            data.SetCell(first, new NumberValue(0.25));
+            data.SetCell(third, new NumberValue(0.75));
+            data.GetCell(first.Row, first.Col)!.StyleId = workbook.RegisterStyle(new CellStyle { NumberFormat = "0%" });
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, DataRange = GridRange.Parse("A1:D4", host.Id),
+                SeriesInRows = transposed, XAxisNumberFormatSourceLinked = true,
+                XAxisNumberFormatCode = "0.000", ShowLegend = false,
+                VerbatimSeriesFormulas = referenced ? [new(0, "Data!$B$2:$B$4", "Data!$A$2:$A$4", null)] : null
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["0.250", "0.750"], SourcePointIndexes = [0, 2],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2] }],
+                PlotArea = new PlotRect(40, 20, 300, 180), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var projected = LiveChartAxisNumberFormatResolver.Apply(workbook, request);
+            Assert.Equal(new[] { "25%", "75%" }, projected.Categories);
+            Assert.Equal("0%", projected.Chart.XAxisNumberFormatCode);
+            Assert.Equal("0.000", chart.XAxisNumberFormatCode);
+            var labels = ChartLayoutEngine.Layout(projected).CategoryAxis!.Ticks.Select(tick => tick.Label);
+            Assert.Contains("25%", labels);
+            data.GetCell(first.Row, first.Col)!.StyleId = workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00" });
+            Assert.Equal(new[] { "0.25", "0.75" }, LiveChartAxisNumberFormatResolver.Apply(workbook, request).Categories);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public void StockDateAxisUsesReferencedCategoryFormat()
     {
