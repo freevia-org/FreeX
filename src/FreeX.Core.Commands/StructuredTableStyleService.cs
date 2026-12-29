@@ -379,8 +379,17 @@ public static class StructuredTableStyleService
                 merged.BorderRight = visual.BorderRight;
         }
 
-        if (merged.Equals(existing) || (merged.TableStyleBase is { } own && LooksLike(merged, workbook.GetStyle(own))))
+        if (merged.Equals(existing))
             return false;
+
+        // Painting nothing over the cell's own style: the cell shows its own style again.
+        if (merged.TableStyleBase is { } own && LooksLike(merged, workbook.GetStyle(own)))
+        {
+            if (cell is null || cell.StyleId == own)
+                return false;
+            cell.StyleId = own;
+            return true;
+        }
 
         if (cell is null)
         {
@@ -401,7 +410,7 @@ public static class StructuredTableStyleService
     /// the user formatted further, which then counts as the cell's own).
     /// </summary>
     private static StyleId OwnStyle(Workbook workbook, StyleId current, CellStyle currentStyle) =>
-        workbook.TableStyleOverlays.Contains(current) && currentStyle.TableStyleBase is { } own ? own : current;
+        workbook.IsTableStyleOverlay(current) && currentStyle.TableStyleBase is { } own ? own : current;
 
     private static bool LooksLike(CellStyle painted, CellStyle own)
     {
@@ -413,7 +422,7 @@ public static class StructuredTableStyleService
     private static StyleId RegisterOverlay(Workbook workbook, CellStyle painted)
     {
         var id = workbook.RegisterStyle(painted);
-        workbook.TableStyleOverlays.Add(id);
+        workbook.MarkTableStyleOverlay(id);
         return id;
     }
 

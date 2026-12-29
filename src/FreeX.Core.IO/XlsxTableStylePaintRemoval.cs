@@ -5,7 +5,7 @@ namespace FreeX.Core.IO;
 /// <summary>
 /// Excel draws a table's style (header, banding, borders) itself and never stores it on the cells.
 /// FreeX paints it onto the cells to render it (<c>StructuredTableStyleService</c>), marking each painted
-/// style in <see cref="Workbook.TableStyleOverlays"/> with the cell's own style underneath. For an xlsx
+/// style in <see cref="Workbook.IsTableStyleOverlay"/> with the cell's own style underneath. For an xlsx
 /// save, and for the loaded-package snapshot a save is compared with, every cell still carrying such a
 /// painted style shows its own style instead, so a sheet FreeX rewrites (after an insert, a sort, a
 /// table resize) keeps its table style dynamic, as Excel does, instead of fixing it as direct formatting.
@@ -15,7 +15,7 @@ internal static class XlsxTableStylePaintRemoval
 {
     public static IDisposable? Apply(Workbook workbook)
     {
-        if (workbook.TableStyleOverlays.Count == 0)
+        if (!workbook.AnyTableStyleOverlays())
             return null;
 
         List<(Cell Cell, StyleId Painted)>? painted = null;
@@ -23,7 +23,7 @@ internal static class XlsxTableStylePaintRemoval
         {
             foreach (var (_, cell) in sheet.EnumerateCells())
             {
-                if (!workbook.TableStyleOverlays.Contains(cell.StyleId) ||
+                if (!workbook.IsTableStyleOverlay(cell.StyleId) ||
                     workbook.GetStyle(cell.StyleId).TableStyleBase is not { } own)
                 {
                     continue;

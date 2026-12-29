@@ -429,7 +429,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
     /// Set on a style FreeX painted for an Excel table (header, banding, borders) on top of a cell's own
     /// style: the id of that own style. Excel draws table styles itself and never stores them on the
     /// cells, so a save writes the own style for a cell whose style is still exactly the painted one
-    /// (<see cref="Workbook.TableStyleOverlays"/>). Kept in equality so a painted style is never
+    /// (<see cref="Workbook.IsTableStyleOverlay"/>). Kept in equality so a painted style is never
     /// confused with the same formatting set directly.
     /// </summary>
     public StyleId? TableStyleBase { get; set; }
