@@ -199,7 +199,11 @@ internal static class SmartArtRenderer
             EndPoint = new Point(0.5 + dx, 0.5 + dy)
         };
         foreach (var stop in gradient.GradientStops)
-            brush.GradientStops.Add(new System.Windows.Media.GradientStop(ParseHex(stop.ColorHex), stop.Position / 100000d));
+        {
+            var color = ParseHex(stop.ColorHex);
+            color.A = (byte)Math.Round(Math.Clamp(stop.Opacity, 0, 1) * 255);
+            brush.GradientStops.Add(new System.Windows.Media.GradientStop(color, stop.Position / 100000d));
+        }
         return brush;
     }
 

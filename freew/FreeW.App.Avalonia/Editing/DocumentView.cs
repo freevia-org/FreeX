@@ -8262,7 +8262,8 @@ public sealed partial class DocumentView : Control
         double width,
         double height)
     {
-        if (fill.Kind != DrawingObjectFillKind.Gradient || fill.GradientStops.Count == 0)
+        if (fill.Kind != DrawingObjectFillKind.Gradient || fill.GradientStops.Count == 0
+            || fill.GradientStops.Any(stop => stop.Opacity != 1))
             return null;
 
         var angle = fill.GradientAngle / 60000.0 * Math.PI / 180.0;
@@ -38180,7 +38181,8 @@ public sealed partial class DocumentView : Control
         {
             var offset = Math.Clamp(stop.Position / 100000.0, 0, 1);
             if (TryParseAvaloniaColor(stop.ColorHex, out var color))
-                brush.GradientStops.Add(new global::Avalonia.Media.GradientStop(color, offset));
+                brush.GradientStops.Add(new global::Avalonia.Media.GradientStop(
+                    Color.FromArgb((byte)Math.Round(Math.Clamp(stop.Opacity, 0, 1) * 255), color.R, color.G, color.B), offset));
         }
 
         if (brush.GradientStops.Count == 0)

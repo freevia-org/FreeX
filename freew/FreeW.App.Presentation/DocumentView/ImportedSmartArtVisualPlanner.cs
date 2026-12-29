@@ -215,10 +215,13 @@ internal static class ImportedSmartArtVisualPlanner
             if (!int.TryParse(stop.Attribute("pos")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var position)
                 || position is < 0 or > 100000 || (parsed.Count > 0 && position < parsed[^1].Position)
                 || !SolidFillColor(stop, theme, out var color, out var stopOpacity)) return false;
-            // A uniform alpha can be applied to the whole gradient without changing interpolation.
-            if (parsed.Count > 0 && stopOpacity != opacity) return false;
-            opacity = stopOpacity;
-            parsed.Add(new(position, color));
+            parsed.Add(new(position, color) { Opacity = stopOpacity });
+        }
+        // Keep uniform alpha on the brush; varying alpha belongs to individual stops.
+        if (parsed.All(stop => stop.Opacity == parsed[0].Opacity))
+        {
+            opacity = parsed[0].Opacity;
+            parsed = parsed.Select(stop => stop with { Opacity = 1 }).ToList();
         }
         gradient = new DrawingObjectFillPlan(DrawingObjectFillKind.Gradient, null, angle, parsed, null, null, null);
         return true;
