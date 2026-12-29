@@ -92,7 +92,8 @@ public sealed class R40_MetaFormControlValueClearTests
 
         using var archive = new ZipArchive(saved, ZipArchiveMode.Read);
         var ctrlPropXml = XDocument.Load(archive.GetEntry("xl/ctrlProps/ctrlProp1.xml")!.Open());
-        ctrlPropXml.Root!.Attribute("checked")!.Value.Should().Be("Unchecked");
+        // Excel stores a clear box with no checked attribute, and will not open checked="Unchecked".
+        ((string?)ctrlPropXml.Root!.Attribute("checked")).Should().BeNull();
     }
 
     // ── Sibling no-regression: an ordinary (non-Mixed) toggle is unaffected ────────────────
