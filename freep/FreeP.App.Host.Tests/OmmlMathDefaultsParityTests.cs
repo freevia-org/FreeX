@@ -14,6 +14,25 @@ public sealed class OmmlMathDefaultsParityTests
     private const string MathNamespace = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 
     [StaFact]
+    public void Wpf_DrawingRunSize_UsesAuthoredSize()
+    {
+        var node = OmmlParser.ParsePowerPoint(
+            "<m:oMath xmlns:m=\"" + MathNamespace + "\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" +
+            "<m:r><a:rPr sz=\"2400\"/><m:t>x</m:t></m:r><m:r><m:t>y</m:t></m:r></m:oMath>", "xy");
+        var layout = MathLayoutEngine.Layout(node, "Cambria Math", 18);
+        var glyphs = MathBoxRenderPlanner.Plan(layout, 0, 0, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().ToDictionary(g => g.Text);
+        glyphs["x"].FontSizePt.Should().Be(24);
+        glyphs["y"].FontSizePt.Should().Be(18);
+        var visual = new DrawingVisual();
+        using var context = visual.RenderOpen();
+        SlideCanvas.RenderParaWithMath(context, new ResolvedParagraph
+        {
+            Runs = new[] { new ResolvedRun { Text = "xy", FontFamily = "Cambria Math", MathLayout = layout, Color = SrgbColor.Black } }
+        }, 0, 0);
+    }
+
+    [StaFact]
     public void Wpf_GrowingDelimiterSeparator_UsesSharedBracketPlan()
     {
         var node = new MathNode.Delim("(", ")", new MathNode[]

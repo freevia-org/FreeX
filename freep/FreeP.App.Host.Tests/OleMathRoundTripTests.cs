@@ -193,6 +193,20 @@ public sealed class OleMathRoundTripTests : IDisposable
     // ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
+    public void RoundTrip_Math_DrawingRunSizeAndUnknownXml_Preserved()
+    {
+        var (pres, rawXml) = BuildMathPresentation();
+        var run = pres.Slides[0].Shapes.First(s => s.Name == "MathShape").TextBody!.Paragraphs[0].Runs[0];
+        run.Math!.RawXml = rawXml.Replace("<m:r><m:t>E=mc",
+            "<m:r><a:rPr xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" sz=\"2400\"><a:extLst><a:ext uri=\"urn:test:unknown\"/></a:extLst></a:rPr><m:t>E=mc");
+        var reloaded = PptxPackageReader.Read(WriteToPptx(pres));
+        var xml = reloaded.Slides[0].Shapes.First(s => s.Name == "MathShape")
+            .TextBody!.Paragraphs[0].Runs.First(r => r.Math is not null).Math!.RawXml;
+        xml.Should().Contain("sz=\"2400\"");
+        xml.Should().Contain("urn:test:unknown");
+    }
+
+    [Fact]
     public void RoundTrip_Math_FallbackText_Preserved()
     {
         var (pres, _) = BuildMathPresentation();
