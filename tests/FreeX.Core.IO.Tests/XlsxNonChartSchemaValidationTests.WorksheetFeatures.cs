@@ -5942,8 +5942,9 @@ public sealed partial class XlsxNonChartSchemaValidationTests
         using var archive = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true);
         XNamespace worksheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         var worksheetXml = LoadPackageXml(archive, "xl/worksheets/sheet1.xml");
-        SetInvalidPageBreakAttributes(worksheetXml.Root!.Element(worksheetNs + "rowBreaks")!, worksheetNs, "20", "row-native");
-        SetInvalidPageBreakAttributes(worksheetXml.Root!.Element(worksheetNs + "colBreaks")!, worksheetNs, "4", "col-native");
+        // The model's 20 and 4 are the first row and column after each break: brk ids 19 and 3.
+        SetInvalidPageBreakAttributes(worksheetXml.Root!.Element(worksheetNs + "rowBreaks")!, worksheetNs, "19", "row-native");
+        SetInvalidPageBreakAttributes(worksheetXml.Root!.Element(worksheetNs + "colBreaks")!, worksheetNs, "3", "col-native");
         ReplacePackageXml(archive, "xl/worksheets/sheet1.xml", worksheetXml);
     }
 
@@ -5973,8 +5974,8 @@ public sealed partial class XlsxNonChartSchemaValidationTests
 
     private static void AssertManualPageBreaksSanitized(MemoryStream stream)
     {
-        AssertPageBreaksSanitized(ReadWorksheetChildElement(stream, "rowBreaks"), "20");
-        AssertPageBreaksSanitized(ReadWorksheetChildElement(stream, "colBreaks"), "4");
+        AssertPageBreaksSanitized(ReadWorksheetChildElement(stream, "rowBreaks"), "19");
+        AssertPageBreaksSanitized(ReadWorksheetChildElement(stream, "colBreaks"), "3");
     }
 
     private static void AssertPageBreaksSanitized(XElement pageBreaks, string expectedBreakId)

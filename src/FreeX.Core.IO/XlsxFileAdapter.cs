@@ -1227,10 +1227,13 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     (uint)xlSheet.PageSetup.FirstColumnToRepeatAtLeft,
                     (uint)xlSheet.PageSetup.LastColumnToRepeatAtLeft);
             }
+            // ClosedXML reports the brk ids; see XlsxWorksheetPageBreakIdReader.ToModel.
             foreach (var rowBreak in xlSheet.PageSetup.RowBreaks)
-                if (rowBreak > 0) sheet.RowPageBreaks.Add((uint)rowBreak);
+                if (rowBreak > 0 && rowBreak < CellAddress.MaxRow)
+                    sheet.RowPageBreaks.Add(XlsxWorksheetPageBreakIdReader.ToModel((uint)rowBreak));
             foreach (var columnBreak in xlSheet.PageSetup.ColumnBreaks)
-                if (columnBreak > 0) sheet.ColumnPageBreaks.Add((uint)columnBreak);
+                if (columnBreak > 0 && columnBreak < CellAddress.MaxCol)
+                    sheet.ColumnPageBreaks.Add(XlsxWorksheetPageBreakIdReader.ToModel((uint)columnBreak));
             sheet.ScaleToFit = xlSheet.PageSetup.PagesWide > 0 || xlSheet.PageSetup.PagesTall > 0
                 ? new WorksheetScaleToFit(null,
                     xlSheet.PageSetup.PagesWide > 0 ? xlSheet.PageSetup.PagesWide : null,

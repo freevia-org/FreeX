@@ -18,4 +18,15 @@ internal static class XlsxWorksheetPageBreakIdReader
 
     public static bool IsSupported(uint id, uint maxBreakId) =>
         id >= 1 && id <= maxBreakId;
+
+    // A brk id is the zero-based index of the first row (column) after the break: Excel writes
+    // id="5" for a break above row 6. The model (Sheet.RowPageBreaks, the Breaks menu, pagination)
+    // stores that first row after the break one-based, so a break moves between them by one.
+    public static uint ToModel(uint id) => id + 1;
+
+    public static uint ToId(uint modelBreak) => modelBreak - 1;
+
+    // A model break that maps to a supported id (after the first row or column).
+    public static bool IsSupportedModelBreak(uint modelBreak, uint maxModelBreak) =>
+        modelBreak >= 2 && modelBreak <= maxModelBreak;
 }

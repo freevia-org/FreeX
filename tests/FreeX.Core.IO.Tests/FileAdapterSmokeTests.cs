@@ -15850,24 +15850,24 @@ public partial class FileAdapterSmokeTests
         source.Position = 0;
         var loaded = adapter.Load(source);
         var loadedSheet = loaded.GetSheetAt(0);
-        loadedSheet.RowPageBreaks.Should().Contain(20u);
-        loadedSheet.ColumnPageBreaks.Should().Contain(5u);
+        loadedSheet.RowPageBreaks.Should().Contain(21u, "brk id=20 is the break above row 21");
+        loadedSheet.ColumnPageBreaks.Should().Contain(6u);
         loadedSheet.RowPageBreaksMetadata.Should().NotBeNull();
         loadedSheet.RowPageBreaksMetadata!.NativeAttributes.Should().Contain("manualBreakCount", "1");
-        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[20].Should().Contain("customAttr", "row-native");
-        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[20].Should().Contain("max", "16383");
-        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[20].Should().Contain("man", "1");
-        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[20].Should().Contain("pt", "1");
+        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[21].Should().Contain("customAttr", "row-native");
+        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[21].Should().Contain("max", "16383");
+        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[21].Should().Contain("man", "1");
+        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[21].Should().Contain("pt", "1");
         loadedSheet.ColumnPageBreaksMetadata.Should().NotBeNull();
         loadedSheet.ColumnPageBreaksMetadata!.NativeAttributes.Should().Contain("manualBreakCount", "1");
-        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[5].Should().Contain("customAttr", "col-native");
-        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[5].Should().Contain("max", "1048575");
-        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[5].Should().Contain("man", "1");
-        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[5].Should().Contain("pt", "1");
+        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[6].Should().Contain("customAttr", "col-native");
+        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[6].Should().Contain("max", "1048575");
+        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[6].Should().Contain("man", "1");
+        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[6].Should().Contain("pt", "1");
         loadedSheet.RowPageBreaksMetadata.NativeAttributes["invalid rowBreaks attr"] = "skip";
-        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[20]["invalid rowBreak attr"] = "skip";
+        loadedSheet.RowPageBreaksMetadata.BreakNativeAttributes[21]["invalid rowBreak attr"] = "skip";
         loadedSheet.ColumnPageBreaksMetadata.NativeAttributes["invalid colBreaks attr"] = "skip";
-        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[5]["invalid colBreak attr"] = "skip";
+        loadedSheet.ColumnPageBreaksMetadata.BreakNativeAttributes[6]["invalid colBreak attr"] = "skip";
         loadedSheet.SetCell(new CellAddress(loadedSheet.Id, 2, 1), new TextValue("edited"));
 
         var saved = new MemoryStream();
@@ -15956,11 +15956,12 @@ public partial class FileAdapterSmokeTests
         using var archive = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: false);
         var worksheetXml = LoadPackageXml(archive.GetEntry("xl/worksheets/sheet1.xml")!);
         XNamespace worksheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        // The model's 20 and 5 are the first row and column after each break: brk ids 19 and 4.
         var rowBreaks = worksheetXml.Root!.Element(worksheetNs + "rowBreaks");
         rowBreaks.Should().NotBeNull();
         rowBreaks!.Attribute("manualBreakCount")!.Value.Should().Be("1");
         var rowBreak = rowBreaks.Elements(worksheetNs + "brk")
-            .Single(element => element.Attribute("id")?.Value == "20");
+            .Single(element => element.Attribute("id")?.Value == "19");
         rowBreak.Attribute("max")!.Value.Should().Be("16383");
         rowBreak.Attribute("man")!.Value.Should().Be("1");
         rowBreak.Attribute("pt")!.Value.Should().Be("1");
@@ -15970,7 +15971,7 @@ public partial class FileAdapterSmokeTests
         columnBreaks.Should().NotBeNull();
         columnBreaks!.Attribute("manualBreakCount")!.Value.Should().Be("1");
         var columnBreak = columnBreaks.Elements(worksheetNs + "brk")
-            .Single(element => element.Attribute("id")?.Value == "5");
+            .Single(element => element.Attribute("id")?.Value == "4");
         columnBreak.Attribute("max")!.Value.Should().Be("1048575");
         columnBreak.Attribute("man")!.Value.Should().Be("1");
         columnBreak.Attribute("pt")!.Value.Should().Be("1");
@@ -16089,13 +16090,13 @@ public partial class FileAdapterSmokeTests
         root.Element(worksheetNs + "pageMargins")!.Attribute("customMarginsAttr").Should().BeNull();
         root.Element(worksheetNs + "rowBreaks")!
             .Elements(worksheetNs + "brk")
-            .Single(element => element.Attribute("id")?.Value == "20")
+            .Single(element => element.Attribute("id")?.Value == "19")
             .Attribute("customAttr")
             .Should()
             .BeNull();
         root.Element(worksheetNs + "colBreaks")!
             .Elements(worksheetNs + "brk")
-            .Single(element => element.Attribute("id")?.Value == "5")
+            .Single(element => element.Attribute("id")?.Value == "4")
             .Attribute("customAttr")
             .Should()
             .BeNull();
@@ -16118,8 +16119,8 @@ public partial class FileAdapterSmokeTests
         source.Position = 0;
         var loaded = adapter.Load(source);
         var loadedSheet = loaded.GetSheetAt(0);
-        loadedSheet.RowPageBreaks.Remove(20u).Should().BeTrue();
-        loadedSheet.ColumnPageBreaks.Remove(5u).Should().BeTrue();
+        loadedSheet.RowPageBreaks.Remove(21u).Should().BeTrue();
+        loadedSheet.ColumnPageBreaks.Remove(6u).Should().BeTrue();
         loadedSheet.SetCell(new CellAddress(loadedSheet.Id, 2, 1), new TextValue("edited"));
 
         var saved = new MemoryStream();
@@ -16154,8 +16155,8 @@ public partial class FileAdapterSmokeTests
         source.Position = 0;
         var loaded = adapter.Load(source);
         var loadedSheet = loaded.GetSheetAt(0);
-        loadedSheet.RowPageBreaks.Remove(20u).Should().BeTrue();
-        loadedSheet.ColumnPageBreaks.Remove(5u).Should().BeTrue();
+        loadedSheet.RowPageBreaks.Remove(21u).Should().BeTrue();
+        loadedSheet.ColumnPageBreaks.Remove(6u).Should().BeTrue();
         loadedSheet.SetCell(new CellAddress(loadedSheet.Id, 2, 1), new TextValue("edited"));
 
         var saved = new MemoryStream();

@@ -780,12 +780,13 @@ public sealed partial class XlsxFileAdapter
                 xlSheet.PageSetup.SetRowsToRepeatAtTop((int)titleRows.Start, (int)titleRows.End);
             if (sheet.PrintTitleColumns is { } titleColumns && IsValidRepeatRange(titleColumns, CellAddress.MaxCol))
                 xlSheet.PageSetup.SetColumnsToRepeatAtLeft((int)titleColumns.Start, (int)titleColumns.End);
+            // ClosedXML takes the brk id; see XlsxWorksheetPageBreakIdReader.ToId.
             foreach (var rowBreak in sheet.RowPageBreaks)
                 if (rowBreak is >= 2 and <= CellAddress.MaxRow)
-                    xlSheet.PageSetup.AddHorizontalPageBreak((int)rowBreak);
+                    xlSheet.PageSetup.AddHorizontalPageBreak((int)XlsxWorksheetPageBreakIdReader.ToId(rowBreak));
             foreach (var columnBreak in sheet.ColumnPageBreaks)
                 if (columnBreak is >= 2 and <= CellAddress.MaxCol)
-                    xlSheet.PageSetup.AddVerticalPageBreak((int)columnBreak);
+                    xlSheet.PageSetup.AddVerticalPageBreak((int)XlsxWorksheetPageBreakIdReader.ToId(columnBreak));
 
             if (sheet.IsProtected)
             {
