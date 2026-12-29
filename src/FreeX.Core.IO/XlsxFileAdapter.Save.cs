@@ -885,10 +885,19 @@ public sealed partial class XlsxFileAdapter
     {
         try
         {
+            FreeX.Core.Formula.Token? previous = null;
             foreach (var token in new FreeX.Core.Formula.Lexer(formula).Tokenize())
             {
-                if (token.Type == FreeX.Core.Formula.TokenType.FunctionName && !FreeX.Core.Formula.BuiltInFunctions.TryGet(token.Value, out _))
+                // A call written with @ (=@Double(21)) asks for one value: Excel saves it as an
+                // ordinary formula.
+                if (token.Type == FreeX.Core.Formula.TokenType.FunctionName &&
+                    previous?.Type != FreeX.Core.Formula.TokenType.ImplicitIntersection &&
+                    !FreeX.Core.Formula.BuiltInFunctions.TryGet(token.Value, out _))
+                {
                     return true;
+                }
+
+                previous = token;
             }
         }
         catch (Exception)

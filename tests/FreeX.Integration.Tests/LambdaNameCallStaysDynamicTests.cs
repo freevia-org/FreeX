@@ -28,6 +28,9 @@ public sealed class LambdaNameCallStaysDynamicTests
         var plain = Cell.FromFormula("SUM(B1)+1");
         plain.Value = new NumberValue(6);
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), plain);
+        var intersected = Cell.FromFormula("@Double(21)");
+        intersected.Value = new NumberValue(42);
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), intersected);
 
         using var saved = new MemoryStream();
         new XlsxFileAdapter().Save(workbook, saved);
@@ -43,5 +46,9 @@ public sealed class LambdaNameCallStaysDynamicTests
 
         cells["A2"].Element(Main + "f")!.Attribute("t").Should().BeNull();
         cells["A2"].Attribute("cm").Should().BeNull();
+
+        // A call written with @ asks for one value, so it stays an ordinary formula.
+        cells["A3"].Element(Main + "f")!.Attribute("t").Should().BeNull();
+        cells["A3"].Attribute("cm").Should().BeNull();
     }
 }
