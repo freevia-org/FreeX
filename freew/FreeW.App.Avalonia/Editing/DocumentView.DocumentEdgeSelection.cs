@@ -245,11 +245,42 @@ public sealed partial class DocumentView
     private bool SelectTableCaretToDocumentEdge(bool toEnd)
     {
         var prior = ActiveTableDocumentEdgeSelection;
-        var block = prior?.Block ?? _nestedCaret?.Block ?? _cellCaret?.TableBlock;
-        var paragraph = prior?.Paragraph
-            ?? (_nestedCaret is { } nested ? ResolveNestedParagraph(nested) : null)
-            ?? (_cellCaret is { } cell ? GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) : null);
-        var offset = prior?.Offset ?? _nestedCaret?.Offset ?? _cellCaret?.Offset ?? 0;
+        int? block = prior?.Block;
+        Paragraph? paragraph = prior?.Paragraph;
+        var offset = prior?.Offset ?? 0;
+        if (prior is null && _nestedCaret is { } nested)
+        {
+            // A rectangular selection or a selection across an intervening nested table
+            // cannot be represented by one paragraph anchor. Leave it intact.
+            if (_nestedBlockAnchor is not null || ResolveNestedTable(nested) is not { } table)
+                return true;
+            var leaf = NestedLeaf(nested.Address);
+            var index = _nestedAnchorParagraph ?? leaf.ParagraphIndex;
+            var nestedCell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
+            if (index < 0 || index >= nestedCell.Paragraphs.Count)
+                return true;
+            paragraph = nestedCell.Paragraphs[index];
+            var nestedAnchor = nested with
+            {
+                Address = WithNestedParagraph(nested.Address, index),
+                Paragraph = paragraph,
+                Offset = _nestedAnchor
+            };
+            if (!CanSelectNestedParagraphs(nestedAnchor, nested))
+                return true;
+            block = nested.Block;
+            offset = _nestedAnchor;
+        }
+        else if (prior is null && _cellCaret is { } cell)
+        {
+            var cellAnchor = _cellAnchor ?? cell;
+            if (SelectedCellRange is not null || cellAnchor.TableBlock != cell.TableBlock
+                || cellAnchor.Row != cell.Row || cellAnchor.Col != cell.Col)
+                return true;
+            block = cellAnchor.TableBlock;
+            paragraph = GetCellParagraph(cellAnchor.TableBlock, cellAnchor.Row, cellAnchor.Col, cellAnchor.ParaIdx);
+            offset = cellAnchor.Offset;
+        }
         if (block is null || paragraph is null || _doc.Blocks.Count == 0)
             return false;
 
