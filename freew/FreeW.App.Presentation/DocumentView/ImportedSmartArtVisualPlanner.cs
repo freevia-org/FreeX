@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
+using Free.Shared.Drawing;
 using FreeW.Core.Model;
 using Free.Shared.Opc;
 
@@ -138,7 +139,7 @@ internal static class ImportedSmartArtVisualPlanner
         hex = string.Empty;
         var colors = fill?.Elements().ToList();
         var color = colors is { Count: 1 } ? colors[0] : null;
-        if (color is null || color.HasElements) return false;
+        if (color is null) return false;
         var value = color.Attribute("val")?.Value;
         if (color.Name == A + "schemeClr")
         {
@@ -153,8 +154,33 @@ internal static class ImportedSmartArtVisualPlanner
             };
         }
         else if (color.Name != A + "srgbClr") return false;
-        if (value is not { Length: 6 } || !value.All(Uri.IsHexDigit)) return false;
-        hex = "#" + value;
+        if (value is not { Length: 6 } || !DrawingMlRgbColor.TryParseHexRgb(value, out var resolved)) return false;
+        // DrawingML applies color transforms in document order. Reject unsupported operations
+        // rather than displaying an opaque or otherwise misleading cached drawing.
+        foreach (var transform in color.Elements())
+        {
+            if (!int.TryParse(transform.Attribute("val")?.Value, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var raw) || transform.HasElements)
+                return false;
+            var amount = raw / 100000d;
+            if (transform.Name == A + "lumMod")
+                resolved = DrawingMlColorTransform.ApplyLuminance(resolved, amount, 0);
+            else if (transform.Name == A + "lumOff")
+                resolved = DrawingMlColorTransform.ApplyLuminance(resolved, 1, amount);
+            else if (transform.Name == A + "lum")
+                resolved = DrawingMlColorTransform.ApplyLuminance(resolved, 0, amount);
+            else if (transform.Name == A + "satMod")
+                resolved = DrawingMlColorTransform.ApplySaturation(resolved, amount);
+            else if (transform.Name == A + "hueMod")
+                resolved = DrawingMlColorTransform.ApplyHue(resolved, amount);
+            else if (transform.Name == A + "tint")
+                resolved = DrawingMlColorTransform.ApplyTint(resolved, amount);
+            else if (transform.Name == A + "shade")
+                resolved = DrawingMlColorTransform.ApplyShade(resolved, amount);
+            else if ((transform.Name != A + "alpha" && transform.Name != A + "alphaMod") || raw != 100000)
+                return false;
+        }
+        hex = resolved.ToString();
         return true;
     }
 }
