@@ -85,6 +85,56 @@ public sealed class MirrorIndentPaginationTests
     }
 
     [StaFact]
+    public void NativeMirroredListItemContinuesWithoutRepeatingItsMarker()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var text = string.Join(" ", Enumerable.Repeat("long item", 4000));
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph(text)
+        {
+            Formatting = new ParagraphFormatting
+            {
+                ListKind = ListKind.Number, MirrorIndents = true, IndentLeftPt = 48, IndentRightPt = 12
+            }
+        });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        string? warning = null;
+        PaginationEngine.ComputeBlockPageAssignment(editor, out var pages, segments,
+            mirrorWarning: reason => warning = reason);
+        Assert.Null(warning);
+        Assert.True(pages > 1);
+        var flows = segments.Select(segment => Assert.IsType<FlowDocument>(segment.Paginator.Source)).ToArray();
+        Assert.Single(flows.SelectMany(flow => flow.Blocks.OfType<System.Windows.Documents.List>()));
+        // TextRange can include synthesized list markers. Read the actual runs instead.
+        static System.Collections.Generic.IEnumerable<System.Windows.Documents.Paragraph> Paragraphs(FlowDocument flow)
+        {
+            foreach (var block in flow.Blocks)
+            {
+                if (block is System.Windows.Documents.Paragraph paragraph)
+                    yield return paragraph;
+                else if (block is System.Windows.Documents.List list)
+                    foreach (var item in list.ListItems)
+                        foreach (var child in item.Blocks.OfType<System.Windows.Documents.Paragraph>())
+                            yield return child;
+            }
+        }
+        var rendered = string.Concat(flows.SelectMany(Paragraphs)
+            .SelectMany(paragraph => paragraph.Inlines.OfType<System.Windows.Documents.Run>())
+            .Select(run => run.Text));
+        for (var index = 0; index < flows.Length; index++)
+        {
+            var paragraph = Assert.Single(Paragraphs(flows[index]));
+            Assert.Equal((segments[index].PageOffset % 2 == 0 ? 12 : 48) * 96.0 / 72.0,
+                paragraph.Margin.Left, 5);
+        }
+        static string WithoutWhitespace(string value) => string.Concat(value.Where(c => !char.IsWhiteSpace(c)));
+        Assert.Equal(WithoutWhitespace(text), WithoutWhitespace(rendered));
+        Assert.Equal(text, ((FreeW.Core.Model.Paragraph)doc.Blocks[0]).Runs[0].Text);
+    }
+
+    [StaFact]
     public void MirroredListItemSpanningPagesUsesOrdinaryPrintableFlowWithWarning()
     {
         var doc = TextDocument.CreateEmpty();
@@ -93,7 +143,7 @@ public sealed class MirrorIndentPaginationTests
         {
             Formatting = new ParagraphFormatting
             {
-                ListKind = ListKind.Number, MirrorIndents = true, IndentLeftPt = 48, IndentRightPt = 12
+                ListKind = ListKind.MultiLevel, MirrorIndents = true, IndentLeftPt = 48, IndentRightPt = 12
             }
         });
         var editor = new DocumentView();
