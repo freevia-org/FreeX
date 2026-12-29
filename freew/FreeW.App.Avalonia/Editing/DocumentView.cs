@@ -7253,7 +7253,7 @@ public sealed partial class DocumentView : Control
                 ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
             AddPdfSmartArtNodeText(ops, node.Text, xDip, yDip, widthDip, heightDip,
                 node.FontSizeDip * textScale / PxPerPoint, node.TextHex,
-                sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName);
+                sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName, node.Bold, node.Italic);
         }
 
         void AddConnector(int nodeIndex, double x1Dip, double y1Dip, double x2Dip, double y2Dip, bool arrow)
@@ -7408,7 +7408,7 @@ public sealed partial class DocumentView : Control
     private void AddPdfSmartArtNodeText(
         List<PdfDrawOp> ops, string text, double x, double y, double width, double height,
         double fontSizePt, string colorHex, Rect sourceRect, double pageTopDip, double pageHeightPt,
-        PdfRectValue bounds, string? fontFamily = null)
+        PdfRectValue bounds, string? fontFamily = null, bool bold = false, bool italic = false)
     {
         if (string.IsNullOrEmpty(text) || width <= 0 || height <= 0)
             return;
@@ -7417,6 +7417,8 @@ public sealed partial class DocumentView : Control
         {
             FontSizePt = Math.Max(1, fontSizePt),
             FontFamily = fontFamily,
+            Bold = bold,
+            Italic = italic,
             ColorHex = colorHex
         };
         using var layout = LayoutSmartArtLabel(text, format, width);
@@ -7433,7 +7435,13 @@ public sealed partial class DocumentView : Control
                 var lineX = x + (width - lineWidth) / 2;
                 var baseline = pageHeightPt - ((sourceRect.Top + lineTop + line.Baseline - pageTopDip) / PxPerPoint);
                 lines.Add(new PdfText(PdfPageX(sourceRect.Left + lineX), baseline, Math.Max(1, fontSizePt),
-                    PdfFontFace.Regular, ParseColor(colorHex), content, fontFamily));
+                    (bold, italic) switch
+                    {
+                        (true, true) => PdfFontFace.BoldItalic,
+                        (true, false) => PdfFontFace.Bold,
+                        (false, true) => PdfFontFace.Italic,
+                        _ => PdfFontFace.Regular
+                    }, ParseColor(colorHex), content, fontFamily));
             }
             lineTop += line.Height;
         }
@@ -38405,6 +38413,8 @@ public sealed partial class DocumentView : Control
         {
             FontSizePt = Math.Max(1, fontSizePt * textScale),
             FontFamily = plan?.FontFamilyName,
+            Bold = plan?.Bold ?? false,
+            Italic = plan?.Italic ?? false,
             ColorHex = $"#{textColor.R:X2}{textColor.G:X2}{textColor.B:X2}"
         };
         using var layout = LayoutSmartArtLabel(text, fmt, nodeRect.Width);

@@ -93,7 +93,8 @@ internal static class ImportedSmartArtVisualPlanner
                 return false;
             var runs = paragraphs.SelectMany(p => p.Elements(A + "r")).ToList();
             var formats = runs.Select(r => r.Element(A + "rPr")).ToList();
-            if (formats.Any(f => f?.Attribute("b")?.Value is "1" or "true" || f?.Attribute("i")?.Value is "1" or "true"
+            if (formats.Any(f => f?.Attribute("b")?.Value is not (null or "0" or "1" or "true" or "false")
+                || f?.Attribute("i")?.Value is not (null or "0" or "1" or "true" or "false")
                 || f?.Attribute("u") is not null || f?.Attribute("strike") is not null
                 || f?.Attribute("baseline") is not null || f?.Attribute("spc") is not null
                 || f?.Attribute("cap") is not null))
@@ -123,7 +124,12 @@ internal static class ImportedSmartArtVisualPlanner
             var index = visuals.Count;
             visuals.Add(new SmartArtNodeVisualPlan(text, 0, index, fill, textColor, border, thickness,
                 radius, 0, 0, 0, border,
-                fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value) { FillGradient = gradient });
+                fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value)
+            {
+                FillGradient = gradient,
+                Bold = format?.Attribute("b")?.Value is "1" or "true",
+                Italic = format?.Attribute("i")?.Value is "1" or "true"
+            });
             boxes.Add(new SmartArtLayoutNodeGeometry(index, left, top, boxWidth, boxHeight, polygon) { CustomPath = customPath });
         }
 

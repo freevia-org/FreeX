@@ -31,7 +31,7 @@ public sealed class ImportedSmartArtRenderingTests
                         <a:gs pos="0"><a:srgbClr val="123456"/></a:gs>
                         <a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs>
                       </a:gsLst><a:lin ang="0"/></a:gradFill>
-                    </d:spPr><d:txBody><a:p><a:r><a:rPr sz="1200"/><a:t>Cached</a:t></a:r></a:p></d:txBody></d:sp>
+                    </d:spPr><d:txBody><a:p><a:r><a:rPr sz="1200" b="1" i="1"/><a:t>Cached</a:t></a:r></a:p></d:txBody></d:sp>
                   </d:spTree>
                 </d:drawing>
                 """;
@@ -55,6 +55,7 @@ public sealed class ImportedSmartArtRenderingTests
             var text = pages.SelectMany(page => Text(page.Ops)).ToList();
             text.Should().Contain("Cached");
             text.Should().NotContain("Semantic");
+            pages.SelectMany(page => TextOps(page.Ops)).Single(t => t.Text == "Cached").Face.Should().Be(PdfFontFace.BoldItalic);
         });
         ran.Should().BeTrue();
     }
@@ -68,6 +69,18 @@ public sealed class ImportedSmartArtRenderingTests
                 foreach (var nested in Text(clip.Ops)) yield return nested;
             if (operation is PdfRotationGroup rotation)
                 foreach (var nested in Text(rotation.Ops)) yield return nested;
+        }
+    }
+
+    private static IEnumerable<PdfText> TextOps(IEnumerable<PdfDrawOp> operations)
+    {
+        foreach (var operation in operations)
+        {
+            if (operation is PdfText text) yield return text;
+            if (operation is PdfClipGroup clip)
+                foreach (var nested in TextOps(clip.Ops)) yield return nested;
+            if (operation is PdfRotationGroup rotation)
+                foreach (var nested in TextOps(rotation.Ops)) yield return nested;
         }
     }
 }
