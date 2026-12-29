@@ -8329,6 +8329,13 @@ public static partial class ChartRenderPlanner
 
         var plans = new List<ChartDataLabelPlan>();
         IReadOnlyDictionary<int, ChartPlanRect>? stockVolumeBounds = null;
+        Dictionary<(int Series, int Category), ChartPlanRect>? comboColumnBounds = null;
+        if (chart.ChartType is ChartType.ColumnClustered or ChartType.ColumnStacked or ChartType.ColumnStacked100 && chart.Series.Any(s =>
+                s.OverrideChartType is ChartType.Line or ChartType.LineMarkers or ChartType.Scatter or ChartType.Bubble))
+        {
+            comboColumnBounds = BuildColumnPrimitives(chart, plot, seriesColors, fillPlans)
+                .ToDictionary(p => (p.SeriesIndex, p.CategoryIndex), p => p.Bounds);
+        }
         int? stockVolumeIndex = null;
         if (chart.ChartType == ChartType.Stock && StockSeriesPlanner.TryResolve(chart, out var stock) && stock!.Volume is int volumeIndex)
         {
@@ -8360,7 +8367,8 @@ public static partial class ChartRenderPlanner
                 ? BuildLineDataLabelPlans(chart, seriesIndex, plot, seriesColors, fillPlans)
                 : seriesIsBar
                     ? BuildBarDataLabelPlans(chart, seriesIndex, plot, seriesColors, fillPlans)
-                    : BuildColumnDataLabelPlans(chart, seriesIndex, plot, seriesColors, fillPlans);
+                    : BuildColumnDataLabelPlans(chart, seriesIndex, plot, seriesColors, fillPlans,
+                        comboColumnBounds: comboColumnBounds);
 
             plans.AddRange(seriesPlans);
         }
@@ -10643,7 +10651,8 @@ public static partial class ChartRenderPlanner
         ChartPlanRect plot,
         IReadOnlyList<SrgbColor>? seriesColors,
         ChartFillPlanSet? fillPlans,
-        IReadOnlyDictionary<int, ChartPlanRect>? stockVolumeBounds = null)
+        IReadOnlyDictionary<int, ChartPlanRect>? stockVolumeBounds = null,
+        IReadOnlyDictionary<(int Series, int Category), ChartPlanRect>? comboColumnBounds = null)
     {
         var defaults = ResolveLabelDefaults(chart, seriesIndex);
         if (defaults is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
@@ -10762,6 +10771,14 @@ public static partial class ChartRenderPlanner
                     IsValueAxisReversed(chart, series.OnSecondaryAxis));
             }
 
+            if (comboColumnBounds is not null)
+            {
+                if (!comboColumnBounds.TryGetValue((seriesIndex, categoryIndex), out var column))
+                    continue;
+                barX = column.X;
+                barY = column.Y;
+                barHeight = column.Height;
+            }
             if (volumeBounds is { } volume)
             {
                 barX = volume.X;
@@ -10794,7 +10811,9 @@ public static partial class ChartRenderPlanner
                     _ => barY - labelHeight - 1
                 };
 
-            double anchorWidth = volumeBounds?.Width ?? slot.SeriesSize;
+            double anchorWidth = comboColumnBounds is not null
+                ? comboColumnBounds[(seriesIndex, categoryIndex)].Width
+                : volumeBounds?.Width ?? slot.SeriesSize;
             double labelWidth = UsesImportedTextMetrics(chart)
                 ? importedPercentStackedCluster
                     ? ImportedPercentStackedDataLabelWidth
@@ -10870,8 +10889,9 @@ public static partial class ChartRenderPlanner
         if (effectiveRange <= 0)
             return Array.Empty<ChartDataLabelPlan>();
 
-        double stepX = plot.Width / Math.Max(1, categoryCount - 1);
-        var categoryAxis = group?.XAxis;
+        bool comboLine = series.OverrideChartType is ChartType.Line or ChartType.LineMarkers;
+        double stepX = plot.Width / Math.Max(1, comboLine ? categoryCount : categoryCount - 1);
+        var categoryAxis = group?.XAxis ?? (comboLine ? chart.CategoryAxis : null);
         var dateAxis = categoryAxis is null ? ChartDateAxisPlanner.TryPlan(chart) : ChartDateAxisPlanner.TryPlan(chart, categoryAxis, categories);
         double total = ComputeDataLabelTotal(chart, series, categoryIndex: 0, stacked: false, defaults);
         var plans = new List<ChartDataLabelPlan>();
@@ -10887,7 +10907,7 @@ public static partial class ChartRenderPlanner
             if (rawValue is null)
                 continue;
 
-            double x = plot.X + categoryIndex * stepX;
+            double x = plot.X + (categoryIndex + (comboLine ? 0.5 : 0)) * stepX;
             if (categoryAxis is not null && dateAxis is null)
                 x = plot.X + (ResolveCategoryRenderIndex(categoryAxis, categoryIndex, categoryCount) + 0.5) * plot.Width / categoryCount;
             if (dateAxis is not null && categoryIndex < dateAxis.CategoryFractions.Count)

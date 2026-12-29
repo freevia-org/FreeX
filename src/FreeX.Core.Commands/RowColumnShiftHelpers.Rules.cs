@@ -329,14 +329,29 @@ internal static partial class RowColumnShiftHelpers
         }
     }
 
+    // Excel gives inserted rows the format of the row above, and a conditional format or data
+    // validation counts as format: a rule ending on that row grows over the inserted rows (A1:A2
+    // with a row inserted at 3 becomes A1:A3), as a rule spanning the insertion point already does.
+    private static GridRange ShiftRuleRangeRowsUp(GridRange range, uint start, uint count) =>
+        start > 1 && range.End.Row == start - 1 && !SelectionRangeService.IsWholeColumnSelection(range)
+            ? new GridRange(range.Start, new CellAddress(range.End.Sheet, Math.Min(range.End.Row + count, CellAddress.MaxRow), range.End.Col))
+            : ShiftRangeRowsUp(range, start, count);
+
+    // The column twin of ShiftRuleRangeRowsUp: inserted columns take the format of the column to
+    // their left.
+    private static GridRange ShiftRuleRangeColumnsUp(GridRange range, uint start, uint count) =>
+        start > 1 && range.End.Col == start - 1 && !SelectionRangeService.IsWholeRowSelection(range)
+            ? new GridRange(range.Start, new CellAddress(range.End.Sheet, range.End.Row, Math.Min(range.End.Col + count, CellAddress.MaxCol)))
+            : ShiftRangeColumnsUp(range, start, count);
+
     internal static void ShiftRuleRowsUp(Sheet sheet, uint start, uint count)
     {
         if (sheet.DataValidations.Count != 0)
         {
             foreach (var rule in sheet.DataValidations)
             {
-                rule.AppliesTo = ShiftRangeRowsUp(rule.AppliesTo, start, count);
-                ShiftAdditionalRanges(rule, range => ShiftRangeRowsUp(range, start, count));
+                rule.AppliesTo = ShiftRuleRangeRowsUp(rule.AppliesTo, start, count);
+                ShiftAdditionalRanges(rule, range => ShiftRuleRangeRowsUp(range, start, count));
             }
             sheet.DataValidations.NotifyRulesChanged();
         }
@@ -344,8 +359,8 @@ internal static partial class RowColumnShiftHelpers
         {
             foreach (var rule in sheet.ConditionalFormats)
             {
-                rule.AppliesTo = ShiftRangeRowsUp(rule.AppliesTo, start, count);
-                ShiftCfAdditionalRanges(rule, range => ShiftRangeRowsUp(range, start, count));
+                rule.AppliesTo = ShiftRuleRangeRowsUp(rule.AppliesTo, start, count);
+                ShiftCfAdditionalRanges(rule, range => ShiftRuleRangeRowsUp(range, start, count));
             }
             sheet.ConditionalFormats.NotifyRulesChanged();
         }
@@ -406,8 +421,8 @@ internal static partial class RowColumnShiftHelpers
         {
             foreach (var rule in sheet.DataValidations)
             {
-                rule.AppliesTo = ShiftRangeColumnsUp(rule.AppliesTo, start, count);
-                ShiftAdditionalRanges(rule, range => ShiftRangeColumnsUp(range, start, count));
+                rule.AppliesTo = ShiftRuleRangeColumnsUp(rule.AppliesTo, start, count);
+                ShiftAdditionalRanges(rule, range => ShiftRuleRangeColumnsUp(range, start, count));
             }
             sheet.DataValidations.NotifyRulesChanged();
         }
@@ -415,8 +430,8 @@ internal static partial class RowColumnShiftHelpers
         {
             foreach (var rule in sheet.ConditionalFormats)
             {
-                rule.AppliesTo = ShiftRangeColumnsUp(rule.AppliesTo, start, count);
-                ShiftCfAdditionalRanges(rule, range => ShiftRangeColumnsUp(range, start, count));
+                rule.AppliesTo = ShiftRuleRangeColumnsUp(rule.AppliesTo, start, count);
+                ShiftCfAdditionalRanges(rule, range => ShiftRuleRangeColumnsUp(range, start, count));
             }
             sheet.ConditionalFormats.NotifyRulesChanged();
         }

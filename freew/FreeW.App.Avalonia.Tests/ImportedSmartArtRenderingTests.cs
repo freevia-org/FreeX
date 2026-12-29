@@ -21,9 +21,18 @@ public sealed class ImportedSmartArtRenderingTests
                            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
                   <d:spTree>
                     <d:grpSpPr><a:xfrm><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></d:grpSpPr>
-                    <d:sp><d:spPr><a:xfrm><a:off x="100" y="50"/><a:ext cx="400" cy="200"/></a:xfrm>
-                      <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="123456"/></a:solidFill>
-                    </d:spPr><d:txBody><a:p><a:r><a:rPr sz="1200"/><a:t>Cached</a:t></a:r></a:p></d:txBody></d:sp>
+                    <d:sp><d:spPr><a:xfrm><a:off x="100" y="50"/><a:ext cx="800" cy="200"/></a:xfrm>
+                      <a:custGeom><a:pathLst><a:path w="100" h="100">
+                        <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+                        <a:lnTo><a:pt x="100" y="0"/></a:lnTo>
+                        <a:cubicBezTo><a:pt x="100" y="50"/><a:pt x="50" y="100"/><a:pt x="0" y="100"/></a:cubicBezTo>
+                        <a:close/>
+                      </a:path></a:pathLst></a:custGeom><a:gradFill><a:gsLst>
+                        <a:gs pos="0"><a:srgbClr val="123456"/></a:gs>
+                        <a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs>
+                      </a:gsLst><a:lin ang="0"/></a:gradFill>
+                    </d:spPr><d:txBody><a:p><a:r><a:rPr sz="1200" b="1" i="1"/><a:t>Cached</a:t></a:r>
+                      <a:r><a:rPr sz="1200"/><a:t> label</a:t></a:r></a:p></d:txBody></d:sp>
                   </d:spTree>
                 </d:drawing>
                 """;
@@ -41,9 +50,19 @@ public sealed class ImportedSmartArtRenderingTests
             using (var context = screen.Open())
                 view.Render(context);
             screen.Children.Should().NotBeEmpty();
-            var text = view.BuildPdfContent().Pages.SelectMany(page => Text(page.Ops)).ToList();
-            text.Should().Contain("Cached");
+            var pages = view.BuildPdfContent().Pages;
+            var gradient = pages.SelectMany(page => page.Ops).OfType<PdfPathLinearGradient>().Single();
+            gradient.Contours.Single().Segments.Should().Contain(segment => segment.Kind == PdfPathSegmentKind.CubicBezier);
+            var text = pages.SelectMany(page => Text(page.Ops)).ToList();
+            string.Concat(text).Should().Contain("Cached");
             text.Should().NotContain("Semantic");
+            pages.SelectMany(page => TextOps(page.Ops)).Where(t => t.Face == PdfFontFace.BoldItalic)
+                .Select(t => t.Text).Aggregate(string.Concat).Should().Be("Cached");
+            var labels = pages.SelectMany(page => TextOps(page.Ops)).ToList();
+            labels.Where(t => t.Face == PdfFontFace.Regular).Select(t => t.Text).Aggregate(string.Concat)
+                .Trim().Should().Be("label");
+            labels.First(t => t.Face == PdfFontFace.Regular).X.Should()
+                .BeGreaterThan(labels.First(t => t.Face == PdfFontFace.BoldItalic).X);
         });
         ran.Should().BeTrue();
     }
@@ -57,6 +76,18 @@ public sealed class ImportedSmartArtRenderingTests
                 foreach (var nested in Text(clip.Ops)) yield return nested;
             if (operation is PdfRotationGroup rotation)
                 foreach (var nested in Text(rotation.Ops)) yield return nested;
+        }
+    }
+
+    private static IEnumerable<PdfText> TextOps(IEnumerable<PdfDrawOp> operations)
+    {
+        foreach (var operation in operations)
+        {
+            if (operation is PdfText text) yield return text;
+            if (operation is PdfClipGroup clip)
+                foreach (var nested in TextOps(clip.Ops)) yield return nested;
+            if (operation is PdfRotationGroup rotation)
+                foreach (var nested in TextOps(rotation.Ops)) yield return nested;
         }
     }
 }

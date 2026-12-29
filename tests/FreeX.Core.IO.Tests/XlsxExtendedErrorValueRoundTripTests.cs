@@ -29,8 +29,7 @@ public sealed class XlsxExtendedErrorValueRoundTripTests
         using var output = new MemoryStream();
         adapter.Save(book, output);
         var cells = ReadCells(output);
-        cells["A1"].Attribute("t")!.Value.Should().Be("e");
-        cells["A1"].Element(Ns + "v")!.Value.Should().Be(code);
+        ShouldBeStoredAsExcelDoes(cells["A1"], code);
         cells["B1"].Attribute("t")!.Value.Should().NotBe("e");
         cells["C1"].Attribute("t")!.Value.Should().Be("e");
 
@@ -78,8 +77,7 @@ public sealed class XlsxExtendedErrorValueRoundTripTests
         using var saved = new MemoryStream();
         adapter.Save(loaded, saved);
         var cells = ReadCells(saved);
-        cells["A1"].Attribute("t")!.Value.Should().Be("e");
-        cells["A1"].Element(Ns + "v")!.Value.Should().Be("#SPILL!");
+        ShouldBeStoredAsExcelDoes(cells["A1"], "#SPILL!");
         cells["B1"].Attribute("t")!.Value.Should().NotBe("e");
         saved.Position = 0;
         adapter.Load(saved).Sheets[0].GetCell(1, 1)!.Value.Should().Be(ErrorValue.Spill);
@@ -102,13 +100,29 @@ public sealed class XlsxExtendedErrorValueRoundTripTests
         using var saved = new MemoryStream();
         adapter.Save(loaded, saved);
         var cells = ReadCells(saved);
-        cells["A1"].Attribute("t")!.Value.Should().Be("e");
-        cells["A1"].Element(Ns + "v")!.Value.Should().Be("#FIELD!");
+        ShouldBeStoredAsExcelDoes(cells["A1"], "#FIELD!");
         cells["B1"].Attribute("t")!.Value.Should().NotBe("e");
         saved.Position = 0;
         var reloaded = adapter.Load(saved).Sheets[0];
         reloaded.GetCell(1, 1)!.Value.Should().Be(new ErrorValue("#FIELD!"));
         reloaded.GetCell(1, 2)!.Value.Should().Be(new TextValue("#FIELD!"));
+    }
+
+    // Excel refuses a file with a plain cached #SPILL!, #CALC!, #FIELD!, #CONNECT!, #UNKNOWN! or
+    // #BLOCKED!: it stores them as #VALUE! bound (vm) to an _error rich value. #GETTING_DATA is one
+    // of the classic codes and stays as it is.
+    private static void ShouldBeStoredAsExcelDoes(XElement cell, string code)
+    {
+        cell.Attribute("t")!.Value.Should().Be("e");
+        if (code == "#GETTING_DATA")
+        {
+            cell.Element(Ns + "v")!.Value.Should().Be(code);
+            cell.Attribute("vm").Should().BeNull();
+            return;
+        }
+
+        cell.Element(Ns + "v")!.Value.Should().Be("#VALUE!");
+        cell.Attribute("vm").Should().NotBeNull();
     }
 
     private static Dictionary<string, XElement> ReadCells(Stream stream)

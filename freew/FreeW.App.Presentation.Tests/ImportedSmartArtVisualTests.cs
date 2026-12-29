@@ -41,6 +41,35 @@ public sealed class ImportedSmartArtVisualTests
         edited.Nodes.Single().Text.Should().Be("Edited");
     }
 
+    [Fact]
+    public void ImportedMixedEmphasis_ProducesRunOffsets()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:t>Original</a:t></a:r>",
+            "<a:t>Original</a:t></a:r><a:r><a:rPr sz=\"1200\" b=\"1\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:rPr><a:t> bold</a:t></a:r>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().LabelEmphasis.Should().Equal(
+            new SmartArtLabelEmphasis(0, 8, false, false), new SmartArtLabelEmphasis(8, 5, true, false));
+    }
+
+    [Theory]
+    [InlineData("b=\"1\" i=\"true\"", true, true)]
+    [InlineData("b=\"true\" i=\"0\"", true, false)]
+    [InlineData("b=\"false\" i=\"1\"", false, true)]
+    [InlineData("b=\"0\" i=\"false\"", false, false)]
+    public void ImportedUniformEmphasis_IsPreserved(string attributes, bool bold, bool italic)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:rPr sz=\"1200\">", $"<a:rPr sz=\"1200\" {attributes}>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().Bold.Should().Be(bold);
+        plan.Nodes.Single().Italic.Should().Be(italic);
+    }
+
     [Theory]
     [InlineData("<a:prstGeom prst=\"rect\"/>", "<a:prstGeom prst=\"star5\"/>")]
     [InlineData("<a:off x=\"110\" y=\"70\"/>", "<a:off x=\"bad\" y=\"70\"/>")]
@@ -122,12 +151,17 @@ public sealed class ImportedSmartArtVisualTests
         art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
         var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
         plan.UsesImportedDrawing.Should().BeTrue();
-        var points = plan.LayoutGeometry!.Nodes.Single().PolygonPoints;
-        points.Should().HaveCount(34);
-        points[0].Should().Be(new SmartArtLayoutPoint(20, 10));
-        points[1].Should().Be(new SmartArtLayoutPoint(100, 10));
-        points[17].Should().Be(new SmartArtLayoutPoint(20, 50));
-        points[^1].Should().Be(points[0]);
+        var path = plan.LayoutGeometry!.Nodes.Single().CustomPath!;
+        path.Start.Should().Be(new CustomShapePathPoint(20, 10));
+        path.IsClosed.Should().BeTrue();
+        path.Commands.Should().HaveCount(3);
+        path.Commands[0].Should().Be(new CustomShapePathCommand(CustomShapePathCommandKind.LineTo, new(100, 10)));
+        path.Commands[1].Should().Be(new CustomShapePathCommand(CustomShapePathCommandKind.CubicBezierTo,
+            new(20, 50), new(100, 30), new(60, 50)));
+        path.Commands[2].Kind.Should().Be(CustomShapePathCommandKind.CubicBezierTo);
+        path.Commands[2].ControlPoint1!.Value.Y.Should().BeApproximately(50 - 20 * 2d / 3, 0.00001);
+        path.Commands[2].ControlPoint2!.Value.Y.Should().BeApproximately(10 + 20 * 2d / 3, 0.00001);
+        path.Commands[2].Point.Should().Be(path.Start);
     }
 
     [Theory]
@@ -144,5 +178,24 @@ public sealed class ImportedSmartArtVisualTests
         var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>", custom.Replace(from, to));
         art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
         ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).UsesImportedDrawing.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ImportedLinearGradient_PreservesAngleAndTransformedStops()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>", """
+            <a:gradFill><a:gsLst>
+              <a:gs pos="0"><a:srgbClr val="000000"><a:tint val="50000"/></a:srgbClr></a:gs>
+              <a:gs pos="100000"><a:srgbClr val="123456"/></a:gs>
+            </a:gsLst><a:lin ang="5400000" scaled="1"/></a:gradFill>
+            """);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var gradient = plan.Nodes.Single().FillGradient!;
+        gradient.GradientAngle.Should().Be(5400000);
+        gradient.GradientStops.Select(s => (s.Position, s.ColorHex))
+            .Should().Equal((0, "#808080"), (100000, "#123456"));
     }
 }

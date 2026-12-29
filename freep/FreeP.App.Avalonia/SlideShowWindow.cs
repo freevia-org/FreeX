@@ -4187,20 +4187,19 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         element.Opacity = 1;
         InvokeRevealAtStart(plan, onReveal);
 
-        var pts = plan.MotionKeyFrames
-            .Select(frame => (dx: frame.OffsetXFactor * slideW, dy: frame.OffsetYFactor * slideH))
-            .ToArray();
-        if (pts.Length == 0) return;
+        var frames = SlideShowMotionPathTimingPlanner.Build(plan);
+        if (frames.Count == 0) return;
 
-        var translate = new TranslateTransform(pts[0].dx, pts[0].dy);
+        var translate = new TranslateTransform(
+            frames[0].OffsetXFactor * slideW, frames[0].OffsetYFactor * slideH);
         element.RenderTransform = translate;
 
         if (plan.DurationMs <= 0)
         {
             DelayedAction(plan.DelayMs, () =>
             {
-                translate.X = pts[^1].dx;
-                translate.Y = pts[^1].dy;
+                translate.X = frames[^1].OffsetXFactor * slideW;
+                translate.Y = frames[^1].OffsetYFactor * slideH;
             });
             return;
         }
@@ -4216,15 +4215,9 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             timer.Tick += (_, _) =>
             {
                 double progress = SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds, plan.DurationMs);
-                double t = progress * plan.PassProgressLimit;
-                t = SlideShowPlaybackPlanner.ApplyTimingEasing(t, plan.Acceleration, plan.Deceleration);
-                // Sample the pre-sampled array.
-                double scaledT = t * (pts.Length - 1);
-                int lo = Math.Min((int)scaledT, pts.Length - 2);
-                int hi = Math.Min(lo + 1, pts.Length - 1);
-                double frac = scaledT - lo;
-                translate.X = pts[lo].dx + (pts[hi].dx - pts[lo].dx) * frac;
-                translate.Y = pts[lo].dy + (pts[hi].dy - pts[lo].dy) * frac;
+                var (x, y) = SlideShowMotionPathTimingPlanner.Sample(frames, progress);
+                translate.X = x * slideW;
+                translate.Y = y * slideH;
                 if (progress >= 1)
                 {
                     timer.Stop();

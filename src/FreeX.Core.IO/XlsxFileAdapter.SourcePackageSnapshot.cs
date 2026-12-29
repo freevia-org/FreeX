@@ -9135,9 +9135,13 @@ public sealed partial class XlsxFileAdapter
             // recalculation and must not be stripped just because the cached value changed. Only drop
             // cm when it accompanies vm, i.e. when it is genuinely part of the same value-dependent
             // rich-value binding being invalidated here.
+            //
+            // An array formula's cm is its dynamic-array marker even when Excel also bound its cached
+            // error (#SPILL!, #CALC!) to a vm rich value: dropping it turns the formula into a legacy
+            // CSE array in Excel, which then shows one cell of the result instead of the spill.
             var hadValueMetadataIndex = cell.Attribute("vm") is not null;
             cell.Attribute("vm")?.Remove();
-            if (hadValueMetadataIndex)
+            if (hadValueMetadataIndex && (string?)cell.Element(worksheetNs + "f")?.Attribute("t") != "array")
                 cell.Attribute("cm")?.Remove();
 
             switch (value)
