@@ -299,8 +299,20 @@ internal static partial class XlsxWorksheetDrawingPartMerger
             ? supersededSourceNames.Where(sheet.DeletedSourceDrawingObjectNames.Contains).ToHashSet(StringComparer.Ordinal)
             : null;
         var changed = false;
+        var preservedAnchors = new List<XElement>();
+        // A deleted object that shares its name with another is recorded by its cNvPr id: leave out
+        // only the anchor with that id.
+        var deletedIds = sheet?.DeletedSourceDrawingObjectIds.ToHashSet() ?? [];
         foreach (var sourceAnchor in sourceDrawingXml.Root.Elements())
         {
+            if (deletedIds.Count > 0 && ReadFirstNonVisualPropertyId(sourceAnchor, spreadsheetDrawingNs) is { } sourceObjectId &&
+                deletedIds.Contains(sourceObjectId))
+            {
+                if (sheet is not null && ReadFirstNonVisualPropertyName(sourceAnchor, spreadsheetDrawingNs) is { } deletedName)
+                    NoteDroppedAnchor(sheet, deletedName, sourceObjectId, sourceDrawingPath);
+                continue;
+            }
+
             // Drop a source anchor whose object was originally loaded from the .xlsx but has since been
             // edited so its IsSourceLoaded flag was cleared: XlsxWorksheetDrawingObjectWriter has already
             // re-emitted a fresh anchor for it into the target drawing (with the same cNvPr name), so
@@ -313,7 +325,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
                 if (sourceObjectName is not null && supersededSourceNames.Contains(sourceObjectName))
                 {
                     if (sheet is not null && deletedSourceNames?.Contains(sourceObjectName) == true)
-                        NoteDroppedAnchor(sheet, sourceObjectName, sourceDrawingPath);
+                        NoteDroppedAnchor(sheet, sourceObjectName, null, sourceDrawingPath);
                     continue;
                 }
             }
@@ -322,10 +334,10 @@ internal static partial class XlsxWorksheetDrawingPartMerger
             // A grouped object the user deleted is a member of the group's anchor, which is kept by
             // the group's own name, so take it out of the group here; a group left with no members
             // is not kept at all.
-            if (deletedSourceNames is { Count: > 0 } &&
+            if ((deletedSourceNames is { Count: > 0 } || deletedIds.Count > 0) &&
                 anchorCopy.Element(spreadsheetDrawingNs + "grpSp") is { } group &&
-                !KeepGroupMembers(group, deletedSourceNames, spreadsheetDrawingNs,
-                    name => NoteDroppedAnchor(sheet!, name, sourceDrawingPath)))
+                !KeepGroupMembers(group, deletedSourceNames ?? new HashSet<string>(), deletedIds, spreadsheetDrawingNs,
+                    (name, id) => NoteDroppedAnchor(sheet!, name, id, sourceDrawingPath)))
             {
                 continue;
             }
@@ -343,6 +355,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
                 continue;
 
             targetDrawingXml.Root.Add(anchorCopy);
+            preservedAnchors.Add(anchorCopy);
             changed = true;
         }
 
@@ -361,7 +374,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
         if (changed || reordered)
         {
-            EnsureUniqueDrawingObjectIds(targetDrawingXml.Root);
+            EnsureUniqueDrawingObjectIds(targetDrawingXml.Root, preservedAnchors);
             XlsxPackageXmlEditor.ReplaceXml(targetArchive, targetDrawingPath, targetDrawingXml);
         }
 
@@ -842,7 +855,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
     // Removes the members of a group (nested groups included) whose names were deleted. Returns
     // false when the group has no member left.
-    private static bool KeepGroupMembers(XElement group, IReadOnlySet<string> deletedNames, XNamespace spreadsheetDrawingNs, Action<string> removed)
+    private static bool KeepGroupMembers(XElement group, IReadOnlySet<string> deletedNames, IReadOnlySet<int> deletedIds, XNamespace spreadsheetDrawingNs, Action<string, int?> removed)
     {
         var members = group.Elements()
             .Where(element => element.Name != spreadsheetDrawingNs + "nvGrpSpPr" && element.Name != spreadsheetDrawingNs + "grpSpPr")
@@ -851,18 +864,24 @@ internal static partial class XlsxWorksheetDrawingPartMerger
         {
             if (member.Name == spreadsheetDrawingNs + "grpSp")
             {
-                if (!KeepGroupMembers(member, deletedNames, spreadsheetDrawingNs, removed))
+                if (!KeepGroupMembers(member, deletedNames, deletedIds, spreadsheetDrawingNs, removed))
                     member.Remove();
                 continue;
             }
 
-            var name = member.Elements()
-                .FirstOrDefault(element => element.Name.Namespace == spreadsheetDrawingNs && element.Name.LocalName.StartsWith("nv", StringComparison.Ordinal))?
-                .Element(spreadsheetDrawingNs + "cNvPr")?.Attribute("name")?.Value;
-            if (name is not null && deletedNames.Contains(name))
+            var name = MemberName(member, spreadsheetDrawingNs);
+            var id = MemberId(member, spreadsheetDrawingNs);
+            if (name is null)
+                continue;
+            if (deletedNames.Contains(name))
             {
                 member.Remove();
-                removed(name);
+                removed(name, null);
+            }
+            else if (id is { } memberId && deletedIds.Contains(memberId))
+            {
+                member.Remove();
+                removed(name, memberId);
             }
         }
 
@@ -882,11 +901,24 @@ internal static partial class XlsxWorksheetDrawingPartMerger
         return null;
     }
 
-    private static void EnsureUniqueDrawingObjectIds(XElement drawingRoot)
+    internal static int? ReadFirstNonVisualPropertyId(XElement anchor, XNamespace spreadsheetDrawingNs) =>
+        int.TryParse(anchor.Descendants(spreadsheetDrawingNs + "cNvPr").FirstOrDefault()?.Attribute("id")?.Value,
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id > 0
+            ? id
+            : null;
+
+    // Anchors kept as the file had them keep their ids: the objects loaded from them know them by
+    // that id (a delete of one of two same-named objects is recorded by it). A newly written anchor
+    // whose id is taken gets a free one.
+    private static void EnsureUniqueDrawingObjectIds(XElement drawingRoot, IReadOnlyCollection<XElement>? preservedAnchors = null)
     {
         XNamespace spreadsheetDrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
-        var objectProperties = drawingRoot
-            .Descendants(spreadsheetDrawingNs + "cNvPr")
+        var preserved = preservedAnchors is { Count: > 0 }
+            ? preservedAnchors.SelectMany(anchor => anchor.Descendants(spreadsheetDrawingNs + "cNvPr")).ToList()
+            : [];
+        var preservedSet = preserved.ToHashSet();
+        var objectProperties = preserved
+            .Concat(drawingRoot.Descendants(spreadsheetDrawingNs + "cNvPr").Where(element => !preservedSet.Contains(element)))
             .ToList();
         var usedIds = new HashSet<int>();
         var nextId = objectProperties

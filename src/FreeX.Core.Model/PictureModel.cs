@@ -85,6 +85,9 @@ public sealed class PictureModel
     public string? DrawingLockChildrenXml { get; set; }
     internal string? SourceXlsxLockChildrenXml { get; set; }
     internal string? SourceXlsxName { get; set; }
+    /// <summary>The <c>xdr:cNvPr/@id</c> of the anchor this object was loaded from, which tells it apart
+    /// from another object with the same name when one of them is deleted.</summary>
+    internal int? SourceXlsxObjectId { get; set; }
     internal bool? SourceXlsxLocked { get; set; }
     internal bool? SourceXlsxAspectLock { get; set; }
     internal bool? SourceXlsxNoMove { get; set; }

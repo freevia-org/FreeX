@@ -194,6 +194,7 @@ public sealed partial class XlsxFileAdapter
                     DrawingLockChildrenXml = picturePart.DrawingLockChildrenXml,
                     SourceXlsxLockChildrenXml = picturePart.DrawingLockChildrenXml,
                     SourceXlsxName = picturePart.Name,
+                    SourceXlsxObjectId = picturePart.SourceObjectId,
                     SourceXlsxLocked = picturePart.IsLocked,
                     SourceXlsxAspectLock = picturePart.LockAspectRatio,
                     SourceXlsxNoMove = picturePart.DrawingNoMove,
@@ -225,6 +226,7 @@ public sealed partial class XlsxFileAdapter
             picture.IsSourceLoaded = true;
             picture.Locked = picturePart.IsLocked;
             picture.SourceXlsxName = picturePart.Name;
+            picture.SourceXlsxObjectId = picturePart.SourceObjectId;
             picture.SourceXlsxLocked = picturePart.IsLocked;
             picture.SourceXlsxAspectLock = picture.LockAspectRatio;
             picture.PrintObject = picturePart.PrintObject;
@@ -265,6 +267,7 @@ public sealed partial class XlsxFileAdapter
                     DrawingLockChildrenXml = textBoxPart.DrawingLockChildrenXml,
                     SourceXlsxLockChildrenXml = textBoxPart.DrawingLockChildrenXml,
                 SourceXlsxName = textBoxPart.Name,
+                SourceXlsxObjectId = textBoxPart.SourceObjectId,
                 SourceXlsxLocked = textBoxPart.Locked,
                 SourceXlsxNoMove = textBoxPart.DrawingNoMove,
                 SourceXlsxNoResize = textBoxPart.DrawingNoResize,
