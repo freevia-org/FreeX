@@ -220,5 +220,5 @@ public static class TextNativeRenderSequence
     }
 
     private static double BaselineFontScale(ResolvedRun run) =>
-        run.BaselineOffset.HasValue ? TextLayoutPlanner.BaselineRunFontScale : 1.0;
+        run.BaselineOffset.GetValueOrDefault() != 0 ? TextLayoutPlanner.BaselineRunFontScale : 1.0;
 }

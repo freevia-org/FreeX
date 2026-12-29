@@ -7,6 +7,26 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class TextNativeRenderSequenceTests
 {
     [Fact]
+    public void RenderBaseline_ExplicitZeroKeepsNormalFontSize()
+    {
+        var paragraph = new ResolvedParagraph
+        {
+            Runs = [new ResolvedRun { Text = "Normal", FontSizePt = 12, BaselineOffset = 0 }]
+        };
+        var scales = new List<double>();
+
+        TextNativeRenderSequence.RenderBaseline(paragraph, 0, 0, 100,
+            (run, text, scale, rtl) =>
+            {
+                scales.Add(scale);
+                return Artifact(text);
+            },
+            (artifact, x, y) => { });
+
+        scales.Should().OnlyContain(scale => scale == 1.0);
+    }
+
+    [Fact]
     public void RenderMath_TransparentMathKeepsItsWidthWithoutDrawing()
     {
         var layout = MathLayoutEngine.Layout(new MathNode.Run("X"), "Calibri", 24);
