@@ -46,9 +46,9 @@ internal static class WorkbookShareSheetServiceFactory
 /// <summary>Shares a workbook through the user's default Linux mail application.</summary>
 internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetService
 {
-    private readonly string _emailCommand;
+    private readonly string? _emailCommand;
 
-    internal LinuxEmailWorkbookShareService(string emailCommand = "xdg-email") => _emailCommand = emailCommand;
+    internal LinuxEmailWorkbookShareService(string? emailCommand = null) => _emailCommand = emailCommand;
 
     public WorkbookShareSheetCapability Capability { get; } = new(
         "Email as Attachment",
@@ -63,9 +63,11 @@ internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetServic
 
         var startInfo = new ProcessStartInfo
         {
-            FileName = _emailCommand,
+            FileName = "xdg-email",
             UseShellExecute = false,
         };
+        if (_emailCommand is not null)
+            startInfo.FileName = _emailCommand;
         startInfo.ArgumentList.Add("--subject");
         startInfo.ArgumentList.Add(string.IsNullOrWhiteSpace(workbookName)
             ? Path.GetFileNameWithoutExtension(filePath)
