@@ -13,6 +13,7 @@ namespace FreeX.Core.IO;
 internal static class XlsxDrawingObjectIds
 {
     private static readonly XNamespace SpreadsheetDrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+    private static readonly XNamespace MarkupCompatibilityNs = "http://schemas.openxmlformats.org/markup-compatibility/2006";
     private static readonly ConditionalWeakTable<XDocument, Dictionary<XElement, int>> ByDocument = new();
 
     /// <summary>The id of the first cNvPr in <paramref name="element"/> (the anchor's or member's own).</summary>
@@ -50,7 +51,11 @@ internal static class XlsxDrawingObjectIds
 
     private static Dictionary<XElement, int> Resolve(XDocument document)
     {
-        var all = document.Descendants(SpreadsheetDrawingNs + "cNvPr").ToList();
+        // The fallback copy Excel writes for an object only some readers know (a slicer, for example)
+        // repeats the object's id; it is the same object, so it keeps that id as written.
+        var all = document.Descendants(SpreadsheetDrawingNs + "cNvPr")
+            .Where(properties => !properties.Ancestors(MarkupCompatibilityNs + "Fallback").Any())
+            .ToList();
         var used = new HashSet<int>();
         var next = all.Select(Raw).OfType<int>().DefaultIfEmpty(0).Max() + 1;
         var result = new Dictionary<XElement, int>();

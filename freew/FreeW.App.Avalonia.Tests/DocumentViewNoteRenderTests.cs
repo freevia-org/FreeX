@@ -26,6 +26,40 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 30)]
+    public async Task TextBoxNoteReference_CanBeHitAtItsRenderedPosition(bool footnote, double rotation)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var shape = new Shape(ShapeKind.TextBox, 160, 80)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.Square },
+                RotationAngle = rotation
+            };
+            shape.TextParagraphs.Add(new Paragraph { Runs = { new Run("Box "),
+                footnote ? Run.FootnoteReference(1) : Run.EndnoteReference(1), new Run(" end") } });
+            ((Paragraph)doc.Blocks[0]).Runs.Add(new Run(string.Empty) { Shape = shape });
+            if (footnote) doc.Footnotes[1] = new Footnote(1, "Foot");
+            else doc.Endnotes[1] = new Endnote(1, "End");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var points = view.ShapeNoteReferenceHitPointsForTest();
+            points.Should().NotBeEmpty();
+            foreach (var point in points)
+            {
+                view.TryGetNoteReferenceAt(point, out var actualFootnote, out var id).Should().BeTrue();
+                actualFootnote.Should().Be(footnote);
+                id.Should().Be(1);
+            }
+            view.TryGetNoteReferenceAt(new Point(800, 3900), out _, out _).Should().BeFalse();
+        });
+        if (!ran) return;
+    }
+
     [Fact]
     public async Task TextBoxReference_UsesItsRenderedPageRatherThanTheLastBodyPage()
     {
