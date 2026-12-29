@@ -25801,7 +25801,7 @@ public sealed partial class DocumentView : Control
             // Word treats replacement of a table selection as one edit (the deletion and the typed
             // text undo together). Keep that atomicity for same-cell, cross-cell, and rectangular
             // selections alike.
-            var bus = _bus;
+            var bus = MutationBus;
             var invalidated = false;
             var ownsUndoGroup = !bus.IsUndoGroupOpen;
             if (ownsUndoGroup)
@@ -27673,7 +27673,7 @@ public sealed partial class DocumentView : Control
         // undo together.
         if (SelectedCellRange is not null || HasCellTextSelection())
         {
-            var bus = _bus;
+            var bus = MutationBus;
             var invalidated = false;
             var ownsUndoGroup = !_bus.IsUndoGroupOpen;
             if (ownsUndoGroup)
@@ -27751,7 +27751,7 @@ public sealed partial class DocumentView : Control
         // insert and leaves the selection permanently deleted.
         if (_cellCaret is { } cc)
         {
-            var bus = _bus;
+            var bus = MutationBus;
             var witness = CaptureCellCaretWitness();
             var ownsCellUndoGroup = !_bus.IsUndoGroupOpen;
             if (ownsCellUndoGroup)
@@ -28001,7 +28001,7 @@ public sealed partial class DocumentView : Control
         if (_doc.Blocks[cc.TableBlock] is not Table table)
             return false;
         var witness = CaptureCellCaretWitness();
-        var bus = _bus;
+        var bus = MutationBus;
 
         var start = anchor;
         var end = cc;
@@ -28086,7 +28086,7 @@ public sealed partial class DocumentView : Control
         if (targets.Count == 0)
             return false;
 
-        var bus = _bus;
+        var bus = MutationBus;
         var document = _doc;
         bool IsCurrent() => ReferenceEquals(_bus, bus) && ReferenceEquals(_doc, document)
             && IsCellBlockTableCurrent && selection.TableBlock < _doc.Blocks.Count
@@ -28239,7 +28239,7 @@ public sealed partial class DocumentView : Control
         if (TrackChangesEnabled)
         {
             var mutated = false;
-            var bus = _bus;
+            var bus = MutationBus;
             var document = _doc;
             for (var paraIndex = 0; paraIndex < entry.Cell.Paragraphs.Count; paraIndex++)
             {
@@ -31921,7 +31921,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        var bus = _bus;
+        var bus = MutationBus;
         var ownsUndoGroup = !bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
             bus.BeginUndoGroup();

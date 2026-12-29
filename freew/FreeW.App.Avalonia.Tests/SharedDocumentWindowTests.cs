@@ -11,6 +11,66 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class SharedDocumentWindowTests
 {
     [Fact]
+    public Task CellTypingAndPaste_CancelPeerPreviewBeforeMutating() =>
+        HeadlessUiThread.RunAsync(async () =>
+        {
+            using var temp = new TestTemporaryDirectory("FreeW.SharedCells-");
+            var first = new MainWindow([], new FreeWOptions(),
+                ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
+            MainWindow? second = null;
+            first.Show();
+            try
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(new Paragraph("Body"));
+                var table = Table.Create(1, 2);
+                table.Rows[0].Cells[0].Paragraphs.Clear();
+                table.Rows[0].Cells[0].Paragraphs.Add(new Paragraph("Cell"));
+                document.Blocks.Add(table);
+                first.SharedWindowEditor.LoadDocument(document);
+                second = first.OpenSharedDocumentWindow();
+                Assert.NotNull(second);
+
+                first.SharedWindowEditor.SetSelectionRangePublic(0, 0, 0, 0);
+                first.SharedWindowEditor.PreviewParagraphStyle("Heading1");
+                Assert.Equal("Heading1", ((Paragraph)document.Blocks[0]).StyleId);
+                second.SharedWindowEditor.PlaceCaretInCell(1, 0, 0, 0, 0);
+                second.SharedWindowEditor.InsertText("Typed ");
+                Assert.Null(((Paragraph)document.Blocks[0]).StyleId);
+                Assert.Contains("Typed", string.Concat(table.Rows[0].Cells[0].Paragraphs[0].Runs.Select(run => run.Text)));
+
+                first.SharedWindowEditor.SetSelectionRangePublic(0, 0, 0, 0);
+                first.SharedWindowEditor.PreviewParagraphStyle("Heading1");
+                var source = TextDocument.CreateEmpty();
+                source.Blocks.Clear();
+                var sourceTable = Table.Create(1, 2);
+                sourceTable.Rows[0].Cells[0].Paragraphs.Clear();
+                sourceTable.Rows[0].Cells[0].Paragraphs.Add(new Paragraph("Paste A"));
+                sourceTable.Rows[0].Cells[1].Paragraphs.Clear();
+                sourceTable.Rows[0].Cells[1].Paragraphs.Add(new Paragraph("Paste B"));
+                source.Blocks.Add(sourceTable);
+                second.SharedWindowEditor.SetCellBlockSelection(1, 0, 0, 0, 1);
+                Assert.True(second.SharedWindowEditor.PasteKeepSourceFormatting(source));
+                Assert.Null(((Paragraph)document.Blocks[0]).StyleId);
+                var pastedTable = Assert.IsType<Table>(document.Blocks[1]);
+                Assert.Contains("Paste A", string.Concat(pastedTable.Rows[0].Cells[0].Paragraphs[0].Runs.Select(run => run.Text)));
+                Assert.Contains("Paste B", string.Concat(pastedTable.Rows[0].Cells[1].Paragraphs[0].Runs.Select(run => run.Text)));
+                second.SharedWindowEditor.Undo();
+                var restoredTable = Assert.IsType<Table>(document.Blocks[1]);
+                Assert.Contains("Typed", string.Concat(restoredTable.Rows[0].Cells[0].Paragraphs[0].Runs.Select(run => run.Text)));
+            }
+            finally
+            {
+                if (second is { IsVisible: true })
+                    await second.TryCloseForApplicationQuitAsync();
+                if (first.IsVisible)
+                    await first.TryCloseForApplicationQuitAsync();
+            }
+        });
+
+    [Fact]
     public Task PassivePeerLayout_DoesNotCancelPreviewOrSplitTypingUndo() =>
         HeadlessUiThread.RunAsync(async () =>
         {
