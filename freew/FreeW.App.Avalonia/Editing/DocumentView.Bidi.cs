@@ -26,7 +26,7 @@ public sealed partial class DocumentView
         for (var i = start; i < end; i++)
         {
             var cell = cells[i];
-            if (cell.Fmt.Hidden || cell.Fmt.VerticalAlign != VerticalAlign.Baseline
+            if (cell.Fmt.Hidden
                 || cell.Control is not null || cell.EquationElement is not null
                 || cell.IsPageBreak || cell.IsColumnBreak || char.IsControl(cell.Ch)) return false;
             if (!CurrentReviewDisplayPolicy.IsRevisionTextVisible(cell.Revision))
@@ -92,7 +92,8 @@ public sealed partial class DocumentView
             }
             return formatting;
         }
-        var fmt = FormatAt(offsets[0]);
+        // The layout's default baseline must remain normal even when the first run is a script.
+        var fmt = FormatAt(offsets[0]) with { VerticalAlign = VerticalAlign.Baseline };
         static Typeface Face(RunFormatting f) => new(
             f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
             f.Italic ? FontStyle.Italic : FontStyle.Normal, f.Bold ? FontWeight.Bold : FontWeight.Normal);
@@ -114,7 +115,13 @@ public sealed partial class DocumentView
             while (next < offsets.Length && FormatAt(offsets[next]) == runFmt) next++;
             if (runFmt != fmt)
                 spans.Add(new ValueSpan<TextRunProperties>(index, next - index,
-                    new GenericTextRunProperties(Face(runFmt), FontSizePx(runFmt), foregroundBrush: SpanBrush(runFmt))));
+                    new GenericTextRunProperties(Face(runFmt), FontSizePx(runFmt), foregroundBrush: SpanBrush(runFmt),
+                        baselineAlignment: runFmt.VerticalAlign switch
+                        {
+                            VerticalAlign.Superscript => BaselineAlignment.Superscript,
+                            VerticalAlign.Subscript => BaselineAlignment.Subscript,
+                            _ => BaselineAlignment.Baseline
+                        })));
             index = next;
         }
         var layout = new TextLayout(text, typeface, FontSizePx(fmt), baseBrush,

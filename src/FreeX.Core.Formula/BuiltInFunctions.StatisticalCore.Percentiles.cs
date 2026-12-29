@@ -75,11 +75,12 @@ public static partial class BuiltInFunctions
     private static ScalarValue QuartileIncScalar(RangeValue rv, ScalarValue quartValue)
     {
         double rawQuart = ToNumber(quartValue);
-        if (!double.IsFinite(rawQuart) || rawQuart < 0) return ErrorValue.Num;
-        int quart = (int)rawQuart;
-        if (quart < 0 || quart > 4) return ErrorValue.Num;
         var (nums, err) = CollectRangeNumbers(rv);
         if (err is not null) return err;
+        // Excel checks sample errors after coercing the selector, but before
+        // validating its domain. Negative fractions fail before truncation.
+        if (!double.IsFinite(rawQuart) || rawQuart < 0 || rawQuart >= 5) return ErrorValue.Num;
+        int quart = (int)rawQuart;
         var sorted = nums!;
         sorted.Sort();
         if (sorted.Count == 0) return ErrorValue.Num;
@@ -124,9 +125,12 @@ public static partial class BuiltInFunctions
     private static ScalarValue QuartileExcScalar(RangeValue rv, ScalarValue quartValue)
     {
         double rawQuart = ToNumber(quartValue);
-        if (!double.IsFinite(rawQuart)) return ErrorValue.Num;
+        if (!double.IsFinite(rawQuart) || rawQuart < 1 || rawQuart >= 4)
+        {
+            var (_, err) = CollectRangeNumbers(rv);
+            return err ?? ErrorValue.Num;
+        }
         int quart = (int)rawQuart;
-        if (quart < 1 || quart > 3) return ErrorValue.Num;
         return PercentileExcScalar(rv, new NumberValue(quart / 4.0));
     }
 

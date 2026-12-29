@@ -21,6 +21,24 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public Task BidiScriptRuns_UseShiftedPdfBaselines() => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph { Runs = {
+            new Run("א"),
+            new Run("ב", RunFormatting.Default with { VerticalAlign = VerticalAlign.Superscript }),
+            new Run("ג", RunFormatting.Default with { VerticalAlign = VerticalAlign.Subscript })
+        } });
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+        var normal = text.Single(item => item.Text == "א");
+        text.Single(item => item.Text == "ב").Y.Should().BeGreaterThan(normal.Y);
+        text.Single(item => item.Text == "ג").Y.Should().BeLessThan(normal.Y);
+    }, CancellationToken.None);
+
+    [Fact]
     public async Task PdfHeadingNavigation_ExcludesInheritedHiddenCharacterText()
     {
         await Session.Dispatch(() =>
