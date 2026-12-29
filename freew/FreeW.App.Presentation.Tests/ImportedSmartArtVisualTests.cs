@@ -51,4 +51,19 @@ public sealed class ImportedSmartArtVisualTests
         art.ImportedDrawing = new SmartArtImportedDrawing("", Drawing.Replace(from, to), art.DrawingSignature()!);
         ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).UsesImportedDrawing.Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("<a:tint val=\"50000\"/><a:shade val=\"50000\"/>", "#404040")]
+    [InlineData("<a:shade val=\"50000\"/><a:tint val=\"50000\"/>", "#808080")]
+    [InlineData("<a:lumMod val=\"50000\"/><a:lumOff val=\"50000\"/>", "#808080")]
+    public void ImportedThemeColors_ApplyTransformsInOrder(string transforms, string expected)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:srgbClr val=\"123456\"/>",
+            $"<a:schemeClr val=\"accent1\">{transforms}</a:schemeClr>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art, DocumentTheme.Default);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().FillHex.Should().Be(expected);
+    }
 }
