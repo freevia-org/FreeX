@@ -8,8 +8,9 @@ namespace FreeX.App.Host;
 
 public static class ExcelWorksheetNavigationPlanner
 {
-    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn, bool moveSelectionAfterEnter = true) =>
-        FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStartColumn, moveSelectionAfterEnter);
+    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn,
+        bool moveSelectionAfterEnter = true, Sheet? sheet = null) =>
+        FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStartColumn, moveSelectionAfterEnter, sheet);
 
     public static uint? NextTabRunStartColumn(bool isTab, uint? tabRunStartColumn, CellAddress current) =>
         FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(isTab, tabRunStartColumn, current);

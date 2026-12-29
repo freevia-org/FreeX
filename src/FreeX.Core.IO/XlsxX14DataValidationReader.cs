@@ -371,9 +371,8 @@ internal static class XlsxX14DataValidationReader
 
         if (raw.StartsWith('"') && raw.EndsWith('"') && raw.Length > 1)
         {
-            // Inline literal list, e.g. "Yes,No,Maybe" -- strip the quotes and keep as a literal
-            // comma-separated item list (no '=').
-            return raw.Substring(1, raw.Length - 2).Replace("\"\"", "\"");
+            // Preserve the same literal/escape representation as the legacy reader.
+            return XlsxDataValidationClosedXmlMapper.DecodeImportedListLiteral(raw);
         }
 
         return raw.StartsWith('=') ? raw : "=" + raw;

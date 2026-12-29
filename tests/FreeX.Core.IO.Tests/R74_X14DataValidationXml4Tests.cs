@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Xml.Linq;
 using FluentAssertions;
+using FreeX.Core.Commands;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
 
@@ -101,6 +102,21 @@ public sealed class R74_X14DataValidationXml4Tests
         sheet.DataValidations[0].Formula1.Should().Be(
             "a,b,c",
             "a quoted inline literal must have its quotes stripped and stay a literal item list, not gain a '=' marker");
+    }
+
+    [Fact]
+    public void Apply_X14ListWithEscapedQuotes_PreservesLiteralItems()
+    {
+        const string formula = "\"\"\"Ready\"\",Done\"";
+        var metadata = XlsxX14DataValidationReader.Read(BuildWorksheetWithX14ListDv(formula, "D4"));
+        var workbook = new Workbook("Quoted list");
+        var sheet = workbook.AddSheet("Sheet1");
+        XlsxX14DataValidationReader.Apply(sheet, metadata);
+
+        var rule = sheet.DataValidations.Should().ContainSingle().Which;
+        rule.Formula1.Should().Be(formula);
+        DataValidationService.GetListItems(rule, sheet, workbook).Should().Equal("\"Ready\"", "Done");
+        XlsxDataValidationClosedXmlMapper.NormalizeListFormulaForSave(rule.Formula1!).Should().Be(formula);
     }
 
     [Fact]

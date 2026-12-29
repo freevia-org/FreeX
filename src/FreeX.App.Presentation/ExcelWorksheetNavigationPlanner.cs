@@ -63,10 +63,18 @@ public static class ExcelWorksheetNavigationPlanner
     /// Enter after a run of Tab presses moves to the next row in the column where the run started,
     /// as in Excel (typing B1 Tab C1 Tab D1 Enter lands on B2, not A2).
     /// </summary>
-    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn, bool moveSelectionAfterEnter = true) =>
-        moveSelectionAfterEnter
-            ? new(current.Sheet, (uint)Math.Min((long)CellAddress.MaxRow, (long)current.Row + 1), Math.Max(1u, tabRunStartColumn))
-            : current;
+    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn,
+        bool moveSelectionAfterEnter = true, Sheet? sheet = null)
+    {
+        if (!moveSelectionAfterEnter)
+            return current;
+
+        var target = new CellAddress(current.Sheet,
+            (uint)Math.Min((long)CellAddress.MaxRow, (long)current.Row + 1), Math.Max(1u, tabRunStartColumn));
+        // Returning to the start column must still skip hidden or filtered rows,
+        // just like an ordinary Enter step.
+        return AdjustTargetToVisible(sheet, current, target);
+    }
 
     /// <summary>
     /// Updates the start column of the current Tab run: a Tab keeps the run's start (or starts a run
@@ -111,7 +119,7 @@ public static class ExcelWorksheetNavigationPlanner
         var pageRows = Math.Max(1, request.PageRows);
 
         // Alt+PageUp/PageDown is a horizontal screen-page move; it wins over the vertical paging below.
-        var target = GetHorizontalPageTarget(key, request.SystemKey, modifiers, current, request.PageColumns);
+        var target = GetHorizontalPageTarget(key, request.SystemKey, modifiers, current, request.PageColumns, sheet);
 
         target ??= effectiveKey switch
         {
@@ -127,8 +135,8 @@ public static class ExcelWorksheetNavigationPlanner
             ExcelWorksheetNavigationKey.Right => useDataBoundary
                 ? FindHorizontalDataBoundary(sheet, current, +1)
                 : AdjustTargetPastMerge(sheet, current, StepAddress(sheetId, current, 0, 1)),
-            ExcelWorksheetNavigationKey.PageUp => StepAddress(sheetId, current, -pageRows, 0),
-            ExcelWorksheetNavigationKey.PageDown => StepAddress(sheetId, current, pageRows, 0),
+            ExcelWorksheetNavigationKey.PageUp => StepVisiblePage(sheet, current, -pageRows, horizontal: false),
+            ExcelWorksheetNavigationKey.PageDown => StepVisiblePage(sheet, current, pageRows, horizontal: false),
             // Includes the "End, Home" -> Ctrl+End jump and the frozen-pane origin for Ctrl+Home.
             ExcelWorksheetNavigationKey.Home => GetHomeTarget(sheet, sheetId, current, ctrlHeld, request.EndMode, request.FrozenRows, request.FrozenColumns),
             ExcelWorksheetNavigationKey.End => ctrlHeld ? GetCtrlEndCell(sheet, sheetId) : null,
@@ -217,6 +225,34 @@ public static class ExcelWorksheetNavigationPlanner
             (uint)Math.Clamp((long)current.Row + rowDelta, 1, CellAddress.MaxRow),
             (uint)Math.Clamp((long)current.Col + colDelta, 1, CellAddress.MaxCol));
 
+    // Page size is measured in visible viewport rows/columns. Hidden dimensions between
+    // the start and destination must not consume any of that distance.
+    private static CellAddress StepVisiblePage(Sheet? sheet, CellAddress current, int count, bool horizontal)
+    {
+        if (sheet is null || (horizontal
+                ? sheet.HiddenCols.Count == 0 && sheet.GroupHiddenCols.Count == 0
+                : sheet.HiddenRows.Count == 0 && sheet.FilterHiddenRows.Count == 0 && sheet.GroupHiddenRows.Count == 0))
+        {
+            return StepAddress(current.Sheet, current, horizontal ? 0 : count, horizontal ? count : 0);
+        }
+
+        var direction = Math.Sign(count);
+        var index = horizontal ? current.Col : current.Row;
+        var maximum = horizontal ? CellAddress.MaxCol : CellAddress.MaxRow;
+        for (long remaining = Math.Abs((long)count); remaining > 0; remaining--)
+        {
+            var next = FindVisibleIndex((long)index + direction, direction, maximum,
+                horizontal ? sheet.IsColEffectivelyHidden : sheet.IsRowEffectivelyHidden);
+            if (next is null)
+                break;
+            index = next.Value;
+        }
+
+        return horizontal
+            ? new CellAddress(current.Sheet, current.Row, index)
+            : new CellAddress(current.Sheet, index, current.Col);
+    }
+
     public static bool TryToggleEndMode(
         ExcelWorksheetNavigationKey key,
         FreeKeyModifiers modifiers,
@@ -280,7 +316,8 @@ public static class ExcelWorksheetNavigationPlanner
         ExcelWorksheetNavigationKey systemKey,
         FreeKeyModifiers modifiers,
         CellAddress current,
-        int pageSize)
+        int pageSize,
+        Sheet? sheet = null)
     {
         if (modifiers is not FreeKeyModifiers.Alt and not
             (FreeKeyModifiers.Alt | FreeKeyModifiers.Shift))
@@ -291,14 +328,8 @@ public static class ExcelWorksheetNavigationPlanner
         var effectiveKey = key is ExcelWorksheetNavigationKey.None or ExcelWorksheetNavigationKey.System ? systemKey : key;
         return effectiveKey switch
         {
-            ExcelWorksheetNavigationKey.PageDown => new CellAddress(
-                current.Sheet,
-                current.Row,
-                Math.Min(current.Col + (uint)Math.Max(1, pageSize), CellAddress.MaxCol)),
-            ExcelWorksheetNavigationKey.PageUp => new CellAddress(
-                current.Sheet,
-                current.Row,
-                (uint)Math.Max(1, (int)current.Col - Math.Max(1, pageSize))),
+            ExcelWorksheetNavigationKey.PageDown => StepVisiblePage(sheet, current, Math.Max(1, pageSize), horizontal: true),
+            ExcelWorksheetNavigationKey.PageUp => StepVisiblePage(sheet, current, -Math.Max(1, pageSize), horizontal: true),
             _ => null
         };
     }

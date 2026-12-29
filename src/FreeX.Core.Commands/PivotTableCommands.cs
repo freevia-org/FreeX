@@ -444,13 +444,32 @@ public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemor
         // Excel fits the report's columns to the refreshed content ("Autofit column widths on update").
         _autofit.Apply(ctx.Workbook, sheet, pivotTable);
 
+        // A refresh that moved the cache's other pivot tables to the source's columns now (after a
+        // source column was inserted or deleted) refreshes them too, as Excel refreshes every pivot
+        // table on a cache.
+        _siblingRefreshes = [];
+        foreach (var (sibling, fields) in fieldSnapshot!.PendingRemap?.PivotTables ?? [])
+        {
+            if (ReferenceEquals(sibling, pivotTable) || string.IsNullOrEmpty(sibling.Name) ||
+                fields.Equals(RowColumnShiftHelpers.PivotFieldIndexState.Capture(sibling)) ||
+                ctx.Workbook.Sheets.FirstOrDefault(candidate => candidate.PivotTables.Contains(sibling)) is not { } siblingSheet)
+            {
+                continue;
+            }
+
+            var siblingRefresh = new RefreshPivotTableCommand(siblingSheet.Id, sibling.Name);
+            if (siblingRefresh.Apply(ctx).Success)
+                _siblingRefreshes.Add(siblingRefresh);
+        }
+
         return new CommandOutcome(
             true,
             AffectedCells: [pivotTable.TargetRange.Start],
-            IsNoOp: NothingChanged(ctx, sheet, pivotTable, oldFootprint));
+            IsNoOp: _siblingRefreshes.Count == 0 && NothingChanged(ctx, sheet, pivotTable, oldFootprint));
     }
 
     private readonly PivotColumnAutofitUndo _autofit = new();
+    private List<RefreshPivotTableCommand> _siblingRefreshes = [];
 
     /// <summary>
     /// r262: refreshing a pivot whose source has not changed writes back the same render, the same
@@ -480,6 +499,10 @@ public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemor
     {
         if (_targetSnapshot is null)
             return;
+
+        for (var index = _siblingRefreshes.Count - 1; index >= 0; index--)
+            _siblingRefreshes[index].Revert(ctx);
+        _siblingRefreshes = [];
 
         var sheet = ctx.GetSheet(_sheetId);
         _autofit.Revert(sheet);
@@ -523,8 +546,12 @@ public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemor
         IReadOnlyList<PivotCacheFieldModel> CacheFields,
         IReadOnlyList<(string SlicerName, List<SlicerCacheItem> CacheItems)> SlicerCacheItems)
     {
+        // A refresh after a source column was deleted moves every pivot table on the cache to the
+        // source's columns now (RowColumnShiftHelpers.ApplyPendingSourceFieldRemap); undo moves them back.
+        public RowColumnShiftHelpers.PendingSourceFieldRemapState? PendingRemap { get; init; }
+
         public static RefreshFieldSnapshot Capture(Workbook workbook, PivotTableModel pivotTable, PivotCacheModel? cache) =>
-            new(
+            new RefreshFieldSnapshot(
                 pivotTable.RowFields.ToList(),
                 pivotTable.ColumnFields.ToList(),
                 pivotTable.PageFields.ToList(),
@@ -540,7 +567,10 @@ public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemor
                 workbook.Slicers
                     .Where(slicer => string.Equals(slicer.SourcePivotTableName, pivotTable.Name, StringComparison.OrdinalIgnoreCase))
                     .Select(slicer => (slicer.Name, slicer.CacheItems.ToList()))
-                    .ToList());
+                    .ToList())
+            {
+                PendingRemap = RowColumnShiftHelpers.PendingSourceFieldRemapState.Capture(workbook, cache),
+            };
 
         /// <summary>
         /// r262: true when everything Capture recorded still holds. Content comparison throughout:
@@ -549,6 +579,9 @@ public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemor
         /// </summary>
         public bool Matches(Workbook workbook, PivotTableModel pivotTable, PivotCacheModel? cache)
         {
+            if (PendingRemap is { } pendingRemap && !pendingRemap.Matches())
+                return false;
+
             if (!PivotSnapshotComparison.SameFields(RowFields, pivotTable.RowFields)
                 || !PivotSnapshotComparison.SameFields(ColumnFields, pivotTable.ColumnFields)
                 || !PivotSnapshotComparison.SameFields(PageFields, pivotTable.PageFields)
@@ -600,6 +633,7 @@ public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemor
 
             cache.Fields.Clear();
             cache.Fields.AddRange(CacheFields);
+            PendingRemap?.Restore();
         }
     }
 }
