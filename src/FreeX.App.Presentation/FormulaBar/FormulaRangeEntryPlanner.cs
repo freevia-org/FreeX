@@ -197,12 +197,13 @@ public static class FormulaRangeEntryPlanner
             sheetSpan,
             selectedWorkbookName);
         var insertAt = start + length;
-        var insertionText = "," + referenceText;
+        var separator = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ListSeparator;
+        var insertionText = separator + referenceText;
         var updatedText = text.Insert(insertAt, insertionText);
 
         edit = new FormulaRangeEntryEdit(
             new ExcelTextEdit(updatedText, insertAt + insertionText.Length, 0),
-            insertAt + 1,
+            insertAt + separator.Length,
             referenceText.Length);
         return true;
     }
@@ -251,7 +252,7 @@ public static class FormulaRangeEntryPlanner
 
     // Avalonia can briefly lose the tracked selection span when a physical X11 point click
     // returns focus to the formula editor. Recover the trailing reference from the editor caret
-    // so the production append path still inserts the required comma separator.
+    // so the production append path still inserts the regional list separator.
     public static bool TryGetTrailingReferenceSpan(
         string text,
         int caretIndex,
@@ -268,6 +269,7 @@ public static class FormulaRangeEntryPlanner
             return false;
 
         var inSheetName = false;
+        var separator = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ListSeparator;
         var start = end;
         for (var index = end - 1; index >= 0; index--)
         {
@@ -281,7 +283,8 @@ public static class FormulaRangeEntryPlanner
             if (inSheetName)
                 continue;
 
-            if (character is '(' or ',' or '+' or '-' or '*' or '/' or '^' or '&' or '=' or '<' or '>')
+            if (character is '(' or '+' or '-' or '*' or '/' or '^' or '&' or '=' or '<' or '>' ||
+                separator.Length == 1 && character == separator[0])
             {
                 start = index + 1;
                 break;
