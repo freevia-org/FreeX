@@ -96,11 +96,14 @@ internal sealed class DrawingCellAnchorKeeper
 
         var sizes = chart.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell &&
             chart.DrawingAnchorEditAs is null or ChartDrawingAnchorEditAs.TwoCell;
-        var top = MarkerAt(rows, chart.Top);
-        var left = MarkerAt(columns, chart.Left);
+        // Where its first row or column is hidden, the chart's pixel position is where the next
+        // visible one starts: its own count says how many hidden ones before that it starts on.
+        var top = StartMarkerAt(rows, chart.Top, chart.HiddenRowsAtTopEdge);
+        var left = StartMarkerAt(columns, chart.Left, chart.HiddenColumnsAtLeftEdge);
         var bottom = sizes ? EndMarker(rows, top, chart.Height, chart.HiddenRowsAtBottomEdge) : default;
         var right = sizes ? EndMarker(columns, left, chart.Width, chart.HiddenColumnsAtRightEdge) : default;
         var old = (chart.Left, chart.Top, chart.Width, chart.Height, chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge);
+        var oldStart = (chart.HiddenColumnsAtLeftEdge, chart.HiddenRowsAtTopEdge);
 
         _entries.Add(new Entry(
             () =>
@@ -117,18 +120,22 @@ internal sealed class DrawingCellAnchorKeeper
                     hiddenColumns = HiddenAtEdge(columns, left.Index, right);
                 }
 
-                var current = (chart.Left, chart.Top, chart.Width, chart.Height, chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge);
-                if (current == (newLeft, newTop, width, height, hiddenColumns, hiddenRows))
+                var hiddenAtTop = HiddenAtStart(rows, top, sizes ? bottom.Index : uint.MaxValue);
+                var hiddenAtLeft = HiddenAtStart(columns, left, sizes ? right.Index : uint.MaxValue);
+                var current = (chart.Left, chart.Top, chart.Width, chart.Height, chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge, chart.HiddenColumnsAtLeftEdge, chart.HiddenRowsAtTopEdge);
+                if (current == (newLeft, newTop, width, height, hiddenColumns, hiddenRows, hiddenAtLeft, hiddenAtTop))
                     return false;
 
                 (chart.Left, chart.Top, chart.Width, chart.Height) = (newLeft, newTop, width, height);
                 (chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge) = (hiddenColumns, hiddenRows);
+                (chart.HiddenColumnsAtLeftEdge, chart.HiddenRowsAtTopEdge) = (hiddenAtLeft, hiddenAtTop);
                 return true;
             },
             () =>
             {
                 (chart.Left, chart.Top, chart.Width, chart.Height) = (old.Left, old.Top, old.Width, old.Height);
                 (chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge) = (old.HiddenColumnsAtRightEdge, old.HiddenRowsAtBottomEdge);
+                (chart.HiddenColumnsAtLeftEdge, chart.HiddenRowsAtTopEdge) = oldStart;
             }));
     }
 
@@ -146,10 +153,11 @@ internal sealed class DrawingCellAnchorKeeper
         if (item.DrawingAnchorKind != ChartDrawingAnchorKind.TwoCell)
             return;
 
-        // One whose first cell is hidden has no place on the sheet to measure from (see
-        // DrawingAnchorResizeHelper); it keeps the size it has.
-        if (rows.Size(anchor.Row) <= 0 || columns.Size(anchor.Col) <= 0)
-            return;
+        // Its first cell is its anchor cell, which stays the same when that cell is hidden, so it
+        // is measured from there. One whose first cell is hidden and stays hidden has no place on
+        // the sheet (see DrawingAnchorResizeHelper; one whose whole span is hidden keeps a
+        // placeholder size from load), so it keeps the size it has.
+        var firstCellHidden = rows.Size(anchor.Row) <= 0 || columns.Size(anchor.Col) <= 0;
 
         var (width, height) = getSize();
         var top = new Marker(anchor.Row, offsetY);
@@ -161,6 +169,9 @@ internal sealed class DrawingCellAnchorKeeper
         _entries.Add(new Entry(
             () =>
             {
+                if (firstCellHidden && (rows.Size(anchor.Row) <= 0 || columns.Size(anchor.Col) <= 0))
+                    return false;
+
                 var newHeight = Math.Max(0, Span(rows, top, bottom));
                 var newWidth = Math.Max(0, Span(columns, left, right));
                 var hiddenRows = HiddenAtEdge(rows, top.Index, bottom);
@@ -251,6 +262,34 @@ internal sealed class DrawingCellAnchorKeeper
         }
 
         return new Marker(axis.Max, 0);
+    }
+
+    /// <summary>
+    /// A start position's cell and offset: <see cref="MarkerAt"/>, but where the position falls
+    /// right after hidden cells, on up to <paramref name="hiddenAtStart"/> of them.
+    /// </summary>
+    private static Marker StartMarkerAt(Axis axis, double position, uint hiddenAtStart)
+    {
+        var marker = MarkerAt(axis, position);
+        if (hiddenAtStart == 0 || marker.Offset > Tolerance)
+            return marker;
+
+        var index = marker.Index;
+        for (uint taken = 0; taken < hiddenAtStart && index > 1 && axis.Size(index - 1) <= 0; taken++)
+            index--;
+        return new Marker(index, 0);
+    }
+
+    /// <summary>How many hidden cells an object's start marker is on before its first visible one (not past its end).</summary>
+    private static uint HiddenAtStart(Axis axis, Marker start, uint endIndex)
+    {
+        if (start.Offset > Tolerance)
+            return 0;
+
+        uint count = 0;
+        for (var i = start.Index; i < endIndex && i <= axis.Max && axis.Size(i) <= 0; i++)
+            count++;
+        return count;
     }
 
     /// <summary>

@@ -160,6 +160,111 @@ public sealed class DrawingsStayOnTheirCellsTests
         checkBox.Anchor.Should().Be(GridRange.Parse("J2:L5", sheet.Id));
     }
 
+    [Fact]
+    public void HidingAChartsFirstRowAndColumn_KeepsItOnThem_ThroughASaveAndReopen_AndShowingThemGivesItsSizeBack()
+    {
+        // Checked in Excel: the from marker stays on the hidden row and column (saved as col 6, row 1),
+        // the chart is 48x29 pt while they are hidden, and 96x43.5 pt again when they are shown.
+        var (workbook, bus) = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var chart = sheet.Charts.Single();
+        var (left, top, width, height) = (chart.Left, chart.Top, chart.Width, chart.Height);
+        var row = sheet.RowHeights.GetValueOrDefault(2u, sheet.DefaultRowHeight);
+
+        bus.Execute(workbook.Id, new SetRowsHiddenCommand(sheet.Id, 2, 2, hidden: true)).Success.Should().BeTrue();
+        bus.Execute(workbook.Id, new SetColumnsHiddenCommand(sheet.Id, 7, 7, hidden: true)).Success.Should().BeTrue();
+        chart.Height.Should().BeApproximately(height - row, 0.01);
+        chart.Width.Should().BeApproximately(width - 64, 0.01);
+        var saved = Save(workbook);
+        ChartRows(saved).Should().Be((1, 4), "the chart still starts on the hidden row 2");
+        ChartColumns(saved).Should().Be((6, 8), "and on the hidden column G");
+
+        bus.Execute(workbook.Id, new SetRowsHiddenCommand(sheet.Id, 2, 2, hidden: false)).Success.Should().BeTrue();
+        bus.Execute(workbook.Id, new SetColumnsHiddenCommand(sheet.Id, 7, 7, hidden: false)).Success.Should().BeTrue();
+        (chart.Left, chart.Top, chart.Width, chart.Height).Should().Be((left, top, width, height));
+        ChartRows(Save(workbook)).Should().Be((1, 4));
+
+        bus.Undo(workbook.Id).Success.Should().BeTrue();
+        bus.Undo(workbook.Id).Success.Should().BeTrue();
+        chart.Height.Should().BeApproximately(height - row, 0.01);
+
+        // The file saved while hidden, opened again and the row and column shown.
+        var reopened = Reopen(saved);
+        var reopenedSheet = reopened.workbook.GetSheetAt(0);
+        var reopenedChart = reopenedSheet.Charts.Single();
+        reopened.bus.Execute(reopened.workbook.Id, new SetRowsHiddenCommand(reopenedSheet.Id, 2, 2, hidden: false)).Success.Should().BeTrue();
+        reopened.bus.Execute(reopened.workbook.Id, new SetColumnsHiddenCommand(reopenedSheet.Id, 7, 7, hidden: false)).Success.Should().BeTrue();
+        (reopenedChart.Left, reopenedChart.Top, reopenedChart.Width, reopenedChart.Height).Should().Be((left, top, width, height));
+    }
+
+    [Fact]
+    public void AFilterOrACollapsedGroupOverTheFirstRow_ShrinksShapesPicturesAndCharts_AndTheyComeBackWhole()
+    {
+        // Checked in Excel: a filter hiding row 2 makes each object 96x29 pt and clearing it 96x43.5 pt
+        // again; a collapsed group over rows 2:3 makes them 96x14.5 pt, and expanding it gives them back.
+        var (workbook, bus) = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var (shape, chart) = (sheet.DrawingShapes.Single(), sheet.Charts.Single());
+        var picture = new PictureModel
+        {
+            Kind = PictureKind.Image,
+            Anchor = new CellAddress(sheet.Id, 2, 10),
+            Width = 128,
+            Height = shape.Height,
+            ImageBytes = [0x89, 0x50, 0x4E, 0x47],
+            ContentType = "image/png",
+        };
+        sheet.Pictures.Add(picture);
+        var button = new FormControlModel
+        {
+            Kind = FormControlKind.Button,
+            Anchor = GridRange.Parse("M2:O5", sheet.Id),
+            AnchorOffsets = new DrawingAnchorRange(new DrawingAnchorPoint(12, 0, 1, 0), new DrawingAnchorPoint(14, 0, 4, 0)),
+        };
+        sheet.FormControls.Add(button);
+        var objects = () => (shape.Anchor, shape.Height, picture.Height, chart.Top, chart.Height, button.AnchorOffsets);
+        var before = objects();
+        var row = sheet.RowHeights.GetValueOrDefault(2u, sheet.DefaultRowHeight);
+
+        var range = GridRange.Parse("A1:A8", sheet.Id);
+        bus.Execute(workbook.Id, new FilterCommand(sheet.Id, range, 0, ["3", "4", "5", "6", "7", "8"])).Success.Should().BeTrue();
+        sheet.IsRowEffectivelyHidden(2).Should().BeTrue();
+        shape.Height.Should().BeApproximately(before.Item2 - row, 0.01);
+        picture.Height.Should().BeApproximately(before.Item3 - row, 0.01);
+        chart.Height.Should().BeApproximately(before.Item5 - row, 0.01);
+        button.AnchorOffsets.Should().Be(before.Item6, "a button is drawn over its anchor cells, which stay the same");
+        bus.Execute(workbook.Id, new FilterCommand(sheet.Id, range, 0, ["2", "3", "4", "5", "6", "7", "8"])).Success.Should().BeTrue();
+        objects().Should().Be(before);
+        bus.Undo(workbook.Id).Success.Should().BeTrue();
+        bus.Undo(workbook.Id).Success.Should().BeTrue();
+        objects().Should().Be(before);
+
+        bus.Execute(workbook.Id, new GroupRowsCommand(sheet.Id, 2, 3, 1)).Success.Should().BeTrue();
+        bus.Execute(workbook.Id, new CollapseRowGroupCommand(sheet.Id, 1, 2)).Success.Should().BeTrue();
+        sheet.IsRowEffectivelyHidden(2).Should().BeTrue();
+        shape.Height.Should().BeApproximately(before.Item2 - 2 * row, 0.01);
+        picture.Height.Should().BeApproximately(before.Item3 - 2 * row, 0.01);
+        chart.Height.Should().BeApproximately(before.Item5 - 2 * row, 0.01);
+        bus.Execute(workbook.Id, new ExpandRowGroupCommand(sheet.Id, 1, 2)).Success.Should().BeTrue();
+        objects().Should().Be(before);
+    }
+
+    [Fact]
+    public void AShapeSavedWithItsFirstRowHidden_ComesBackWholeWhenTheRowIsShown()
+    {
+        var (workbook, bus) = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var height = sheet.DrawingShapes.Single().Height;
+        var range = GridRange.Parse("A1:A8", sheet.Id);
+        bus.Execute(workbook.Id, new FilterCommand(sheet.Id, range, 0, ["3", "4", "5", "6", "7", "8"])).Success.Should().BeTrue();
+
+        var reopened = Reopen(Save(workbook));
+        var reopenedSheet = reopened.workbook.GetSheetAt(0);
+        reopenedSheet.IsRowEffectivelyHidden(2).Should().BeTrue();
+        reopened.bus.Execute(reopened.workbook.Id, new SetRowsHiddenCommand(reopenedSheet.Id, 2, 2, hidden: false)).Success.Should().BeTrue();
+        reopenedSheet.DrawingShapes.Single().Height.Should().BeApproximately(height, 0.01);
+    }
+
     private static (int From, int To) ChartRows(byte[] saved)
     {
         var anchor = ChartAnchor(saved);
@@ -185,6 +290,12 @@ public sealed class DrawingsStayOnTheirCellsTests
         }
 
         throw new InvalidOperationException("No chart anchor saved");
+    }
+
+    private static (Workbook workbook, CommandBus bus) Reopen(byte[] saved)
+    {
+        var workbook = new XlsxFileAdapter().Load(new MemoryStream(saved));
+        return (workbook, new CommandBus(_ => new TestCommandContext(workbook)));
     }
 
     private static byte[] Save(Workbook workbook)

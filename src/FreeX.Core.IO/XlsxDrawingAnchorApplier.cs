@@ -93,6 +93,24 @@ internal static class XlsxDrawingAnchorApplier
         if (height > 0)
             chart.Height = height;
         ApplyHiddenEdgeSpan(chart, anchor, sheet);
+
+        // A from marker on hidden cells: the chart's pixel position is where the next visible cell
+        // starts, so how many of them it starts on is kept for the save and the next layout change.
+        chart.HiddenColumnsAtLeftEdge = anchor.FromColumnOffset == 0 && anchor.ToColumnZeroBased is { } toColumn
+            ? CountHiddenFrom(fromColumn, toColumn, sheet.IsColEffectivelyHidden)
+            : 0;
+        chart.HiddenRowsAtTopEdge = anchor.FromRowOffset == 0 && anchor.ToRowZeroBased is { } toRow
+            ? CountHiddenFrom(fromRow, toRow, sheet.IsRowEffectivelyHidden)
+            : 0;
+
+        // The marker's zero-based index is the one-based index of the cell before it.
+        static uint CountHiddenFrom(uint fromZeroBased, uint toZeroBased, Func<uint, bool> isHidden)
+        {
+            uint count = 0;
+            for (var index = fromZeroBased + 1; index <= toZeroBased && isHidden(index); index++)
+                count++;
+            return count;
+        }
     }
 
     public static void ApplyToPicture(PictureModel picture, XlsxDrawingAnchor? anchor, Sheet sheet)

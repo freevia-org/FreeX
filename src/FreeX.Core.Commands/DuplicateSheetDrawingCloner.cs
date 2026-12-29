@@ -1215,7 +1215,9 @@ internal static class DuplicateSheetDrawingCloner
             DrawingAnchorKind = chart.DrawingAnchorKind,
             DrawingAnchorEditAs = chart.DrawingAnchorEditAs,
             HiddenColumnsAtRightEdge = chart.HiddenColumnsAtRightEdge,
-            HiddenRowsAtBottomEdge = chart.HiddenRowsAtBottomEdge
+            HiddenRowsAtBottomEdge = chart.HiddenRowsAtBottomEdge,
+            HiddenColumnsAtLeftEdge = chart.HiddenColumnsAtLeftEdge,
+            HiddenRowsAtTopEdge = chart.HiddenRowsAtTopEdge
         };
 
     private static CellAddress RemapAddress(CellAddress address, SheetId sheetId) =>

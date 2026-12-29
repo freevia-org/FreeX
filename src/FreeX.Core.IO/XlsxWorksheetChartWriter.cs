@@ -910,7 +910,7 @@ internal static class XlsxWorksheetChartWriter
         XNamespace relNs,
         XNamespace markupCompatNs)
     {
-        var from = ToAnchorMarker(sheet, chart.Left, chart.Top);
+        var from = ToAnchorMarker(sheet, chart.Left, chart.Top, hiddenColumnsAtStart: chart.HiddenColumnsAtLeftEdge, hiddenRowsAtStart: chart.HiddenRowsAtTopEdge);
         return new XElement(spreadsheetDrawingNs + "oneCellAnchor",
             ToAnchorMarkerXml("from", from, spreadsheetDrawingNs),
             new XElement(spreadsheetDrawingNs + "ext",
@@ -934,7 +934,7 @@ internal static class XlsxWorksheetChartWriter
         XNamespace relNs,
         XNamespace markupCompatNs)
     {
-        var from = ToAnchorMarker(sheet, chart.Left, chart.Top);
+        var from = ToAnchorMarker(sheet, chart.Left, chart.Top, hiddenColumnsAtStart: chart.HiddenColumnsAtLeftEdge, hiddenRowsAtStart: chart.HiddenRowsAtTopEdge);
         var to = ToAnchorMarker(sheet, chart.Left + chart.Width, chart.Top + chart.Height, chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge);
         return new XElement(spreadsheetDrawingNs + "twoCellAnchor",
             chart.DrawingAnchorEditAs is { } editAs ? new XAttribute("editAs", editAs switch
@@ -1113,16 +1113,22 @@ internal static class XlsxWorksheetChartWriter
     // A to marker (hiddenColumnsAtEnd/hiddenRowsAtEnd given) that falls where hidden cells start
     // spans only as many of them as the chart's own count says (IDrawingHiddenEdgeSpan), as Excel's
     // marker does; a from marker there skips them to the next visible cell.
-    private static AnchorMarker ToAnchorMarker(Sheet sheet, double left, double top, uint? hiddenColumnsAtEnd = null, uint? hiddenRowsAtEnd = null) =>
+    // A from marker (hiddenColumnsAtStart/hiddenRowsAtStart) where hidden cells start stays on as
+    // many of them as the chart's count says (ChartModel.HiddenColumnsAtLeftEdge), as Excel's does.
+    private static AnchorMarker ToAnchorMarker(
+        Sheet sheet, double left, double top,
+        uint? hiddenColumnsAtEnd = null, uint? hiddenRowsAtEnd = null,
+        uint hiddenColumnsAtStart = 0, uint hiddenRowsAtStart = 0) =>
         new(
-            ToMarkerIndex(left, ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), MaxColumnIndex, column => sheet.IsColEffectivelyHidden(column), column => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth)), hiddenColumnsAtEnd),
-            ToMarkerIndex(top, sheet.DefaultRowHeight, MaxRowIndex, row => sheet.IsRowEffectivelyHidden(row), row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight), hiddenRowsAtEnd));
+            ToMarkerIndex(left, ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), MaxColumnIndex, column => sheet.IsColEffectivelyHidden(column), column => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth)), hiddenColumnsAtEnd, hiddenColumnsAtStart),
+            ToMarkerIndex(top, sheet.DefaultRowHeight, MaxRowIndex, row => sheet.IsRowEffectivelyHidden(row), row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight), hiddenRowsAtEnd, hiddenRowsAtStart));
 
-    private static MarkerAxis ToMarkerIndex(double pixels, double defaultSize, uint maxIndex, Func<uint, bool> isHidden, Func<uint, double> getSize, uint? hiddenAtEnd = null)
+    private static MarkerAxis ToMarkerIndex(double pixels, double defaultSize, uint maxIndex, Func<uint, bool> isHidden, Func<uint, double> getSize, uint? hiddenAtEnd = null, uint hiddenAtStart = 0)
     {
         var remaining = Math.Max(0, pixels);
         var index = 0u;
         var hiddenTaken = 0u;
+        var hiddenRun = 0u; // hidden cells passed since the last visible one, with nothing left to place
         while (index < maxIndex)
         {
             var oneBasedIndex = index + 1;
@@ -1136,9 +1142,14 @@ internal static class XlsxWorksheetChartWriter
                     hiddenTaken++;
                 }
 
+                if (remaining <= 0.01)
+                    hiddenRun++;
                 index++;
                 continue;
             }
+
+            if (remaining <= 0.01 && hiddenRun > 0 && hiddenAtStart > 0)
+                return new MarkerAxis(index - Math.Min(hiddenRun, hiddenAtStart), 0);
 
             if (remaining < size)
                 return new MarkerAxis(index, remaining);
