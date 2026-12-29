@@ -21,6 +21,10 @@ public sealed partial class NativeJsonAdapter
         public int? Increment { get; set; }
         public int? PageChange { get; set; }
         public int? SelectedIndex { get; set; }
+        // Absent (null) for a control that sizes with cells, the default.
+        public bool? SizesWithCells { get; set; }
+        // Absent (null) for a control that moves with cells, the default.
+        public bool? MovesWithCells { get; set; }
     }
 
     private static FormControlDto ToFormControlDto(FormControlModel control) => new()
@@ -31,6 +35,8 @@ public sealed partial class NativeJsonAdapter
         ShapeId = control.ShapeId,
         Anchor = control.Anchor?.ToString(),
         AnchorOffsets = ToDrawingAnchorRangeDto(control.AnchorOffsets),
+        SizesWithCells = control.SizesWithCells ? null : false,
+        MovesWithCells = control.MovesWithCells ? null : false,
         LinkedCell = control.LinkedCell,
         ListFillRange = control.ListFillRange,
         IsChecked = control.IsChecked,
@@ -60,6 +66,8 @@ public sealed partial class NativeJsonAdapter
                 ShapeId = dto.ShapeId,
                 Anchor = string.IsNullOrWhiteSpace(dto.Anchor) ? null : GridRange.Parse(dto.Anchor, sheetId),
                 AnchorOffsets = ToDrawingAnchorRange(dto.AnchorOffsets),
+                SizesWithCells = dto.SizesWithCells ?? true,
+                MovesWithCells = dto.MovesWithCells ?? true,
                 LinkedCell = dto.LinkedCell,
                 ListFillRange = dto.ListFillRange,
                 IsChecked = dto.IsChecked,

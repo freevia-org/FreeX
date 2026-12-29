@@ -64,6 +64,14 @@ public sealed class FormControlModel
     public bool SizesWithCells { get; set; } = true;
 
     /// <summary>
+    /// Whether the control moves when rows or columns are inserted or deleted before it: the
+    /// worksheet <c>controlPr/anchor</c>'s <c>moveWithCells</c>. A control set to "don't move or size
+    /// with cells" stays where it is, even when the cells under it are deleted.
+    /// <see langword="true"/> for controls with no loaded anchor.
+    /// </summary>
+    public bool MovesWithCells { get; set; } = true;
+
+    /// <summary>
     /// The worksheet cell the control is linked to (its result/state is mirrored there).
     /// May be an A1 reference, a defined-name, or a cross-sheet reference. Preserved verbatim.
     /// </summary>
