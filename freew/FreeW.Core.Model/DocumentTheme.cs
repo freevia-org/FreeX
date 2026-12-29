@@ -23,6 +23,9 @@ public sealed record DocumentTheme(
     string HeadingAccentColorHex,
     string EffectSetName = "Office")
 {
+    /// <summary>Imported palette slots not represented by the three editable accent properties.</summary>
+    public ThemeColorScheme? ImportedColors { get; init; }
+
     /// <summary>
     /// The built-in theme catalog, in display order. "Office" reproduces the model's default
     /// styles (so it is a no-op baseline); the rest pick distinct font pairings and palettes.
@@ -55,7 +58,7 @@ public sealed record DocumentTheme(
     /// uppercase six-hex-digit RRGGBB string (no leading '#'). This is the exact, lossless data the writer
     /// emits and the reader matches on to infer the preset.
     /// </summary>
-    public ThemeColorScheme ColorScheme => new(
+    public ThemeColorScheme ColorScheme => (ImportedColors ?? new ThemeColorScheme(
         Dark1: "000000",
         Light1: "FFFFFF",
         Dark2: "44546A",
@@ -67,7 +70,12 @@ public sealed record DocumentTheme(
         Accent5: "5B9BD5",
         Accent6: "70AD47",
         Hyperlink: "0563C1",
-        FollowedHyperlink: "954F72");
+        FollowedHyperlink: "954F72")) with
+    {
+        Accent1 = Hex(PrimaryColorHex),
+        Accent2 = Hex(HeadingColorHex),
+        Accent3 = Hex(HeadingAccentColorHex),
+    };
 
     /// <summary>Normalises a palette colour to an uppercase six-hex-digit RRGGBB string (drops any '#').</summary>
     // Keep this boundary local: the model-facing theme palette uses "#RRGGBB", while theme1.xml uses
@@ -94,18 +102,24 @@ public sealed record DocumentTheme(
                 && string.Equals(candidate.Accent3, scheme.Accent3, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(theme.HeadingFont, majorFont, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(theme.BodyFont, minorFont, StringComparison.OrdinalIgnoreCase))
-                return string.Equals(effectSet.Name, theme.EffectSetName, StringComparison.OrdinalIgnoreCase)
+            {
+                var match = string.Equals(effectSet.Name, theme.EffectSetName, StringComparison.OrdinalIgnoreCase)
                     ? theme
                     : theme with { EffectSetName = effectSet.Name };
+                return PreserveColors(match);
+            }
         }
-        return new DocumentTheme(
+        return PreserveColors(new DocumentTheme(
             "Custom",
             string.IsNullOrWhiteSpace(majorFont) ? Default.HeadingFont : majorFont,
             string.IsNullOrWhiteSpace(minorFont) ? Default.BodyFont : minorFont,
             HashOrDefault(scheme.Accent1, Default.PrimaryColorHex),
             HashOrDefault(scheme.Accent2, Default.HeadingColorHex),
             HashOrDefault(scheme.Accent3, Default.HeadingAccentColorHex),
-            effectSet.Name);
+            effectSet.Name));
+
+        DocumentTheme PreserveColors(DocumentTheme theme) =>
+            theme.ColorScheme == scheme ? theme : theme with { Name = "Custom", ImportedColors = scheme };
     }
 
     private static string HashOrDefault(string value, string fallback) =>
@@ -173,6 +187,7 @@ public sealed record DocumentTheme(
             PrimaryColorHex = theme.PrimaryColorHex,
             HeadingColorHex = theme.HeadingColorHex,
             HeadingAccentColorHex = theme.HeadingAccentColorHex,
+            ImportedColors = theme.ImportedColors,
         };
 
         foreach (var descriptor in BuiltInStyles.RoleCatalog)
