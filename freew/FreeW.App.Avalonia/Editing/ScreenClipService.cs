@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -65,9 +66,17 @@ internal sealed class AvaloniaScreenClipService : IScreenClipService
                 return null;
 
             var png = await CaptureRegionPngAsync(selected, cancellationToken);
-            return png.Length == 0
-                ? null
-                : new ScreenClipCapture(png, selected.Width, selected.Height);
+            if (png.Length == 0)
+                return null;
+            if (OperatingSystem.IsMacOS())
+            {
+                if (!ScreenClipPngDimensions.TryRead(png, out var width, out var height))
+                    throw new InvalidDataException("The screen capture did not contain a valid PNG header.");
+                // screencapture may produce a backing-store raster larger than the selected
+                // screen-point rectangle. Preserve both dimensions for document insertion.
+                return new ScreenClipCapture(png, width, height, selected.Width, selected.Height);
+            }
+            return new ScreenClipCapture(png, selected.Width, selected.Height);
         }
         finally
         {
@@ -176,6 +185,26 @@ internal sealed class AvaloniaScreenClipService : IScreenClipService
         }
 
         return new PixelRect(left, top, right - left, bottom - top);
+    }
+}
+
+internal static class ScreenClipPngDimensions
+{
+    public static bool TryRead(ReadOnlySpan<byte> png, out int width, out int height)
+    {
+        width = height = 0;
+        ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
+        if (png.Length < 33 || !png[..8].SequenceEqual(signature)
+            || BinaryPrimitives.ReadUInt32BigEndian(png.Slice(8, 4)) != 13
+            || !png.Slice(12, 4).SequenceEqual("IHDR"u8))
+            return false;
+        var w = BinaryPrimitives.ReadUInt32BigEndian(png.Slice(16, 4));
+        var h = BinaryPrimitives.ReadUInt32BigEndian(png.Slice(20, 4));
+        if (w == 0 || h == 0 || w > int.MaxValue || h > int.MaxValue)
+            return false;
+        width = (int)w;
+        height = (int)h;
+        return true;
     }
 }
 
