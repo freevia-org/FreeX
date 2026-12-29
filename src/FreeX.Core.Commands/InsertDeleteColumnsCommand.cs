@@ -658,6 +658,17 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
             RowColumnShiftHelpers.ChartStructuralSnapshotFeatures.SeriesColumnMappings);
         _addressStateSnapshot = RowColumnShiftHelpers.CaptureAddressBearingState(ctx.Workbook, sheet);
 
+        // Must run before the series-formatting remap and DataRange shift below: it pins every
+        // series to its column so those passes keep the survivors' identities, and keeps each
+        // deleted series as a #REF! series the way Excel does. The mutation snapshot above already
+        // holds the charts' previous mappings and verbatim formulas for undo. This reads the
+        // cells before they move, so a series kept as #REF! caches the values it showed.
+        var wholeDataRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeWholeDataDelete(ctx.Workbook, sheet, rows: false, _startCol, _count);
+        _chartSeriesBeforeRefErrors = RowColumnShiftHelpers.KeepDeletedChartSeriesAsReferenceErrors(ctx.Workbook, sheet, _startCol, _count);
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _startCol, deleting: true);
+        if (wholeDataRestores is not null)
+            _chartSeriesReferenceRestores = [.. wholeDataRestores, .. _chartSeriesReferenceRestores ?? []];
+
         var (deletedSnapshot, shiftedSnapshot) = CaptureDeletedAndShiftedCells(sheet, endCol);
         _deletedSnapshot = deletedSnapshot;
         _shiftedSnapshot = shiftedSnapshot;
@@ -724,12 +735,6 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.ShiftPrintAreaColumnsDown(sheet, _startCol, _count);
         _columnPageBreakSnapshot = RowColumnShiftHelpers.CaptureSortedSet(sheet.ColumnPageBreaks);
         RowColumnShiftHelpers.ShiftSortedSetDown(sheet.ColumnPageBreaks, _startCol, _count);
-        // Must run before the series-formatting remap and DataRange shift below: it pins every
-        // series to its column so those passes keep the survivors' identities, and keeps each
-        // deleted series as a #REF! series the way Excel does. The mutation snapshot above already
-        // holds the charts' previous mappings and verbatim formulas for undo.
-        _chartSeriesBeforeRefErrors = RowColumnShiftHelpers.KeepDeletedChartSeriesAsReferenceErrors(ctx.Workbook, sheet, _startCol, _count);
-        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _startCol, deleting: true);
         // R102: must run BEFORE ShiftChartColumnsDown below — it needs each chart's PRE-delete
         // DataRange to tell which plotted series positions the deleted band actually removed.
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsDown(ctx.Workbook, _sheetId, _startCol, _count);

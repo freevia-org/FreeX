@@ -417,8 +417,52 @@ internal static partial class XlsxChartXmlWriter
             var formulasBySeriesIndex = new Dictionary<int, ChartSeriesVerbatimFormulas>(formulas.Count);
             foreach (var formula in formulas)
                 formulasBySeriesIndex.TryAdd(formula.SeriesIndex, formula);
+            if (chart.EmbeddedSeriesData is { Count: > 0 })
+            {
+                foreach (var seriesIndex in formulasBySeriesIndex.Keys.ToList())
+                    formulasBySeriesIndex[seriesIndex] = WithEmbeddedCaches(chart, formulasBySeriesIndex[seriesIndex]);
+            }
 
             return new ChartSeriesVerbatimFormulaLookup(formulasBySeriesIndex);
+        }
+
+        /// <summary>
+        /// A series stored as its own references keeps the values it last showed in
+        /// <see cref="ChartModel.EmbeddedSeriesData"/>. When a reference no longer resolves (its cells
+        /// were deleted, so it reads #REF!) and the file gave no cache of its own, those values are
+        /// its cache, as Excel keeps the last values of a #REF! series. Without one the series is
+        /// written with no data, and the chart does not reopen.
+        /// </summary>
+        private static ChartSeriesVerbatimFormulas WithEmbeddedCaches(ChartModel chart, ChartSeriesVerbatimFormulas formula)
+        {
+            if (chart.EmbeddedSeriesData?.FirstOrDefault(series => series.SeriesIndex == formula.SeriesIndex) is not { } embedded)
+                return formula;
+
+            XNamespace chartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+            return formula with
+            {
+                ValCacheXml = formula.ValCacheXml ?? (formula.ValFormula is null ? null : NumbersCache(embedded.Values)),
+                CatCacheXml = formula.CatCacheXml ?? (formula.CatFormula is null || embedded.Categories.Count == 0 ? null : CategoriesCache(embedded.Categories)),
+                BubbleSizeCacheXml = formula.BubbleSizeCacheXml ?? (formula.BubbleSizeFormula is null || embedded.SizeValues is null ? null : NumbersCache(embedded.SizeValues)),
+            };
+
+            string NumbersCache(IReadOnlyList<double?> values) =>
+                BuildNumCacheXml(values.Select(value => value is { } number ? (ScalarValue)new NumberValue(number) : BlankValue.Instance).ToList(), "General", chartNs)
+                    .ToString(SaveOptions.DisableFormatting);
+
+            string CategoriesCache(IReadOnlyList<string> categories)
+            {
+                // Numbers (an XY chart's X values, say) stay numbers; anything else is text.
+                var numbers = categories
+                    .Select(text => double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : (double?)null)
+                    .ToList();
+                var numeric = categories.Any(text => text.Length > 0) &&
+                    categories.Zip(numbers).All(pair => pair.First.Length == 0 || pair.Second is not null);
+                return numeric
+                    ? NumbersCache(numbers)
+                    : BuildStrCacheXml(categories.Select(text => text.Length == 0 ? (ScalarValue)BlankValue.Instance : new TextValue(text)).ToList(), chartNs)
+                        .ToString(SaveOptions.DisableFormatting);
+            }
         }
 
         public ChartSeriesVerbatimFormulas? Get(int seriesIndex) =>

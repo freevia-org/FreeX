@@ -1,3 +1,4 @@
+using Free.Shared.Drawing;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
@@ -210,11 +211,32 @@ internal static partial class RowColumnShiftHelpers
                     item.SeriesIndex,
                     ValFormula: sheetReference + "!#REF!",
                     CatFormula: categories,
-                    TxFormula: chart.FirstRowIsHeader ? sheetReference + "!#REF!" : null))
+                    TxFormula: chart.FirstRowIsHeader ? sheetReference + "!#REF!" : null,
+                    ValCacheXml: NumberCacheXml(dataSheet, item.Column, firstDataRow, range.End.Row)))
                 .ToList();
         }
 
         return previous;
+    }
+
+    /// <summary>
+    /// The values a series showed, as the cache of its #REF! reference: Excel keeps a #REF! series'
+    /// last values, and reads a #REF! series saved without any as having no data at all (Excel
+    /// opened such a pie with no series).
+    /// </summary>
+    private static string NumberCacheXml(Sheet sheet, uint column, uint firstRow, uint lastRow)
+    {
+        var points = new List<KeyValuePair<int, string>>();
+        var count = firstRow <= lastRow ? checked((int)(lastRow - firstRow + 1)) : 0;
+        for (var i = 0; i < count; i++)
+        {
+            if (sheet.GetValue(new CellAddress(sheet.Id, firstRow + (uint)i, column)) is NumberValue number)
+                points.Add(new(i, DrawingMlChartCache.FormatNumber(number.Value)));
+        }
+
+        System.Xml.Linq.XNamespace chartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        return DrawingMlChartCache.CreateNumericData(chartNs, "numCache", "General", count, points)
+            .ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
     }
 
     /// <summary>
@@ -267,6 +289,58 @@ internal static partial class RowColumnShiftHelpers
             else
             {
                 var conversion = ChartRowSeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
+                (restores ??= []).Add(() => conversion.Restore(chart));
+            }
+        }
+
+        return restores;
+    }
+
+    /// <summary>
+    /// Checked in Excel: deleting every column of a chart's data, or every row of its points, keeps
+    /// the chart with its series as #REF! (=SERIES(Data!$B$1,Data!#REF!,Data!#REF!,1) for the rows).
+    /// A chart described only by its data range has nothing left to describe then: FreeX wrote the
+    /// source file's stale chart parts beside it, or none. Before such a delete, the chart is stored
+    /// as independently referenced series, which the delete's formula rewrite turns into #REF!.
+    /// Charts that already carry such references are left alone. Undo with
+    /// <see cref="RestoreChartSeriesReferences"/>.
+    /// </summary>
+    internal static List<Action>? GiveChartSeriesReferencesBeforeWholeDataDelete(Workbook workbook, Sheet dataSheet, bool rows, uint start, uint count)
+    {
+        List<Action>? restores = null;
+        var end = start + count - 1;
+        foreach (var hostSheet in workbook.Sheets)
+        foreach (var chart in hostSheet.Charts)
+        {
+            var range = chart.DataRange;
+            if (range.Start.Sheet != dataSheet.Id || chart.IsPivotChart || chart.Type == ChartType.Stock ||
+                chart.VerbatimSeriesFormulas is { Count: > 0 } || chart.EmbeddedSeriesData is { Count: > 0 })
+            {
+                continue;
+            }
+
+            // The points run down the rows of a column-series chart (across the columns of a
+            // row-series one), after the header.
+            var pointsDownRows = !chart.SeriesInRows;
+            var (first, last) = rows
+                ? (range.Start.Row + (pointsDownRows && chart.FirstRowIsHeader ? 1u : 0u), range.End.Row)
+                : (range.Start.Col + (!pointsDownRows && chart.FirstRowIsHeader ? 1u : 0u), range.End.Col);
+            if (first > last || start > first || end < last)
+                continue;
+
+            if (chart.Type is ChartType.Scatter or ChartType.Bubble)
+            {
+                var conversion = ChartXySeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
+                (restores ??= []).Add(() => conversion.Restore(chart));
+            }
+            else if (chart.SeriesInRows)
+            {
+                var conversion = ChartRowSeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
+                (restores ??= []).Add(() => conversion.Restore(chart));
+            }
+            else
+            {
+                var conversion = ChartColumnSeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
                 (restores ??= []).Add(() => conversion.Restore(chart));
             }
         }
@@ -820,6 +894,10 @@ internal static partial class RowColumnShiftHelpers
     internal static void RemapChartSeriesFormattingForColumnDelete(ChartModel chart, SheetId sheetId, uint start, uint count)
     {
         if (chart.DataRange.Start.Sheet != sheetId) return;
+        // A chart whose series are independent references (data on another sheet, say) keeps a
+        // series whose cells are deleted, as #REF! (checked in Excel); the formula rewrite does that,
+        // so its series and their formatting keep their indexes.
+        if (chart.EmbeddedSeriesData is { Count: > 0 }) return;
         if (chart.SeriesColumnMappings.Count > 0) return;
         if (chart.SeriesInRows || chart.Type is ChartType.Bubble or ChartType.Scatter) return;
 
@@ -1186,6 +1264,10 @@ internal static partial class RowColumnShiftHelpers
     internal static void RemapChartSeriesFormattingForRowDelete(ChartModel chart, SheetId sheetId, uint start, uint count)
     {
         if (chart.DataRange.Start.Sheet != sheetId) return;
+        // A chart whose series are independent references (data on another sheet, say) keeps a
+        // series whose cells are deleted, as #REF! (checked in Excel); the formula rewrite does that,
+        // so its series and their formatting keep their indexes.
+        if (chart.EmbeddedSeriesData is { Count: > 0 }) return;
         if (!chart.SeriesInRows) return;
         if (chart.Type is ChartType.Bubble or ChartType.Scatter) return;
 
