@@ -1454,9 +1454,18 @@ internal static class PaginationEngine
                 if (segmentPaginations is not null && block is System.Windows.Documents.List
                     && modelBlocks[pending[index].ModelIndex] is FreeW.Core.Model.Paragraph listParagraph
                     && DocumentParagraphFormattingResolver.Resolve(document, listParagraph).MirrorIndents == true)
-                    throw new UnsupportedMirrorPrintException(
-                        "A mirrored list item spans physical pages. Its continuation cannot yet be " +
-                        "remeasured safely without changing the list marker or indentation.");
+                {
+                    // A native marker belongs to the ListItem, not its text. For a single
+                    // paragraph item we can move the text remainder into the flow without
+                    // repeating that marker. Complex/computed-marker lists remain unsafe.
+                    var remainder = SplitMirroredNativeListItem(dynamicWork, work,
+                        (System.Windows.Documents.List)block);
+                    if (remainder is null)
+                        throw new UnsupportedMirrorPrintException(
+                            "A mirrored list item spans physical pages. Its continuation cannot yet be " +
+                            "remeasured safely without changing the list marker or indentation.");
+                    pending.Insert(index + 1, (remainder, pending[index].ModelIndex, true));
+                }
 
                 take = index + 1; // straddles the boundary; stays whole unless it can be split
                 if (block is System.Windows.Documents.Paragraph paragraph
@@ -1688,6 +1697,32 @@ internal static class PaginationEngine
 
     internal static bool HasText(TextPointer start, TextPointer end) =>
         new TextRange(start, end).Text.Any(character => !char.IsWhiteSpace(character));
+
+    /// <summary>Split only a single native-marker item whose paragraph has text on both pages.
+    /// The continuation is a top-level paragraph so it can be remeasured without a marker.</summary>
+    internal static System.Windows.Documents.Paragraph? SplitMirroredNativeListItem(
+        DynamicDocumentPaginator paginator, FlowDocument flow, System.Windows.Documents.List list)
+    {
+        if (list.MarkerStyle is not (TextMarkerStyle.Decimal or TextMarkerStyle.Disc)
+            || list.ListItems.Count != 1 || list.ListItems.FirstListItem is not { } item
+            || item.Blocks.Count != 1 || item.Blocks.FirstBlock is not System.Windows.Documents.Paragraph paragraph
+            || paginator.GetPageNumber(paragraph.ContentStart) != 0
+            || FindFirstPositionOnLaterPage(paginator, paragraph) is not { } split
+            || !HasText(paragraph.ContentStart, split) || !HasText(split, paragraph.ContentEnd))
+            return null;
+
+        var remainder = SplitParagraphAt(paragraph, split);
+        if (remainder is null)
+            return null;
+        // InsertParagraphBreak may split the ListItem as well as the paragraph.
+        if (remainder.Parent is not ListItem remainderItem || remainderItem.Parent != list)
+            return null;
+        remainderItem.Blocks.Remove(remainder);
+        if (!ReferenceEquals(remainderItem, item))
+            list.ListItems.Remove(remainderItem);
+        flow.Blocks.InsertAfter(list, remainder);
+        return remainder;
+    }
     /// <summary>
     /// Splits <paramref name="paragraph"/> at <paramref name="position"/> and returns the new paragraph
     /// holding the remainder, formatted as a continuation: no first-line indent and no space between
