@@ -527,7 +527,11 @@ internal static class XlsxClosedXmlCellMapper
             font.FontSize = style.FontSize;
         if (!string.IsNullOrEmpty(style.FontName))
             font.FontName = style.FontName;
-        font.FontColor = XLColor.FromArgb(255, style.FontColor.R, style.FontColor.G, style.FontColor.B);
+        // A theme colour (Excel's Hyperlink style uses the theme's hyperlink colour) stays a theme
+        // reference, so the link follows the workbook theme as it does in Excel.
+        font.FontColor = style.FontThemeColor is { } themeColor
+            ? ToXLColor(themeColor)
+            : XLColor.FromArgb(255, style.FontColor.R, style.FontColor.G, style.FontColor.B);
     }
 
     internal static XLFontUnderlineValues MapUnderline(CellStyle style) =>
