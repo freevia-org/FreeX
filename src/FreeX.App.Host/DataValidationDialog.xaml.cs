@@ -32,6 +32,7 @@ public partial class DataValidationDialog : Window
     private readonly DataValidation? _originalRule;
     private readonly Action<DataValidationRangeSelectionRequest>? _requestRangeSelection;
     private string? _selectionSource;
+    private string? _existingListSource;
 
     // Native/passthrough data captured from the rule being edited (e.g. imeMode and other
     // unmodeled attributes/child XML preserved on load, or the x14 extLst flag). The dialog's UI
@@ -92,6 +93,8 @@ public partial class DataValidationDialog : Window
         SelectComboItemByTag(OperatorCombo, DataValidationDialogPlanner.OperatorTag(existing.Operator));
         SelectComboItemByTag(AlertStyleCombo, DataValidationDialogPlanner.AlertStyleTag(existing.AlertStyle));
         Formula1Box.Text = DataValidationDialogPlanner.FormatFormula1ForEditor(existing.Type, existing.Formula1);
+        if (existing.Type == DvType.List)
+            _existingListSource = Formula1Box.Text;
         Formula2Box.Text = DataValidationDialogPlanner.FormatFormula2ForEditor(existing.Type, existing.Formula2);
         AllowBlankBox.IsChecked = existing.AllowBlank;
         ShowDropdownBox.IsChecked = existing.ShowDropdown;
@@ -217,6 +220,15 @@ public partial class DataValidationDialog : Window
             LastValidationError = criteriaError;
             ValidationTabs.SelectedItem = SettingsTab;
             DialogFocus.ShowWarningAndFocus(this, criteriaError, Title, ResolveInvalidCriteriaInput(type, op));
+            return;
+        }
+
+        if (DataValidationDialogPlanner.ExceedsInlineListSourceLimit(type, Formula1Box.Text, _existingListSource))
+        {
+            var message = UiText.Get("DataValidation_InlineListSourceTooLong");
+            LastValidationError = message;
+            ValidationTabs.SelectedItem = SettingsTab;
+            DialogFocus.ShowWarningAndFocus(this, message, Title, Formula1Box);
             return;
         }
 
