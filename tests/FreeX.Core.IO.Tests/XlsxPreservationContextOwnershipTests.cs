@@ -42,7 +42,7 @@ public sealed class XlsxPreservationContextOwnershipTests
         CountOccurrences(source, "XlsxSourcePackagePreservationContext.TryCreate(").Should().Be(1);
         source.Should().Contain("XlsxWorkbookMetadataPreserver.Preserve(\n            context,");
         source.Should().Contain("XlsxPivotXmlReferencePreserver.Preserve(context)");
-        source.Should().Contain("XlsxStructuredTableReferencePreserver.Preserve(context)");
+        source.Should().Contain("XlsxStructuredTableReferencePreserver.Preserve(context, removedTablePartPaths)");
         source.Should().Contain("XlsxExternalLinkReferencePreserver.Preserve(context)");
         source.Should().Contain("XlsxUnsupportedSheetReferencePreserver.Preserve(context, workbook)");
         source.Should().Contain("XlsxWorksheetDrawingReferencePreserver.Preserve(context, drawingPaths)");

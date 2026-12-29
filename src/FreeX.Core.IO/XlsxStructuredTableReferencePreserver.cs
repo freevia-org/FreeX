@@ -133,8 +133,17 @@ internal static class XlsxStructuredTableReferencePreserver
 
         foreach (var sourceWorksheetPath in GetWorksheetPathsWithTableRelationships(sourceArchive, context))
         {
-            foreach (var (_, target) in context.GetSourceRelationshipTargets(sourceWorksheetPath))
+            var relationshipTargets = context.GetSourceRelationshipTargets(sourceWorksheetPath);
+            var tablePartIds = context.GetSourceWorksheetXml(sourceWorksheetPath)?.Root?
+                .Element(context.WorkbookNs + "tableParts")?
+                .Elements(context.WorkbookNs + "tablePart")
+                .Select(part => part.Attribute(context.RelNs + "id")?.Value)
+                .OfType<string>() ?? [];
+            foreach (var id in tablePartIds)
             {
+                if (!relationshipTargets.TryGetValue(id, out var target))
+                    continue;
+
                 var tablePath = XlsxPackagePath.NormalizePackagePath(target);
                 if (currentTableParts.Contains(tablePath) ||
                     sourceArchive.GetEntry(tablePath) is not { } tableEntry ||
