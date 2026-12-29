@@ -48,8 +48,9 @@ public sealed partial class XlsxFileAdapter
         sheet.SheetPropertiesMetadata = layout.SheetPropertiesMetadata;
         foreach (var (rowNum, height) in layout.RowHeights)
             sheet.RowHeights[rowNum] = height;
-        if (layout.RowHeights.Count > 0)
-            XlsxLoadedSheetLayout.Capture(sheet);
+        sheet.AutoFitRowHeights.UnionWith(layout.AutoFitRows.Where(sheet.RowHeights.ContainsKey));
+        foreach (var row in layout.RowNumbers)
+            sheet.LoadedRowNumbers[row] = row;
         if (layout.NaturalDefaultRowHeightPoints is { } naturalDefaultRowHeightPoints)
             XlsxLoadedSheetLayout.CaptureNaturalDefaultRowHeight(sheet, naturalDefaultRowHeightPoints);
         if (layout.DefaultWidthColumnFileWidth is { } defaultWidthColumnFileWidth)

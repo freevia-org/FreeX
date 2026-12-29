@@ -11,6 +11,7 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
     private readonly double? _height;
     private Dictionary<uint, double>? _previousHeights;
     private HashSet<uint>? _previousHiddenRows;
+    private HashSet<uint>? _previousAutoFitRows;
     private List<(DrawingShapeModel Shape, double OldHeight, uint OldHiddenAtEdge)>? _previousShapeHeights;
     private List<(PictureModel Picture, double OldHeight, uint OldHiddenAtEdge)>? _previousPictureHeights;
     private List<(TextBoxModel TextBox, double OldHeight, uint OldHiddenAtEdge)>? _previousTextBoxHeights;
@@ -46,6 +47,7 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
 
         _previousHeights = RangeSnapshot.Capture(sheet.RowHeights, _startRow, _endRow);
         _previousHiddenRows = RangeSnapshot.Capture(sheet.HiddenRows, _startRow, _endRow);
+        _previousAutoFitRows = RangeSnapshot.Capture(sheet.AutoFitRowHeights, _startRow, _endRow);
 
         // R90-commands-shape-geometry-5-2: every drawing shape/picture/text box on the sheet is
         // rendered with Excel's default "Move and size with cells" anchor behavior (FreeX has no
@@ -65,6 +67,8 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
 
         for (uint row = _startRow; row <= _endRow; row++)
         {
+            // A height set here is the user's, no longer one Excel auto-fitted.
+            sheet.AutoFitRowHeights.Remove(row);
             if (_height == 0)
             {
                 sheet.RowHeights.Remove(row);
@@ -104,6 +108,7 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
         && _previousHiddenRows is not null
         && SameMap(_previousHeights, RangeSnapshot.Capture(sheet.RowHeights, _startRow, _endRow))
         && RangeSnapshot.Capture(sheet.HiddenRows, _startRow, _endRow).SetEquals(_previousHiddenRows)
+        && (_previousAutoFitRows is null || RangeSnapshot.Capture(sheet.AutoFitRowHeights, _startRow, _endRow).SetEquals(_previousAutoFitRows))
         && (_previousShapeHeights?.TrueForAll(e => e.Shape.Height.Equals(e.OldHeight) && e.Shape.HiddenRowsAtBottomEdge == e.OldHiddenAtEdge) ?? true)
         && (_previousPictureHeights?.TrueForAll(e => e.Picture.Height.Equals(e.OldHeight) && e.Picture.HiddenRowsAtBottomEdge == e.OldHiddenAtEdge) ?? true)
         && (_previousTextBoxHeights?.TrueForAll(e => e.TextBox.Height.Equals(e.OldHeight) && e.TextBox.HiddenRowsAtBottomEdge == e.OldHiddenAtEdge) ?? true);
@@ -119,6 +124,8 @@ public sealed class SetRowHeightCommand : IWorkbookCommand
         RangeSnapshot.Restore(sheet.RowHeights, _startRow, _endRow, _previousHeights);
         if (_previousHiddenRows is not null)
             RangeSnapshot.Restore(sheet.HiddenRows, _startRow, _endRow, _previousHiddenRows);
+        if (_previousAutoFitRows is not null)
+            RangeSnapshot.Restore(sheet.AutoFitRowHeights, _startRow, _endRow, _previousAutoFitRows);
 
         if (_previousShapeHeights is not null)
             foreach (var (shape, oldHeight, oldHiddenAtEdge) in _previousShapeHeights)

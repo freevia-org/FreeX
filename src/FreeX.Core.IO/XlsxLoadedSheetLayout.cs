@@ -6,7 +6,7 @@ namespace FreeX.Core.IO;
 /// <summary>
 /// Layout each sheet had when it was loaded from .xlsx that a save needs to match Excel, and which
 /// loaded row each row came from (<see cref="SourceRows"/>), so Excel's own row attributes follow
-/// their row through inserts, deletes and sorts.
+/// their row through inserts and deletes and stay in place through a sort.
 /// </summary>
 internal static class XlsxLoadedSheetLayout
 {
@@ -41,56 +41,40 @@ internal static class XlsxLoadedSheetLayout
             ? captured.Item2
             : null;
 
-    private static readonly ConditionalWeakTable<Sheet, Dictionary<uint, (uint Col, Cell Cell)>> RowWitnesses = new();
-
-    public static void Capture(Sheet sheet)
+    /// <summary>
+    /// After a save, the saved file is what the next save copies row attributes from, and in it
+    /// every row is at its own number.
+    /// </summary>
+    public static void RebaseLoadedRows(Sheet sheet)
     {
-        // One loaded cell per row. Inserts, deletes and sorts move cells, not copies of them, so
-        // the same cell still on the same row shows the row itself was not moved, and the row a
-        // loaded cell is on now is where its source row went.
-        var witnesses = new Dictionary<uint, (uint Col, Cell Cell)>();
-        foreach (var ((row, col), cell) in sheet.GetOccupiedCellMap())
-        {
-            if (!witnesses.TryGetValue(row, out var witness) || col < witness.Col)
-            {
-                witnesses[row] = (col, cell);
-            }
-        }
+        if (sheet.LoadedRowNumbers.Count == 0)
+            return;
 
-        RowWitnesses.AddOrUpdate(sheet, witnesses);
+        var rows = new HashSet<uint>(sheet.LoadedRowNumbers.Keys);
+        rows.UnionWith(sheet.RowHeights.Keys);
+        rows.UnionWith(sheet.HiddenRows);
+        rows.UnionWith(sheet.RowStyles.Keys);
+        rows.UnionWith(sheet.RowOutlineLevels.Keys);
+        foreach (var ((row, _), _) in sheet.GetOccupiedCellMap())
+            rows.Add(row);
+
+        sheet.LoadedRowNumbers.Clear();
+        foreach (var row in rows)
+            sheet.LoadedRowNumbers[row] = row;
     }
 
     /// <summary>
     /// The loaded row each row of the sheet came from, for the save to copy Excel's own row
-    /// attributes (auto-fit height, thickBot, ph) from: the row a loaded cell is on now came from
-    /// that cell's row. While no loaded cell has moved, every row is its own source. Once rows
-    /// have moved, a row with no loaded cell to show where it came from gets none (null), so an
-    /// attribute never lands on a different row. Null for a sheet that was not loaded from .xlsx.
+    /// attributes (auto-fit height, thickBot, ph) from: <see cref="Sheet.LoadedRowNumbers"/>, which
+    /// row inserts and deletes shift and a sort leaves in place, as Excel does. A row that was not in
+    /// the file gets none (null). Null for a sheet that was not loaded from .xlsx.
     /// </summary>
     public static Func<uint, uint?>? SourceRows(Sheet? sheet)
     {
-        if (sheet is null || !RowWitnesses.TryGetValue(sheet, out var witnesses))
+        if (sheet is null || sheet.LoadedRowNumbers.Count == 0)
             return null;
 
-        var currentRowOfCell = new Dictionary<Cell, uint>(ReferenceEqualityComparer.Instance);
-        foreach (var ((row, _), cell) in sheet.GetOccupiedCellMap())
-            currentRowOfCell.TryAdd(cell, row);
-
-        var sourceOf = new Dictionary<uint, uint?>();
-        var moved = false;
-        foreach (var (sourceRow, witness) in witnesses)
-        {
-            if (!currentRowOfCell.TryGetValue(witness.Cell, out var currentRow))
-                continue; // edited or cleared: says nothing about where its row went
-
-            moved |= currentRow != sourceRow;
-            // Two loaded rows' cells on one row (a sort can do that) leave it without a source.
-            sourceOf[currentRow] = sourceOf.ContainsKey(currentRow) ? null : sourceRow;
-        }
-
-        if (!moved)
-            return static row => row;
-
-        return row => sourceOf.TryGetValue(row, out var sourceRow) ? sourceRow : null;
+        var loaded = sheet.LoadedRowNumbers;
+        return row => loaded.TryGetValue(row, out var sourceRow) ? sourceRow : null;
     }
 }
