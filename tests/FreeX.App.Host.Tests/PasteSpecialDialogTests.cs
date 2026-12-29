@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using FluentAssertions;
 using FreeX.App.Presentation.Editing;
 using FreeX.Core.Commands;
@@ -9,6 +10,60 @@ namespace FreeX.App.Host.Tests;
 
 public sealed class PasteSpecialDialogTests
 {
+    [Theory]
+    [InlineData(Key.A, PasteSpecialDialogMode.All)]
+    [InlineData(Key.F, PasteSpecialDialogMode.Formulas)]
+    [InlineData(Key.V, PasteSpecialDialogMode.Values)]
+    [InlineData(Key.T, PasteSpecialDialogMode.Formats)]
+    [InlineData(Key.R, PasteSpecialDialogMode.FormulasAndNumberFormats)]
+    [InlineData(Key.U, PasteSpecialDialogMode.ValuesAndNumberFormats)]
+    public void LetterShortcuts_SelectPasteMode(Key key, PasteSpecialDialogMode mode)
+    {
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new PasteSpecialDialog();
+            try
+            {
+                dialog.TryApplyShortcut(key, ModifierKeys.None).Should().BeTrue();
+                dialog.Mode.Should().Be(mode);
+                dialog.TryApplyShortcut(key, ModifierKeys.Control).Should().BeFalse();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void LetterShortcuts_ToggleOptionsAndRespectDisabledChoices()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new PasteSpecialDialog();
+            var picture = new PasteSpecialDialog(pictureOnly: true);
+            try
+            {
+                dialog.TryApplyShortcut(Key.D, ModifierKeys.None).Should().BeTrue();
+                dialog.Operation.Should().Be(PasteSpecialOperation.Add);
+                dialog.TryApplyShortcut(Key.B, ModifierKeys.None).Should().BeTrue();
+                dialog.SkipBlanks.Should().BeTrue();
+                dialog.TryApplyShortcut(Key.B, ModifierKeys.None).Should().BeTrue();
+                dialog.SkipBlanks.Should().BeFalse();
+                dialog.TryApplyShortcut(Key.E, ModifierKeys.None).Should().BeTrue();
+                dialog.Transpose.Should().BeTrue();
+                picture.TryApplyShortcut(Key.V, ModifierKeys.None).Should().BeFalse();
+                picture.TryApplyShortcut(Key.B, ModifierKeys.None).Should().BeFalse();
+                picture.Mode.Should().Be(PasteSpecialDialogMode.Picture);
+            }
+            finally
+            {
+                dialog.Close();
+                picture.Close();
+            }
+        });
+    }
+
     [Fact]
     public void PictureOnlyClipboard_SelectsPictureAndDisablesCellOptions()
     {

@@ -370,6 +370,17 @@ public partial class FunctionLibraryTests
         _eval.Evaluate("=NPV(-1,100)", MakeSheet()).Should().Be(ErrorValue.DivByZero);
     }
 
+    [Theory]
+    [InlineData("=NPV(-1,A1:A3)")]
+    [InlineData("=NPV(-1,TRANSPOSE(A1:A3))")]
+    public void Npv_ZeroDiscountBaseWithNoNumericFlows_ReturnsDivByZero(string formula)
+    {
+        // Excel checks the rate even if text, logicals and blanks leave no periods.
+        var sheet = MakeSheet((1, 1, new TextValue("text")), (2, 1, new BoolValue(true)));
+        _eval.Evaluate(formula, sheet).Should().Be(ErrorValue.DivByZero);
+        _eval.Evaluate("=NPV(0.1,A1:A3)", sheet).Should().Be(new NumberValue(0));
+    }
+
     [Fact]
     public void Npv_RateExactlyNegativeOne_MultipleValues_ReturnsDivByZeroError()
     {

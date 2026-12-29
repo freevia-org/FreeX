@@ -186,8 +186,9 @@ internal static class SmartArtRenderer
 
     private static Brush NodeFill(SmartArtNodeVisualPlan node)
     {
+        if (node.NoFill) return Brushes.Transparent;
         if (node.FillGradient is not { Kind: DrawingObjectFillKind.Gradient } gradient)
-            return new SolidColorBrush(ParseHex(node.FillHex));
+            return new SolidColorBrush(ParseHex(node.FillHex)) { Opacity = node.FillOpacity };
         var angle = gradient.GradientAngle / 60000d * Math.PI / 180;
         var dx = Math.Cos(angle) / 2;
         var dy = Math.Sin(angle) / 2;
@@ -410,7 +411,7 @@ internal static class SmartArtRenderer
                 continue;
 
             var node = plan.Nodes[nodeGeometry.NodeIndex];
-            if (nodeGeometry.CustomPath is not null || nodeGeometry.HasPolygon)
+            if (nodeGeometry.CustomPath is not null || nodeGeometry.HasPolygon || node.BorderDashStyle is not null)
             {
                 if (nodeGeometry.CustomPath is { } path)
                 {
@@ -420,11 +421,29 @@ internal static class SmartArtRenderer
                             CustomShapePathPlanner.ToShapeGeometry([path]), FillRule.EvenOdd),
                         Fill = NodeFill(node),
                         Stroke = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
-                        StrokeThickness = node.BorderThickness
+                        StrokeThickness = node.BorderThickness,
+                        StrokeDashArray = NodeDash(node)
                     });
                 }
-                else
+                else if (nodeGeometry.HasPolygon)
                     canvas.Children.Add(MakePlannedPolygon(node, nodeGeometry, strokeThickness));
+                else
+                {
+                    var shape = new Rectangle
+                    {
+                        Width = nodeGeometry.Width,
+                        Height = nodeGeometry.Height,
+                        RadiusX = node.CornerRadius,
+                        RadiusY = node.CornerRadius,
+                        Fill = NodeFill(node),
+                        Stroke = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
+                        StrokeThickness = node.BorderThickness,
+                        StrokeDashArray = NodeDash(node)
+                    };
+                    Canvas.SetLeft(shape, nodeGeometry.X);
+                    Canvas.SetTop(shape, nodeGeometry.Y);
+                    canvas.Children.Add(shape);
+                }
                 var label = MakeNodeTextBox(
                     node,
                     margin: new Thickness(0),
@@ -463,6 +482,9 @@ internal static class SmartArtRenderer
         };
     }
 
+    private static DoubleCollection? NodeDash(SmartArtNodeVisualPlan node) =>
+        DrawingLineDashPlanner.GetSegments(node.BorderDashStyle) is { } segments ? new DoubleCollection(segments) : null;
+
     private static Polygon MakePlannedPolygon(
         SmartArtNodeVisualPlan node,
         SmartArtLayoutNodeGeometry nodeGeometry,
@@ -485,6 +507,7 @@ internal static class SmartArtRenderer
             Points = new PointCollection(nodeGeometry.PolygonPoints.Select(point => new Point(point.X, point.Y))),
             Fill = NodeFill(node),
             Stroke = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
+            StrokeDashArray = NodeDash(node),
             StrokeThickness = node.BorderThickness > 0
                 ? node.BorderThickness
                 : Math.Max(0, strokeThickness),

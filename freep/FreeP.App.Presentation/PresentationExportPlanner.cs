@@ -98,7 +98,10 @@ public sealed record PresentationPrintRequest(
     PresentationPrintColorMode ColorMode = PresentationPrintColorMode.Color,
     bool FrameSlides = false,
     bool IncludeCommentsAndInkMarkup = false,
-    PresentationHandoutOrder HandoutOrder = PresentationHandoutOrder.Horizontal);
+    PresentationHandoutOrder HandoutOrder = PresentationHandoutOrder.Horizontal)
+{
+    public Free.Shared.AppServices.Printing.PrintPageRange? OutputPageRange { get; init; }
+}
 
 public sealed record PresentationSlideRangePlan(
     PresentationSlideRangeKind Kind,

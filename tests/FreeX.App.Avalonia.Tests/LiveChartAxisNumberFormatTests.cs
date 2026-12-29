@@ -52,6 +52,70 @@ public sealed class LiveChartAxisNumberFormatTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task LinkedDateAxisUsesCurrentCategoryCellFormat(bool transposed, bool referenced)
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Linked dates");
+            var host = workbook.AddSheet("Host");
+            var data = referenced ? workbook.AddSheet("Dates") : host;
+            var address = referenced ? new CellAddress(data.Id, 2, 1)
+                : transposed ? new CellAddress(data.Id, 1, 2) : new CellAddress(data.Id, 2, 1);
+            data.SetCell(address, new NumberValue(new DateTime(2026, 1, 1).ToOADate()));
+            data.GetCell(address.Row, address.Col)!.StyleId = workbook.RegisterStyle(new CellStyle { NumberFormat = "yyyy-MM-dd" });
+            var chart = new ChartModel
+            {
+                Type = ChartType.Line, DataRange = GridRange.Parse("A1:C4", host.Id),
+                SeriesInRows = transposed, XAxisIsDateAxis = true, XAxisNumberFormatSourceLinked = true,
+                XAxisMajorTimeUnit = ChartDateAxisUnit.Months, XAxisMajorUnit = 1,
+                VerbatimSeriesFormulas = referenced ? [new(0, "Dates!$B$2:$B$3", "Dates!$A$2:$A$3", null)] : null
+            };
+            ChartLayoutRequest Request() => new()
+            {
+                Chart = chart, Categories = ["2026-01-01", "2026-04-01"],
+                CategoryDatePositions = [new DateTime(2026, 1, 1).ToOADate(), new DateTime(2026, 4, 1).ToOADate()],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2] }],
+                PlotArea = new PlotRect(40, 20, 300, 180), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var projected = LiveChartAxisNumberFormatResolver.Apply(workbook, Request());
+            Assert.Equal("yyyy-MM-dd", projected.Chart.XAxisNumberFormatCode);
+            var ticks = ChartLayoutEngine.Layout(projected).CategoryAxis!.Ticks.Where(tick => tick.DrawTickMark).ToArray();
+            Assert.NotEmpty(ticks);
+            Assert.All(ticks, tick => Assert.Equal(DateTime.FromOADate(tick.Value).ToString("yyyy-MM-dd"), tick.Label));
+            Assert.Null(chart.XAxisNumberFormatCode);
+            data.GetCell(address.Row, address.Col)!.StyleId = workbook.RegisterStyle(new CellStyle { NumberFormat = "mmm yyyy" });
+            Assert.Equal("mmm yyyy", LiveChartAxisNumberFormatResolver.Apply(workbook, Request()).Chart.XAxisNumberFormatCode);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public void StockDateAxisUsesReferencedCategoryFormat()
+    {
+        var workbook = new Workbook("Stock dates");
+        var host = workbook.AddSheet("Host");
+        var data = workbook.AddSheet("Prices");
+        data.SetCell(new CellAddress(data.Id, 2, 1), new NumberValue(new DateTime(2026, 1, 1).ToOADate()));
+        data.GetCell(2, 1)!.StyleId = workbook.RegisterStyle(new CellStyle { NumberFormat = "dd-mmm" });
+        var chart = new ChartModel
+        {
+            Type = ChartType.Stock, DataRange = GridRange.Parse("A1:D3", host.Id),
+            XAxisNumberFormatSourceLinked = true,
+            StockDataReferences = [new(StockChartDimension.Close, 0, "Prices!$D$2:$D$3",
+                CategoryFormula: "Prices!$A$2:$A$3")]
+        };
+        var request = new ChartLayoutRequest
+        {
+            Chart = chart, Categories = [], Series = [],
+            PlotArea = new PlotRect(0, 0, 200, 100), TextMeasurer = new AvaloniaTextMeasurer()
+        };
+        Assert.Equal("dd-mmm", LiveChartAxisNumberFormatResolver.Apply(workbook, request).Chart.XAxisNumberFormatCode);
+        Assert.Null(chart.XAxisNumberFormatCode);
+    }
+
     [Fact]
     public void SecondaryAxisUsesItsReferencedSeriesOnAnotherSheet()
     {
