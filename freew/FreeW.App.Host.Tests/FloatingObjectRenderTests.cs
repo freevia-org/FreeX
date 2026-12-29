@@ -10,6 +10,38 @@ namespace FreeW.App.Host.Tests;
 
 public sealed class FloatingObjectRenderTests
 {
+    [StaTheory]
+    [InlineData("lgDashDotDot", new double[] { 8, 2, 1, 2, 1, 2 })]
+    [InlineData("sysDash", new double[] { 4, 3 })]
+    [InlineData("dot", new double[] { 1, 2 })]
+    public void Drawing_outline_uses_shared_dash_presets(string preset, double[] expected)
+    {
+        var method = typeof(DocumentView).GetMethod("BuildDrawingStrokeDashArray",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        var segments = (DoubleCollection?)method!.Invoke(null, [preset]);
+        segments.Should().NotBeNull();
+        segments!.Should().Equal(expected);
+    }
+
+    [StaFact]
+    public void Dashed_rectangle_draws_a_stroke_instead_of_a_solid_border()
+    {
+        var shape = new Shape(ShapeKind.Rectangle, 72, 36)
+        {
+            OutlineColorHex = "#123456", OutlineWidthPt = 2, OutlineDash = "lgDashDotDot"
+        };
+        var snapshot = new DocumentFloatingObjectSnapshot(DocumentFloatingObjectKind.Shape, 0, 0,
+            new DocumentFloatRect(0, 0, 96, 48), false, 0, ImageWrapping.InFront);
+        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot);
+        var method = typeof(DocumentView).GetMethod("BuildDrawingShapeVisual",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        var grid = (Grid)method!.Invoke(new DocumentView(), [plan])!;
+        var stroke = grid.Children.OfType<System.Windows.Shapes.Rectangle>().Single();
+        stroke.StrokeDashArray.Should().Equal(8, 2, 1, 2, 1, 2);
+        stroke.IsHitTestVisible.Should().BeFalse();
+        grid.Children.OfType<Border>().Single().BorderThickness.Should().Be(new Thickness(0));
+    }
+
     private static TextDocument DocWithFloatingShape()
     {
         var shape = new Shape(ShapeKind.Rectangle, 72, 36)
