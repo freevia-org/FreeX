@@ -322,6 +322,9 @@ public static partial class BuiltInFunctions
         var (values, err) = CollectNumbers(args, start: 1);
         if (err is not null) return err;
 
+        // Excel checks the zero discount base even if all range values were skipped.
+        if (rate == -1) return ErrorValue.DivByZero;
+
         double result = 0;
         for (int i = 0; i < values!.Count; i++)
         {

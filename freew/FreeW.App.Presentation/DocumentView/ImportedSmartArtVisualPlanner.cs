@@ -75,12 +75,15 @@ internal static class ImportedSmartArtVisualPlanner
             var line = properties.Element(A + "ln");
             var border = "#000000";
             var thickness = 0d;
+            string? borderDash = null;
             if (line is not null && line.Element(A + "noFill") is null)
             {
+                var dash = (string?)line.Element(A + "prstDash")?.Attribute("val") ?? "solid";
                 if (!Color(line.Element(A + "solidFill"), theme, out border)
                     || line.Elements().Any(e => e.Name != A + "solidFill" && e.Name != A + "prstDash")
-                    || (line.Element(A + "prstDash")?.Attribute("val")?.Value ?? "solid") != "solid")
+                    || dash != "solid" && DrawingLineDashPlanner.GetSegments(dash) is null)
                     return false;
+                if (dash != "solid") borderDash = dash;
                 thickness = Number(line, "w", out var lw) ? lw / 9525 : 1;
             }
 
@@ -168,6 +171,7 @@ internal static class ImportedSmartArtVisualPlanner
                 fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value)
             {
                 FillGradient = gradient,
+                BorderDashStyle = borderDash,
                 Bold = format?.Attribute("b")?.Value is "1" or "true",
                 Italic = format?.Attribute("i")?.Value is "1" or "true",
                 LabelEmphasis = mixedEmphasis ? emphasis : []
@@ -310,6 +314,14 @@ internal static class ImportedSmartArtVisualPlanner
                 return true;
             case "diamond" when Only():
                 polygon = Points((w / 2, 0), (w, h / 2), (w / 2, h), (0, h / 2));
+                return true;
+            case "parallelogram" when Only("adj"):
+            case "trapezoid" when Only("adj"):
+                // DrawingML measures the slant against the shorter side, bounded by half the width.
+                var slant = Math.Clamp(Math.Min(w, h) * Math.Clamp(Guide("adj", 0.25), 0, 1), 0, w / 2);
+                polygon = kind == "parallelogram"
+                    ? Points((slant, 0), (w, 0), (w - slant, h), (0, h))
+                    : Points((slant, 0), (w - slant, 0), (w, h), (0, h));
                 return true;
             case "chevron" when Only("adj"):
                 var inset = Math.Min(w, h) * Math.Clamp(Guide("adj", 0.5), 0, 1);
