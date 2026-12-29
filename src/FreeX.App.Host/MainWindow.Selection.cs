@@ -1060,7 +1060,8 @@ public partial class MainWindow
                 sheet,
                 target.Value,
                 e.Key,
-                shiftHeld);
+                shiftHeld,
+                AppOptionsEnterDirectionMapper.ToFormulaEditor(_options.AfterEnterDirection));
             if (adjustedTarget is null)
             {
                 // No selectable cell exists further in this direction (e.g. every remaining cell
