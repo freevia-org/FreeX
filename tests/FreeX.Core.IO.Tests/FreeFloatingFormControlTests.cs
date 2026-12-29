@@ -78,6 +78,54 @@ public sealed class FreeFloatingFormControlTests
     }
 
     [Fact]
+    public void RowsAndColumnsOfOtherSizesShiftingUnderIt_KeepItOnTheSamePixels()
+    {
+        using var source = FreeFloatingPackage();
+        var workbook = new XlsxFileAdapter().Load(source);
+        var sheet = workbook.GetSheetAt(0);
+        sheet.RowHeights[1] = 40;
+        sheet.ColumnWidths[1] = 20;
+        var control = sheet.FormControls.Single();
+        var before = Edges(sheet, control.AnchorOffsets!);
+
+        var context = new TestCommandContext(workbook);
+        new InsertRowsCommand(sheet.Id, beforeRow: 1, count: 1).Apply(context).Success.Should().BeTrue();
+        new InsertColumnsCommand(sheet.Id, beforeCol: 1, count: 1).Apply(context).Success.Should().BeTrue();
+        control = sheet.FormControls.Single();
+        var after = Edges(sheet, control.AnchorOffsets!);
+        after.Left.Should().BeApproximately(before.Left, 0.01);
+        after.Top.Should().BeApproximately(before.Top, 0.01);
+        after.Right.Should().BeApproximately(before.Right, 0.01);
+        after.Bottom.Should().BeApproximately(before.Bottom, 0.01);
+        control.Anchor!.Value.Start.Row.Should().Be(control.AnchorOffsets!.From.Row + 1);
+        control.Anchor!.Value.End.Col.Should().Be(control.AnchorOffsets!.To.Column + 1);
+
+        new DeleteRowsCommand(sheet.Id, startRow: 2, count: 1).Apply(context).Success.Should().BeTrue();
+        var afterDelete = Edges(sheet, sheet.FormControls.Single().AnchorOffsets!);
+        afterDelete.Top.Should().BeApproximately(before.Top, 0.01);
+        afterDelete.Bottom.Should().BeApproximately(before.Bottom, 0.01);
+
+        // The file's VML says the same as the worksheet anchor.
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        saved.Position = 0;
+        using var archive = new ZipArchive(saved, ZipArchiveMode.Read);
+        string vml;
+        using (var reader = new StreamReader(archive.GetEntry("xl/drawings/vmlDrawing1.vml")!.Open()))
+            vml = reader.ReadToEnd();
+        var cells = Regex.Match(vml, @"<x:Anchor>\s*([^<]*)</x:Anchor>").Groups[1].Value.Split(',').Select(v => v.Trim()).ToArray();
+        var offsets = sheet.FormControls.Single().AnchorOffsets!;
+        (cells[0], cells[2], cells[4], cells[6]).Should().Be((
+            offsets.From.Column.ToString(), offsets.From.Row.ToString(), offsets.To.Column.ToString(), offsets.To.Row.ToString()));
+    }
+
+    private static (double Left, double Top, double Right, double Bottom) Edges(Sheet sheet, DrawingAnchorRange offsets) => (
+        WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, offsets.From.Column) + offsets.From.ColumnOffsetEmu / 9525.0,
+        WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, offsets.From.Row) + offsets.From.RowOffsetEmu / 9525.0,
+        WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, offsets.To.Column) + offsets.To.ColumnOffsetEmu / 9525.0,
+        WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, offsets.To.Row) + offsets.To.RowOffsetEmu / 9525.0);
+
+    [Fact]
     public void NewControlThatDoesNotMove_IsSavedAsExcelWritesIt_AndKeepsTheSettingInFreexFiles()
     {
         var workbook = new Workbook("controls");
