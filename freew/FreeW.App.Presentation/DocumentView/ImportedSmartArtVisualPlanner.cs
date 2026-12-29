@@ -95,7 +95,8 @@ internal static class ImportedSmartArtVisualPlanner
             var formats = runs.Select(r => r.Element(A + "rPr")).ToList();
             if (formats.Any(f => f?.Attribute("b")?.Value is not (null or "0" or "1" or "true" or "false")
                 || f?.Attribute("i")?.Value is not (null or "0" or "1" or "true" or "false")
-                || f?.Attribute("u") is not null || f?.Attribute("strike") is not null
+                || f?.Attribute("u")?.Value is not (null or "none" or "sng")
+                || f?.Attribute("strike")?.Value is not (null or "noStrike" or "sngStrike")
                 || f?.Attribute("baseline") is not null || f?.Attribute("spc") is not null
                 || f?.Attribute("cap") is not null))
                 return false;
@@ -106,6 +107,8 @@ internal static class ImportedSmartArtVisualPlanner
                 copy.Attribute("b")?.Remove();
                 copy.Attribute("i")?.Remove();
                 copy.Attribute("sz")?.Remove();
+                copy.Attribute("u")?.Remove();
+                copy.Attribute("strike")?.Remove();
                 copy.Element(A + "solidFill")?.Remove();
                 copy.Element(A + "latin")?.Remove();
                 return copy;
@@ -132,12 +135,15 @@ internal static class ImportedSmartArtVisualPlanner
                     if (length > 0) emphasis.Add(new(offset, length,
                         propertiesForRun?.Attribute("b")?.Value is "1" or "true",
                         propertiesForRun?.Attribute("i")?.Value is "1" or "true", runColor,
-                        runSize / baseFontSize, propertiesForRun?.Element(A + "latin")?.Attribute("typeface")?.Value));
+                        runSize / baseFontSize, propertiesForRun?.Element(A + "latin")?.Attribute("typeface")?.Value,
+                        propertiesForRun?.Attribute("u")?.Value == "sng",
+                        propertiesForRun?.Attribute("strike")?.Value == "sngStrike"));
                     offset += length;
                 }
                 offset++;
             }
-            var mixedEmphasis = emphasis.Select(e => (e.Bold, e.Italic, e.ColorHex, e.FontScale, e.FontFamilyName)).Distinct().Skip(1).Any();
+            var mixedEmphasis = emphasis.Any(e => e.Underline || e.Strike)
+                || emphasis.Select(e => (e.Bold, e.Italic, e.ColorHex, e.FontScale, e.FontFamilyName)).Distinct().Skip(1).Any();
             // PDF currently emits logical text runs in order; mixed-direction labels need bidi-aware glyph emission.
             if (mixedEmphasis && text.Any(c => c is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff'
                 or >= '\ufe70' and <= '\ufeff')) return false;

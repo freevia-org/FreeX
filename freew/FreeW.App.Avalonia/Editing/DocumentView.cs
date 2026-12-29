@@ -7399,6 +7399,17 @@ public sealed partial class DocumentView : Control
 
     private static double SmartArtLabelInset(double width) => Math.Min(4, Math.Max(0, width / 4));
 
+    private static TextDecorationCollection? SmartArtLabelDecorations(bool underline, bool strike)
+    {
+        if (!underline && !strike) return null;
+        var result = new TextDecorationCollection();
+        if (underline)
+            foreach (var decoration in TextDecorations.Underline) result.Add(decoration);
+        if (strike)
+            foreach (var decoration in TextDecorations.Strikethrough) result.Add(decoration);
+        return result;
+    }
+
     private TextLayout LayoutSmartArtLabel(string text, RunFormatting format, double width,
         IReadOnlyList<SmartArtLabelEmphasis>? emphasis = null)
     {
@@ -7407,7 +7418,8 @@ public sealed partial class DocumentView : Control
             new GenericTextRunProperties(new Typeface(span.FontFamilyName is { Length: > 0 } runFamily ? new FontFamily(runFamily) : FontFamily.Default,
                 span.Italic ? FontStyle.Italic : FontStyle.Normal,
                 span.Bold ? FontWeight.Bold : FontWeight.Normal),
-                Math.Max(1, FontSizePx(format) * span.FontScale), foregroundBrush: BrushFor(span.ColorHex ?? format.ColorHex)))).ToList();
+                Math.Max(1, FontSizePx(format) * span.FontScale), foregroundBrush: BrushFor(span.ColorHex ?? format.ColorHex),
+                textDecorations: SmartArtLabelDecorations(span.Underline, span.Strike)))).ToList();
         return new(text, new Typeface(family,
                 format.Italic ? FontStyle.Italic : FontStyle.Normal,
                 format.Bold ? FontWeight.Bold : FontWeight.Normal), FontSizePx(format), BrushFor(format.ColorHex),
@@ -7463,6 +7475,16 @@ public sealed partial class DocumentView : Control
                         };
                         lines.Add(new PdfText(PdfPageX(sourceRect.Left + spanX), spanBaseline, Math.Max(1, fontSizePt * span.FontScale),
                             face, ParseColor(span.ColorHex ?? colorHex), text.Substring(spanStart, spanEnd - spanStart), span.FontFamilyName));
+                        var spanSize = Math.Max(1, fontSizePt * span.FontScale);
+                        var spanRight = PdfPageX(sourceRect.Left + x + SmartArtLabelInset(width) + rectangles[0].Rectangle.Right);
+                        var spanLeft = PdfPageX(sourceRect.Left + spanX);
+                        var spanColor = ParseColor(span.ColorHex ?? colorHex);
+                        if (span.Underline)
+                            lines.Add(new PdfLine(spanLeft, spanBaseline - spanSize * 0.12, spanRight, spanBaseline - spanSize * 0.12,
+                                spanColor, Math.Max(0.5, spanSize / 16)));
+                        if (span.Strike)
+                            lines.Add(new PdfLine(spanLeft, spanBaseline + spanSize * 0.3, spanRight, spanBaseline + spanSize * 0.3,
+                                spanColor, Math.Max(0.5, spanSize / 16)));
                     }
                     lineTop += line.Height;
                     continue;
