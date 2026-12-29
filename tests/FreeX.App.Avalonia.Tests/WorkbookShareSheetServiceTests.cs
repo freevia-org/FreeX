@@ -10,6 +10,17 @@ public sealed class WorkbookShareSheetServiceTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public Task MissingLinuxEmailCommandReturnsUnavailable() => Session.Dispatch(async () =>
+    {
+        var owner = new Window();
+        var service = new LinuxEmailWorkbookShareService(Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}"));
+        var result = await service.ShowShareSheetAsync(owner, typeof(WorkbookShareSheetServiceTests).Assembly.Location);
+        result.WasShown.Should().BeFalse();
+        result.Message.Should().Be("The default email application could not be opened.");
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
     public void FactoryEnablesPlatformSharingAdapter()
     {
         var service = WorkbookShareSheetServiceFactory.Create("macOS Share Sheet");
