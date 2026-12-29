@@ -68,7 +68,7 @@ public sealed class StartupDocumentAttachmentTests
                     }
                     finally
                     {
-                        window.Close();
+                        await HeadlessUiThread.CloseWindowAsync(window);
                     }
                 },
             CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(45));

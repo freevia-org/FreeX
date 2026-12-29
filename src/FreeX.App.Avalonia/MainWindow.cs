@@ -619,6 +619,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private readonly DropDownButton _pasteSpecialButton = new();
     private readonly Button _formatPainterButton = new();
     private bool _formatPainterSuppressNextClickToggle;
+    private long _formatPainterLastPress;
+    private PointerPressedEventArgs? _formatPainterLastPressEvent;
     private readonly DropDownButton _autoSumButton = new();
     private readonly MenuItem _autoSumSumFlyoutItem = new();
     private readonly MenuItem _autoSumAverageFlyoutItem = new();
@@ -23128,8 +23130,32 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void ConfigureFormatPainterGestures(Control presentation)
     {
+        presentation.RemoveHandler(InputElement.PointerPressedEvent, FormatPainterRibbonPointerPressed);
+        presentation.AddHandler(InputElement.PointerPressedEvent, FormatPainterRibbonPointerPressed,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
         presentation.RemoveHandler(InputElement.DoubleTappedEvent, FormatPainterRibbonDoubleTapped);
         presentation.AddHandler(InputElement.DoubleTappedEvent, FormatPainterRibbonDoubleTapped, RoutingStrategies.Bubble);
+    }
+
+    private void FormatPainterRibbonPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (ReferenceEquals(_formatPainterLastPressEvent, e))
+            return;
+        var button = e.Source as Button ?? (e.Source as Visual)?.GetVisualAncestors().OfType<Button>().FirstOrDefault();
+        if (button is null || !Equals(button.Tag, "Format Painter") ||
+            !e.GetCurrentPoint(button).Properties.IsLeftButtonPressed)
+            return;
+
+        _formatPainterLastPressEvent = e;
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var repeated = _formatPainterLastPress != 0 &&
+            System.Diagnostics.Stopwatch.GetElapsedTime(_formatPainterLastPress, now) < TimeSpan.FromMilliseconds(400);
+        _formatPainterLastPress = repeated ? 0 : now;
+        if (!repeated && e.ClickCount < 2)
+            return;
+
+        _formatPainterSuppressNextClickToggle = true;
+        CaptureFormatPainterSource(persistent: true);
     }
 
     private void FormatPainterRibbonDoubleTapped(object? sender, TappedEventArgs e)

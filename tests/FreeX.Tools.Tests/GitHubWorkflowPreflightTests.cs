@@ -183,6 +183,18 @@ public sealed class GitHubWorkflowPreflightTests
     }
 
     [Fact]
+    public void IntegrationGate_RunsEveryDeclaredWindowsPartition()
+    {
+        var script = WorkspaceFileLocator.ReadAllText("tools", "Test-BranchForIntegration.ps1");
+
+        script.Should().Contain("eng/test-gates.json");
+        script.Should().Contain("$gateDefinition[0].platformPartitions.windows");
+        script.Should().Contain("$partitionIndex -lt $partitionCount");
+        script.Should().Contain("-PartitionIndex $partitionIndex");
+        script.Should().Contain("-PartitionCount $partitionCount");
+    }
+
+    [Fact]
     public void GitHubWorkflowPreflight_FailsForAutomaticTrigger()
     {
         using var temp = new TestTemporaryDirectory();

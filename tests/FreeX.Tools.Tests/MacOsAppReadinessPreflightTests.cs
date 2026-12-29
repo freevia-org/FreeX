@@ -682,6 +682,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color");
         script.Should().Contain("fontColorBox.SelectAutomaticFontColor()");
         script.Should().Contain("FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)");
+        script.Should().Contain("FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null");
         script.Should().Contain("fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl)");
         script.Should().Contain("FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null");
         script.Should().Contain("SelectedFillThemeColor: fillEditor.SelectedFillThemeColor");
@@ -4487,6 +4488,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 public bool IsWorkbookGrouped =>
                 public WorkbookCellEditResult SetActiveSheetTabColor(CellColor? color)
                 public WorkbookCellEditResult SetSelectedSheetTabColor(CellColor? color)
+                CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)
                 new SetSheetTabColorCommand(selectedSheetIds[0], color)
                 public bool IsFormatPainterActive =>
                 public bool CaptureFormatPainterSource(bool persistent = false)
@@ -4510,7 +4512,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 public WorkbookCellEditResult InsertAutoSumFormula(string functionName)
                 AutoSumFormulaPlanner.TryCreatePlans(ActiveSheet, functionName, SelectedRange, out var plans)
                 CreateEditCellsCommand(edits)
-                ExecuteRepeatableEditCommand(Workbook, () =>
+                _cellEditService.ExecuteRepeatableEditCommand(Workbook, () =>
                 ApplySuccessfulEditResult(result, firstTarget);
                 public bool CanFillSelectedRange(FillCellsDirection direction)
                 public WorkbookCellEditResult FillSelectedRange(FillCellsDirection direction)
@@ -4533,6 +4535,8 @@ public sealed class MacOsAppReadinessPreflightTests
                 "Select at least two rows to sort."
                 public WorkbookCellEditResult SetSelectedRangeBorderPreset(CellBorderPreset preset)
                 CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)
+                CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)
+                CreateBorderPresetCommand(area, preset, borderStyle, borderColor)
                 CreateBorderPresetCommand(area, preset)
                 CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)
                 CellBorderPresetPlanner.RequiresPerCellPlanning(preset)

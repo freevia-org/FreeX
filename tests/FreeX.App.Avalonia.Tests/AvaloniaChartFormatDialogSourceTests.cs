@@ -105,7 +105,7 @@ public sealed class AvaloniaChartFormatDialogSourceTests
     [Fact]
     public void SelectDataSourceDialog_WiresSwitchRowColumnThroughToCommand()
     {
-        var chartTabsSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartTabs.cs"));
+        var chartTabsSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartTabs.cs")).Replace("\r\n", "\n");
         var workflowSource = File.ReadAllText(RepoFile(
             "src",
             "FreeX.App.Presentation",
