@@ -35657,6 +35657,7 @@ public sealed partial class DocumentView : Control
     // return to a valid body caret instead of allowing an edit against the wrong target.
     private void InvalidatePeerSelection()
     {
+        _tableDocumentEdgeSelection = null;
         _selectedEquation = null;
         _shapeEditPointsTarget = null;
         _shapeEditPointDragState = null;

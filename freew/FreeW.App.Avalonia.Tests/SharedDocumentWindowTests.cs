@@ -11,6 +11,61 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class SharedDocumentWindowTests
 {
     [Fact]
+    public Task PeerEdit_DiscardsTableDocumentEdgeProjection() =>
+        HeadlessUiThread.RunAsync(async () =>
+        {
+            using var temp = new TestTemporaryDirectory("FreeW.SharedEdge-");
+            var first = new MainWindow([], new FreeWOptions(),
+                ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
+            MainWindow? second = null;
+            first.Show();
+            try
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(new Paragraph("first"));
+                var table = Table.Create(1, 1);
+                table.Rows[0].Cells[0] = new TableCell("middle");
+                document.Blocks.Add(table);
+                document.Blocks.Add(new Paragraph("last"));
+                first.SharedWindowEditor.LoadDocument(document);
+                second = first.OpenSharedDocumentWindow();
+                Assert.NotNull(second);
+
+                var view = first.SharedWindowEditor;
+                view.PlaceCaretInCell(1, 0, 0, 0, 2);
+                Assert.True(view.TryHandleMacBodyNavigation(new KeyEventArgs
+                {
+                    Key = Key.Up,
+                    KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift
+                }, isMacOS: true));
+                Assert.Equal("first\nmi", view.SelectedText);
+                // The projection holds paragraph identities and offsets from before the peer edit.
+                var projection = view.GetType().GetField("_tableDocumentEdgeSelection",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.NotNull(projection);
+                Assert.NotNull(projection.GetValue(view));
+
+                second.SharedWindowEditor.SetSelectionRangePublic(0, 0, 0, 0);
+                second.SharedWindowEditor.InsertText("Peer ");
+                Assert.Equal("Peer first", ((Paragraph)document.Blocks[0]).PlainText);
+                Assert.Empty(view.SelectedText);
+                Assert.Null(projection.GetValue(view));
+                second.SharedWindowEditor.Undo();
+                Assert.Equal("first", ((Paragraph)document.Blocks[0]).PlainText);
+                Assert.Null(projection.GetValue(view));
+            }
+            finally
+            {
+                if (second is { IsVisible: true })
+                    await second.TryCloseForApplicationQuitAsync();
+                if (first.IsVisible)
+                    await first.TryCloseForApplicationQuitAsync();
+            }
+        });
+
+    [Fact]
     public Task CellTypingAndPaste_CancelPeerPreviewBeforeMutating() =>
         HeadlessUiThread.RunAsync(async () =>
         {
