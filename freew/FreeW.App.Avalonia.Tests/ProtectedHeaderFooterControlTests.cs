@@ -51,6 +51,38 @@ public sealed class ProtectedHeaderFooterControlTests
             paragraph.Runs[1].Control!.Checked.Should().BeTrue();
         }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tab_visits_adjacent_story_controls_in_both_directions(bool footer)
+        => await Session.Dispatch(() =>
+        {
+            var paragraph = new Paragraph
+            {
+                Runs = { new Run("Prefix "), Run.PlainTextControl("A"), Run.PlainTextControl("B"), new Run(" suffix") }
+            };
+            var story = new HeaderFooter();
+            story.Paragraphs.Clear();
+            story.Paragraphs.Add(paragraph);
+            var document = TextDocument.CreateEmpty();
+            if (footer) document.FinalSectionHeadersFooters.Footer = story;
+            else document.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetProtection(ProtectionMode.FillingForms);
+            view.Measure(new Size(816, 4000));
+            view.PlaceCaretInHeaderFooter(footer, 0, 0);
+
+            view.SimulateKeyForTest(Key.Tab);
+            view.SelectedText.Should().Be("A");
+            view.SimulateKeyForTest(Key.Tab);
+            view.SelectedText.Should().Be("B");
+            view.SimulateKeyForTest(Key.Tab, shift: true);
+            view.SelectedText.Should().Be("A");
+            view.SimulateKeyForTest(Key.Tab, shift: true);
+            view.SelectedText.Should().Be("B");
+        }, CancellationToken.None);
+
     private static (DocumentView, Paragraph) Build(bool footer, Run control)
     {
         var paragraph = new Paragraph();
