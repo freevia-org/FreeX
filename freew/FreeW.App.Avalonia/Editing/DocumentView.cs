@@ -6807,7 +6807,7 @@ public sealed partial class DocumentView : Control
                 pdfImage.Height,
                 ParseColor(image.BorderColorHex),
                 Math.Max(image.BorderWidthPt, 0.75),
-                BuildPdfPictureDash(image.BorderDash)));
+                BuildPdfPictureDash(image.BorderDash, Math.Max(image.BorderWidthPt, 0.75))));
         }
 
         return new PdfRotationGroup(
@@ -6819,17 +6819,10 @@ public sealed partial class DocumentView : Control
             image.FlipV);
     }
 
-    private static PdfDashPattern? BuildPdfPictureDash(string? dashStyle) =>
-        dashStyle?.Trim().ToLowerInvariant() switch
-        {
-            "dash" or "sysdash" => new PdfDashPattern([4, 3]),
-            "dot" or "sysdot" => new PdfDashPattern([1, 2]),
-            "dashdot" or "sysdashdot" => new PdfDashPattern([4, 2, 1, 2]),
-            "lgdash" => new PdfDashPattern([8, 3]),
-            "lgdashdot" => new PdfDashPattern([8, 2, 1, 2]),
-            "lgdashdotdot" => new PdfDashPattern([8, 2, 1, 2, 1, 2]),
-            _ => null,
-        };
+    private static PdfDashPattern? BuildPdfPictureDash(string? dashStyle, double strokeWidth) =>
+        DrawingLineDashPlanner.GetSegments(dashStyle) is { } segments
+            ? new PdfDashPattern(segments.Select(segment => segment * strokeWidth).ToArray())
+            : null;
 
     private IReadOnlyList<PdfDrawOp> BuildPdfGroupOps(
         FreeW.Core.Model.DrawingGroup group,
@@ -8376,7 +8369,7 @@ public sealed partial class DocumentView : Control
         var stops = fill.GradientStops
             .Select(stop => new PdfGradientStop(
                 Math.Clamp(stop.Position / 100000.0, 0, 1),
-                ParseColor(stop.ColorHex)))
+                ParseColor(stop.ColorHex)) { Opacity = stop.Opacity })
             .ToArray();
         return new PdfLinearGradient(start.X, start.Y, end.X, end.Y, stops);
     }
@@ -10175,15 +10168,7 @@ public sealed partial class DocumentView : Control
         return index >= 0;
     }
 
-    private static bool HasNumericPagePicture(string instruction)
-    {
-        var tokens = instruction.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        for (var index = 0; index + 1 < tokens.Length; index++)
-            if (tokens[index] == @"\*" && tokens[index + 1] is
-                "ROMAN" or "roman" or "ALPHABETIC" or "alphabetic" or "Arabic" or "ARABIC")
-                return true;
-        return false;
-    }
+    private static bool HasNumericPagePicture(string instruction) => ComplexFieldEngine.HasIntegerFieldPicture(instruction);
 
     private static bool HasVisibleSectionPagesField(Paragraph paragraph) =>
         paragraph.Runs.Any(run =>
@@ -13083,12 +13068,13 @@ public sealed partial class DocumentView : Control
     /// which never requires more than adjacency of the two paragraphs' boundary lines).
     /// </para>
     /// </summary>
-    private double MeasureKeepWithNextFollowOnHeight(int blockIndex, double textWidth)
+    private double MeasureKeepWithNextFollowOnHeight(int blockIndex, double textWidth, double? startContentY = null)
     {
         var height = 0d;
         while (blockIndex + 1 < _doc.Blocks.Count)
         {
-            var nextHeight = MeasureKeepWithNextParagraphHeight(blockIndex, textWidth, out var continues);
+            var nextHeight = MeasureKeepWithNextParagraphHeight(blockIndex, textWidth, out var continues,
+                (startContentY ?? _layoutContentY) + height);
             if (nextHeight <= 0)
                 break;
             height += nextHeight;
@@ -13101,7 +13087,7 @@ public sealed partial class DocumentView : Control
         return height;
     }
 
-    private double MeasureKeepWithNextParagraphHeight(int blockIndex, double textWidth, out bool continues)
+    private double MeasureKeepWithNextParagraphHeight(int blockIndex, double textWidth, out bool continues, double startContentY)
     {
         continues = false;
         if (blockIndex + 1 >= _doc.Blocks.Count)
@@ -13171,7 +13157,8 @@ public sealed partial class DocumentView : Control
             ? ParaCells(nextParagraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex + 1, nextParagraph, includeFlowBreaks: true);
         var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, nextParagraph, c.StyleId) }).ToList();
-        var nextSupportsCompleteParagraphPlanning = _wrapExclusions.Count == 0
+        var nextSupportsCompleteParagraphPlanning = _wrapExclusions.All(zone => zone.Wrapping is
+                ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through)
             && nextCells.All(cell =>
                 !cell.IsPageBreak && !cell.IsColumnBreak);
 
@@ -13223,7 +13210,10 @@ public sealed partial class DocumentView : Control
                 nextCells, nextMeasured, nextHeights, nextAvailableWidth, nextPf, _doc.Page,
                 nextNaturalLineHeightScale, nextAutomaticHyphenationText, nextAutomaticHyphenWidths,
                 Math.Max(0, nextPf.FirstLineIndentPt * PxPerPoint),
-                Math.Max(0, -nextPf.FirstLineIndentPt * PxPerPoint), nextIndentLeft);
+                Math.Max(0, -nextPf.FirstLineIndentPt * PxPerPoint), nextIndentLeft,
+                startContentY + nextPf.SpaceBeforePt * PxPerPoint,
+                nextPf.Alignment == TextAlignment.Left || nextCells.All(cell => cell.Ch != '\t'),
+                nextPf.Alignment != TextAlignment.Justify && CanShapeBidi(nextCells, 0, nextCells.Count, nextPf.Rtl));
             // Keep-lines needs the whole paragraph; widow control needs the lines the planner would keep
             // with the boundary: all of a paragraph of up to three lines, otherwise its first two lines.
             var reservedLines = nextKeepsTogether
@@ -13312,24 +13302,6 @@ public sealed partial class DocumentView : Control
         }
         return height;
     }
-
-    private double MeasurePlainParagraphHeight(
-        IReadOnlyList<Cell> cells,
-        IReadOnlyList<double> measured,
-        IReadOnlyList<double> heights,
-        double availableWidth,
-        ParagraphFormatting pf,
-        PageSettings page,
-        double naturalLineHeightScale,
-        string automaticHyphenationText,
-        IReadOnlyDictionary<int, double> automaticHyphenWidths,
-        double firstLineInset = 0,
-        double continuationInset = 0,
-        double paragraphLeftInset = 0) =>
-        MeasurePlainParagraphLineHeights(
-            cells, measured, heights, availableWidth, pf, page,
-            naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
-            firstLineInset, continuationInset, paragraphLeftInset).Sum();
 
     /// <summary>
     /// Returns the height of every wrapped line of an ordinary paragraph, in emission order, using the
@@ -13754,7 +13726,12 @@ public sealed partial class DocumentView : Control
             (ParagraphIndentPlanner.Resolve(pf, PhysicalPageAtContentY(y),
                 swapMirrorIndents: _doc.DoNotFlipMirrorIndents == true).LeftPt - pf.IndentLeftPt) * PxPerPoint;
         var anchorLeftInset = paraLeftInset + MirrorInsetDelta(anchorContentY);
-        CollectFloatingObjects(blockIndex, paragraph, anchorContentY);
+        // Use provisional exclusions while measuring. Keep-lines may move the paragraph and its
+        // paragraph-anchored objects to the next page, so publish the objects only after reservation.
+        var provisionalWrapStart = _wrapExclusions.Count;
+        var provisionalObjects = DocumentViewLayoutPlanner.BuildFloatingObjectSnapshots(
+            paragraph, blockIndex, anchorContentY, _surfacePlan, _colCount);
+        _wrapExclusions.AddRange(DocumentViewLayoutPlanner.BuildFloatingWrapExclusionZones(provisionalObjects));
         var dropCapPlan = DocumentViewLayoutPlanner.BuildDropCapLayoutPlan(
             paragraph,
             blockIndex,
@@ -13793,6 +13770,7 @@ public sealed partial class DocumentView : Control
                 : 0.0;
 
         var firstMarkerTextInset = 0.0;
+        var markerIndex = _markers.Count;
         if (marker is not null)
         {
             var markerFmt = paragraph.Runs.Count > 0
@@ -13953,7 +13931,8 @@ public sealed partial class DocumentView : Control
             && (alignment == TextAlignment.Left || cells.All(cell => cell.Ch != '\t'));
         var bidiThrough = alignment != TextAlignment.Justify && CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
         var supportsCompleteParagraphPlanning = dropCapPlan is null
-            && _wrapExclusions.Count == 0
+            && _wrapExclusions.All(zone => zone.Wrapping is
+                ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through)
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak);
         var supportsWidowOrphanPlanning = dropCapPlan is null
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak)
@@ -13961,13 +13940,15 @@ public sealed partial class DocumentView : Control
                 ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through);
         if ((keepParagraphTogether || keepWithNext) && supportsCompleteParagraphPlanning)
         {
-            var paragraphHeight = MeasurePlainParagraphHeight(
+            var paragraphHeight = MeasurePlainParagraphLineHeights(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
                 naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
-                firstLinePlanningInset, continuationPlanningInset, paraLeftInset);
+                firstLinePlanningInset, continuationPlanningInset, paraLeftInset, anchorContentY,
+                supportsThroughFragments, bidiThrough).Sum();
             if (keepWithNext)
             {
-                var followOnHeight = MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth);
+                var followOnHeight = MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth,
+                    anchorContentY + paragraphHeight + spaceAfter);
                 if (followOnHeight > 0)
                     paragraphHeight += spaceAfter + followOnHeight;
             }
@@ -13982,6 +13963,20 @@ public sealed partial class DocumentView : Control
                 supportsThroughFragments, bidiThrough);
             widowBreakBeforeLine = PlanWidowOrphanBreak(widowLineHeights);
         }
+
+        var finalAnchor = PeekFirstLineContentY(firstLineHeight);
+        if (marker is not null && _layoutTextAreaHeight > 0 && finalAnchor != anchorContentY)
+        {
+            var oldSlot = (int)(anchorContentY / _layoutTextAreaHeight);
+            var newSlot = (int)(finalAnchor / _layoutTextAreaHeight);
+            var dx = _columnPlan.LeftDip(_contentLeft, FlowColumn(newSlot))
+                - _columnPlan.LeftDip(_contentLeft, FlowColumn(oldSlot))
+                + MirrorInsetDelta(finalAnchor) - MirrorInsetDelta(anchorContentY);
+            var placedMarker = _markers[markerIndex];
+            _markers[markerIndex] = placedMarker with { X = placedMarker.X + dx, Y = ContentYToPageSpaceY(finalAnchor) };
+        }
+        _wrapExclusions.RemoveRange(provisionalWrapStart, _wrapExclusions.Count - provisionalWrapStart);
+        CollectFloatingObjects(blockIndex, paragraph, finalAnchor);
 
         void BreakForWidowOrphanPlan(int currentLine)
         {
@@ -19052,16 +19047,7 @@ public sealed partial class DocumentView : Control
     }
 
     internal static DashStyle? BuildPictureDashStyle(string? dashStyle) =>
-        dashStyle?.Trim().ToLowerInvariant() switch
-        {
-            "dash" or "sysdash" => new DashStyle([4, 3], 0),
-            "dot" or "sysdot" => new DashStyle([1, 2], 0),
-            "dashdot" or "sysdashdot" => new DashStyle([4, 2, 1, 2], 0),
-            "lgdash" => new DashStyle([8, 3], 0),
-            "lgdashdot" => new DashStyle([8, 2, 1, 2], 0),
-            "lgdashdotdot" => new DashStyle([8, 2, 1, 2, 1, 2], 0),
-            _ => null,
-        };
+        DrawingLineDashPlanner.GetSegments(dashStyle) is { } segments ? new DashStyle(segments, 0) : null;
 
     private static void DrawFloatingImageReflection(
         DrawingContext context,
@@ -30302,6 +30288,21 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    /// <summary>Insert the Page Number gallery's current-position paragraph after the caret block.</summary>
+    public void InsertPageNumberAtCaret()
+    {
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
+            return;
+
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run(DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc, CurrentSectionPageSettings()))
+        {
+            FieldKind = RunFieldKind.PageNumber
+        });
+        _editingSession.InsertBlockAfter(_caret.Block, paragraph);
+    }
+
     /// <summary>
     /// Insert a horizontal-rule paragraph after the caret block.
     /// </summary>
@@ -32821,10 +32822,19 @@ public sealed partial class DocumentView : Control
             resolved);
     }
 
-    // Resolve a document-property / date field's cached display text (page-independent fields only).
-    // Page/NumPages resolve to "1" as a sensible placeholder; the renderer recomputes paginated fields.
-    private string ResolveDocumentField(RunFieldKind kind) =>
-        ResolveLiveField(kind, string.Empty, ResolvePageNumberFieldText(), pageCount: 1);
+    // Cache PAGE in the active story's section format; pagination still resolves the live page value.
+    private string ResolveDocumentField(RunFieldKind kind)
+    {
+        if (kind == RunFieldKind.PageNumber)
+        {
+            var sectionIndex = _hfCaret is { } headerFooter
+                ? headerFooter.Target.DisplaySectionIndex
+                : CurrentPageSettingsSectionIndex();
+            var section = PageSettingsSectionResolver.Resolve(_doc, sectionIndex);
+            return DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc, section);
+        }
+        return ResolveLiveField(kind, string.Empty, ResolvePageNumberFieldText(), pageCount: 1);
+    }
 
     private string ResolveLiveField(
         RunFieldKind kind,
@@ -38331,7 +38341,8 @@ public sealed partial class DocumentView : Control
         {
             var offset = Math.Clamp(stop.Position / 100000.0, 0, 1);
             if (TryParseAvaloniaColor(stop.ColorHex, out var color))
-                brush.GradientStops.Add(new global::Avalonia.Media.GradientStop(color, offset));
+                brush.GradientStops.Add(new global::Avalonia.Media.GradientStop(
+                    Color.FromArgb((byte)Math.Round(Math.Clamp(stop.Opacity, 0, 1) * 255), color.R, color.G, color.B), offset));
         }
 
         if (brush.GradientStops.Count == 0)

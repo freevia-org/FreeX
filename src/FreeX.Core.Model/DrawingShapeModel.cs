@@ -105,7 +105,7 @@ public enum DrawingShapeTextVAnchor
     Bottom = 2,
 }
 
-public sealed class DrawingShapeModel
+public sealed class DrawingShapeModel : IDrawingHiddenEdgeSpan
 {
     public static readonly CellColor DefaultFillColor = new(0x5B, 0x9B, 0xD5);
     public static readonly CellColor DefaultOutlineColor = new(0x2F, 0x55, 0x97);
@@ -249,6 +249,12 @@ public sealed class DrawingShapeModel
 
     /// <summary>See <see cref="SourceLoadedWidthPixels"/>; the same baseline for <see cref="Height"/>.</summary>
     public double? SourceLoadedHeightPixels { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenColumnsAtRightEdge { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenRowsAtBottomEdge { get; set; }
 
     /// <summary>
     /// Outline stroke width in points (1 pt = 12700 EMU).  Zero means "use the renderer default".

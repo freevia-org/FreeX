@@ -1,3 +1,5 @@
+using FreeX.Core.Calc;
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Charts;
@@ -8,19 +10,23 @@ public static class LiveChartAxisNumberFormatResolver
     public static ChartLayoutRequest Apply(Workbook workbook, ChartLayoutRequest request)
     {
         var chart = request.Chart;
-        if (chart.XAxisNumberFormatSourceLinked != true && chart.YAxisNumberFormatSourceLinked != true &&
+        if (chart.XAxisNumberFormatSourceLinked is null && chart.YAxisNumberFormatSourceLinked != true &&
             chart.SecondaryAxisNumberFormatSourceLinked != true)
             return request;
 
-        string? Format(string? formula)
+        GridRange? Resolve(string? formula)
         {
             if (string.IsNullOrWhiteSpace(formula) ||
+                WorkbookRangeTextCodec.SplitReferences(formula).Count != 1 ||
                 !ChartWorkbookReferenceResolver.TryParseReferenceRange(formula.Trim().TrimStart('='),
                     chart.DataRange.Start.Sheet, name => workbook.GetSheet(name)?.Id, workbook.NamedRanges,
-                    (name, sheet) => workbook.TryGetNamedRange(name, sheet, out var named) ? named : null, out var range))
+                    (name, sheet) => workbook.TryGetNamedRange(name, sheet, out var named) ? named : null, out var range) ||
+                (range.Start.Row != range.End.Row && range.Start.Col != range.End.Col))
                 return null;
-            return CellFormat(range.Start);
+            return range;
         }
+
+        string? Format(string? formula) => Resolve(formula) is { } range ? CellFormat(range.Start) : null;
 
         string? CellFormat(CellAddress address) => workbook.GetSheet(address.Sheet) is { } sheet
             ? workbook.GetStyle(sheet.GetEffectiveStyleId(address.Row, address.Col)).NumberFormat
@@ -60,12 +66,30 @@ public static class LiveChartAxisNumberFormatResolver
                 ? CellFormat(new CellAddress(start.Sheet, row, col)) : null;
         }
 
+        GridRange? CategoryRange()
+        {
+            if (chart.Type == ChartType.Stock && chart.StockDataReferences.Count > 0)
+                return chart.StockDataReferences.Select(item => Resolve(item.CategoryFormula)).FirstOrDefault(range => range is not null);
+            if (chart.VerbatimSeriesFormulas is { Count: > 0 } formulas)
+                return formulas.OrderBy(item => item.SeriesIndex).Select(item => Resolve(item.CatFormula)).FirstOrDefault(range => range is not null);
+            if (!chart.FirstColIsCategories)
+                return null;
+            var start = chart.DataRange.Start;
+            var end = chart.DataRange.End;
+            var first = new CellAddress(start.Sheet,
+                start.Row + (!chart.SeriesInRows && chart.FirstRowIsHeader ? 1u : 0u),
+                start.Col + (chart.SeriesInRows && chart.FirstRowIsHeader ? 1u : 0u));
+            var last = new CellAddress(start.Sheet, chart.SeriesInRows ? start.Row : end.Row,
+                chart.SeriesInRows ? end.Col : start.Col);
+            return first.Row <= last.Row && first.Col <= last.Col ? new GridRange(first, last) : null;
+        }
+
         string? XFormat()
         {
             if (bar)
                 return ValueFormat(false);
-            if (!xy && !chart.XAxisIsDateAxis && chart.Type != ChartType.Stock)
-                return null;
+            if (!xy)
+                return CategoryRange() is { } category ? CellFormat(category.Start) : null;
             if (chart.Type == ChartType.Stock && chart.StockDataReferences.Count > 0)
                 return chart.StockDataReferences.Select(item => Format(item.CategoryFormula))
                     .FirstOrDefault(code => code is not null);
@@ -89,12 +113,45 @@ public static class LiveChartAxisNumberFormatResolver
             projection ??= chart.ShallowClone();
             set(projection, code);
         }
-        if (chart.XAxisNumberFormatSourceLinked == true && (bar || xy || chart.XAxisIsDateAxis || chart.Type == ChartType.Stock))
+        if (chart.XAxisNumberFormatSourceLinked == true)
             SetFormat(XFormat(), (model, code) => { model.XAxisNumberFormatCode = code; model.XAxisNumberFormat = ChartDataLabelNumberFormat.General; });
         if (chart.YAxisNumberFormatSourceLinked == true && !bar)
             SetFormat(ValueFormat(false), (model, code) => { model.YAxisNumberFormatCode = code; model.YAxisNumberFormat = ChartDataLabelNumberFormat.General; });
         if ((chart.SecondaryAxisNumberFormatSourceLinked ?? chart.YAxisNumberFormatSourceLinked) == true)
             SetFormat(ValueFormat(true), (model, code) => { model.SecondaryAxisNumberFormatCode = code; model.SecondaryAxisNumberFormat = ChartDataLabelNumberFormat.General; });
-        return projection is null ? request : request.WithChart(projection);
+        var result = projection is null ? request : request.WithChart(projection);
+        // Date axes format their generated ticks. Discrete category labels were extracted
+        // before the linked format was resolved, so refresh numeric labels from their cells.
+        var categoryFormat = chart.XAxisNumberFormatSourceLinked == true
+            ? projection?.XAxisNumberFormatCode
+            : chart.XAxisNumberFormatSourceLinked == false ? chart.XAxisNumberFormatCode : null;
+        if (!bar && !xy && !chart.XAxisIsDateAxis &&
+            !string.IsNullOrWhiteSpace(categoryFormat) && CategoryRange() is { } categories &&
+            workbook.GetSheet(categories.Start.Sheet) is { } sheet)
+        {
+            var vertical = categories.Start.Col == categories.End.Col;
+            var count = vertical ? categories.RowCount : categories.ColCount;
+            var labels = request.Categories.ToArray();
+            for (var index = 0; index < labels.Length; index++)
+            {
+                var source = request.SourcePointIndexes is { } indexes && index < indexes.Count ? indexes[index] : index;
+                if (source < 0 || (uint)source >= count)
+                    continue;
+                var row = categories.Start.Row + (vertical ? (uint)source : 0);
+                var col = categories.Start.Col + (vertical ? 0 : (uint)source);
+                var raw = sheet.GetValue(row, col);
+                if (raw is not NumberValue and not DateTimeValue)
+                    continue;
+                try
+                {
+                    var formatted = NumberFormatter.Format(raw, categoryFormat, chart.Uses1904DateSystem);
+                    if (!string.IsNullOrEmpty(formatted))
+                        labels[index] = formatted;
+                }
+                catch (ArgumentException) { }
+            }
+            result = result.WithCategories(labels);
+        }
+        return result;
     }
 }

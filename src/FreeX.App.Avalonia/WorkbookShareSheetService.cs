@@ -51,7 +51,7 @@ internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetServic
     internal LinuxEmailWorkbookShareService(string? emailCommand = null) => _emailCommand = emailCommand;
 
     public WorkbookShareSheetCapability Capability { get; } = new(
-        "Email as Attachment",
+        UiText.Get("LinuxShare_EmailAttachment"),
         CanShowShareSheet: true);
 
     public async Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath, string? workbookName = null)
@@ -59,7 +59,7 @@ internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetServic
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         if (!File.Exists(filePath))
-            return WorkbookShareSheetResult.Unavailable("The workbook file no longer exists.");
+            return WorkbookShareSheetResult.Unavailable(UiText.Get("LinuxShare_FileMissing"));
 
         var startInfo = new ProcessStartInfo
         {
@@ -82,12 +82,12 @@ internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetServic
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            return WorkbookShareSheetResult.Unavailable("The default email application could not be opened.");
+            return WorkbookShareSheetResult.Unavailable(UiText.Get("LinuxShare_EmailUnavailable"));
         }
 
         using var process = started;
         if (process is null)
-            return WorkbookShareSheetResult.Unavailable("The default email application could not be opened.");
+            return WorkbookShareSheetResult.Unavailable(UiText.Get("LinuxShare_EmailUnavailable"));
 
         try
         {
@@ -102,7 +102,7 @@ internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetServic
 
         return process.ExitCode == 0
             ? WorkbookShareSheetResult.Shown()
-            : WorkbookShareSheetResult.Unavailable("The default email application could not be opened.");
+            : WorkbookShareSheetResult.Unavailable(UiText.Get("LinuxShare_EmailUnavailable"));
     }
 }
 

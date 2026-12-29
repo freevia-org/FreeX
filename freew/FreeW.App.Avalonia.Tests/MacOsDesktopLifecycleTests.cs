@@ -5,6 +5,37 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class MacOsDesktopLifecycleTests
 {
     [Fact]
+    public async Task Quit_InlineContinuationAfterCancellation_CanBeRequestedAgain()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var attempts = 0;
+        var shutdowns = 0;
+        var lifecycle = new MacOsDesktopLifecycle<string>(
+            () => shutdowns == 0 ? new[] { "document" } : Array.Empty<string>(),
+            _ => Task.FromResult(++attempts > 1),
+            () => { shutdowns++; return Task.CompletedTask; },
+            gate);
+
+        Task first;
+        Task second;
+        var previous = SynchronizationContext.Current;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(new InlinePostContext());
+            first = lifecycle.RequestQuitAsync();
+            second = lifecycle.RequestQuitAsync();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        await Task.WhenAll(first, second);
+        attempts.Should().Be(2);
+        shutdowns.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Quit_CancelLeavesRemainingWindowsOpen_AndCanBeRequestedAgain()
     {
         using var gate = new SemaphoreSlim(1, 1);
@@ -106,5 +137,10 @@ public sealed class MacOsDesktopLifecycleTests
     {
         public bool Visible { get; set; }
         public bool Active { get; set; }
+    }
+
+    private sealed class InlinePostContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback callback, object? state) => callback(state);
     }
 }

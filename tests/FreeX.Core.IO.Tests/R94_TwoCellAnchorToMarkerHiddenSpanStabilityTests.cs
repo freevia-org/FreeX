@@ -135,8 +135,10 @@ public sealed class R94_TwoCellAnchorToMarkerHiddenSpanStabilityTests
         var ctx = new TestCommandContext(loaded);
         new SetColumnsHiddenCommand(sheet.Id, 3, 3, hidden: true).Apply(ctx).Success.Should().BeTrue();
 
-        // A real user resize -- e.g. dragging the picture's handle -- doubles the width.
-        new ResizePictureCommand(sheet.Id, picture.Id, picture.Width * 2, picture.Height)
+        // A real user resize -- e.g. dragging the picture's handle -- doubles the width (the width
+        // it shows with C hidden, which hiding C took off it, as in Excel).
+        var resizedWidth = picture.Width * 2;
+        new ResizePictureCommand(sheet.Id, picture.Id, resizedWidth, picture.Height)
             .Apply(ctx).Success.Should().BeTrue();
 
         using var saved = new MemoryStream();
@@ -154,7 +156,7 @@ public sealed class R94_TwoCellAnchorToMarkerHiddenSpanStabilityTests
         // Full round-trip: the resized width itself must also have persisted correctly.
         saved.Position = 0;
         var reloaded = adapter.Load(saved).GetSheetAt(0).Pictures.Single();
-        reloaded.Width.Should().BeApproximately(450, 1.0);
+        reloaded.Width.Should().BeApproximately(resizedWidth, 1.0);
     }
 
     /// <summary>Baseline sanity: with no sheet changes at all, the to-marker is (and always was) byte stable.</summary>

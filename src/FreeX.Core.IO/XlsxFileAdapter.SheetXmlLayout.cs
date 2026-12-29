@@ -146,6 +146,12 @@ public sealed partial class XlsxFileAdapter
         /// </summary>
         public double? NaturalDefaultRowHeightPoints { get; init; }
 
+        /// <summary>Rows whose height is one Excel auto-fitted (ht without customHeight).</summary>
+        public HashSet<uint> AutoFitRows { get; init; } = [];
+
+        /// <summary>Every row the file has a row element for.</summary>
+        public HashSet<uint> RowNumbers { get; init; } = [];
+
         /// <summary>
         /// Each classic (cellIs/expression) rule's differential style, by its file priority, read
         /// straight from styles.xml: ClosedXML's object model drops a dxf's explicit
@@ -569,6 +575,8 @@ public sealed partial class XlsxFileAdapter
             NaturalDefaultRowHeightPoints = IsTruthy(sheetFormatPr?.Attribute("customHeight")?.Value)
                 ? null
                 : XlsxWorksheetXmlValueParser.ParsePositiveFiniteDouble(sheetFormatPr?.Attribute("defaultRowHeight")?.Value),
+            AutoFitRows = rowColumnLayout.AutoFitRows,
+            RowNumbers = rowColumnLayout.RowNumbers,
         };
     }
 

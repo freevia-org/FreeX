@@ -18,6 +18,10 @@ internal static class XlsxWorksheetPageBreakNormalizer
         foreach (var breakElement in pageBreaks.Elements(WorksheetNs + "brk").ToList())
             changed |= NormalizeBreakElement(breakElement);
 
+        // Excel ignores a break whose id is lower than the one before it, so a break added after
+        // the existing ones (or moved down past one) was dropped when the file was opened.
+        changed |= SortBreaksById(pageBreaks);
+
         var breakCount = pageBreaks.Elements(WorksheetNs + "brk").Count();
         var manualBreakCount = pageBreaks
             .Elements(WorksheetNs + "brk")
@@ -55,6 +59,21 @@ internal static class XlsxWorksheetPageBreakNormalizer
         changed |= XlsxXmlNormalizationHelpers.NormalizeAttribute(breakElement, "man", XlsxXmlNormalizationHelpers.NormalizeBoolean);
         changed |= XlsxXmlNormalizationHelpers.NormalizeAttribute(breakElement, "pt", XlsxXmlNormalizationHelpers.NormalizeBoolean);
         return changed;
+    }
+
+    private static bool SortBreaksById(XElement pageBreaks)
+    {
+        var breaks = pageBreaks.Elements(WorksheetNs + "brk").ToList();
+        var sorted = breaks
+            .OrderBy(element => ulong.TryParse(element.Attribute("id")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : ulong.MaxValue)
+            .ToList();
+        if (breaks.SequenceEqual(sorted))
+            return false;
+
+        foreach (var element in breaks)
+            element.Remove();
+        pageBreaks.Add(sorted);
+        return true;
     }
 
     private static bool RemoveUnexpectedChildren(XElement pageBreaks)

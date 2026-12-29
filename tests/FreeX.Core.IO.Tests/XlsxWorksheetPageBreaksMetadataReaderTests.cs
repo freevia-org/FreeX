@@ -40,10 +40,10 @@ public sealed class XlsxWorksheetPageBreaksMetadataReaderTests
         metadata!.NativeAttributes.Should().Contain("manualBreakCount", "1");
         metadata.NativeAttributes.Should().Contain("nativeContainer", "kept");
         metadata.NativeAttributes.Should().NotContainKey("count");
-        metadata.BreakNativeAttributes.Should().ContainKey(12);
-        metadata.BreakNativeAttributes[12].Should().Contain("man", "1");
-        metadata.BreakNativeAttributes[12].Should().Contain("nativeBreak", "kept");
-        metadata.BreakNativeAttributes[12].Should().NotContainKey("id");
+        metadata.BreakNativeAttributes.Should().ContainKey(13, "id=12 is the break above row 13");
+        metadata.BreakNativeAttributes[13].Should().Contain("man", "1");
+        metadata.BreakNativeAttributes[13].Should().Contain("nativeBreak", "kept");
+        metadata.BreakNativeAttributes[13].Should().NotContainKey("id");
     }
 
     [Theory]

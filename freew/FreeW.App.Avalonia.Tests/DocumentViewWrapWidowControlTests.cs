@@ -17,6 +17,33 @@ public sealed class DocumentViewWrapWidowControlTests
     [InlineData(ImageWrapping.Square)]
     [InlineData(ImageWrapping.Tight)]
     [InlineData(ImageWrapping.Through)]
+    public async Task Keep_lines_together_moves_wrapped_paragraphs_as_a_unit(ImageWrapping wrapping)
+    {
+        int[] guarded = [];
+        var found = false;
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            for (var filler = 1; filler < 18 && !found; filler++)
+            for (var spacing = 0; spacing <= 18; spacing += 2)
+            {
+                var ordinary = LinesPerPage(filler, spacing, false, wrapping, repetitions: 1);
+                if (ordinary.Length != 2 || ordinary.Sum() > 7) continue;
+                var together = LinesPerPage(filler, spacing, false, wrapping, keepLines: true, repetitions: 1);
+                if (together.Length != 1) continue;
+                found = true;
+                guarded = together;
+                break;
+            }
+        });
+        ran.Should().BeTrue();
+        found.Should().BeTrue("a paragraph that fits on one page should move together around a floating object");
+        guarded.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(ImageWrapping.Square)]
+    [InlineData(ImageWrapping.Tight)]
+    [InlineData(ImageWrapping.Through)]
     public async Task Default_widow_control_protects_wrapped_paragraphs_at_page_boundaries(ImageWrapping wrapping)
     {
         var foundUnguardedSingleton = false;
@@ -42,7 +69,8 @@ public sealed class DocumentViewWrapWidowControlTests
             $"Word's default widow/orphan control must apply to {wrapping} floating-wrap lines");
     }
 
-    private static int[] LinesPerPage(int fillerCount, int extraSpacing, bool widowControl, ImageWrapping wrapping)
+    private static int[] LinesPerPage(int fillerCount, int extraSpacing, bool widowControl, ImageWrapping wrapping,
+        bool keepLines = false, int repetitions = 8)
     {
         var document = TextDocument.CreateEmpty();
         document.Blocks.Clear();
@@ -65,12 +93,13 @@ public sealed class DocumentViewWrapWidowControlTests
         using var encoded = image.Encode(SKEncodedImageFormat.Png, 90);
 
         var paragraph = new Paragraph(string.Join(" ", Enumerable.Repeat(
-            "Widow and orphan control keeps wrapped lines together across page boundaries.", 8)))
+            "Widow and orphan control keeps wrapped lines together across page boundaries.", repetitions)))
         {
             Formatting = ParagraphFormatting.Default with
             {
                 WidowControl = widowControl,
-                WidowControlIsSet = !widowControl
+                WidowControlIsSet = !widowControl,
+                KeepLinesTogether = keepLines
             }
         };
         paragraph.Runs.Add(new Run(string.Empty, RunFormatting.Default)

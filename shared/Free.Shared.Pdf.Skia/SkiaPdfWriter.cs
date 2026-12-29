@@ -1245,7 +1245,7 @@ public static class SkiaPdfWriter
             return;
         }
 
-        var colors = stops.Select(stop => ToSkColor(stop.Color)).ToArray();
+        var colors = stops.Select(ToSkColor).ToArray();
         var positions = stops.Select(stop => (float)stop.Position).ToArray();
         paint.Shader = SKShader.CreateLinearGradient(
             new SKPoint((float)gradient.StartX, (float)PdfRenderGeometry.ToCanvasY(pageHeight, gradient.StartY)),
@@ -1267,7 +1267,7 @@ public static class SkiaPdfWriter
             return;
 
         using var shader = SKShader.CreateRadialGradient(new SKPoint(0, 0), 1,
-            stops.Select(stop => ToSkColor(stop.Color)).ToArray(), stops.Select(stop => (float)stop.Position).ToArray(),
+            stops.Select(ToSkColor).ToArray(), stops.Select(stop => (float)stop.Position).ToArray(),
             SKShaderTileMode.Clamp);
         paint.Shader = shader?.WithLocalMatrix(SKMatrix.CreateScaleTranslation((float)gradient.RadiusX,
             (float)gradient.RadiusY, (float)gradient.CenterX, (float)PdfRenderGeometry.ToCanvasY(pageHeight, gradient.CenterY)));
@@ -1410,6 +1410,8 @@ public static class SkiaPdfWriter
     }
 
     private static SKColor ToSkColor(PdfColor color) => new(color.R, color.G, color.B);
+    private static SKColor ToSkColor(PdfGradientStop stop) =>
+        new(stop.Color.R, stop.Color.G, stop.Color.B, ToAlphaByte(PdfRenderGeometry.NormalizeOpacity(stop.Opacity)));
 
     internal static byte ToAlphaByte(double opacity) =>
         (byte)Math.Clamp(Math.Round((double.IsFinite(opacity) ? opacity : 1.0) * 255.0), 0, 255);

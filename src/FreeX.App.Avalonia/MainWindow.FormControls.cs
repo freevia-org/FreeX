@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Collections;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -95,7 +97,7 @@ public sealed partial class MainWindow
         var sheetId = sheet.Id;
         var workbook = _session.Workbook;
 
-        var command = control.Kind == FormControlKind.ScrollBar && interaction.TargetValue is { } value
+        var command = control.Kind is (FormControlKind.ScrollBar or FormControlKind.Spinner) && interaction.TargetValue is { } value
             ? FormControlInteractionService.CreateSetValueCommand(control, value, sheetId, workbook)
             : control.Kind == FormControlKind.DropDown && interaction.ListItemIndex > 0
             ? FormControlInteractionService.CreateSelectListItemCommand(control, interaction.ListItemIndex, sheetId, workbook)
@@ -150,9 +152,103 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
     public bool OwnsWorksheetWheel =>
         IsHitTestVisible && _control.Kind == FormControlKind.ListBox && _listItems is { Count: > 0 };
     private bool _listInitialized;
+    private Flyout? _openListPicker;
     private double? _scrollDragOffset;
     private int? _scrollPreviewValue;
     internal FormControlModel Model => _control;
+
+    protected override AutomationPeer OnCreateAutomationPeer() => _control.Kind switch
+    {
+        FormControlKind.CheckBox when _clickCallback is not null => new CheckBoxPeer(this),
+        FormControlKind.DropDown when _clickCallback is not null => new PickerPeer(this),
+        FormControlKind.OptionButton when _clickCallback is not null => new RadioPeer(this),
+        FormControlKind.ListBox when _clickCallback is not null => new ActionPeer(this),
+        FormControlKind.Spinner or FormControlKind.ScrollBar
+            when _clickCallback is not null => new RangePeer(this),
+        _ => new FormControlPeer(this)
+    };
+
+    private void InvokeAutomation()
+    {
+        if (!IsEffectivelyEnabled || !IsEffectivelyVisible || _clickCallback is null)
+            return;
+        if (_control.Kind is FormControlKind.DropDown or FormControlKind.ListBox && _listItems is { Count: > 0 })
+            ShowListPicker();
+        else if (_control.Kind is FormControlKind.CheckBox or FormControlKind.OptionButton)
+            _clickCallback(_control, new(FormControlGesture.Body, 0));
+        InvalidateVisual();
+    }
+
+    private class FormControlPeer(FormControlVisual owner) : ControlAutomationPeer(owner)
+    {
+        protected FormControlVisual Visual => (FormControlVisual)Owner;
+        protected override AutomationControlType GetAutomationControlTypeCore() => Visual._control.Kind switch
+        {
+            FormControlKind.CheckBox => AutomationControlType.CheckBox,
+            FormControlKind.OptionButton => AutomationControlType.RadioButton,
+            FormControlKind.DropDown => AutomationControlType.ComboBox,
+            FormControlKind.ListBox => AutomationControlType.List,
+            FormControlKind.Spinner => AutomationControlType.Spinner,
+            FormControlKind.ScrollBar => AutomationControlType.ScrollBar,
+            FormControlKind.Button => AutomationControlType.Button,
+            _ => AutomationControlType.Text
+        };
+        protected override string GetNameCore() => string.IsNullOrWhiteSpace(Visual._control.Caption)
+            ? Visual._control.Name ?? Visual._control.Kind.ToString() : Visual._control.Caption;
+    }
+
+    private sealed class CheckBoxPeer(FormControlVisual owner) : FormControlPeer(owner), IToggleProvider
+    {
+        public ToggleState ToggleState => Visual._control.IsChecked ? ToggleState.On : ToggleState.Off;
+        public void Toggle() => Visual.InvokeAutomation();
+    }
+
+    private sealed class RadioPeer(FormControlVisual owner) : FormControlPeer(owner), ISelectionItemProvider
+    {
+        public bool IsSelected => Visual._control.IsChecked;
+        public ISelectionProvider? SelectionContainer => null;
+        public void Select() => Visual.InvokeAutomation();
+        public void AddToSelection() => Select();
+        public void RemoveFromSelection() => throw new InvalidOperationException("Select another option in the group.");
+    }
+
+    private sealed class ActionPeer(FormControlVisual owner) : FormControlPeer(owner), IInvokeProvider, IValueProvider
+    {
+        public void Invoke() => Visual.InvokeAutomation();
+        public bool IsReadOnly => true;
+        public string Value => Visual._control.SelectedText ?? string.Empty;
+        public void SetValue(string? value) => throw new InvalidOperationException("Select an item from the list.");
+    }
+
+    private sealed class PickerPeer(FormControlVisual owner) : FormControlPeer(owner), IExpandCollapseProvider, IValueProvider
+    {
+        public bool ShowsMenu => false;
+        public ExpandCollapseState ExpandCollapseState => Visual._openListPicker?.IsOpen == true
+            ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
+        public void Expand() => Visual.InvokeAutomation();
+        public void Collapse() => Visual._openListPicker?.Hide();
+        public bool IsReadOnly => true;
+        public string Value => Visual._control.SelectedText ?? string.Empty;
+        public void SetValue(string? value) => throw new InvalidOperationException("Select an item from the list.");
+    }
+
+    private sealed class RangePeer(FormControlVisual owner) : FormControlPeer(owner), IRangeValueProvider
+    {
+        public bool IsReadOnly => !Visual.IsEffectivelyEnabled;
+        public double Minimum => Visual._control.Min ?? 0;
+        public double Maximum => Math.Max(Minimum, Visual._control.Max ?? 30000);
+        public double SmallChange => Math.Max(1, Visual._control.Increment ?? 1);
+        public double LargeChange => Math.Max(1, Visual._control.PageChange ?? 10);
+        public double Value => Math.Clamp(Visual._control.Value ?? Minimum, Minimum, Maximum);
+        public void SetValue(double value)
+        {
+            if (IsReadOnly || !double.IsFinite(value) || value < Minimum || value > Maximum)
+                throw new ArgumentOutOfRangeException(nameof(value));
+            Visual._clickCallback?.Invoke(Visual._control,
+                new(FormControlGesture.Body, 0, (int)Math.Round(value)));
+            Visual.InvalidateVisual();
+        }
+    }
 
     internal void RestoreListViewport(FormControlVisual previous)
     {
@@ -436,7 +532,16 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
 
     private void ShowListPicker()
     {
-        CreateListPicker().ShowAt(this);
+        if (_openListPicker?.IsOpen == true || _listItems is not { Count: > 0 })
+            return;
+        var picker = CreateListPicker();
+        _openListPicker = picker;
+        picker.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_openListPicker, picker))
+                _openListPicker = null;
+        };
+        picker.ShowAt(this);
     }
 
     internal Flyout CreateListPicker()

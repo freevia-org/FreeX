@@ -373,10 +373,15 @@ internal static partial class XlsxWorksheetMetadataPreserver
         XElement? sourceSheetData,
         XElement targetRoot,
         XNamespace workbookNs,
-        Func<uint, bool>? restoreAutoFitRow = null)
+        Func<uint, uint?>? sourceRowFor = null,
+        IReadOnlySet<uint>? autoFitRows = null,
+        IEnumerable<uint>? loadedRows = null)
     {
         if (sourceSheetData is null)
             return false;
+
+        if (sourceRowFor is not null)
+            return MergeWorksheetRowAttributesBySourceRow(sourceSheetData, targetRoot, workbookNs, sourceRowFor, autoFitRows, loadedRows);
 
         var targetSheetData = targetRoot.Element(workbookNs + "sheetData");
         if (targetSheetData is null)
@@ -400,37 +405,142 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 continue;
             }
 
-            if (uint.TryParse(rowNumber, NumberStyles.None, CultureInfo.InvariantCulture, out var row) &&
-                restoreAutoFitRow?.Invoke(row) == true &&
-                RestoreUnchangedAutoFitRowHeight(sourceRow, targetRow))
-                changed = true;
+            changed |= MergeRowAttributesFrom(sourceRow, targetRow, workbookNs);
+        }
 
-            foreach (var attribute in sourceRow.Attributes())
+        return changed;
+    }
+
+    private static bool AddEmptyLoadedRows(
+        XElement targetSheetData,
+        XNamespace workbookNs,
+        IReadOnlyDictionary<uint, XElement> sourceRowsByNumber,
+        Func<uint, uint?> sourceRowFor,
+        IEnumerable<uint> loadedRows)
+    {
+        var targetRows = new SortedDictionary<uint, XElement>();
+        foreach (var targetRow in targetSheetData.Elements(workbookNs + "row"))
+        {
+            if (uint.TryParse(targetRow.Attribute("r")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+                targetRows.TryAdd(number, targetRow);
+        }
+
+        var changed = false;
+        foreach (var row in loadedRows.Order())
+        {
+            if (targetRows.ContainsKey(row) ||
+                sourceRowFor(row) is not { } sourceNumber ||
+                !sourceRowsByNumber.TryGetValue(sourceNumber, out var sourceRow) ||
+                sourceRow.Elements(workbookNs + "c").Any())
             {
-                if (IsOfficeRevisionAttribute(attribute) ||
-                    IsStylesheetIndexRowAttribute(attribute) ||
-                    IsOutlineStateAttribute(attribute) ||
-                    IsModeledRowHeightAttribute(attribute) ||
-                    targetRow.Attribute(attribute.Name) is not null)
-                {
-                    continue;
-                }
-
-                targetRow.SetAttributeValue(attribute.Name, attribute.Value);
-                changed = true;
+                continue;
             }
 
-            if (XlsxNativeXmlMerger.MergeExtensionList(sourceRow.Element(workbookNs + "extLst"), targetRow, workbookNs))
-                changed = true;
+            var added = new XElement(workbookNs + "row", new XAttribute("r", row.ToString(CultureInfo.InvariantCulture)));
+            if (!MergeRowAttributesFrom(sourceRow, added, workbookNs) || added.Attributes().Count() <= 1 && !added.HasElements)
+                continue;
 
-            if (MergeMissingNativeChildren(
-                    sourceRow,
-                    targetRow,
-                    child => child.Name != workbookNs + "c" && child.Name != workbookNs + "extLst"))
+            var next = targetRows.FirstOrDefault(entry => entry.Key > row).Value;
+            if (next is not null)
+                next.AddBeforeSelf(added);
+            else
+                targetSheetData.Add(added);
+            targetRows[row] = added;
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    private static bool MergeRowAttributesFrom(XElement sourceRow, XElement targetRow, XNamespace workbookNs)
+    {
+        var changed = false;
+        foreach (var attribute in sourceRow.Attributes())
+        {
+            if (IsOfficeRevisionAttribute(attribute) ||
+                IsStylesheetIndexRowAttribute(attribute) ||
+                IsOutlineStateAttribute(attribute) ||
+                IsModeledRowHeightAttribute(attribute) ||
+                targetRow.Attribute(attribute.Name) is not null)
             {
+                continue;
+            }
+
+            targetRow.SetAttributeValue(attribute.Name, attribute.Value);
+            changed = true;
+        }
+
+        if (XlsxNativeXmlMerger.MergeExtensionList(sourceRow.Element(workbookNs + "extLst"), targetRow, workbookNs))
+            changed = true;
+
+        if (MergeMissingNativeChildren(
+                sourceRow,
+                targetRow,
+                child => child.Name != workbookNs + "c" && child.Name != workbookNs + "extLst"))
+        {
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    // Matches each rebuilt row with the loaded row it came from (XlsxLoadedSheetLayout.SourceRows),
+    // so Excel's own row attributes move with the row through an insert or delete and stay in place
+    // through a sort. A row whose height is one Excel auto-fitted (Sheet.AutoFitRowHeights) is saved
+    // without customHeight, so Excel fits it again.
+    private static bool MergeWorksheetRowAttributesBySourceRow(
+        XElement sourceSheetData,
+        XElement targetRoot,
+        XNamespace workbookNs,
+        Func<uint, uint?> sourceRowFor,
+        IReadOnlySet<uint>? autoFitRows,
+        IEnumerable<uint>? loadedRows)
+    {
+        var targetSheetData = targetRoot.Element(workbookNs + "sheetData");
+        if (targetSheetData is null)
+            return false;
+
+        var changed = MergeMissingAttributes(sourceSheetData, targetSheetData);
+
+        var sourceRowsByNumber = new Dictionary<uint, XElement>();
+        foreach (var sourceRow in sourceSheetData.Elements(workbookNs + "row"))
+        {
+            if (uint.TryParse(sourceRow.Attribute("r")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+                sourceRowsByNumber.TryAdd(number, sourceRow);
+        }
+
+        foreach (var targetRow in targetSheetData.Elements(workbookNs + "row"))
+        {
+            if (!uint.TryParse(targetRow.Attribute("r")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var row))
+                continue;
+
+            var isAutoFit = autoFitRows?.Contains(row) ?? true;
+            var ownRowWasAutoFit = false;
+            if (sourceRowFor(row) is { } sourceNumber &&
+                sourceRowsByNumber.TryGetValue(sourceNumber, out var sourceRow))
+            {
+                ownRowWasAutoFit = sourceRow.Attribute("ht") is not null &&
+                    !XlsxWorksheetXmlValueParser.IsTruthy(sourceRow.Attribute("customHeight")?.Value);
+                if (isAutoFit && RestoreUnchangedAutoFitRowHeight(sourceRow, targetRow))
+                    changed = true;
+                changed |= MergeRowAttributesFrom(sourceRow, targetRow, workbookNs);
+            }
+
+            // An auto-fitted height that came from another row (a sort moves it with the row's
+            // contents): Excel fits the row again when it opens the file. A row whose own
+            // auto-fitted height was not restored above was resized, and keeps customHeight.
+            if (autoFitRows is not null && isAutoFit && !ownRowWasAutoFit &&
+                XlsxWorksheetXmlValueParser.IsTruthy(targetRow.Attribute("customHeight")?.Value))
+            {
+                targetRow.SetAttributeValue("customHeight", null);
                 changed = true;
             }
         }
+
+        // A loaded row with no cells and nothing FreeX models (a thickBot or ph on an empty row) is
+        // not written by the model, so it is added back here, at its row now.
+        if (loadedRows is not null)
+            changed |= AddEmptyLoadedRows(targetSheetData, workbookNs, sourceRowsByNumber, sourceRowFor, loadedRows);
 
         return changed;
     }
@@ -441,8 +551,8 @@ internal static partial class XlsxWorksheetMetadataPreserver
     // customHeight="1" row at FreeX's normalized height -- a row Excel fitted to 58pt reopened at a
     // fixed 42pt and clipped its text. When the model still holds exactly the height the loader
     // derived from the source (the row was not resized), the source's auto-fit state is restored.
-    // The caller only asks for this for rows that were not moved (XlsxLoadedSheetLayout.RowsInPlace), so a row moved by an insert, delete or sort is never
-    // matched up with the wrong source row, while the rows above the edit keep Excel's auto-fit.
+    // Only called with the loaded row the rebuilt row came from (XlsxLoadedSheetLayout.SourceRows),
+    // so a row moved by an insert or delete keeps its own auto-fit and no other row takes it.
     private static bool RestoreUnchangedAutoFitRowHeight(XElement sourceRow, XElement targetRow)
     {
         var sourceHeight = sourceRow.Attribute("ht")?.Value;

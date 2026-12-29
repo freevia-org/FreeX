@@ -11,6 +11,9 @@ public sealed class SetRowsHiddenCommand : IWorkbookCommand
     private readonly bool _hidden;
     private HashSet<uint>? _previousHiddenRows;
     private HashSet<uint>? _previousGroupHiddenRows;
+    private List<(DrawingShapeModel Item, double OldExtent, uint OldHiddenAtEdge)>? _previousShapes;
+    private List<(PictureModel Item, double OldExtent, uint OldHiddenAtEdge)>? _previousPictures;
+    private List<(TextBoxModel Item, double OldExtent, uint OldHiddenAtEdge)>? _previousTextBoxes;
 
     public string Label => _hidden ? "Hide Rows" : "Unhide Rows";
 
@@ -45,6 +48,17 @@ public sealed class SetRowsHiddenCommand : IWorkbookCommand
             return new CommandOutcome(true, IsNoOp: true);
 
         _previousHiddenRows = RangeSnapshot.Capture(sheet.HiddenRows, _startRow, _endRow);
+        // Objects that move and size with cells shrink over the rows being hidden and grow back
+        // when they are shown, as with a width of zero; must run before the hidden state changes.
+        _previousShapes = DrawingAnchorResizeHelper.ResizeForRowVisibility(
+            sheet.DrawingShapes, sheet, _startRow, _endRow, _hidden,
+            s => s.Anchor, s => s.AnchorOffsetY, s => s.Height, (s, v) => s.Height = v);
+        _previousPictures = DrawingAnchorResizeHelper.ResizeForRowVisibility(
+            sheet.Pictures, sheet, _startRow, _endRow, _hidden,
+            p => p.Anchor, p => p.AnchorOffsetY, p => p.Height, (p, v) => p.Height = v);
+        _previousTextBoxes = DrawingAnchorResizeHelper.ResizeForRowVisibility(
+            sheet.TextBoxes, sheet, _startRow, _endRow, _hidden,
+            t => t.Anchor, t => t.AnchorOffsetY, t => t.Height, (t, v) => t.Height = v);
         for (uint row = _startRow; row <= _endRow; row++)
         {
             if (_hidden)
@@ -73,6 +87,9 @@ public sealed class SetRowsHiddenCommand : IWorkbookCommand
         RangeSnapshot.Restore(sheet.HiddenRows, _startRow, _endRow, _previousHiddenRows);
         if (_previousGroupHiddenRows is not null)
             RangeSnapshot.Restore(sheet.GroupHiddenRows, _startRow, _endRow, _previousGroupHiddenRows);
+        DrawingAnchorResizeHelper.Restore(_previousShapes, (s, v) => s.Height = v, (s, n) => s.HiddenRowsAtBottomEdge = n);
+        DrawingAnchorResizeHelper.Restore(_previousPictures, (p, v) => p.Height = v, (p, n) => p.HiddenRowsAtBottomEdge = n);
+        DrawingAnchorResizeHelper.Restore(_previousTextBoxes, (t, v) => t.Height = v, (t, n) => t.HiddenRowsAtBottomEdge = n);
     }
 
 }
@@ -86,6 +103,9 @@ public sealed class SetColumnsHiddenCommand : IWorkbookCommand
     private readonly bool _hidden;
     private HashSet<uint>? _previousHiddenCols;
     private HashSet<uint>? _previousGroupHiddenCols;
+    private List<(DrawingShapeModel Item, double OldExtent, uint OldHiddenAtEdge)>? _previousShapes;
+    private List<(PictureModel Item, double OldExtent, uint OldHiddenAtEdge)>? _previousPictures;
+    private List<(TextBoxModel Item, double OldExtent, uint OldHiddenAtEdge)>? _previousTextBoxes;
 
     public string Label => _hidden ? "Hide Columns" : "Unhide Columns";
 
@@ -118,6 +138,17 @@ public sealed class SetColumnsHiddenCommand : IWorkbookCommand
             return new CommandOutcome(true, IsNoOp: true);
 
         _previousHiddenCols = RangeSnapshot.Capture(sheet.HiddenCols, _startCol, _endCol);
+        // Objects that move and size with cells shrink over the cols being hidden and grow back
+        // when they are shown, as with a width of zero; must run before the hidden state changes.
+        _previousShapes = DrawingAnchorResizeHelper.ResizeForColumnVisibility(
+            sheet.DrawingShapes, sheet, _startCol, _endCol, _hidden,
+            s => s.Anchor, s => s.AnchorOffsetX, s => s.Width, (s, v) => s.Width = v);
+        _previousPictures = DrawingAnchorResizeHelper.ResizeForColumnVisibility(
+            sheet.Pictures, sheet, _startCol, _endCol, _hidden,
+            p => p.Anchor, p => p.AnchorOffsetX, p => p.Width, (p, v) => p.Width = v);
+        _previousTextBoxes = DrawingAnchorResizeHelper.ResizeForColumnVisibility(
+            sheet.TextBoxes, sheet, _startCol, _endCol, _hidden,
+            t => t.Anchor, t => t.AnchorOffsetX, t => t.Width, (t, v) => t.Width = v);
         for (uint col = _startCol; col <= _endCol; col++)
         {
             if (_hidden)
@@ -144,6 +175,9 @@ public sealed class SetColumnsHiddenCommand : IWorkbookCommand
         RangeSnapshot.Restore(sheet.HiddenCols, _startCol, _endCol, _previousHiddenCols);
         if (_previousGroupHiddenCols is not null)
             RangeSnapshot.Restore(sheet.GroupHiddenCols, _startCol, _endCol, _previousGroupHiddenCols);
+        DrawingAnchorResizeHelper.Restore(_previousShapes, (s, v) => s.Width = v, (s, n) => s.HiddenColumnsAtRightEdge = n);
+        DrawingAnchorResizeHelper.Restore(_previousPictures, (p, v) => p.Width = v, (p, n) => p.HiddenColumnsAtRightEdge = n);
+        DrawingAnchorResizeHelper.Restore(_previousTextBoxes, (t, v) => t.Width = v, (t, n) => t.HiddenColumnsAtRightEdge = n);
     }
 
 }

@@ -261,7 +261,9 @@ internal static partial class XlsxWorksheetMetadataPreserver
                     sourceSheetData,
                     targetRoot,
                     workbookNs,
-                    restoreAutoFitRow: XlsxLoadedSheetLayout.RowsInPlace(workbook.GetSheet(currentSheetName))))
+                    sourceRowFor: XlsxLoadedSheetLayout.SourceRows(workbook.GetSheet(currentSheetName)),
+                    autoFitRows: workbook.GetSheet(currentSheetName)?.AutoFitRowHeights,
+                    loadedRows: workbook.GetSheet(currentSheetName)?.LoadedRowNumbers.Keys))
                 changed = true;
             if (MergeWorksheetCellNativeMetadata(sourceSheetData, GetTargetCellsByAddress, targetArchive, workbookNs))
                 changed = true;

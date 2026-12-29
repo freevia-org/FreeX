@@ -96,12 +96,12 @@ internal static class XlsxWorksheetPageBreaksMetadataWriter
 
         var breaksById = BuildBreaksById(pageBreaks);
         var defaultSpanMaxText = defaultSpanMax.ToString(CultureInfo.InvariantCulture);
-        foreach (var id in modeledBreaks)
+        foreach (var modelBreak in modeledBreaks)
         {
-            if (!IsSupportedBreakId(id, maxBreakId))
+            if (!XlsxWorksheetPageBreakIdReader.IsSupportedModelBreak(modelBreak, maxBreakId))
                 continue;
 
-            var idText = id.ToString(CultureInfo.InvariantCulture);
+            var idText = XlsxWorksheetPageBreakIdReader.ToId(modelBreak).ToString(CultureInfo.InvariantCulture);
             if (!breaksById.TryGetValue(idText, out var breakElement))
             {
                 breakElement = new XElement(WorksheetNs + "brk", new XAttribute("id", idText));
@@ -127,9 +127,10 @@ internal static class XlsxWorksheetPageBreaksMetadataWriter
                 metadata.NativeAttributes,
                 ["count"]);
 
-            foreach (var (breakId, attributes) in metadata.BreakNativeAttributes)
+            foreach (var (modelBreak, attributes) in metadata.BreakNativeAttributes)
             {
-                if (!breaksById.TryGetValue(breakId.ToString(CultureInfo.InvariantCulture), out var breakElement))
+                if (modelBreak < 2 ||
+                    !breaksById.TryGetValue(XlsxWorksheetPageBreakIdReader.ToId(modelBreak).ToString(CultureInfo.InvariantCulture), out var breakElement))
                     continue;
 
                 changed |= XlsxWorksheetNativeMetadataHelpers.ApplyNativeAttributesIfDifferent(
@@ -144,14 +145,11 @@ internal static class XlsxWorksheetPageBreaksMetadataWriter
         return changed;
     }
 
-    private static bool IsSupportedBreakId(uint id, uint maxBreakId) =>
-        XlsxWorksheetPageBreakIdReader.IsSupported(id, maxBreakId);
-
     private static bool HasSupportedBreaks(SortedSet<uint> modeledBreaks, uint maxBreakId)
     {
-        foreach (var id in modeledBreaks)
+        foreach (var modelBreak in modeledBreaks)
         {
-            if (IsSupportedBreakId(id, maxBreakId))
+            if (XlsxWorksheetPageBreakIdReader.IsSupportedModelBreak(modelBreak, maxBreakId))
                 return true;
         }
 

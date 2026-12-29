@@ -7,6 +7,37 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewHeaderFooterNavigationTests
 {
+    [Fact]
+    public async Task Page_field_insertion_caches_active_section_format_in_body_and_header()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.PageNumberStartAt = 12;
+            var first = new Section(new PageSettings { PageNumberFormat = PageNumberFormat.LowerRoman, PageNumberStartAt = 4 }, SectionBreakKind.NextPage);
+            first.HeadersFooters.Header = new HeaderFooter("Header");
+            doc.Blocks.Add(new Paragraph("First") { SectionBreak = first });
+            doc.Blocks.Add(new Paragraph("Final"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+
+            view.InsertField(RunFieldKind.PageNumber);
+            var bodyField = ((Paragraph)doc.Blocks[0]).Runs.Single(run => run.FieldKind == RunFieldKind.PageNumber);
+            Assert.Equal("iv", bodyField.Text);
+            view.Undo();
+
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.Header);
+            if (view.ActiveHeaderFooterSectionSlot.SectionIndex > 0)
+                view.MoveHeaderFooterSection(-1);
+            Assert.Equal(0, view.ActiveHeaderFooterSectionSlot.SectionIndex);
+            view.InsertField(RunFieldKind.PageNumber);
+            var headerField = first.HeadersFooters.Header!.Paragraphs[0].Runs.Single(run => run.FieldKind == RunFieldKind.PageNumber);
+            Assert.Equal("iv", headerField.Text);
+        }));
+    }
+
     [Theory]
     [InlineData(HeaderFooterSlotKind.Header)]
     [InlineData(HeaderFooterSlotKind.Footer)]
@@ -263,6 +294,34 @@ public sealed class DocumentViewHeaderFooterNavigationTests
     }
 
     [Fact]
+    public async Task Current_position_page_number_inserts_section_aware_paragraph_and_undoes()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var section = new PageSettings { PageNumberFormat = PageNumberFormat.LowerRoman, PageNumberStartAt = 4 };
+            doc.Blocks.Add(new Paragraph("First"));
+            doc.Blocks.Add(new Paragraph("Section end") { SectionBreak = new Section(section, SectionBreakKind.NextPage) });
+            doc.Blocks.Add(new Paragraph("Final"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+
+            view.InsertPageNumberAtCaret();
+            var inserted = Assert.IsType<Paragraph>(doc.Blocks[1]);
+            var field = Assert.Single(inserted.Runs);
+            Assert.Equal(RunFieldKind.PageNumber, field.FieldKind);
+            Assert.Equal("iv", field.Text);
+            Assert.Equal(4, doc.Blocks.Count);
+            view.Undo();
+            Assert.Equal(3, doc.Blocks.Count);
+            view.Redo();
+            Assert.Equal(4, doc.Blocks.Count);
+        }));
+    }
+
+    [Fact]
     public async Task Unsupported_header_commands_do_not_mutate_body_or_final_slot()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
@@ -283,6 +342,7 @@ public sealed class DocumentViewHeaderFooterNavigationTests
 
             view.InsertTable(2, 2);
             view.InsertHorizontalRule();
+            view.InsertPageNumberAtCaret();
             view.InsertShape();
             view.InsertHyperlink("Link", "https://example.org");
             view.ApplyHeaderFooterText(false, "Wrong");
