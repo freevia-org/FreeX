@@ -767,14 +767,19 @@ internal static partial class RowColumnShiftHelpers
     //    newly-inserted rows/columns join the frozen band and the pinned content stays pinned.
     //  * Insert below the band: ShiftRepeatRange's value.End < shift.Start guard leaves it untouched.
     //  * Delete entirely inside the band: End shrinks by shift.Count.
-    //  * Delete straddling or engulfing the band: End collapses to shift.Start - 1 (clamped to 0 by
-    //    the null fallback below), matching ShiftRepeatRange's own overlap branch.
+    //  * Delete straddling the band: End collapses to shift.Start - 1, matching ShiftRepeatRange's
+    //    own overlap branch; one that takes the whole band leaves one row/column frozen, as Excel.
     private static uint ShiftFrozenBandCount(uint frozenCount, AddressShift shift)
     {
         if (frozenCount == 0)
             return 0;
 
-        return ShiftRepeatRange(new WorksheetRepeatRange(1, frozenCount), shift)?.End ?? 0;
+        // Checked in Excel: a delete that takes every frozen row (or column) keeps one frozen
+        // rather than unfreezing (freeze at C4, delete rows 1:3 or 1:5: one row stays frozen;
+        // columns A:B or A:D: one column). A count of 0 left the pane half frozen, which wrote a
+        // sheet view Excel would not open.
+        var shifted = ShiftRepeatRange(new WorksheetRepeatRange(1, frozenCount), shift)?.End ?? 0;
+        return shift.Kind == AddressShiftKind.Delete ? Math.Max(1u, shifted) : shifted;
     }
 
     private static void ShiftPageBreakMetadata(Sheet sheet, AddressBearingStateSnapshot snapshot, AddressShift shift)
