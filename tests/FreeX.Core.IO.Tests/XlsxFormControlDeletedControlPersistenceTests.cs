@@ -129,8 +129,10 @@ public sealed class XlsxFormControlDeletedControlPersistenceTests
         var survivorCtrlPropEntry = archive.GetEntry("xl/ctrlProps/ctrlProp2.xml");
         survivorCtrlPropEntry.Should().NotBeNull("the surviving control's ctrlProp part must still be present");
         var survivorCtrlPropXml = XDocument.Load(survivorCtrlPropEntry!.Open());
-        survivorCtrlPropXml.Root!.Attribute("checked")!.Value.Should().Be("Unchecked",
+        // A clear box is written the way Excel writes it, with no checked attribute.
+        ((string?)survivorCtrlPropXml.Root!.Attribute("checked")).Should().BeNull(
             "the surviving control's own ctrlProp state must be untouched by the orphan's removal");
+        survivorCtrlPropXml.Root!.Attribute("objectType")!.Value.Should().Be("CheckBox");
 
         // The orphaned control's VML shape must be gone; the survivor's VML shape must remain.
         var vmlEntry = archive.GetEntry("xl/drawings/vmlDrawing1.vml");

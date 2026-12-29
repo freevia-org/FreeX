@@ -294,9 +294,17 @@ public sealed partial class DocumentView
         if (stops.Count == 0)
             return true;
         var ordered = forward ? stops : stops.AsEnumerable().Reverse().ToList();
-        var target = ordered.FindIndex(stop => forward
-            ? (stop.Paragraph, stop.Start).CompareTo((caret.Target.ParaIdx, caret.Offset)) > 0
-            : (stop.Paragraph, stop.End).CompareTo((caret.Target.ParaIdx, caret.Offset)) < 0);
+        // A selected field ends at the next adjacent field's start. Advance by field index
+        // rather than comparing that shared offset and skipping the next field.
+        var current = _hfSelectionAnchor is { } anchor
+            && SameHfStory(anchor.Target, caret.Target) && anchor.Target.ParaIdx == caret.Target.ParaIdx
+            ? ordered.FindIndex(stop => stop.Paragraph == caret.Target.ParaIdx
+                && stop.Start == Math.Min(anchor.Offset, caret.Offset)
+                && stop.End == Math.Max(anchor.Offset, caret.Offset))
+            : -1;
+        var target = current >= 0 ? (current + 1) % ordered.Count : ordered.FindIndex(stop => forward
+            ? (stop.Paragraph, stop.Start).CompareTo((caret.Target.ParaIdx, caret.Offset)) >= 0
+            : (stop.Paragraph, stop.End).CompareTo((caret.Target.ParaIdx, caret.Offset)) <= 0);
         var stop = ordered[target < 0 ? 0 : target];
         var next = caret.Target with { ParaIdx = stop.Paragraph };
         PlaceCaretInHeaderFooter(next, stop.End);

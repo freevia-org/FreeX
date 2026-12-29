@@ -156,6 +156,7 @@ internal static class XlsxConditionalFormatClosedXmlMapper
 
                 if (formula.StartsWith('='))
                     formula = formula[1..];
+                formula = XlsxClosedXmlCellMapper.NormalizeRuleFormulaText(formula)!;
 
                 var (expressionPriority, expressionContainerAttributes) = NextClassicRuleMetadata();
                 var fmt = new ConditionalFormat
@@ -229,7 +230,9 @@ internal static class XlsxConditionalFormatClosedXmlMapper
 
                 if (cf.RuleType == CfRuleType.Formula && !string.IsNullOrWhiteSpace(cf.FormulaText))
                 {
-                    var xlStyle = xlCf.WhenIsTrue("=" + cf.FormulaText);
+                    // An @ and the newer functions are stored as Excel stores them. ClosedXML cannot
+                    // parse an @, and its rule comparison threw on it, failing the whole save.
+                    var xlStyle = xlCf.WhenIsTrue("=" + XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(cf.FormulaText));
                     xlCf.SetStopIfTrue(cf.StopIfTrue);
                     if (cf.FormatIfTrue is not null)
                         ApplyStyle(xlStyle, cf.FormatIfTrue);
@@ -299,6 +302,7 @@ internal static class XlsxConditionalFormatClosedXmlMapper
         if (raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"')
             return raw;
 
+        raw = XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(raw);
         return raw[0] == '=' ? raw : "=" + raw;
     }
 
