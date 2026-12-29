@@ -885,6 +885,45 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedChart_GrowthPreservesUnrelatedWorkbookCells()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var package = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var workbookPath = package.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        using var workbookEntry = package.GetEntry(workbookPath)!.Open();
+        using var buffer = new MemoryStream();
+        workbookEntry.CopyTo(buffer);
+        var workbook = buffer.ToArray();
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const string sheetPath = "xl/worksheets/sheet1.xml";
+        var sheet = EntryXml(workbook, sheetPath);
+        sheet.Descendants(s + "row").Single(row => (string?)row.Attribute("r") == "2")
+            .Add(new XElement(s + "c", new XAttribute("r", "Z2"),
+                new XElement(s + "f", "SUM(B2:B3)"), new XElement(s + "v", "42")));
+        workbook = ReplaceEntryXml(workbook, sheetPath, sheet);
+        original = ReplaceEntryBytes(original, workbookPath, workbook);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Categories.Add("Q4");
+        chart.Series[0].Values.Add(456);
+        var saved = WriteBytes(document);
+        using var savedPackage = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var savedEntry = savedPackage.GetEntry(workbookPath)!.Open();
+        using var savedBuffer = new MemoryStream();
+        savedEntry.CopyTo(savedBuffer);
+        var savedSheet = EntryXml(savedBuffer.ToArray(), sheetPath);
+        savedSheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == "Z2")
+            .Element(s + "f")!.Value.Should().Be("SUM(B2:B3)");
+        savedSheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == "B5")
+            .Element(s + "v")!.Value.Should().Be("456");
+        using var reopened = new MemoryStream(saved);
+        DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!
+            .Categories.Should().Equal("Q1", "Q2", "Q3", "Q4");
+    }
+
+    [Fact]
     public void ImportedChart_ResizePreservesChartDetailsAndEditableWorkbook()
     {
         const string chartPath = "word/charts/chart1.xml";
