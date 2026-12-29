@@ -105,8 +105,9 @@ internal static class XlsxDataValidationClosedXmlMapper
                 }
                 else
                 {
-                    dv.Formula1 = xlDv.MinValue;
-                    dv.Formula2 = xlDv.MaxValue;
+                    // As Excel shows them: no _xlfn. prefixes, a stored SINGLE as @.
+                    dv.Formula1 = XlsxClosedXmlCellMapper.NormalizeRuleFormulaText(xlDv.MinValue);
+                    dv.Formula2 = XlsxClosedXmlCellMapper.NormalizeRuleFormulaText(xlDv.MaxValue);
                     if (dv.Type is DvType.Date or DvType.Time)
                     {
                         dv.Formula1 = MarkImportedDateTimeExpression(dv.Formula1);
@@ -191,6 +192,14 @@ internal static class XlsxDataValidationClosedXmlMapper
                 var appliesNumericNormalization = dv.Type is DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time;
                 var f1 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula1, uses1904DateSystem) : dv.Formula1) ?? "");
                 var f2 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula2, uses1904DateSystem) : dv.Formula2) ?? "");
+                if (dv.Type != DvType.List)
+                {
+                    // An @ and the newer functions are stored as Excel stores them (_xlfn.SINGLE,
+                    // _xlfn.XLOOKUP). A list's items are text, where an @ is just a character.
+                    f1 = XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(f1);
+                    f2 = XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(f2);
+                }
+
                 if (dv.Type is DvType.Date or DvType.Time)
                 {
                     // The model's '=' marks an expression. OOXML formula1/formula2 omit it.
