@@ -164,8 +164,10 @@ public partial class SortFilterTests
     }
 
     [Fact]
-    public void Sort_MovesCustomRowHeightsWithRowsAndUndoRestores()
+    public void Sort_LeavesSetRowHeightsOnTheirRowsAndUndoRestores()
     {
+        // Excel keeps a height the user set on its row number when it sorts; only auto-fitted
+        // heights follow the contents (RowHeightsThroughSortTests in Core.IO covers those).
         var (wb, sheet, ctx) = MakeContext();
         var sid = sheet.Id;
 
@@ -183,12 +185,14 @@ public partial class SortFilterTests
 
         cmd.Apply(ctx);
 
-        sheet.RowHeights[1].Should().Be(50);
-        sheet.RowHeights[2].Should().Be(40);
-        sheet.RowHeights[3].Should().Be(30);
+        sheet.GetCell(new CellAddress(sid, 1, 1))!.Value.Should().Be(new NumberValue(1));
+        sheet.RowHeights[1].Should().Be(30);
+        sheet.RowHeights[2].Should().Be(50);
+        sheet.RowHeights[3].Should().Be(40);
 
         cmd.Revert(ctx);
 
+        sheet.GetCell(new CellAddress(sid, 1, 1))!.Value.Should().Be(new NumberValue(3));
         sheet.RowHeights[1].Should().Be(30);
         sheet.RowHeights[2].Should().Be(50);
         sheet.RowHeights[3].Should().Be(40);

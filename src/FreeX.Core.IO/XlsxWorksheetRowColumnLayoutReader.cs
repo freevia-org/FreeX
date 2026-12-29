@@ -49,6 +49,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var collapsedAnchorRows = new HashSet<uint>();
         var collapsedAnchorCols = new HashSet<uint>();
         var rowHeights = new Dictionary<uint, double>();
+        var autoFitRows = new HashSet<uint>();
+        var rowNumbers = new HashSet<uint>();
         var columnWidths = new Dictionary<uint, double>();
         var styledRows = new HashSet<uint>();
         var styledColumns = new HashSet<uint>();
@@ -74,7 +76,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             foreach (var row in root.Element(worksheetNs + "sheetData")?.Elements(rowName) ?? [])
             {
                 if (uint.TryParse(row.Attribute("r")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rowNumber))
-                    ReadRowLayout(RowLayoutAttributes.From(row), rowNumber, hiddenRows, rowOutlineLevels, collapsedAnchorRows, rowHeights, styledRows);
+                    ReadRowLayout(RowLayoutAttributes.From(row), rowNumber, hiddenRows, rowOutlineLevels, collapsedAnchorRows, rowHeights, styledRows, autoFitRows, rowNumbers);
 
                 foreach (var cell in row.Elements(cellName))
                 {
@@ -115,7 +117,11 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                 collapsedAnchorRows,
                 collapsedAnchorCols,
                 styledRows,
-                styledColumns),
+                styledColumns)
+            {
+                AutoFitRows = autoFitRows,
+                RowNumbers = rowNumbers,
+            },
             new XlsxWorksheetCellLayout(
                 cachedFormulaErrors,
                 serial60BandValues,
@@ -150,6 +156,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var collapsedAnchorRows = new HashSet<uint>();
         var collapsedAnchorCols = new HashSet<uint>();
         var rowHeights = new Dictionary<uint, double>();
+        var autoFitRows = new HashSet<uint>();
+        var rowNumbers = new HashSet<uint>();
         var columnWidths = new Dictionary<uint, double>();
         var styledRows = new HashSet<uint>();
         var styledColumns = new HashSet<uint>();
@@ -268,7 +276,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                 }
 
                 if (uint.TryParse(reader.GetAttribute("r"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rowNumber))
-                    ReadRowLayout(RowLayoutAttributes.From(reader), rowNumber, hiddenRows, rowOutlineLevels, collapsedAnchorRows, rowHeights, styledRows);
+                    ReadRowLayout(RowLayoutAttributes.From(reader), rowNumber, hiddenRows, rowOutlineLevels, collapsedAnchorRows, rowHeights, styledRows, autoFitRows, rowNumbers);
 
                 rowDepth = reader.Depth;
                 if (reader.IsEmptyElement)
@@ -387,7 +395,11 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                     collapsedAnchorRows,
                     collapsedAnchorCols,
                     styledRows,
-                    styledColumns),
+                    styledColumns)
+                {
+                    AutoFitRows = autoFitRows,
+                    RowNumbers = rowNumbers,
+                },
                 new XlsxWorksheetCellLayout(
                     cachedFormulaErrors,
                     serial60BandValues,
@@ -504,11 +516,20 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         Dictionary<uint, int> rowOutlineLevels,
         HashSet<uint> collapsedAnchorRows,
         Dictionary<uint, double> rowHeights,
-        HashSet<uint>? styledRows = null)
+        HashSet<uint>? styledRows = null,
+        HashSet<uint>? autoFitRows = null,
+        HashSet<uint>? rowNumbers = null)
     {
+        rowNumbers?.Add(rowNumber);
         var isHidden = XlsxWorksheetXmlValueParser.IsTruthy(row.Hidden);
         if (TryReadRowHeight(row.Height, row.CustomHeight, out var height))
+        {
             rowHeights[rowNumber] = height;
+            // ht without customHeight: the height Excel auto-fitted the row to, which it fits again
+            // when it opens the file, as opposed to one the user set.
+            if (!XlsxWorksheetXmlValueParser.IsTruthy(row.CustomHeight))
+                autoFitRows?.Add(rowNumber);
+        }
 
         var isCollapsed = XlsxWorksheetXmlValueParser.IsTruthy(row.Collapsed);
 
@@ -862,4 +883,11 @@ internal sealed record XlsxWorksheetRowColumnLayout(
     // <col style> range) with no per-cell override -- see R136-io-worksheet-props-col-row-default-style.
     // Trailing optional for the same reason as CollapsedAnchorRows/Cols above.
     HashSet<uint>? StyledRows = null,
-    HashSet<uint>? StyledColumns = null);
+    HashSet<uint>? StyledColumns = null)
+{
+    /// <summary>Rows whose height is one Excel auto-fitted (ht without customHeight).</summary>
+    public HashSet<uint> AutoFitRows { get; init; } = [];
+
+    /// <summary>Every row the file has a row element for.</summary>
+    public HashSet<uint> RowNumbers { get; init; } = [];
+}
