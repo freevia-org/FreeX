@@ -262,6 +262,8 @@ public sealed record SmartArtNodeVisualPlan(
     string? FontFamilyName = null)
 {
     public DrawingObjectFillPlan? FillGradient { get; init; }
+    public bool Bold { get; init; }
+    public bool Italic { get; init; }
 }
 
 public sealed record SmartArtHierarchyNodeGeometry(
@@ -2131,6 +2133,8 @@ public static partial class ChartSmartArtVisualPlanner
             FormatSignatureDouble(node.ShadowBlur),
             FormatSignatureDouble(node.ShadowDepth),
             node.ConnectorHex,
+            node.Bold,
+            node.Italic,
             node.FillGradient?.Summary ?? string.Empty);
 
     private static string BuildSmartArtHierarchyVisualSignature(SmartArtHierarchyGeometryPlan? geometry)

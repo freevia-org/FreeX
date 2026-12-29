@@ -227,6 +227,8 @@ internal static class SmartArtRenderer
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             FontSize = Math.Max(1, node.FontSizeDip),
+            FontWeight = node.Bold ? FontWeights.Bold : FontWeights.Normal,
+            FontStyle = node.Italic ? FontStyles.Italic : FontStyles.Normal,
             TextAlignment = System.Windows.TextAlignment.Center
         };
         if (!string.IsNullOrWhiteSpace(node.FontFamilyName))

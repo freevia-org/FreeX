@@ -42,6 +42,22 @@ public sealed class ImportedSmartArtVisualTests
     }
 
     [Theory]
+    [InlineData("b=\"1\" i=\"true\"", true, true)]
+    [InlineData("b=\"true\" i=\"0\"", true, false)]
+    [InlineData("b=\"false\" i=\"1\"", false, true)]
+    [InlineData("b=\"0\" i=\"false\"", false, false)]
+    public void ImportedUniformEmphasis_IsPreserved(string attributes, bool bold, bool italic)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:rPr sz=\"1200\">", $"<a:rPr sz=\"1200\" {attributes}>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().Bold.Should().Be(bold);
+        plan.Nodes.Single().Italic.Should().Be(italic);
+    }
+
+    [Theory]
     [InlineData("<a:prstGeom prst=\"rect\"/>", "<a:prstGeom prst=\"star5\"/>")]
     [InlineData("<a:off x=\"110\" y=\"70\"/>", "<a:off x=\"bad\" y=\"70\"/>")]
     [InlineData("<a:srgbClr val=\"123456\"/>", "<a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr>")]
