@@ -1322,8 +1322,10 @@ public sealed class DocumentViewNoteRenderTests
         ran.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task Nested_cell_note_reference_is_hit_testable()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Nested_cell_note_reference_is_hit_testable(bool emptyRun)
     {
         var ran = await OnUiThread(() =>
         {
@@ -1331,7 +1333,7 @@ public sealed class DocumentViewNoteRenderTests
             var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
             paragraph.Runs.Clear();
             paragraph.Runs.Add(new Run("cell"));
-            paragraph.Runs.Add(Run.EndnoteReference(3));
+            paragraph.Runs.Add(emptyRun ? new Run("") { EndnoteId = 3 } : Run.EndnoteReference(3));
             var outer = Table.Create(1, 1);
             outer.Rows[0].Cells[0].NestedTables.Add(inner);
             var doc = TextDocument.CreateEmpty();
@@ -1343,7 +1345,7 @@ public sealed class DocumentViewNoteRenderTests
             view.Measure(new Size(816, 1200));
             var stops = view.NestedCaretStopsForTest.Where(stop => stop.Text == paragraph.PlainText).ToArray();
             var start = stops.First(stop => stop.Offset == 4).Point;
-            var end = stops.First(stop => stop.Offset == 5).Point;
+            var end = emptyRun ? stops.Last(stop => stop.Offset == 4).Point : stops.First(stop => stop.Offset == 5).Point;
             view.TryGetNoteReferenceAt(new Point((start.X + end.X) / 2, start.Y), out var footnote, out var id)
                 .Should().BeTrue();
             footnote.Should().BeFalse();
