@@ -28,6 +28,8 @@ public sealed partial class XlsxFileAdapter
         using var tableStylesUnpainted = XlsxTableStylePaintRemoval.Apply(workbook);
         SourcePackages.Remove(workbook);
         SourcePackages.Add(workbook, sourcePackage.Rebase(workbook));
+        foreach (var sheet in workbook.Sheets)
+            XlsxLoadedSheetLayout.RebaseLoadedRows(sheet);
         return true;
     }
 
