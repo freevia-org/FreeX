@@ -13,6 +13,47 @@ public sealed class ProtectedShapeControlTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public async Task Legacy_text_and_checkbox_fields_are_navigable_and_undoable()
+        => await Session.Dispatch(() =>
+        {
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Name: "));
+            paragraph.Runs.Add(new Run("Bob") { ComplexField = new ComplexField("FORMTEXT",
+                FormField: LegacyFormField.CreateDefault(LegacyFormFieldKind.Text)) });
+            paragraph.Runs.Add(new Run("☐") { ComplexField = new ComplexField("FORMCHECKBOX",
+                FormField: LegacyFormField.CreateDefault(LegacyFormFieldKind.CheckBox)) });
+            paragraph.Runs.Add(new Run(" suffix"));
+            var originalChecked = paragraph.Runs[2].ComplexField!.FormField!.Checked;
+            var shape = new Shape(ShapeKind.TextBox, 120, 60)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.Square }
+            };
+            shape.TextParagraphs.Add(paragraph);
+            var document = TextDocument.CreateEmpty();
+            var owner = (Paragraph)document.Blocks[0];
+            owner.Runs.Add(new Run(string.Empty) { Shape = shape });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetProtection(ProtectionMode.FillingForms);
+            view.Measure(new Size(816, 4000));
+            view.SelectFloating(0, owner.Runs.Count - 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.InsertText("Alice");
+            paragraph.Runs[1].Text.Should().Be("Alice");
+            view.SimulateKeyForTest(Key.Tab);
+            view.SimulateTextInputForTest(" ");
+            paragraph.Runs[2].ComplexField!.FormField!.Checked.Should().BeTrue();
+            view.Undo();
+            paragraph.Runs[2].ComplexField!.FormField!.Checked.Should().Be(originalChecked);
+            owner.Runs[^1].Text.Should().Be(shape.PlainText);
+            view.SimulateKeyForTest(Key.Home);
+            view.SimulateKeyForTest(Key.Left);
+            view.SimulateKeyForTest(Key.Left);
+            view.InsertText("BAD");
+            paragraph.Runs[0].Text.Should().Be("Name: ");
+        }, CancellationToken.None);
+
+    [Fact]
     public async Task Forms_protection_can_enter_and_toggle_a_text_box_checkbox()
         => await Session.Dispatch(() =>
         {

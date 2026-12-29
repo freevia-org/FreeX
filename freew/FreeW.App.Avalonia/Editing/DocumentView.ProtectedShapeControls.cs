@@ -1,6 +1,7 @@
 using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
+using Avalonia.Controls;
 
 namespace FreeW.App.Avalonia.Editing;
 
@@ -8,6 +9,7 @@ public sealed partial class DocumentView
 {
     private void NavigateProtectedShapeControl(Shape shape, bool reverse, bool fromStart = false)
     {
+        if (!fromStart && !FinishProtectedShapeLegacyField()) return;
         if (_shapeCaret is not { } caret) return;
         var stops = new List<(int Paragraph, int First, int Last)>();
         for (var p = 0; p < shape.TextParagraphs.Count; p++)
@@ -17,8 +19,12 @@ public sealed partial class DocumentView
                 if (ContentControlInteractionPlanner.CanEditExistingContentControl(
                         paragraph.Runs[span.FirstRunIndex], RestrictEditingPolicy))
                     stops.Add((p, span.FirstRunIndex, span.FirstRunIndex + span.RunCount - 1));
+            for (var r = 0; r < paragraph.Runs.Count; r++)
+                if (LegacyFormFieldInteractionPlanner.IsTabStop(paragraph.Runs[r].ComplexField?.FormField, RestrictEditingPolicy))
+                    stops.Add((p, r, r));
         }
         if (stops.Count == 0) return;
+        stops.Sort((a, b) => (a.Paragraph, a.First).CompareTo((b.Paragraph, b.First)));
         var anchor = _shapeSelectionAnchor ?? caret;
         var current = stops.FindIndex(s => s.Paragraph == caret.TextParagraphIndex
             && s.Paragraph == anchor.TextParagraphIndex && s.First == anchor.TextRunIndex
@@ -36,8 +42,90 @@ public sealed partial class DocumentView
         CaretMoved?.Invoke();
     }
 
+    private bool TryGetProtectedShapeLegacyField(out Run run, out LegacyFormField field, out int start, out int length)
+    {
+        run = null!;
+        field = null!;
+        start = length = 0;
+        if (!RestrictEditingPolicy.IsFormFieldEditingOnly || _shapeCaret is not { } caret) return false;
+        var anchor = _shapeSelectionAnchor ?? caret;
+        if (anchor.TextParagraphIndex != caret.TextParagraphIndex || anchor.TextRunIndex != caret.TextRunIndex
+            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex,
+                out run, _activeShapeTextChildPath)
+            || run.ComplexField?.FormField is not { } found
+            || !LegacyFormFieldInteractionPlanner.CanFill(found, RestrictEditingPolicy)) return false;
+        field = found;
+        start = Math.Clamp(Math.Min(anchor.Offset, caret.Offset), 0, run.Text.Length);
+        length = Math.Clamp(Math.Abs(anchor.Offset - caret.Offset), 0, run.Text.Length - start);
+        return true;
+    }
+
+    private void ApplyProtectedShapeLegacyField(
+        (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) caret,
+        LegacyFormField field, string text, int offset)
+    {
+        _bus.Execute(new SetShapeLegacyFormFieldCommand(caret.BlockIndex, caret.RunIndex,
+            caret.TextParagraphIndex, caret.TextRunIndex, text, field, _activeShapeTextChildPath));
+        _shapeCaret = (caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex,
+            Math.Clamp(offset, 0, text.Length));
+        _shapeSelectionAnchor = _shapeCaret;
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+    }
+
+    private bool TryEditProtectedShapeLegacyField(string? text, bool backward, bool delete)
+    {
+        if (!TryGetProtectedShapeLegacyField(out var run, out var field, out var start, out var length)
+            || _shapeCaret is not { } caret) return false;
+        if (delete && LegacyFormFieldInteractionPlanner.ApplyDeletion(field, run.Text, start, length, backward) is { } deletion)
+            ApplyProtectedShapeLegacyField(caret, field, deletion.Text, deletion.CaretOffset);
+        else if (!delete && field.Kind == LegacyFormFieldKind.CheckBox && text == " "
+            && LegacyFormFieldInteractionPlanner.ToggleCheckBox(field) is { } toggled)
+            ApplyProtectedShapeLegacyField(caret, toggled.Field, toggled.Text, 0);
+        else if (!delete && text is not null
+            && LegacyFormFieldInteractionPlanner.ApplyTypedText(field, run.Text, start, length, text) is { } edit)
+            ApplyProtectedShapeLegacyField(caret, field, edit.Text, edit.CaretOffset);
+        return true;
+    }
+
+    private bool FinishProtectedShapeLegacyField()
+    {
+        if (!TryGetProtectedShapeLegacyField(out var run, out var field, out _, out _)
+            || _shapeCaret is not { } caret) return true;
+        var exit = LegacyFormFieldInteractionPlanner.FormatOnExit(field, run.Text);
+        if (!exit.IsValid) return false;
+        if (exit.Text != run.Text)
+            ApplyProtectedShapeLegacyField(caret, field, exit.Text, exit.Text.Length);
+        return true;
+    }
+
+    private bool OpenProtectedShapeLegacyMenu()
+    {
+        if (!TryGetProtectedShapeLegacyField(out var run, out var field, out _, out _)
+            || field.Kind != LegacyFormFieldKind.DropDown || _shapeCaret is not { } caret) return false;
+        var identity = run.ComplexField;
+        var menu = new ContextMenu();
+        for (var i = 0; i < field.DropDownEntries.Count; i++)
+        {
+            var index = i;
+            var item = new MenuItem { Header = field.DropDownEntries[i], IsChecked = i == field.SelectedIndex };
+            item.Click += (_, _) =>
+            {
+                if (TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex,
+                        out var current, _activeShapeTextChildPath) && ReferenceEquals(current.ComplexField, identity)
+                    && LegacyFormFieldInteractionPlanner.CanFill(field, RestrictEditingPolicy)
+                    && LegacyFormFieldInteractionPlanner.SelectDropDownEntry(field, index) is { } picked)
+                    ApplyProtectedShapeLegacyField(caret, picked.Field, picked.Text, 0);
+            };
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count > 0) OpenContextMenu(menu);
+        return true;
+    }
+
     private bool EditProtectedShapeControl(string? text, bool backward = false, bool delete = false)
     {
+        if (TryEditProtectedShapeLegacyField(text, backward, delete)) return true;
         if (!RestrictEditingPolicy.IsFormFieldEditingOnly || _shapeCaret is not { } caret
             || !TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
             return false;
