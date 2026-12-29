@@ -267,6 +267,16 @@ internal static partial class XlsxExcelCompatibilityNormalizer
             if (pivotTables.Count == 0)
                 continue;
 
+            // Deleting a source column leaves the cache with more fields than the source range has
+            // columns until the next refresh; Excel saves it that way and opens it again. Such a cache
+            // still holds a record for each row with a value for every source field, and its pivot
+            // tables name only fields it has, so it is kept.
+            if (HasRecordForEveryField(archive, cachePart, cacheRoot, databaseFieldCount) &&
+                pivotTables.All(pivotTable => NamesOnlyCacheFields(pivotTable.Xml.Root!, cacheFields.Count)))
+            {
+                continue;
+            }
+
             var sanitizedFieldNames = cacheFields
                 .Take(sourceColumnCount)
                 .Select((field, index) => SanitizePivotFieldName(field.Attribute("name")?.Value, index))
@@ -448,6 +458,38 @@ internal static partial class XlsxExcelCompatibilityNormalizer
                     new XAttribute("showLastColumn", "1"))));
 
         XlsxPackageXmlEditor.ReplaceXml(archive, pivotTable.Path, rewritten);
+    }
+
+    private static bool NamesOnlyCacheFields(XElement pivotTableRoot, int fieldCount)
+    {
+        bool InRange(string? value, bool valuesField) =>
+            int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
+            (index >= 0 && index < fieldCount || valuesField && index == -2);
+
+        var pivotFieldCount = pivotTableRoot.Element(WorkbookNs + "pivotFields")?.Elements(WorkbookNs + "pivotField").Count() ?? 0;
+        return pivotFieldCount == fieldCount &&
+            pivotTableRoot.Elements(WorkbookNs + "rowFields").Concat(pivotTableRoot.Elements(WorkbookNs + "colFields"))
+                .Elements(WorkbookNs + "field").All(field => InRange(field.Attribute("x")?.Value, valuesField: true)) &&
+            pivotTableRoot.Elements(WorkbookNs + "pageFields").Elements(WorkbookNs + "pageField")
+                .All(field => InRange(field.Attribute("fld")?.Value, valuesField: false)) &&
+            pivotTableRoot.Elements(WorkbookNs + "dataFields").Elements(WorkbookNs + "dataField")
+                .All(field => InRange(field.Attribute("fld")?.Value, valuesField: false));
+    }
+
+    private static bool HasRecordForEveryField(ZipArchive archive, string cachePart, XElement cacheRoot, int fieldCount)
+    {
+        if (cacheRoot.Attribute("invalid")?.Value?.Trim() is "1" or "true")
+            return false;
+
+        var relationships = OpcRelationships.LoadTargets(
+            archive, XlsxPackagePath.GetRelationshipPartPath(cachePart), ignoreMalformed: true);
+        var recordsTarget = OpcRelationships.FirstTargetByType(relationships, PivotCacheRecordsRelationshipType);
+        if (string.IsNullOrWhiteSpace(recordsTarget))
+            return false;
+
+        var recordsRoot = LoadXml(archive, XlsxPackagePath.ResolveRelationshipTarget(cachePart, recordsTarget))?.Root;
+        var records = recordsRoot?.Elements(WorkbookNs + "r").ToList();
+        return records is { Count: > 0 } && records.All(record => record.Elements().Count() == fieldCount);
     }
 
     private static void EnsurePivotCacheRecordsPart(ZipArchive archive, string cachePart)
