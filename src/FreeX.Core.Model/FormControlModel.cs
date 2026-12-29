@@ -56,6 +56,14 @@ public sealed class FormControlModel
     public DrawingAnchorRange? AnchorOffsets { get; set; }
 
     /// <summary>
+    /// Whether the control resizes when rows or columns are inserted or deleted inside it: the
+    /// worksheet <c>controlPr/anchor</c>'s <c>sizeWithCells</c>. Excel draws its controls as "move
+    /// but don't size with cells", so a column inserted inside such a control leaves its size alone.
+    /// <see langword="true"/> (the earlier behaviour) for controls with no loaded anchor.
+    /// </summary>
+    public bool SizesWithCells { get; set; } = true;
+
+    /// <summary>
     /// The worksheet cell the control is linked to (its result/state is mirrored there).
     /// May be an A1 reference, a defined-name, or a cross-sheet reference. Preserved verbatim.
     /// </summary>

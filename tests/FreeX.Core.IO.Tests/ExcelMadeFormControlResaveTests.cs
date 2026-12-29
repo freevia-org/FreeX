@@ -132,7 +132,7 @@ public sealed class ExcelMadeFormControlResaveTests
 """,
     };
 
-    private static MemoryStream CreateExcelMadePackage()
+    internal static MemoryStream CreateExcelMadePackage()
     {
         var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))

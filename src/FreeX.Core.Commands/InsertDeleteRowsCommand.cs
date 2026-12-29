@@ -176,7 +176,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         // span (see RowColumnShiftHelpers.ShiftChartSeriesFormattingRowsUp -- every SeriesIndex-keyed
         // collection on such a chart must move in lockstep with the inserted row(s), the row-axis twin
         // of ShiftChartSeriesFormattingColumnsUp above).
-        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorInsert(ctx.Workbook, sheet, rows: true, _beforeRow);
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: true, _beforeRow);
         RowColumnShiftHelpers.ShiftChartSeriesFormattingRowsUp(ctx.Workbook, _sheetId, _beforeRow, _count);
         RowColumnShiftHelpers.ShiftChartRowsUp(ctx.Workbook, _sheetId, _beforeRow, _count);
         // R86-commands-insert-move-refadjust-5-1: see ShiftChartPositionRowsUp — rows before
