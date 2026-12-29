@@ -9,6 +9,18 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private static double BidiPdfBaseline(double top, BidiLine line, RunFormatting format)
+    {
+        var baseline = top + line.Layout.TextLines[0].Baseline;
+        var em = (format.FontSizePt ?? DefaultFontSizePt) * PxPerPoint;
+        return format.VerticalAlign switch
+        {
+            VerticalAlign.Superscript => baseline - em * (1 - SuperSubScale) * 0.6,
+            VerticalAlign.Subscript => baseline + em * (1 - SuperSubScale) * 0.4,
+            _ => baseline
+        };
+    }
+
     private RunFormatting ResolvePdfBidiFormat(RunFormatting format, bool hyperlink, RevisionKind revision,
         string? revisionAuthor, bool hasFormatRevision, string? formatAuthor,
         IReadOnlyDictionary<string, string> colors)
@@ -92,7 +104,7 @@ public sealed partial class DocumentView
                     advance += cluster.Width * scale;
                 }
                 emit(page, visual.X + left, visual.Y, right - left, visual.Height,
-                    visual.Y + visual.Line.Layout.TextLines[0].Baseline,
+                    BidiPdfBaseline(visual.Y, visual.Line, format),
                     format with { FontFamily = typeface.FamilyName }, text,
                     glyphs.Count > 0 ? glyphs : null, visual.Clip, cell.Link, CellTextDirection.Horizontal, null, null);
                 first = last;
@@ -181,7 +193,7 @@ public sealed partial class DocumentView
                     advance += cluster.Width * scale;
                 }
                 emit(page, origin + left, anchor.Y, right - left, anchor.LineHeight,
-                    anchor.Y + line.Layout.TextLines[0].Baseline, pdfFormat, text.ToString(),
+                    BidiPdfBaseline(anchor.Y, line, pdfFormat), pdfFormat, text.ToString(),
                     glyphs.Count > 0 ? glyphs : null, placed.PaintClip, placed.Link,
                     placed.CellTextDirection, placed.CellTextRotationCenter, placed.CellTextClip);
                 first = last;

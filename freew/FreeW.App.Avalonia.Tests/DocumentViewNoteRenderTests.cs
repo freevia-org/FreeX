@@ -1382,8 +1382,11 @@ public sealed class DocumentViewNoteRenderTests
         ran.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task NestedRtlNoteReference_UsesVisualBounds()
+    [Theory]
+    [InlineData(VerticalAlign.Baseline)]
+    [InlineData(VerticalAlign.Superscript)]
+    [InlineData(VerticalAlign.Subscript)]
+    public async Task NestedRtlNoteReference_UsesVisualBounds(VerticalAlign alignment)
     {
         var ran = await OnUiThread(() =>
         {
@@ -1391,7 +1394,7 @@ public sealed class DocumentViewNoteRenderTests
             var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
             paragraph.Runs.Clear();
             paragraph.Runs.Add(new Run("אב"));
-            paragraph.Runs.Add(new Run("א") { EndnoteId = 3 });
+            paragraph.Runs.Add(new Run("א", RunFormatting.Default with { VerticalAlign = alignment }) { EndnoteId = 3 });
             paragraph.Runs.Add(new Run("גד"));
             var outer = Table.Create(1, 1);
             outer.Rows[0].Cells[0].NestedTables.Add(inner);
