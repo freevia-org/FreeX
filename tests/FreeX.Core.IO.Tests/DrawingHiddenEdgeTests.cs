@@ -141,6 +141,102 @@ public sealed class DrawingHiddenEdgeTests
         shape.Width.Should().BeApproximately(174, 0.01);
     }
 
+    [Fact]
+    public void DeletingTheHiddenColumnAtTheEdge_LeavesTheNextHiddenColumnOutOfTheShape()
+    {
+        // Checked in Excel: a shape over B:C with C:D hidden spans C only; after C is deleted, the
+        // old D (now C) is not under it, so showing it leaves the shape at B's 64 px.
+        var workbook = Load(cols: WideC);
+        var sheet = workbook.GetSheetAt(0);
+        var shape = sheet.DrawingShapes.Single();
+        var context = new TestCommandContext(workbook);
+        new SetColumnsHiddenCommand(sheet.Id, 3, 4, hidden: true).Apply(context).Success.Should().BeTrue();
+        shape.HiddenColumnsAtRightEdge.Should().Be(1u);
+
+        var delete = new DeleteColumnsCommand(sheet.Id, 3, 1);
+        delete.Apply(context).Success.Should().BeTrue();
+        shape.HiddenColumnsAtRightEdge.Should().Be(0u);
+        Marker(Anchor(Save(workbook)), "to", "col").Should().Be((2, 0));
+        new SetColumnsHiddenCommand(sheet.Id, 3, 3, hidden: false).Apply(context).Success.Should().BeTrue();
+        shape.Width.Should().BeApproximately(64, 0.01);
+        new SetColumnsHiddenCommand(sheet.Id, 3, 3, hidden: true).Apply(context).Success.Should().BeTrue();
+
+        delete.Revert(context);
+        shape.HiddenColumnsAtRightEdge.Should().Be(1u);
+        new SetColumnsHiddenCommand(sheet.Id, 3, 3, hidden: false).Apply(context).Success.Should().BeTrue();
+        shape.Width.Should().BeApproximately(174, 0.01);
+    }
+
+    [Fact]
+    public void InsertingAColumnAtTheHiddenEdge_PutsItInsideTheShape()
+    {
+        // Checked in Excel: with C hidden under a shape over B:C, a column inserted at C lands
+        // inside the shape, before the hidden column, so the shape takes its width and still grows
+        // over the hidden column when it is shown.
+        var workbook = Load(cols: WideC);
+        var sheet = workbook.GetSheetAt(0);
+        var shape = sheet.DrawingShapes.Single();
+        var context = new TestCommandContext(workbook);
+        new SetColumnsHiddenCommand(sheet.Id, 3, 3, hidden: true).Apply(context).Success.Should().BeTrue();
+
+        var insert = new InsertColumnsCommand(sheet.Id, beforeCol: 3, count: 1);
+        insert.Apply(context).Success.Should().BeTrue();
+        shape.Width.Should().BeApproximately(128, 0.01);
+        shape.HiddenColumnsAtRightEdge.Should().Be(1u);
+        Marker(Anchor(Save(workbook)), "to", "col").Should().Be((4, 0));
+        new SetColumnsHiddenCommand(sheet.Id, 4, 4, hidden: false).Apply(context).Success.Should().BeTrue();
+        shape.Width.Should().BeApproximately(238, 0.01);
+        new SetColumnsHiddenCommand(sheet.Id, 4, 4, hidden: true).Apply(context).Success.Should().BeTrue();
+
+        insert.Revert(context);
+        shape.Width.Should().BeApproximately(64, 0.01);
+        shape.HiddenColumnsAtRightEdge.Should().Be(1u);
+    }
+
+    [Fact]
+    public void InsertingAColumnAfterTheHiddenEdge_LeavesTheShapeAsItWas()
+    {
+        var workbook = Load(cols: WideC);
+        var sheet = workbook.GetSheetAt(0);
+        var shape = sheet.DrawingShapes.Single();
+        var context = new TestCommandContext(workbook);
+        new SetColumnsHiddenCommand(sheet.Id, 3, 3, hidden: true).Apply(context).Success.Should().BeTrue();
+
+        new InsertColumnsCommand(sheet.Id, beforeCol: 4, count: 1).Apply(context).Success.Should().BeTrue();
+        shape.Width.Should().BeApproximately(64, 0.01);
+        shape.HiddenColumnsAtRightEdge.Should().Be(1u);
+        new SetColumnsHiddenCommand(sheet.Id, 3, 3, hidden: false).Apply(context).Success.Should().BeTrue();
+        shape.Width.Should().BeApproximately(174, 0.01);
+    }
+
+    [Fact]
+    public void DeletingAndInsertingRowsAtTheHiddenEdge_KeepTheShapesRowsRight()
+    {
+        // Rows 2 and 3 (20 px each), with rows 3:4 hidden: the shape spans row 3 only.
+        var workbook = Load(cols: WideC, toRow: 3);
+        var sheet = workbook.GetSheetAt(0);
+        var shape = sheet.DrawingShapes.Single();
+        var context = new TestCommandContext(workbook);
+        new SetRowsHiddenCommand(sheet.Id, 3, 4, hidden: true).Apply(context).Success.Should().BeTrue();
+        shape.HiddenRowsAtBottomEdge.Should().Be(1u);
+
+        var delete = new DeleteRowsCommand(sheet.Id, 3, 1);
+        delete.Apply(context).Success.Should().BeTrue();
+        shape.HiddenRowsAtBottomEdge.Should().Be(0u);
+        delete.Revert(context);
+        shape.HiddenRowsAtBottomEdge.Should().Be(1u);
+
+        var insert = new InsertRowsCommand(sheet.Id, beforeRow: 3, count: 1);
+        insert.Apply(context).Success.Should().BeTrue();
+        shape.Height.Should().BeApproximately(40, 0.01);
+        shape.HiddenRowsAtBottomEdge.Should().Be(1u);
+        insert.Revert(context);
+        shape.Height.Should().BeApproximately(20, 0.01);
+
+        new SetRowsHiddenCommand(sheet.Id, 3, 3, hidden: false).Apply(context).Success.Should().BeTrue();
+        shape.Height.Should().BeApproximately(40, 0.01);
+    }
+
     private static (int Index, long Offset) Marker(XElement anchor, string name, string axis)
     {
         var marker = anchor.Element(Xdr + name)!;

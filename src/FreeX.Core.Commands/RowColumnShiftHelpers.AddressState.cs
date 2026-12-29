@@ -93,7 +93,7 @@ internal static partial class RowColumnShiftHelpers
         foreach (var textBox in sheet.TextBoxes)
             snapshots.Add(new TextBoxAddressSnapshot(textBox, textBox.Anchor, textBox.Width, textBox.Height, textBox.Hyperlink,
                 FreeFloatingPosition.Capture(sheet, textBox.DrawingAnchorKind, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY),
-                CellAnchoredSpan.Capture(sheet, textBox.DrawingAnchorKind, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY, textBox.Width, textBox.Height)));
+                CellAnchoredSpan.Capture(sheet, textBox.DrawingAnchorKind, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY, textBox.Width, textBox.Height, textBox)));
 
         return snapshots;
     }
@@ -107,7 +107,7 @@ internal static partial class RowColumnShiftHelpers
         foreach (var shape in sheet.DrawingShapes)
             snapshots.Add(new DrawingShapeAddressSnapshot(shape, shape.Anchor, shape.Width, shape.Height, shape.Hyperlink,
                 FreeFloatingPosition.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY),
-                CellAnchoredSpan.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Width, shape.Height)));
+                CellAnchoredSpan.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Width, shape.Height, shape)));
 
         return snapshots;
     }
@@ -138,7 +138,7 @@ internal static partial class RowColumnShiftHelpers
                 picture.Height,
                 picture.Hyperlink,
                 FreeFloatingPosition.Capture(sheet, picture.DrawingAnchorKind, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY),
-                CellAnchoredSpan.Capture(sheet, picture.DrawingAnchorKind, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY, picture.Width, picture.Height)));
+                CellAnchoredSpan.Capture(sheet, picture.DrawingAnchorKind, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY, picture.Width, picture.Height, picture)));
         }
 
         return snapshots;
@@ -414,6 +414,8 @@ internal static partial class RowColumnShiftHelpers
             // (see ResizeSpanForShift) back to the exact pre-edit size, not just the pre-edit anchor.
             entry.TextBox.Width = entry.Width;
             entry.TextBox.Height = entry.Height;
+            if (entry.Span is { } textboxEdgeRestore)
+                (entry.TextBox.HiddenColumnsAtRightEdge, entry.TextBox.HiddenRowsAtBottomEdge) = (textboxEdgeRestore.HiddenColumnsAtEdge, textboxEdgeRestore.HiddenRowsAtEdge);
             // freex-hyperlinks F1: undo ShiftDrawingObjectHyperlinkForShift's target rewrite back to
             // the exact pre-edit hyperlink.
             entry.TextBox.Hyperlink = entry.Hyperlink;
@@ -434,6 +436,8 @@ internal static partial class RowColumnShiftHelpers
                 (entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = (shapePositionSpan.OffsetX, shapePositionSpan.OffsetY);
             entry.Shape.Width = entry.Width;
             entry.Shape.Height = entry.Height;
+            if (entry.Span is { } shapeEdgeRestore)
+                (entry.Shape.HiddenColumnsAtRightEdge, entry.Shape.HiddenRowsAtBottomEdge) = (shapeEdgeRestore.HiddenColumnsAtEdge, shapeEdgeRestore.HiddenRowsAtEdge);
             entry.Shape.Hyperlink = entry.Hyperlink;
             sheet.DrawingShapes.Add(entry.Shape);
         }
@@ -450,6 +454,8 @@ internal static partial class RowColumnShiftHelpers
             entry.Picture.IsLinkedToSourceRange = entry.IsLinkedToSourceRange;
             entry.Picture.Width = entry.Width;
             entry.Picture.Height = entry.Height;
+            if (entry.Span is { } pictureEdgeRestore)
+                (entry.Picture.HiddenColumnsAtRightEdge, entry.Picture.HiddenRowsAtBottomEdge) = (pictureEdgeRestore.HiddenColumnsAtEdge, pictureEdgeRestore.HiddenRowsAtEdge);
             entry.Picture.Hyperlink = entry.Hyperlink;
 
             // P23: undo a structural edit that had refreshed a linked picture's rendered
@@ -1344,6 +1350,11 @@ internal static partial class RowColumnShiftHelpers
                 }
             }
             entry.TextBox.Hyperlink = ShiftDrawingObjectHyperlinkForShift(entry.Hyperlink, shift);
+            if (entry.Span is { } textboxEdgeSpan)
+                ShiftHiddenEdge(sheet, entry.TextBox, textboxEdgeSpan, shift, (item, grow) =>
+                {
+                    if (shift.Axis == AddressShiftAxis.Rows) item.Height += grow; else item.Width += grow;
+                });
             sheet.TextBoxes.Add(entry.TextBox);
         }
     }
@@ -1383,6 +1394,11 @@ internal static partial class RowColumnShiftHelpers
                 }
             }
             entry.Shape.Hyperlink = ShiftDrawingObjectHyperlinkForShift(entry.Hyperlink, shift);
+            if (entry.Span is { } shapeEdgeSpan)
+                ShiftHiddenEdge(sheet, entry.Shape, shapeEdgeSpan, shift, (item, grow) =>
+                {
+                    if (shift.Axis == AddressShiftAxis.Rows) item.Height += grow; else item.Width += grow;
+                });
             sheet.DrawingShapes.Add(entry.Shape);
         }
     }
@@ -1442,6 +1458,11 @@ internal static partial class RowColumnShiftHelpers
             }
 
             entry.Picture.Hyperlink = ShiftDrawingObjectHyperlinkForShift(entry.Hyperlink, shift);
+            if (entry.Span is { } pictureEdgeSpan)
+                ShiftHiddenEdge(sheet, entry.Picture, pictureEdgeSpan, shift, (item, grow) =>
+                {
+                    if (shift.Axis == AddressShiftAxis.Rows) item.Height += grow; else item.Width += grow;
+                });
 
             sheet.Pictures.Add(entry.Picture);
         }
@@ -1490,6 +1511,28 @@ internal static partial class RowColumnShiftHelpers
 
         // Another object with this name stays: record this one by id (see DeletedDrawingObjectTombstone).
         DeletedDrawingObjectTombstone.Record(sheet, name, sourceObjectId, isSourceLoaded);
+    }
+
+    // Keeps an object's count of the hidden columns (rows) it spans at its far edge right through
+    // an insert or delete, and widens it by inserted columns (rows) that land inside it there; see
+    // CellAnchoredSpan.HiddenEdgeAfter.
+    private static void ShiftHiddenEdge<T>(Sheet sheet, T item, CellAnchoredSpan span, AddressShift shift, Action<T, double> grow)
+        where T : IDrawingHiddenEdgeSpan
+    {
+        var columns = shift.Axis == AddressShiftAxis.Columns;
+        var (hiddenAtEdge, insertedInside) = span.HiddenEdgeAfter(columns, shift.Kind == AddressShiftKind.Insert, shift.Start, shift.Count);
+        if (columns)
+            item.HiddenColumnsAtRightEdge = hiddenAtEdge;
+        else
+            item.HiddenRowsAtBottomEdge = hiddenAtEdge;
+
+        if (insertedInside > 0 && item.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
+        {
+            var size = columns
+                ? ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth)
+                : sheet.DefaultRowHeight;
+            grow(item, insertedInside * size);
+        }
     }
 
     private static bool TryDeleteUnderCellAnchoredObject(
