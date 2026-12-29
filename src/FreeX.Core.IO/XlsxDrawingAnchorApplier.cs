@@ -121,6 +121,7 @@ internal static class XlsxDrawingAnchorApplier
         // so the save-time skip-gate fires correctly and the original `to` marker is preserved verbatim.
         picture.SourceLoadedWidthPixels = picture.Width;
         picture.SourceLoadedHeightPixels = picture.Height;
+        ApplyHiddenEdgeSpan(picture, anchor, sheet);
         // For an absoluteAnchor the caller resolves Anchor to the sheet's origin cell (row 1/col
         // 1, pixel (0,0)), so applying the anchor's absolute pixel position as the sub-cell offset
         // reproduces the intended on-sheet position, mirroring how ApplyToChart applies
@@ -148,6 +149,7 @@ internal static class XlsxDrawingAnchorApplier
         // apart from "genuinely resized" for a hidden-span text box too.
         textBox.SourceLoadedWidthPixels = textBox.Width;
         textBox.SourceLoadedHeightPixels = textBox.Height;
+        ApplyHiddenEdgeSpan(textBox, anchor, sheet);
         // See the comment in ApplyToPicture: an absoluteAnchor's Anchor cell is the sheet origin
         // (pixel (0,0)), so the absolute pixel position doubles as the correct sub-cell offset.
         textBox.AnchorOffsetX = anchor.AbsoluteLeft ?? anchor.FromColumnOffset;
@@ -207,10 +209,36 @@ internal static class XlsxDrawingAnchorApplier
         // Width/Height the shape ended up with.
         shape.SourceLoadedWidthPixels = shape.Width;
         shape.SourceLoadedHeightPixels = shape.Height;
+        ApplyHiddenEdgeSpan(shape, anchor, sheet);
         // See the comment in ApplyToPicture: an absoluteAnchor's Anchor cell is the sheet origin
         // (pixel (0,0)), so the absolute pixel position doubles as the correct sub-cell offset.
         shape.AnchorOffsetX = anchor.AbsoluteLeft ?? anchor.FromColumnOffset;
         shape.AnchorOffsetY = anchor.AbsoluteTop ?? anchor.FromRowOffset;
+    }
+
+    /// <summary>
+    /// How many hidden columns (rows) at a two-cell anchored object's right (bottom) edge its
+    /// <c>to</c> marker lies past: those it spans, and grows back over when they are shown again.
+    /// With the marker at the start of a cell, they are the hidden cells right before it, back to
+    /// (not including) the object's first cell.
+    /// </summary>
+    internal static void ApplyHiddenEdgeSpan(IDrawingHiddenEdgeSpan target, XlsxDrawingAnchor anchor, Sheet sheet)
+    {
+        target.HiddenColumnsAtRightEdge = anchor.ToColumnZeroBased is { } toColumn && anchor.ToColumnOffset is 0
+            ? CountHiddenBefore(toColumn, anchor.FromColumnZeroBased, sheet.IsColEffectivelyHidden)
+            : 0;
+        target.HiddenRowsAtBottomEdge = anchor.ToRowZeroBased is { } toRow && anchor.ToRowOffset is 0
+            ? CountHiddenBefore(toRow, anchor.FromRowZeroBased, sheet.IsRowEffectivelyHidden)
+            : 0;
+
+        // The marker's zero-based index is the one-based index of the cell right before it.
+        static uint CountHiddenBefore(uint markerZeroBased, uint fromZeroBased, Func<uint, bool> isHidden)
+        {
+            uint count = 0;
+            for (var index = markerZeroBased; index > fromZeroBased + 1 && isHidden(index); index--)
+                count++;
+            return count;
+        }
     }
 
     /// <summary>

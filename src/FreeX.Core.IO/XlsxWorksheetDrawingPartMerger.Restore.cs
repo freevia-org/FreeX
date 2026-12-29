@@ -354,15 +354,15 @@ internal static partial class XlsxWorksheetDrawingPartMerger
         {
             case PictureModel picture:
                 XlsxSourceDrawingGeometryRewriter.RewriteAnchorGeometry(remembered, sheet, picture.Anchor, picture.Width, picture.Height,
-                    picture.AnchorOffsetX, picture.AnchorOffsetY, picture.SourceLoadedWidthPixels, picture.SourceLoadedHeightPixels);
+                    picture.AnchorOffsetX, picture.AnchorOffsetY, picture.SourceLoadedWidthPixels, picture.SourceLoadedHeightPixels, picture);
                 break;
             case TextBoxModel textBox:
                 XlsxSourceDrawingGeometryRewriter.RewriteAnchorGeometry(remembered, sheet, textBox.Anchor, textBox.Width, textBox.Height,
-                    textBox.AnchorOffsetX, textBox.AnchorOffsetY, textBox.SourceLoadedWidthPixels, textBox.SourceLoadedHeightPixels);
+                    textBox.AnchorOffsetX, textBox.AnchorOffsetY, textBox.SourceLoadedWidthPixels, textBox.SourceLoadedHeightPixels, textBox);
                 break;
             case DrawingShapeModel shape:
                 XlsxSourceDrawingGeometryRewriter.RewriteAnchorGeometry(remembered, sheet, shape.Anchor, shape.Width, shape.Height,
-                    shape.AnchorOffsetX, shape.AnchorOffsetY, shape.SourceLoadedWidthPixels, shape.SourceLoadedHeightPixels);
+                    shape.AnchorOffsetX, shape.AnchorOffsetY, shape.SourceLoadedWidthPixels, shape.SourceLoadedHeightPixels, shape);
                 break;
         }
 

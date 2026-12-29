@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace FreeX.Core.Model;
 
-public sealed class TextBoxModel
+public sealed class TextBoxModel : IDrawingHiddenEdgeSpan
 {
     public const double DefaultWidth = 180d;
     public const double DefaultHeight = 80d;
@@ -158,6 +158,12 @@ public sealed class TextBoxModel
 
     /// <summary>See <see cref="SourceLoadedWidthPixels"/>; the same baseline for <see cref="Height"/>.</summary>
     public double? SourceLoadedHeightPixels { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenColumnsAtRightEdge { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenRowsAtBottomEdge { get; set; }
 
     // ── Text formatting (txBody) ────────────────────────────────────────────
     // Mirrors DrawingShapeModel's ShapeText* fields (same flattened, first-run-only

@@ -24,14 +24,74 @@ internal sealed record CellAnchoredSpan(
     double[] ColumnSizes,
     double[] RowSizes)
 {
+    /// <summary>The object's <see cref="IDrawingHiddenEdgeSpan.HiddenColumnsAtRightEdge"/> before the edit.</summary>
+    public uint HiddenColumnsAtEdge { get; init; }
+
+    /// <summary>The object's <see cref="IDrawingHiddenEdgeSpan.HiddenRowsAtBottomEdge"/> before the edit.</summary>
+    public uint HiddenRowsAtEdge { get; init; }
+
+    // The first column (row) after the object's far edge, when the edge falls on a cell boundary:
+    // where the hidden ones it spans at that edge start.
+    private uint? ColumnEdgeStart { get; init; }
+    private uint? RowEdgeStart { get; init; }
+
     public static CellAnchoredSpan? Capture(
-        Sheet sheet, ChartDrawingAnchorKind kind, CellAddress anchor, double offsetX, double offsetY, double width, double height) =>
-        kind == ChartDrawingAnchorKind.Absolute
-            ? null
-            : new CellAnchoredSpan(
-                kind, offsetX, offsetY, width, height,
-                Sizes(sheet, anchor.Col, offsetX + width, columns: true),
-                Sizes(sheet, anchor.Row, offsetY + height, columns: false));
+        Sheet sheet, ChartDrawingAnchorKind kind, CellAddress anchor, double offsetX, double offsetY, double width, double height,
+        IDrawingHiddenEdgeSpan? hiddenEdge = null)
+    {
+        if (kind == ChartDrawingAnchorKind.Absolute)
+            return null;
+
+        var columnSizes = Sizes(sheet, anchor.Col, offsetX + width, columns: true);
+        var rowSizes = Sizes(sheet, anchor.Row, offsetY + height, columns: false);
+        return new CellAnchoredSpan(kind, offsetX, offsetY, width, height, columnSizes, rowSizes)
+        {
+            HiddenColumnsAtEdge = hiddenEdge?.HiddenColumnsAtRightEdge ?? 0,
+            HiddenRowsAtEdge = hiddenEdge?.HiddenRowsAtBottomEdge ?? 0,
+            ColumnEdgeStart = EdgeStart(anchor.Col, columnSizes, offsetX + width),
+            RowEdgeStart = EdgeStart(anchor.Row, rowSizes, offsetY + height),
+        };
+    }
+
+    /// <summary>
+    /// The hidden columns (rows) at the object's far edge that it spans after
+    /// <paramref name="count"/> of them are inserted or deleted from <paramref name="start"/>, and
+    /// how many inserted ones land inside it. Checked in Excel, with a shape over B:C and C hidden:
+    /// deleting C leaves it spanning no hidden column (with C:D hidden, the old D does not join
+    /// it); inserting at C puts the new, visible column inside it, before the hidden one, so it
+    /// grows by that column; inserting at D, after the hidden column, leaves it as it was.
+    /// </summary>
+    public (uint HiddenAtEdge, uint InsertedInside) HiddenEdgeAfter(bool columns, bool insert, uint start, uint count)
+    {
+        var hidden = columns ? HiddenColumnsAtEdge : HiddenRowsAtEdge;
+        if (hidden == 0 || (columns ? ColumnEdgeStart : RowEdgeStart) is not { } edge)
+            return (hidden, 0);
+
+        var last = edge + hidden - 1;
+        if (insert)
+        {
+            // Inserted cells are visible: those at or inside the run join the object, and only the
+            // hidden ones after them are still at its edge.
+            return start >= edge && start <= last ? (last - start + 1, count) : (hidden, 0);
+        }
+
+        var end = start + count - 1;
+        var deleted = start <= last && end >= edge ? Math.Min(end, last) - Math.Max(start, edge) + 1 : 0;
+        return (hidden - deleted, 0);
+    }
+
+    private static uint? EdgeStart(uint anchorIndex, double[] sizes, double extent)
+    {
+        double total = 0;
+        for (var i = 0; i < sizes.Length; i++)
+        {
+            total += sizes[i];
+            if (sizes[i] > 0 && Math.Abs(total - extent) <= 0.01)
+                return anchorIndex + (uint)i + 1;
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Where the object lands on one axis after <paramref name="count"/> rows or columns from
