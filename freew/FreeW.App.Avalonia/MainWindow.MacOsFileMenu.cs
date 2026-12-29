@@ -8,6 +8,7 @@ namespace FreeW.App.Avalonia;
 public sealed partial class MainWindow
 {
     internal void OpenAboutFromApplicationMenu() => RunUiTask(OpenAboutAsync);
+    internal void OpenSettingsFromApplicationMenu() => RunUiTask(OpenOptionsAsync);
 
     internal NativeMenu CreateMacOsFileMenu()
     {

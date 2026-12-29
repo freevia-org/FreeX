@@ -1253,8 +1253,7 @@ public static class DocumentCompare
     // cloning revised through unmarked rather than risking a wrong structural alignment. Only when both
     // tables have identical row/column shape does this diff each cell's paragraph content against its
     // positional counterpart, using the same engine as table cells everywhere else (DiffParagraphList).
-    // Nested tables inside a cell are not diffed either way (out of scope for this fix): they are always
-    // cloned through unmarked.
+    // Nested tables follow the same shape check recursively.
     private static Table DiffTableIfMatched(Table? original, Table revised, string author, string? dateXml, CompareSettings settings)
     {
         if (original is null
@@ -1318,8 +1317,8 @@ public static class DocumentCompare
             WrapText = revised.WrapText,
             FitText = revised.FitText
         };
-        // Preserve the revised nested-table boundaries while diffing the paragraph segments
-        // on either side. Nested tables themselves are carried through unmarked.
+        // Preserve nested-table boundaries while diffing the paragraph segments on either side.
+        // Each nested table is compared recursively, with the same conservative shape fallback.
         var oldOffsets = Enumerable.Range(0, original.NestedTables.Count).Select(i =>
             i < original.NestedTableParagraphOffsets.Count
                 ? Math.Clamp(original.NestedTableParagraphOffsets[i], 0, original.Paragraphs.Count) : 0).ToArray();
@@ -1342,7 +1341,7 @@ public static class DocumentCompare
             if (i < newOffsets.Length)
             {
                 clone.NestedTableParagraphOffsets.Add(clone.Paragraphs.Count);
-                clone.NestedTables.Add((Table)CloneBlock(revised.NestedTables[i]));
+                clone.NestedTables.Add(DiffTableIfMatched(original.NestedTables[i], revised.NestedTables[i], author, dateXml, settings));
             }
             oldStart = oldEnd;
             newStart = newEnd;
