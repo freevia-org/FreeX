@@ -81,6 +81,19 @@ public sealed class ImportedSmartArtVisualTests
         spans[1].FontFamilyName.Should().Be("Arial");
     }
 
+    [Fact]
+    public void ImportedDecoratedLabel_PreservesEvenUniformDecorations()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", Drawing.Replace(
+            "<a:rPr sz=\"1200\">", "<a:rPr sz=\"1200\" u=\"sng\" strike=\"sngStrike\">"), art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var span = plan.Nodes.Single().LabelEmphasis.Single();
+        span.Underline.Should().BeTrue();
+        span.Strike.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("b=\"1\" i=\"true\"", true, true)]
     [InlineData("b=\"true\" i=\"0\"", true, false)]
