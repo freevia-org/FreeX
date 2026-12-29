@@ -14,7 +14,7 @@ namespace FreeP.App.Recording.Windows;
 public sealed class WindowsNativeVideoExportAdapter : ILinuxVideoExportAdapter
 {
     public const string ExecutablePath = "windows-media-composition";
-    public static bool CanUseCaptionFallback => DetectCaptionFallback() is not null;
+    public const bool CanMuxNativeCaptions = true;
 
     private readonly LinuxVideoEncoderCapability _capability;
     private readonly PresentationVideoExportOrchestrator _orchestrator;
@@ -93,13 +93,13 @@ public sealed class WindowsNativeVideoExportAdapter : ILinuxVideoExportAdapter
             CancellationToken cancellationToken)
         {
             var composition = new MediaComposition();
-            if (workspace.MediaPlan.CaptionTracks.Count > 0)
+            async Task<PresentationVideoExportBackendResult> Fallback(string reason)
             {
                 var fallback = captionFallback ?? captionFallbackFactory();
                 if (fallback is null)
                 {
                     return PresentationVideoExportBackendResult.Failed(
-                        "Windows MediaComposition cannot mux timed caption tracks. Install ffmpeg with a software MP4 encoder and mov_text to export this captioned video.");
+                        $"Native caption muxing is unavailable: {reason} Install ffmpeg with a software MP4 encoder and mov_text for fallback.");
                 }
 
                 return PresentationVideoExportBackendResult.Completed(
@@ -110,6 +110,9 @@ public sealed class WindowsNativeVideoExportAdapter : ILinuxVideoExportAdapter
                             workspace.MediaArtifacts)
                         .ConfigureAwait(false));
             }
+
+            if (!NativeMp4CaptionMuxer.CanPrepare(workspace.MediaPlan, out var captionReason))
+                return await Fallback(captionReason!).ConfigureAwait(false);
 
             foreach (var workspaceFrame in workspace.Frames)
             {
@@ -204,10 +207,24 @@ public sealed class WindowsNativeVideoExportAdapter : ILinuxVideoExportAdapter
                 return PresentationVideoExportBackendResult.Failed(
                     $"Windows MediaComposition could not encode the MP4: {failure}.");
 
+            if (workspace.MediaPlan.CaptionTracks.Count > 0)
+            {
+                stage.Set("muxing native timed-text tracks");
+                try
+                {
+                    NativeMp4CaptionMuxer.Mux(workspace.FullOutputPath, workspace.MediaPlan, cancellationToken);
+                }
+                catch (InvalidDataException ex)
+                {
+                    return await Fallback(ex.Message).ConfigureAwait(false);
+                }
+            }
+
             return PresentationVideoExportBackendResult.Encoded(
                 capability.EncoderName ?? ExecutablePath,
                 workspace.MediaPlan.NarrationTracks.Count,
-                workspace.MediaPlan.CameraTracks.Count);
+                workspace.MediaPlan.CameraTracks.Count,
+                workspace.MediaPlan.CaptionTracks.Count);
         }
     }
 
