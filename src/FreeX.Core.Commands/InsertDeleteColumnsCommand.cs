@@ -642,6 +642,8 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         _shiftedSnapshot = null;
         _mutationSnapshot = null;
         _structuredDeleteEffects = null;
+        // Read before a table whose columns all go is removed below: its filter goes with it.
+        GridRange? filterRangeBefore = AutoFilterRangeResolver.TryGetEffectiveAutoFilterRange(sheet, out var rangeBefore) ? rangeBefore : null;
         try
         {
             _structuredDeleteEffects = StructuredTableColumnDeleteEffects.Capture(sheet, _startCol, _count);
@@ -692,7 +694,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         _columnFilterOwnedRowsSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.ColumnFilterOwnedRows);
         _filterHiddenRowsSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.FilterHiddenRows);
         _valueFilterHiddenRowsSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.ValueFilterHiddenRows);
-        var valueFilterDeleted = ShowRowsHiddenOnlyByDeletedFilterColumns(sheet);
+        var valueFilterDeleted = ShowRowsHiddenOnlyByDeletedFilterColumns(sheet, filterRangeBefore);
         RowColumnShiftHelpers.ShiftIndexesDown(sheet.ActiveValueFilterColumns, _startCol, _count);
 
         // R13-meta-2: same key-space as ActiveValueFilterColumns — must shift/drop entries the same
@@ -779,9 +781,16 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
                     .Where(a => a.Sheet != _sheetId || a.Col < _startCol || a.Col > endCol)
                     .Select(a => a.Sheet == _sheetId && a.Col > endCol ? a with { Col = a.Col - _count } : a)));
         if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
-        // The value lists left are matched again against the cells now under their columns.
-        if (valueFilterDeleted && AutoFilterRangeResolver.TryGetEffectiveAutoFilterRange(sheet, out var filterRange))
-            FilterCommand.RecomputeHiddenRows(sheet, filterRange);
+        // The value lists left are matched again against the cells now under their columns. When
+        // the delete took the whole filter (every column of the range, or of the table), Excel
+        // shows every row it hid; rows hidden by hand are not the filter's and stay hidden.
+        if (valueFilterDeleted)
+        {
+            if (AutoFilterRangeResolver.TryGetEffectiveAutoFilterRange(sheet, out var filterRange))
+                FilterCommand.RecomputeHiddenRows(sheet, filterRange);
+            else if (sheet.ActiveValueFilterColumns.Count == 0 && filterRangeBefore is { } goneRange)
+                FilterCommand.RecomputeHiddenRows(sheet, goneRange);
+        }
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -884,9 +893,9 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     /// a value-list criterion went, so the rows the other lists hide are worked out again once
     /// the cells and the filter range have moved.
     /// </summary>
-    private bool ShowRowsHiddenOnlyByDeletedFilterColumns(Sheet sheet)
+    private bool ShowRowsHiddenOnlyByDeletedFilterColumns(Sheet sheet, GridRange? filterRange)
     {
-        if (!AutoFilterRangeResolver.TryGetEffectiveAutoFilterRange(sheet, out var range))
+        if (filterRange is not { } range)
             return false;
 
         var valueFilterDeleted = false;

@@ -52,8 +52,63 @@ public sealed class FilterRowsAfterColumnDeleteTests
         SavedHiddenRows(Save(workbook)).Should().Equal([2u, 3, 6, 7, 8, 9]);
     }
 
-    private static List<uint> HiddenRows(Sheet sheet) =>
-        Enumerable.Range(2, 8).Select(row => (uint)row).Where(row => sheet.IsRowEffectivelyHidden(row)).ToList();
+    /// <summary>
+    /// Checked in Excel: deleting every column of a filtered range (A:C), or of a filtered table,
+    /// removes the AutoFilter (or the table) and shows every row its criteria hid; a row hidden by
+    /// hand stays hidden.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeletingEveryFilteredColumn_ShowsEveryFilteredRow_KeepsRowsHiddenByHand_AndUndoBringsTheFilterBack(bool table)
+    {
+        var workbook = new Workbook("filter");
+        var sheet = workbook.AddSheet("Filter");
+        var context = new TestCommandContext(workbook);
+        string[] headers = ["Name", "Score", "Grade"];
+        for (uint col = 1; col <= 3; col++)
+            sheet.SetCell(new CellAddress(sheet.Id, 1, col), new TextValue(headers[col - 1]));
+        for (uint i = 0; i < 8; i++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, i + 2, 1), new TextValue($"n{i}"));
+            sheet.SetCell(new CellAddress(sheet.Id, i + 2, 2), new NumberValue(40 + i * 13 % 60));
+            sheet.SetCell(new CellAddress(sheet.Id, i + 2, 3), new TextValue(new[] { "A", "B", "C" }[i % 3]));
+        }
+
+        var range = GridRange.Parse("A1:C9", sheet.Id);
+        if (table)
+        {
+            var model = new StructuredTableModel { Id = 1, Name = "T", DisplayName = "T", Range = range, HasAutoFilter = true };
+            for (uint col = 1; col <= 3; col++)
+                model.Columns.Add(new StructuredTableColumnModel((int)col, headers[col - 1]));
+            sheet.StructuredTables.Add(model);
+        }
+        else
+        {
+            sheet.AutoFilter = new WorksheetAutoFilterModel("A1:C9", null);
+        }
+
+        new FilterCommand(sheet.Id, range, 2, ["A", "C"]).Apply(context).Success.Should().BeTrue();
+        sheet.HiddenRows.Add(11);
+        HiddenRows(sheet, 12).Should().Equal([3u, 6, 9, 11], "Grade hides the B grades, and row 11 is hidden by hand");
+
+        var delete = new DeleteColumnsCommand(sheet.Id, 1, 3);
+        delete.Apply(context).Success.Should().BeTrue();
+
+        HiddenRows(sheet, 12).Should().Equal([11u], "the filter went with its columns; the row hidden by hand stays hidden");
+        var reopened = new XlsxFileAdapter().Load(new MemoryStream(Save(workbook))).GetSheet("Filter")!;
+        HiddenRows(reopened, 12).Should().Equal([11u], "the file reopens the same way");
+
+        delete.Revert(context);
+        HiddenRows(sheet, 12).Should().Equal([3u, 6, 9, 11], "undo brings back the filter and the rows it hid");
+        AutoFilterRangeResolver.TryGetEffectiveAutoFilterRange(sheet, out var restored).Should().BeTrue();
+        restored.Should().Be(range);
+        HiddenRows(new XlsxFileAdapter().Load(new MemoryStream(Save(workbook))).GetSheet("Filter")!, 12)
+            .Should().Equal([3u, 6, 9, 11]);
+    }
+
+    private static List<uint> HiddenRows(Sheet sheet, int last = 9) =>
+        Enumerable.Range(2, last - 1).Select(row => (uint)row).Where(row => sheet.IsRowEffectivelyHidden(row)).ToList();
 
     private static List<uint> SavedHiddenRows(byte[] file)
     {
