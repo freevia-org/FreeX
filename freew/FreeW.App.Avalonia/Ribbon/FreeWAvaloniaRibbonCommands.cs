@@ -254,7 +254,7 @@ internal static class FreeWAvaloniaRibbonCommands
                 PageNumber: new ActionRibbonCommand(() => editor.InsertHeaderFooterPageNumber(footer: true)),
                 PageNumberTop: new ActionRibbonCommand(() => editor.InsertHeaderFooterPageNumber(footer: false)),
                 PageNumberBottom: new ActionRibbonCommand(() => editor.InsertHeaderFooterPageNumber(footer: true)),
-                PageNumberCurrent: new ActionRibbonCommand(() => editor.InsertField(RunFieldKind.PageNumber)),
+                PageNumberCurrent: new ActionRibbonCommand(editor.InsertPageNumberAtCaret),
                 PageNumberFormat: new ContextRibbonCommand(
                     context => ExecutePageNumberFormat(editor, callbacks, context)),
                 DateTime: new ActionRibbonCommand(

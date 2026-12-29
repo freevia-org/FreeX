@@ -30196,6 +30196,21 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    /// <summary>Insert the Page Number gallery's current-position paragraph after the caret block.</summary>
+    public void InsertPageNumberAtCaret()
+    {
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
+            return;
+
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run(DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc, CurrentSectionPageSettings()))
+        {
+            FieldKind = RunFieldKind.PageNumber
+        });
+        _editingSession.InsertBlockAfter(_caret.Block, paragraph);
+    }
+
     /// <summary>
     /// Insert a horizontal-rule paragraph after the caret block.
     /// </summary>
