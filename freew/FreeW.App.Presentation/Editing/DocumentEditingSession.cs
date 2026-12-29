@@ -2843,7 +2843,8 @@ public sealed class DocumentEditingSession
     internal void ExecuteCommands(IReadOnlyList<IDocumentCommand> commands, string undoLabel) =>
         DocumentUndoGroupExecutor.Execute(_commands, commands, undoLabel);
 
-    internal void NotifyChanged() => Changed?.Invoke();
+    /// <summary>Notifies all attached views after a direct model mutation outside the command bus.</summary>
+    public void NotifyChanged() => Changed?.Invoke();
 
     public string? RevisionDateXmlForEdit() => _revisionDateXml();
 

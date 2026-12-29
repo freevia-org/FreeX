@@ -457,7 +457,26 @@ public sealed partial class DocumentView : Control
     private bool _shapeEditPointDragChanged;
     private bool _shapeEditPointDragOwnsUndoGroup;
 
-    private readonly DocumentEditingSession _editingSession;
+    private DocumentEditingSession _editingSession;
+    private sealed class RevisionAuthorContext
+    {
+        public string Name { get; set; } = "FreeW User";
+        public TextDocument? Document { get; set; }
+    }
+    private RevisionAuthorContext _revisionAuthorContext = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextDocument, SuspendedEditingSession>
+        _suspendedEditingSessions = new();
+    private sealed record SuspendedEditingSession(DocumentEditingSession Session, RevisionAuthorContext Author);
+
+    private static DocumentEditingSession CreateEditingSession(RevisionAuthorContext author, TextDocument? document = null)
+    {
+        var session = new DocumentEditingSession(() => ReviewAuthorIdentityPlanner.ResolveAuthor(
+            author.Name, author.Document?.Properties.Author, Environment.UserName));
+        if (document is not null)
+            session.LoadDocument(document);
+        author.Document = session.Document;
+        return session;
+    }
     private TextDocument _doc => _editingSession.Document;
     private DocumentCommandBus _bus => _editingSession.Commands;
     private DocumentDesignEditingCoordinator DesignEdits => _editingSession.Design;
@@ -591,7 +610,7 @@ public sealed partial class DocumentView : Control
 
     internal DocumentView(CustomDictionaryStore? customDictionary)
     {
-        _editingSession = new DocumentEditingSession(CurrentRevisionAuthor);
+        _editingSession = CreateEditingSession(_revisionAuthorContext);
         _customDictionary = customDictionary ?? CustomDictionaryStore.Load();
         Focusable = true;
         // Word's exported pages use grayscale antialiasing. Subpixel LCD rendering leaves colour fringes
@@ -818,9 +837,49 @@ public sealed partial class DocumentView : Control
 
     public void LoadDocument(TextDocument document)
     {
+        ArgumentNullException.ThrowIfNull(document);
+        if (ReferenceEquals(document, _doc))
+        {
+            ResetDocumentView();
+            return;
+        }
+        // Loading a different document detaches this view without replacing the document
+        // or undo history still used by another window.
+        _suspendedEditingSessions.Remove(_doc);
+        _suspendedEditingSessions.Add(_doc, new(_editingSession, _revisionAuthorContext));
+        _editingSession.Changed -= OnModelChanged;
+        if (_suspendedEditingSessions.TryGetValue(document, out var suspended))
+        {
+            _revisionAuthorContext = suspended.Author;
+            _editingSession = suspended.Session;
+            _suspendedEditingSessions.Remove(document);
+        }
+        else
+        {
+            _revisionAuthorContext = new RevisionAuthorContext { Name = RevisionAuthor };
+            _editingSession = CreateEditingSession(_revisionAuthorContext, document);
+        }
+        _editingSession.Changed += OnModelChanged;
+        ResetDocumentView();
+    }
+
+    internal void LoadSharedDocumentFrom(DocumentView source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (ReferenceEquals(this, source)) return;
+        _editingSession.Changed -= OnModelChanged;
+        _editingSession = source._editingSession;
+        _revisionAuthorContext = source._revisionAuthorContext;
+        _editingSession.Changed += OnModelChanged;
+        ResetDocumentView();
+    }
+
+    internal void ReleaseDocumentSession() => _editingSession.Changed -= OnModelChanged;
+
+    private void ResetDocumentView()
+    {
         _equationWindow?.Close();
         _selectedEquation = null;
-        _editingSession.LoadDocument(document);
         ClearBitmapCache();
         if (_doc.Blocks.Count == 0)
             _doc.Blocks.Add(new Paragraph());
@@ -29078,7 +29137,7 @@ public sealed partial class DocumentView : Control
     public bool TrackFormattingEnabled => !_doc.DoNotTrackFormatting;
 
     /// <summary>The default revision author stamped on tracked changes this editor records.</summary>
-    public string RevisionAuthor { get; set; } = "FreeW User";
+    public string RevisionAuthor { get => _revisionAuthorContext.Name; set => _revisionAuthorContext.Name = value; }
 
     private ReviewDisplayState _reviewDisplayState = ReviewDisplayState.Default;
 
@@ -32135,7 +32194,7 @@ public sealed partial class DocumentView : Control
 
         if (ReferenceEdits.UpdateSelectedFieldRuns(selectedFields, BuildReferenceBlockPageResolution, CurrentFileName))
         {
-            OnModelChanged();
+            _editingSession.NotifyChanged();
             Focus();
         }
     }
@@ -32621,7 +32680,7 @@ public sealed partial class DocumentView : Control
             figurePageTextResolverFactory: BuildTableOfFiguresPageTextResolver,
             authorityPageAddressResolverFactory: BuildTableOfAuthoritiesPageResolver);
         if (result.UpdatedFieldCount > 0 || result.RefreshedGeneratedRegionCount > 0)
-            OnModelChanged();
+            _editingSession.NotifyChanged();
         else
             InvalidateVisual();
         Focus();
@@ -35482,8 +35541,7 @@ public sealed partial class DocumentView : Control
     public void InvalidateAfterExternalMutation()
     {
         ClampCaret();
-        InvalidateLayoutAndVisual();
-        DocumentChanged?.Invoke();
+        _editingSession.NotifyChanged();
     }
 
     /// <summary>

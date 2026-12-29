@@ -347,6 +347,14 @@ public sealed class FreeWDocumentFileWorkflow
         _readOnlySourcePath = FileWriteRestrictionProbe.IsWriteRestricted(path) ? path : null;
     }
 
+    /// <summary>Copies the save guard and write restrictions between views of the same document.</summary>
+    public void CopyWindowStateFrom(FreeWDocumentFileWorkflow source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _currentFileSourceLastWriteTimeUtc = source._currentFileSourceLastWriteTimeUtc;
+        _readOnlySourcePath = source._readOnlySourcePath;
+    }
+
     private void PublishOpenedDocument(DocumentOpenResult result, bool suppressRecentFiles)
     {
         _currentFileSourceLastWriteTimeUtc = result.SourceLastWriteTimeUtc;
