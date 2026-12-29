@@ -21802,4 +21802,7 @@ Voulez-vous étendre la sélection pour inclure les données adjacentes, ou cont
 Un nouveau classeur vide a été ouvert à la place.</value>
   </data>
   <data name="MainWindowMessage_CircleInvalidDataLimit" xml:space="preserve"><value>La feuille contient plus de 255 cellules non valides. Seules les 255 premières seront marquées.</value></data>
+  <data name="LinuxShare_EmailAttachment" xml:space="preserve"><value>Envoyer en pièce jointe</value></data>
+  <data name="LinuxShare_FileMissing" xml:space="preserve"><value>Le fichier du classeur n’existe plus.</value></data>
+  <data name="LinuxShare_EmailUnavailable" xml:space="preserve"><value>Impossible d’ouvrir l’application de messagerie par défaut.</value></data>
 </root>
