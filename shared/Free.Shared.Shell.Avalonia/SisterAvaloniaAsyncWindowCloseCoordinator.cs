@@ -10,7 +10,7 @@ public sealed class SisterAvaloniaAsyncWindowCloseCoordinator
     private readonly Func<Task<bool>> _confirmCloseAllowedAsync;
     private readonly Action _requestClose;
     private readonly Action _restoreOwnerFocus;
-    private Task? _pendingClose;
+    private Task<bool>? _pendingClose;
     private bool _allowResumedClose;
 
     public SisterAvaloniaAsyncWindowCloseCoordinator(
@@ -29,6 +29,9 @@ public sealed class SisterAvaloniaAsyncWindowCloseCoordinator
 
     public bool IsClosePending => _pendingClose is not null;
 
+    /// <summary>The current close attempt, if one is waiting for its asynchronous decision.</summary>
+    public Task<bool>? PendingClose => _pendingClose;
+
     /// <summary>Returns true when the current synchronous Closing event must be cancelled.</summary>
     public bool ShouldCancelClosing()
     {
@@ -40,7 +43,7 @@ public sealed class SisterAvaloniaAsyncWindowCloseCoordinator
 
         if (_pendingClose is null)
         {
-            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingClose = completion.Task;
             _ = ConfirmAndResumeCloseAsync(completion);
         }
@@ -48,7 +51,7 @@ public sealed class SisterAvaloniaAsyncWindowCloseCoordinator
         return true;
     }
 
-    private async Task ConfirmAndResumeCloseAsync(TaskCompletionSource completion)
+    private async Task ConfirmAndResumeCloseAsync(TaskCompletionSource<bool> completion)
     {
         // Always leave the current synchronous Closing callback before evaluating or resuming.
         await Task.Yield();
@@ -62,11 +65,7 @@ public sealed class SisterAvaloniaAsyncWindowCloseCoordinator
         {
             allowed = false;
         }
-        finally
-        {
-            _pendingClose = null;
-            completion.TrySetResult();
-        }
+        _pendingClose = null;
 
         if (allowed)
         {
@@ -74,15 +73,18 @@ public sealed class SisterAvaloniaAsyncWindowCloseCoordinator
             try
             {
                 _requestClose();
+                completion.TrySetResult(true);
             }
             catch
             {
                 _allowResumedClose = false;
-                _restoreOwnerFocus();
+                try { _restoreOwnerFocus(); }
+                finally { completion.TrySetResult(false); }
             }
             return;
         }
 
-        _restoreOwnerFocus();
+        try { _restoreOwnerFocus(); }
+        finally { completion.TrySetResult(false); }
     }
 }

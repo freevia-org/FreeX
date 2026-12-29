@@ -19,6 +19,37 @@ public sealed class AsyncFileLifecycleHeadlessTests : IDisposable
 
     private string TempDirectory => _temporaryDirectory.Path;
 
+    [Theory]
+    [InlineData(SaveChangesPrompt.Cancel, false)]
+    [InlineData(SaveChangesPrompt.DontSave, true)]
+    public Task ApplicationQuit_UsesTheDocumentCloseDecision(SaveChangesPrompt decision, bool expectedClosed) =>
+        RunOnUiThread(async () =>
+        {
+            var prompt = decision;
+            var window = new MainWindow(
+                [], new FreeWOptions(), CreateOptionsStore(),
+                promptSaveChangesAsync: _ => Task.FromResult(prompt));
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            window.Show();
+            try
+            {
+                window.Editor.InsertText("Unsaved quit sentinel");
+                (await window.TryCloseForApplicationQuitAsync()).Should().Be(expectedClosed);
+                closed.Should().Be(expectedClosed);
+                if (!expectedClosed)
+                    window.BuildBackstageCallbacks().GetIsDirty().Should().BeTrue();
+            }
+            finally
+            {
+                if (!closed)
+                {
+                    prompt = SaveChangesPrompt.DontSave;
+                    (await window.TryCloseForApplicationQuitAsync()).Should().BeTrue();
+                }
+            }
+        });
+
     public void Dispose() => _temporaryDirectory.Dispose();
 
     [Fact]

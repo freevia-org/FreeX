@@ -12,7 +12,9 @@ public sealed partial class App
 
     private async Task HandleNativeActivationAsync(ActivatedEventArgs args)
     {
-        if (args is not FileActivatedEventArgs { Kind: ActivationKind.File } fileArgs)
+        var fileArgs = args as FileActivatedEventArgs;
+        if (!(OperatingSystem.IsMacOS() && args.Kind == ActivationKind.Reopen) &&
+            args is not FileActivatedEventArgs { Kind: ActivationKind.File })
             return;
 
         try
@@ -20,12 +22,18 @@ public sealed partial class App
             await _nativeFileActivationGate.WaitAsync();
             try
             {
-                if (!Dispatcher.UIThread.CheckAccess())
+                async Task HandleOnUiThreadAsync()
                 {
-                    await Dispatcher.UIThread.InvokeAsync(() => OpenNativeFilesAsync(fileArgs.Files));
-                    return;
+                    if (args.Kind == ActivationKind.Reopen)
+                        ReopenMacOsDocumentWindow();
+                    else if (fileArgs is not null)
+                        await OpenNativeFilesAsync(fileArgs.Files);
                 }
-                await OpenNativeFilesAsync(fileArgs.Files);
+
+                if (!Dispatcher.UIThread.CheckAccess())
+                    await Dispatcher.UIThread.InvokeAsync(HandleOnUiThreadAsync);
+                else
+                    await HandleOnUiThreadAsync();
             }
             finally { _nativeFileActivationGate.Release(); }
         }
@@ -33,6 +41,14 @@ public sealed partial class App
         {
             System.Diagnostics.Trace.TraceError("FreeW file activation failed: {0}", exception);
         }
+    }
+
+    private static MainWindow CreateNativeDocumentWindow(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var window = new MainWindow([], null, ApplicationOptionsStore<FreeWOptions>.Create(),
+            suppressStartupRecoveryOffer: true);
+        desktop.MainWindow = window;
+        return window;
     }
 
     internal async Task OpenNativeFilesAsync(IReadOnlyList<IStorageItem> files, MainWindow? dialogOwner = null)
@@ -61,8 +77,7 @@ public sealed partial class App
 
             var owner = desktop.Windows.OfType<MainWindow>().FirstOrDefault(window => window.IsActive)
                 ?? desktop.Windows.OfType<MainWindow>().FirstOrDefault(window => window.IsVisible);
-            var target = owner ?? new MainWindow([], null, ApplicationOptionsStore<FreeWOptions>.Create(),
-                suppressStartupRecoveryOffer: true);
+            var target = owner ?? CreateNativeDocumentWindow(desktop);
             if (owner is null) target.Show();
             try
             {
