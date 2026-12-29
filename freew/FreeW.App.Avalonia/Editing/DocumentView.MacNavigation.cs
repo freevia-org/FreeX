@@ -7,7 +7,9 @@ internal enum MacBodyNavigationIntent
     None,
     Word,
     LineStart,
-    LineEnd
+    LineEnd,
+    DocumentStart,
+    DocumentEnd
 }
 
 public sealed partial class DocumentView
@@ -28,6 +30,8 @@ public sealed partial class DocumentView
             {
                 Key.Left => MacBodyNavigationIntent.LineStart,
                 Key.Right => MacBodyNavigationIntent.LineEnd,
+                Key.Up => MacBodyNavigationIntent.DocumentStart,
+                Key.Down => MacBodyNavigationIntent.DocumentEnd,
                 _ => MacBodyNavigationIntent.None
             };
 
@@ -45,6 +49,22 @@ public sealed partial class DocumentView
 
         var extend = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var deleting = e.Key is Key.Back or Key.Delete;
+        if (intent is MacBodyNavigationIntent.DocumentStart or MacBodyNavigationIntent.DocumentEnd)
+        {
+            // Cell and nested-table selections have their own caret witnesses. Leave those
+            // paths to their existing handlers until they can extend across stories safely.
+            if (_nestedCaret is not null || _cellCaret is not null)
+                return false;
+
+            var toStart = intent == MacBodyNavigationIntent.DocumentStart;
+            if (_shapeCaret is not null)
+                SetShapeTextEdge(toStart, extend, wholeStory: true);
+            else if (_hfCaret is not null)
+                HfMoveToStoryEdge(toStart, extend);
+            else
+                return MoveCaretToDocumentEdge(!toStart, extend);
+            return true;
+        }
         if (_nestedCaret is { } nested)
         {
             if (deleting && IsEditingLocked)
