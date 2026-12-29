@@ -145,4 +145,23 @@ public sealed class ImportedSmartArtVisualTests
         art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
         ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).UsesImportedDrawing.Should().BeFalse();
     }
+
+    [Fact]
+    public void ImportedLinearGradient_PreservesAngleAndTransformedStops()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>", """
+            <a:gradFill><a:gsLst>
+              <a:gs pos="0"><a:srgbClr val="000000"><a:tint val="50000"/></a:srgbClr></a:gs>
+              <a:gs pos="100000"><a:srgbClr val="123456"/></a:gs>
+            </a:gsLst><a:lin ang="5400000" scaled="1"/></a:gradFill>
+            """);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var gradient = plan.Nodes.Single().FillGradient!;
+        gradient.GradientAngle.Should().Be(5400000);
+        gradient.GradientStops.Select(s => (s.Position, s.ColorHex))
+            .Should().Equal((0, "#808080"), (100000, "#123456"));
+    }
 }

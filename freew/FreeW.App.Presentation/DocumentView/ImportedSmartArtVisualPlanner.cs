@@ -57,12 +57,20 @@ internal static class ImportedSmartArtVisualPlanner
             if (properties is null || xfrm is null || !PlainTransform(xfrm)
                 || (preset is null) == (custom is null)
                 || properties.Elements().Any(e => e.Name != A + "xfrm" && e.Name != A + "prstGeom" && e.Name != A + "custGeom"
-                    && e.Name != A + "solidFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
+                    && e.Name != A + "solidFill" && e.Name != A + "gradFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
                 || properties.Element(A + "effectLst")?.HasElements == true
                 || !Number(off, "x", out var x) || !Number(off, "y", out var y)
-                || !Number(size, "cx", out var w) || !Number(size, "cy", out var h) || w <= 0 || h <= 0
-                || !Color(properties.Element(A + "solidFill"), theme, out var fill))
+                || !Number(size, "cx", out var w) || !Number(size, "cy", out var h) || w <= 0 || h <= 0)
                 return false;
+            DrawingObjectFillPlan? gradient = null;
+            string fill;
+            if (properties.Element(A + "gradFill") is { } gradientElement)
+            {
+                if (properties.Element(A + "solidFill") is not null
+                    || !TryGradient(gradientElement, theme, out gradient)) return false;
+                fill = gradient!.GradientStops[0].ColorHex;
+            }
+            else if (!Color(properties.Element(A + "solidFill"), theme, out fill)) return false;
 
             var line = properties.Element(A + "ln");
             var border = "#000000";
@@ -113,13 +121,36 @@ internal static class ImportedSmartArtVisualPlanner
             var index = visuals.Count;
             visuals.Add(new SmartArtNodeVisualPlan(text, 0, index, fill, textColor, border, thickness,
                 radius, 0, 0, 0, border,
-                fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value));
+                fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value) { FillGradient = gradient });
             boxes.Add(new SmartArtLayoutNodeGeometry(index, left, top, boxWidth, boxHeight, polygon));
         }
 
         if (boxes.Count == 0) return false;
         nodes = visuals;
         geometry = new SmartArtLayoutGeometryPlan(SmartArtLayoutGeometryKind.BasicList, boxes, [], width, height);
+        return true;
+    }
+
+    private static bool TryGradient(XElement element, DocumentTheme? theme, out DrawingObjectFillPlan? gradient)
+    {
+        gradient = null;
+        var linear = element.Element(A + "lin");
+        var stops = element.Element(A + "gsLst")?.Elements(A + "gs").ToList();
+        if (linear is null || stops is not { Count: >= 2 and <= 256 }
+            || element.Elements().Any(e => e.Name != A + "lin" && e.Name != A + "gsLst" && e.Name != A + "tileRect")
+            || element.Attribute("flip")?.Value is { } flip && flip != "none"
+            || element.Element(A + "tileRect")?.Attributes().Any(a => a.Value != "0") == true
+            || !int.TryParse(linear.Attribute("ang")?.Value ?? "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out var angle))
+            return false;
+        var parsed = new List<DrawingObjectGradientStopPlan>();
+        foreach (var stop in stops)
+        {
+            if (!int.TryParse(stop.Attribute("pos")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var position)
+                || position is < 0 or > 100000 || (parsed.Count > 0 && position < parsed[^1].Position)
+                || !Color(stop, theme, out var color)) return false;
+            parsed.Add(new(position, color));
+        }
+        gradient = new DrawingObjectFillPlan(DrawingObjectFillKind.Gradient, null, angle, parsed, null, null, null);
         return true;
     }
 
