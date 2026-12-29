@@ -6,15 +6,15 @@ namespace FreeP.App.Recording.Tests;
 
 public sealed class NativeMp4CaptionMuxerTests : IDisposable
 {
-    private readonly string _directory = Directory.CreateTempSubdirectory("freep-caption-test-").FullName;
+    private readonly TestTemporaryDirectory _directory = new("freep-caption-test-");
 
-    public void Dispose() => Directory.Delete(_directory, recursive: true);
+    public void Dispose() => _directory.Dispose();
 
     [Fact]
     public void Mux_AppendsTimedTextWithoutMovingExistingMedia()
     {
-        var path = Path.Combine(_directory, "video.mp4");
-        var captions = Path.Combine(_directory, "captions.vtt");
+        var path = Path.Combine(_directory.Path, "video.mp4");
+        var captions = Path.Combine(_directory.Path, "captions.vtt");
         File.WriteAllText(captions, "WEBVTT\n\n00:00.100 --> 00:00.500\nHello\n\n00:00.700 --> 00:01.500\nWorld\n");
         var mvhd = new byte[100];
         BinaryPrimitives.WriteUInt32BigEndian(mvhd.AsSpan(12), 1000);
@@ -46,7 +46,7 @@ public sealed class NativeMp4CaptionMuxerTests : IDisposable
     [InlineData("WEBVTT\n\n00:00.100 --> 00:00.500\nA\n\n00:00.300 --> 00:00.600\nB")]
     public void Prepare_RejectsUnsupportedCaptions(string text)
     {
-        var path = Path.Combine(_directory, "captions.vtt");
+        var path = Path.Combine(_directory.Path, "captions.vtt");
         File.WriteAllText(path, text);
         NativeMp4CaptionMuxer.CanPrepare(Plan(path), out var reason).Should().BeFalse();
         reason.Should().NotBeNullOrWhiteSpace();
