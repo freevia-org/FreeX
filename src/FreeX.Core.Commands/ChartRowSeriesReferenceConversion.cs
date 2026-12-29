@@ -73,7 +73,7 @@ internal sealed class ChartRowSeriesReferenceConversion
                 if (col == range.End.Col)
                     break;
             }
-            embedded.Add(new(index, null, categoriesCache, valuesCache));
+            embedded.Add(new(index, chart.FirstRowIsHeader ? ChartColumnSeriesReferenceConversion.HeaderText(source, row, range.Start.Col) : null, categoriesCache, valuesCache));
             if (row == range.End.Row)
                 break;
         }

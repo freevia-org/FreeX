@@ -214,29 +214,45 @@ public sealed class R44_insert_delete_shift_3_Tests
     // ══════════════════════════════════════════════════════════════════════════
 
     [Fact]
-    public void DeleteRows_ChartDataRange_FullyConsumed_CollapsesInsteadOfStayingStale()
+    public void DeleteRows_ChartDataRange_FullyConsumed_KeepsTheSeriesAsReferenceErrorsInsteadOfStayingStale()
     {
+        // Checked in Excel: deleting every row of a chart's data keeps the chart, its series now
+        // #REF!, rather than a range that no longer exists.
         var (wb, sheet, ctx) = Setup();
         var chart = new ChartModel { DataRange = Range(sheet.Id, 1, 1, 10, 2) }; // A1:B10
         sheet.Charts.Add(chart);
 
-        new DeleteRowsCommand(sheet.Id, startRow: 1, count: 10).Apply(ctx).Success.Should().BeTrue();
+        var delete = new DeleteRowsCommand(sheet.Id, startRow: 1, count: 10);
+        delete.Apply(ctx).Success.Should().BeTrue();
 
-        chart.DataRange.RowCount.Should().Be(1u, because: "no row of the original A1:B10 survives, so it must collapse rather than stay a 10-row stale range");
-        chart.DataRange.Should().Be(Range(sheet.Id, 1, 1, 1, 2), because: "collapses to a single row at the delete boundary, keeping the original column span A:B");
+        chart.VerbatimSeriesFormulas.Should().NotBeNullOrEmpty();
+        chart.VerbatimSeriesFormulas!.Should().OnlyContain(formula => formula.ValFormula != null && formula.ValFormula.Contains("#REF!"),
+            because: "no row of the original A1:B10 survives, so every series reads #REF! rather than a stale range");
+
+        delete.Revert(ctx);
+        chart.DataRange.Should().Be(Range(sheet.Id, 1, 1, 10, 2));
+        chart.VerbatimSeriesFormulas.Should().BeNullOrEmpty();
     }
 
     [Fact]
-    public void DeleteColumns_ChartDataRange_FullyConsumed_CollapsesInsteadOfStayingStale()
+    public void DeleteColumns_ChartDataRange_FullyConsumed_KeepsTheSeriesAsReferenceErrorsInsteadOfStayingStale()
     {
+        // Checked in Excel: deleting every column of a chart's data keeps the chart, its series now
+        // #REF!, rather than a range that no longer exists.
         var (wb, sheet, ctx) = Setup();
         var chart = new ChartModel { DataRange = Range(sheet.Id, 1, 1, 5, 3) }; // A1:C5
         sheet.Charts.Add(chart);
 
-        new DeleteColumnsCommand(sheet.Id, startCol: 1, count: 3).Apply(ctx).Success.Should().BeTrue();
+        var delete = new DeleteColumnsCommand(sheet.Id, startCol: 1, count: 3);
+        delete.Apply(ctx).Success.Should().BeTrue();
 
-        chart.DataRange.ColCount.Should().Be(1u, because: "no column of the original A1:C5 survives, so it must collapse rather than stay a 3-column stale range");
-        chart.DataRange.Should().Be(Range(sheet.Id, 1, 1, 5, 1), because: "collapses to a single column at the delete boundary, keeping the original row span 1:5");
+        chart.VerbatimSeriesFormulas.Should().NotBeNullOrEmpty();
+        chart.VerbatimSeriesFormulas!.Should().OnlyContain(formula => formula.ValFormula != null && formula.ValFormula.Contains("#REF!"),
+            because: "no column of the original A1:C5 survives, so every series reads #REF! rather than a stale range");
+
+        delete.Revert(ctx);
+        chart.DataRange.Should().Be(Range(sheet.Id, 1, 1, 5, 3));
+        chart.VerbatimSeriesFormulas.Should().BeNullOrEmpty();
     }
 
     [Fact]
