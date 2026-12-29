@@ -45,15 +45,33 @@ public sealed class PivotCacheAfterSourceColumnDeleteTests
         XlsxExcelCompatibilityNormalizer.NormalizeSourcePackageSave(package);
 
         using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
+        // Named as the source columns' headers read, not after the cache's first two fields: the
+        // deleted Product was the second of them.
         LoadPackageXml(archive, "xl/pivotCache/pivotCacheDefinition1.xml").Root!
-            .Element(WorkbookNs + "cacheFields")!.Elements(WorkbookNs + "cacheField").Should().HaveCount(2);
+            .Element(WorkbookNs + "cacheFields")!.Elements(WorkbookNs + "cacheField").Select(field => field.Attribute("name")!.Value)
+            .Should().Equal("Region", "Sales");
         LoadPackageXml(archive, "xl/pivotTables/pivotTable1.xml").Root!
             .Element(WorkbookNs + "pivotFields")!.Elements(WorkbookNs + "pivotField").Should().HaveCount(2);
     }
 
+    [Theory]
+    [InlineData("<x v=\"2\" />", "<item x=\"1\" />")]
+    [InlineData("<x v=\"1\" />", "<item x=\"5\" />")]
+    public void ACacheWhoseRecordsOrItemsPointPastAFieldsValues_IsRebuilt(string secondRecordProduct, string productItem)
+    {
+        using var package = CreatePivotPackage(columnFieldIndex: 1, secondRecordProduct, productItem);
+
+        XlsxExcelCompatibilityNormalizer.NormalizeSourcePackageSave(package);
+
+        using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
+        LoadPackageXml(archive, "xl/pivotCache/pivotCacheDefinition1.xml").Root!
+            .Element(WorkbookNs + "cacheFields")!.Elements(WorkbookNs + "cacheField").Select(field => field.Attribute("name")!.Value)
+            .Should().Equal("Region", "Sales");
+    }
+
     // As Excel saves it after deleting column B (Product) of A1:C3: the source range is A1:B3, and the
     // cache, its records and the pivot table still have Region, Product and Sales.
-    private static MemoryStream CreatePivotPackage(int columnFieldIndex) =>
+    private static MemoryStream CreatePivotPackage(int columnFieldIndex, string secondRecordProduct = "<x v=\"1\" />", string productItem = "<item x=\"1\" />") =>
         CreatePackage(
             ("[Content_Types].xml", """
                 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -101,10 +119,10 @@ public sealed class PivotCacheAfterSourceColumnDeleteTests
                 """),
             ("xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels", RelationshipsXml(
                 Relationship("rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords", "pivotCacheRecords1.xml"))),
-            ("xl/pivotCache/pivotCacheRecords1.xml", """
+            ("xl/pivotCache/pivotCacheRecords1.xml", $$"""
                 <pivotCacheRecords xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="2">
                   <r><x v="0" /><x v="0" /><n v="100" /></r>
-                  <r><x v="1" /><x v="1" /><n v="117" /></r>
+                  <r><x v="1" />{{secondRecordProduct}}<n v="117" /></r>
                 </pivotCacheRecords>
                 """),
             ("xl/pivotTables/pivotTable1.xml", $$"""
@@ -113,7 +131,7 @@ public sealed class PivotCacheAfterSourceColumnDeleteTests
                   <location ref="E2:H5" firstHeaderRow="1" firstDataRow="2" firstDataCol="1" />
                   <pivotFields count="3">
                     <pivotField axis="axisRow" showAll="0"><items count="3"><item x="0" /><item x="1" /><item t="default" /></items></pivotField>
-                    <pivotField axis="axisCol" showAll="0"><items count="3"><item x="1" /><item x="0" /><item t="default" /></items></pivotField>
+                    <pivotField axis="axisCol" showAll="0"><items count="3">{{productItem}}<item x="0" /><item t="default" /></items></pivotField>
                     <pivotField dataField="1" showAll="0" />
                   </pivotFields>
                   <rowFields count="1"><field x="0" /></rowFields>

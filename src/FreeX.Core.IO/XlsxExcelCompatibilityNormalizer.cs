@@ -271,15 +271,26 @@ internal static partial class XlsxExcelCompatibilityNormalizer
             // columns until the next refresh; Excel saves it that way and opens it again. Such a cache
             // still holds a record for each row with a value for every source field, and its pivot
             // tables name only fields it has, so it is kept.
-            if (HasRecordForEveryField(archive, cachePart, cacheRoot, databaseFieldCount) &&
-                pivotTables.All(pivotTable => NamesOnlyCacheFields(pivotTable.Xml.Root!, cacheFields.Count)))
+            // Every value a record or a pivot item points at must be in its field's list, or Excel
+            // refuses the file; such a cache is rebuilt.
+            var sharedItemCounts = cacheFields
+                .Select(field => field.Element(WorkbookNs + "sharedItems")?.Elements().Count() ?? 0)
+                .ToList();
+            if (HasRecordForEveryField(archive, cachePart, cacheRoot, databaseFieldCount, sharedItemCounts) &&
+                pivotTables.All(pivotTable => NamesOnlyCacheFields(pivotTable.Xml.Root!, cacheFields.Count, sharedItemCounts)))
             {
                 continue;
             }
 
+            // The cache is rebuilt with a field for each source column, named as the column's header
+            // reads now; the first cache field names are only a fallback, since the deleted column may
+            // be any of them.
+            var headers = ReadWorksheetSourceHeaders(archive, workbookRoot, workbookRelationshipRoot, cacheRoot, sourceColumnCount);
             var sanitizedFieldNames = cacheFields
                 .Take(sourceColumnCount)
-                .Select((field, index) => SanitizePivotFieldName(field.Attribute("name")?.Value, index))
+                .Select((field, index) => SanitizePivotFieldName(
+                    headers is not null && !string.IsNullOrWhiteSpace(headers[index]) ? headers[index] : field.Attribute("name")?.Value,
+                    index))
                 .ToList();
 
             RewritePivotCacheDefinition(archive, cachePart, cacheXml!, sanitizedFieldNames);
@@ -460,14 +471,22 @@ internal static partial class XlsxExcelCompatibilityNormalizer
         XlsxPackageXmlEditor.ReplaceXml(archive, pivotTable.Path, rewritten);
     }
 
-    private static bool NamesOnlyCacheFields(XElement pivotTableRoot, int fieldCount)
+    private static bool NamesOnlyCacheFields(XElement pivotTableRoot, int fieldCount, IReadOnlyList<int> sharedItemCounts)
     {
         bool InRange(string? value, bool valuesField) =>
             int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
             (index >= 0 && index < fieldCount || valuesField && index == -2);
 
-        var pivotFieldCount = pivotTableRoot.Element(WorkbookNs + "pivotFields")?.Elements(WorkbookNs + "pivotField").Count() ?? 0;
-        return pivotFieldCount == fieldCount &&
+        var pivotFields = pivotTableRoot.Element(WorkbookNs + "pivotFields")?.Elements(WorkbookNs + "pivotField").ToList() ?? [];
+        var itemsInRange = pivotFields.Select((field, index) => field.Element(WorkbookNs + "items")?.Elements(WorkbookNs + "item")
+                .Select(item => item.Attribute("x")?.Value)
+                .Where(value => value is not null)
+                .All(value => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var position) &&
+                              position >= 0 &&
+                              (index >= sharedItemCounts.Count || position < sharedItemCounts[index])) ?? true)
+            .All(inRange => inRange);
+        return pivotFields.Count == fieldCount &&
+            itemsInRange &&
             pivotTableRoot.Elements(WorkbookNs + "rowFields").Concat(pivotTableRoot.Elements(WorkbookNs + "colFields"))
                 .Elements(WorkbookNs + "field").All(field => InRange(field.Attribute("x")?.Value, valuesField: true)) &&
             pivotTableRoot.Elements(WorkbookNs + "pageFields").Elements(WorkbookNs + "pageField")
@@ -476,7 +495,7 @@ internal static partial class XlsxExcelCompatibilityNormalizer
                 .All(field => InRange(field.Attribute("fld")?.Value, valuesField: false));
     }
 
-    private static bool HasRecordForEveryField(ZipArchive archive, string cachePart, XElement cacheRoot, int fieldCount)
+    private static bool HasRecordForEveryField(ZipArchive archive, string cachePart, XElement cacheRoot, int fieldCount, IReadOnlyList<int> sharedItemCounts)
     {
         if (cacheRoot.Attribute("invalid")?.Value?.Trim() is "1" or "true")
             return false;
@@ -489,7 +508,15 @@ internal static partial class XlsxExcelCompatibilityNormalizer
 
         var recordsRoot = LoadXml(archive, XlsxPackagePath.ResolveRelationshipTarget(cachePart, recordsTarget))?.Root;
         var records = recordsRoot?.Elements(WorkbookNs + "r").ToList();
-        return records is { Count: > 0 } && records.All(record => record.Elements().Count() == fieldCount);
+        // Database fields come first in a cache, so a record's n-th value is the n-th field's.
+        return records is { Count: > 0 } &&
+            records.All(record => record.Elements().Count() == fieldCount &&
+                                  record.Elements().Select((value, index) => (value, index)).All(pair =>
+                                      pair.value.Name.LocalName != "x" ||
+                                      int.TryParse(pair.value.Attribute("v")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var position) &&
+                                      position >= 0 &&
+                                      pair.index < sharedItemCounts.Count &&
+                                      position < sharedItemCounts[pair.index]));
     }
 
     private static void EnsurePivotCacheRecordsPart(ZipArchive archive, string cachePart)
@@ -549,6 +576,85 @@ internal static partial class XlsxExcelCompatibilityNormalizer
                last >= first
             ? last - first + 1
             : 0;
+    }
+
+    // The header row of a cache's worksheet source as its cells read in the saved package, or null when
+    // the source is not a plain range on a sheet of this workbook.
+    private static string?[]? ReadWorksheetSourceHeaders(
+        ZipArchive archive,
+        XElement workbookRoot,
+        XElement workbookRelationshipRoot,
+        XElement cacheRoot,
+        int columnCount)
+    {
+        var source = cacheRoot.Element(WorkbookNs + "cacheSource")?.Element(WorkbookNs + "worksheetSource");
+        var sheetName = source?.Attribute("sheet")?.Value;
+        var reference = source?.Attribute("ref")?.Value;
+        if (string.IsNullOrWhiteSpace(sheetName) || string.IsNullOrWhiteSpace(reference))
+            return null;
+
+        var first = reference.Split(':', 2)[0].Replace("$", "", StringComparison.Ordinal);
+        if (!TryGetColumnIndex(first, out var firstColumn) ||
+            !int.TryParse(first.TrimStart('$').SkipWhile(char.IsAsciiLetter).Where(char.IsAsciiDigit).ToArray(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var headerRow))
+        {
+            return null;
+        }
+
+        var relationshipId = workbookRoot.Element(WorkbookNs + "sheets")?.Elements(WorkbookNs + "sheet")
+            .FirstOrDefault(sheet => string.Equals(sheet.Attribute("name")?.Value, sheetName, StringComparison.OrdinalIgnoreCase))?
+            .Attribute(RelNs + "id")?.Value;
+        var target = relationshipId is null
+            ? null
+            : workbookRelationshipRoot.Elements(PackageRelNs + "Relationship")
+                .FirstOrDefault(relationship => relationship.Attribute("Id")?.Value == relationshipId)?
+                .Attribute("Target")?.Value;
+        var sheetRoot = string.IsNullOrWhiteSpace(target)
+            ? null
+            : LoadXml(archive, XlsxPackagePath.ResolveRelationshipTarget("xl/workbook.xml", target))?.Root;
+        var row = sheetRoot?.Element(WorkbookNs + "sheetData")?.Elements(WorkbookNs + "row")
+            .FirstOrDefault(element => element.Attribute("r")?.Value == headerRow.ToString(CultureInfo.InvariantCulture));
+        if (row is null)
+            return null;
+
+        List<string>? sharedStrings = null;
+        var headers = new string?[columnCount];
+        foreach (var cell in row.Elements(WorkbookNs + "c"))
+        {
+            if (cell.Attribute("r")?.Value is not { } cellReference ||
+                !TryGetColumnIndex(cellReference, out var column) ||
+                column < firstColumn ||
+                column - firstColumn >= columnCount)
+            {
+                continue;
+            }
+
+            var type = cell.Attribute("t")?.Value;
+            string? text;
+            if (type == "inlineStr")
+            {
+                text = string.Concat(cell.Element(WorkbookNs + "is")?.Descendants(WorkbookNs + "t").Select(t => t.Value) ?? []);
+            }
+            else if (type == "s")
+            {
+                sharedStrings ??= LoadXml(archive, "xl/sharedStrings.xml")?.Root?.Elements(WorkbookNs + "si")
+                    .Select(item => string.Concat(item.Descendants(WorkbookNs + "t")
+                        .Where(t => t.Parent?.Name != WorkbookNs + "rPh")
+                        .Select(t => t.Value)))
+                    .ToList() ?? [];
+                text = int.TryParse(cell.Element(WorkbookNs + "v")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
+                       index >= 0 && index < sharedStrings.Count
+                    ? sharedStrings[index]
+                    : null;
+            }
+            else
+            {
+                text = cell.Element(WorkbookNs + "v")?.Value;
+            }
+
+            headers[column - firstColumn] = text;
+        }
+
+        return headers;
     }
 
     private static bool TryGetColumnIndex(string cellReference, out int columnIndex)

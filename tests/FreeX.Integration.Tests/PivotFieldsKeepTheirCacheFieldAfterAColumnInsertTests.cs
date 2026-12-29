@@ -89,8 +89,10 @@ public sealed class PivotFieldsKeepTheirCacheFieldAfterAColumnInsertTests
         definition.Element(Main + "pivotFields")!.Elements(Main + "pivotField").Select(f => (string?)f.Attribute("axis"))
             .Should().Equal("axisRow", "axisCol", null);
 
-        // The model keeps FreeX's own column bindings: Product is now the source's third column.
-        sheet.PivotTables.Single().ColumnFields.Single().SourceFieldIndex.Should().Be(2);
+        // As in Excel, the pivot table keeps the cache's fields until a refresh; the cache notes where
+        // each field's column went (Product is now the source's third column).
+        sheet.PivotTables.Single().ColumnFields.Single().SourceFieldIndex.Should().Be(1);
+        workbook.PivotCaches.Single().PendingSourceFieldRemap.Should().Equal(0, 2, 3);
     }
 
     [Fact]
@@ -113,10 +115,10 @@ public sealed class PivotFieldsKeepTheirCacheFieldAfterAColumnInsertTests
         cache.Fields[pivot.DataFields.Single().SourceFieldIndex].Name.Should().Be("Sales");
     }
 
-    // After a refresh FreeX's cache lists the fields in column order with the new column added, but
-    // a save keeps the file's cache: the bindings still have to name the file's fields.
+    // After a refresh the cache lists the fields in column order with the new column added, and the
+    // save writes that cache, with the pivot table's fields pointing into it.
     [Fact]
-    public void ColumnInsertedAndPivotRefreshed_StillNamesTheFilesFields()
+    public void ColumnInsertedAndPivotRefreshed_SavesTheRefreshedFields()
     {
         using var original = CreateSavedPivotWorkbook();
         var adapter = new XlsxFileAdapter();
@@ -131,10 +133,13 @@ public sealed class PivotFieldsKeepTheirCacheFieldAfterAColumnInsertTests
         adapter.Save(workbook, saved);
 
         var cache = Part(saved, "xl/pivotCache/pivotCacheDefinition");
-        cache.Descendants(Main + "cacheField").Select(f => (string)f.Attribute("name")!).Should().Equal("Region", "Product", "Sales");
+        cache.Descendants(Main + "cacheField").Select(f => (string)f.Attribute("name")!).Should().Equal(fieldsBeforeSave);
+        fieldsBeforeSave.Should().HaveCount(4).And.ContainInOrder("Region", "Product", "Sales");
+        cache.Descendants(Main + "worksheetSource").Single().Attribute("ref")!.Value.Should().Be("A1:D5");
         var definition = Part(saved, "xl/pivotTables/pivotTable");
-        definition.Element(Main + "colFields")!.Elements(Main + "field").Select(f => (int)f.Attribute("x")!).Should().Equal(1);
-        definition.Element(Main + "dataFields")!.Elements(Main + "dataField").Select(f => (int)f.Attribute("fld")!).Should().Equal(2);
+        definition.Element(Main + "pivotFields")!.Elements(Main + "pivotField").Should().HaveCount(4);
+        definition.Element(Main + "colFields")!.Elements(Main + "field").Select(f => (int)f.Attribute("x")!).Should().Equal(2);
+        definition.Element(Main + "dataFields")!.Elements(Main + "dataField").Select(f => (int)f.Attribute("fld")!).Should().Equal(3);
         workbook.PivotCaches.Single().Fields.Select(field => field.Name).Should().Equal(fieldsBeforeSave, "a save leaves the model as it was");
     }
 }
