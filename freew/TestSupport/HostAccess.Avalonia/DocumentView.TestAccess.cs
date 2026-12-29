@@ -21,6 +21,9 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal IReadOnlyList<Point> ShapeNoteReferenceHitPointsForTest() => ShapeNoteReferenceRegions()
+        .Select(hit => RotateAround(hit.Bounds.Center, hit.Center, hit.Rotation)).ToArray();
+
     internal (string Text, int Start, int End)? ImeContextForTest() =>
         TryGetImeContext(out var text, out var selection) ? (text, selection.Start, selection.End) : null;
 
