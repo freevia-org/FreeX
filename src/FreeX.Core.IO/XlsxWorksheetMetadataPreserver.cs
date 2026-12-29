@@ -261,7 +261,7 @@ internal static partial class XlsxWorksheetMetadataPreserver
                     sourceSheetData,
                     targetRoot,
                     workbookNs,
-                    restoreAutoFitRowHeights: XlsxLoadedRowHeights.AreInPlace(workbook.GetSheet(currentSheetName))))
+                    restoreAutoFitRowHeights: XlsxLoadedSheetLayout.AreInPlace(workbook.GetSheet(currentSheetName))))
                 changed = true;
             if (MergeWorksheetCellNativeMetadata(sourceSheetData, GetTargetCellsByAddress, targetArchive, workbookNs))
                 changed = true;

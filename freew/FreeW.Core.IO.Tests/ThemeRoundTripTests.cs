@@ -69,6 +69,33 @@ public class ThemeRoundTripTests
     }
 
     [Fact]
+    public void ImportedPalette_PreservesAllSlotsAcrossSaveAndFontChanges()
+    {
+        var basis = DocumentTheme.Default;
+        var colors = basis.ColorScheme with
+        {
+            Dark2 = "123456", Light2 = "ABCDEF", Accent4 = "112233",
+            Accent5 = "445566", Accent6 = "778899",
+            Hyperlink = "102030", FollowedHyperlink = "405060"
+        };
+        var doc = DocumentWithTheme(DocumentTheme.InferPreset(colors, basis.HeadingFont, basis.BodyFont));
+        doc.Theme.Name.Should().Be("Custom");
+        var loaded = RoundTrip(doc);
+        loaded.Theme.ColorScheme.Should().Be(colors);
+
+        DocumentFontSet.Apply(loaded, DocumentFontSet.FindByName("Georgia")!);
+        var saved = WriteBytes(loaded);
+        var scheme = EntryXml(saved, "word/theme/theme1.xml").Descendants(A + "clrScheme").Single();
+        scheme.Element(A + "accent4")!.Element(A + "srgbClr")!.Attribute("val")!.Value.Should().Be("112233");
+        using var stream = new MemoryStream(saved);
+        DocxReader.Read(stream).Theme.ColorScheme.Should().Be(colors);
+
+        DocumentTheme.ApplyColors(loaded, DocumentTheme.FindByName("Berlin")!);
+        loaded.Theme.ColorScheme.Should().Be(DocumentTheme.FindByName("Berlin")!.ColorScheme);
+        loaded.Theme.BodyFont.Should().Be("Georgia");
+    }
+
+    [Fact]
     public void DefaultDocument_AlwaysEmitsAThemePart_WithOverrideAndRelationship()
     {
         var docx = WriteBytes(DocumentWithTheme(DocumentTheme.Default));

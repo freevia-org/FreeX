@@ -51,6 +51,10 @@ internal static class XlsxWorksheetElementOrder
     }.Select((name, index) => (name, index))
         .ToDictionary(item => item.name, item => item.index, StringComparer.Ordinal);
 
+    /// <summary>The element's position in CT_Worksheet, or null for an element outside it.</summary>
+    public static int? GetOrder(XName name) =>
+        name.Namespace == WorksheetNs && SchemaOrder.TryGetValue(name.LocalName, out var order) ? order : null;
+
     public static void Insert(XElement worksheetRoot, XElement element)
     {
         if (element.Name.Namespace != WorksheetNs ||
