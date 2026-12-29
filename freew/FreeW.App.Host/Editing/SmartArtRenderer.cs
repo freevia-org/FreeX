@@ -174,7 +174,7 @@ internal static class SmartArtRenderer
             CornerRadius = new CornerRadius(node.CornerRadius),
             Margin = margin,
             Padding = padding,
-            BorderBrush = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
+            BorderBrush = NodeStroke(node),
             BorderThickness = new Thickness(node.BorderThickness > 0 ? node.BorderThickness : 0),
             Effect = effect,
             Child = MakeNodeText(node)
@@ -420,7 +420,7 @@ internal static class SmartArtRenderer
                         Data = global::Free.Shared.Drawing.Wpf.WpfShapeGeometryAdapter.ToGeometry(
                             CustomShapePathPlanner.ToShapeGeometry([path]), FillRule.EvenOdd),
                         Fill = NodeFill(node),
-                        Stroke = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
+                        Stroke = NodeStroke(node),
                         StrokeThickness = node.BorderThickness,
                         StrokeDashArray = NodeDash(node)
                     });
@@ -436,7 +436,7 @@ internal static class SmartArtRenderer
                         RadiusX = node.CornerRadius,
                         RadiusY = node.CornerRadius,
                         Fill = NodeFill(node),
-                        Stroke = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
+                        Stroke = NodeStroke(node),
                         StrokeThickness = node.BorderThickness,
                         StrokeDashArray = NodeDash(node)
                     };
@@ -482,6 +482,9 @@ internal static class SmartArtRenderer
         };
     }
 
+    private static Brush? NodeStroke(SmartArtNodeVisualPlan node) => node.BorderThickness > 0
+        ? new SolidColorBrush(ParseHex(node.BorderHex)) { Opacity = node.BorderOpacity } : null;
+
     private static DoubleCollection? NodeDash(SmartArtNodeVisualPlan node) =>
         DrawingLineDashPlanner.GetSegments(node.BorderDashStyle) is { } segments ? new DoubleCollection(segments) : null;
 
@@ -506,7 +509,7 @@ internal static class SmartArtRenderer
         {
             Points = new PointCollection(nodeGeometry.PolygonPoints.Select(point => new Point(point.X, point.Y))),
             Fill = NodeFill(node),
-            Stroke = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
+            Stroke = NodeStroke(node),
             StrokeDashArray = NodeDash(node),
             StrokeThickness = node.BorderThickness > 0
                 ? node.BorderThickness

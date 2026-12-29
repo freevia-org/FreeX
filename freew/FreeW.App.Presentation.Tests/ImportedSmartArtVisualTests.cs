@@ -42,6 +42,19 @@ public sealed class ImportedSmartArtVisualTests
     }
 
     [Fact]
+    public void ImportedOutline_ResolvesAlphaIndependentlyOfFill()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:ln><a:noFill/></a:ln>",
+            "<a:ln w=\"19050\"><a:solidFill><a:srgbClr val=\"112233\"><a:alpha val=\"40000\"/></a:srgbClr></a:solidFill></a:ln>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().BorderOpacity.Should().BeApproximately(0.4, 0.00001);
+        plan.Nodes.Single().FillOpacity.Should().Be(1);
+    }
+
+    [Fact]
     public void ImportedSolidFill_ResolvesAlphaTransformsInOrder()
     {
         var art = SmartArt.Create(SmartArtKind.List, ["Original"]);

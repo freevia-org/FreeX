@@ -264,6 +264,7 @@ public sealed record SmartArtNodeVisualPlan(
     public DrawingObjectFillPlan? FillGradient { get; init; }
     public bool NoFill { get; init; }
     public double FillOpacity { get; init; } = 1;
+    public double BorderOpacity { get; init; } = 1;
     public string? BorderDashStyle { get; init; }
     public bool Bold { get; init; }
     public bool Italic { get; init; }
@@ -2144,6 +2145,7 @@ public static partial class ChartSmartArtVisualPlanner
             node.FillHex,
             node.NoFill,
             FormatSignatureDouble(node.FillOpacity),
+            FormatSignatureDouble(node.BorderOpacity),
             node.TextHex,
             node.BorderHex,
             FormatSignatureDouble(node.BorderThickness),
