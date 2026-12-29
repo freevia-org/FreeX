@@ -187,13 +187,13 @@ public sealed class RunFormattingEditingSessionTests
         var avalonia = rendererSources[1];
 
         wpf.Should().Contain("_editingSession.TrySetRunFormatting(");
-        avalonia.Should().Contain("_editingSession.TryApplyRunFormatting(");
+        avalonia.Should().Contain("MutationSession.TryApplyRunFormatting(");
 
         foreach (var source in rendererSources)
         {
-            source.Should().Contain("_editingSession.TryToggleRunFormatting(");
-            source.Should().Contain("_editingSession.FormatParagraphRuns(");
-            source.Should().Contain("_editingSession.SetMultiLevelNumberFormats(");
+            source.Should().Contain(source == avalonia ? "MutationSession.TryToggleRunFormatting(" : "_editingSession.TryToggleRunFormatting(");
+            source.Should().Contain(source == avalonia ? "MutationSession.FormatParagraphRuns(" : "_editingSession.FormatParagraphRuns(");
+            source.Should().Contain(source == avalonia ? "MutationSession.SetMultiLevelNumberFormats(" : "_editingSession.SetMultiLevelNumberFormats(");
             source.Should().NotContain("FormatRunRangeCommand");
             source.Should().NotContain("RunRangeAllMatches(");
             source.Should().NotContain("ApplyRunFormattingToTextRange(");

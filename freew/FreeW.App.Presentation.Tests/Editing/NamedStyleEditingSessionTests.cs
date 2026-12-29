@@ -243,9 +243,8 @@ public sealed class NamedStyleEditingSessionTests
             Path.Combine(root, "freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"),
         }.Select(File.ReadAllText).ToArray();
 
-        rendererSources.Should().OnlyContain(source => source.Contains(
-            "_editingSession.ApplyNamedStyle(",
-            StringComparison.Ordinal));
+        rendererSources[0].Should().Contain("_editingSession.ApplyNamedStyle(");
+        rendererSources[1].Should().Contain("MutationSession.ApplyNamedStyle(");
         rendererSources.Should().OnlyContain(source => !source.Contains(
             "NamedStyleApplicationPlanner.",
             StringComparison.Ordinal));

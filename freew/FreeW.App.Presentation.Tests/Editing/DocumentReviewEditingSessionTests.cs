@@ -519,10 +519,10 @@ public sealed class DocumentReviewEditingSessionSourceOwnershipTests
 
         foreach (var source in new[] { wpf, avalonia })
         {
-            source.Should().Contain("_editingSession.Review.TryAddComment(");
-            source.Should().Contain("_editingSession.Review.TryReplyToComment(");
-            source.Should().Contain("_editingSession.Review.TryToggleCommentResolved(");
-            source.Should().Contain("_editingSession.Review.TryDeleteComment(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Review.TryAddComment(" : "_editingSession.Review.TryAddComment(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Review.TryReplyToComment(" : "_editingSession.Review.TryReplyToComment(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Review.TryToggleCommentResolved(" : "_editingSession.Review.TryToggleCommentResolved(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Review.TryDeleteComment(" : "_editingSession.Review.TryDeleteComment(");
             source.Should().Contain("_editingSession.Review.SelectAdjacentComment(");
             source.Should().Contain("_editingSession.Review.ResolveTopLevelCommentId(");
             source.Should().Contain("_editingSession.Review.RestrictEditingPolicy");
@@ -535,7 +535,7 @@ public sealed class DocumentReviewEditingSessionSourceOwnershipTests
 
         wpf.Should().Contain("CommentTextNormalization.Trim");
         avalonia.Should().Contain("CommentTextNormalization.Preserve");
-        avalonia.Should().Contain("_editingSession.Review.TrySetCommentResolved(");
+        avalonia.Should().Contain("MutationSession.Review.TrySetCommentResolved(");
         avalonia.Should().Contain("_editingSession.Review.BuildCommentList(");
     }
 
@@ -566,9 +566,9 @@ public sealed class DocumentReviewEditingSessionSourceOwnershipTests
         {
             source.Should().Contain("_editingSession.Review.PlanInspectorRemovals(choice).Apply(");
             source.Should().Contain("_editingSession.Review.ResolveRevisionTarget(entry)");
-            source.Should().Contain("_editingSession.Review.TryMarkRevisionRange(");
-            source.Should().Contain("_editingSession.Review.TryResolveRevision(");
-            source.Should().Contain("_editingSession.Review.TryResolveAllRevisions(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Review.TryMarkRevisionRange(" : "_editingSession.Review.TryMarkRevisionRange(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Review.TryResolveRevision(" : "_editingSession.Review.TryResolveRevision(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Review.TryResolveAllRevisions(" : "_editingSession.Review.TryResolveAllRevisions(");
             source.Should().NotContain("DocumentInspector.RemoveComments(");
             source.Should().NotContain("DocumentInspector.RemoveRevisions(");
             source.Should().NotContain("DocumentInspector.RemoveProperties(");

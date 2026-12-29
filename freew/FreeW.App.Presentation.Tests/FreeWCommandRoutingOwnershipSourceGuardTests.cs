@@ -10,10 +10,10 @@ public sealed class FreeWCommandRoutingOwnershipSourceGuardTests
 
         foreach (var source in new[] { wpf, avalonia })
         {
-            source.Should().Contain("ReferenceEdits.ToggleComplexFieldCodes(");
-            source.Should().Contain("ReferenceEdits.SetComplexFieldsLocked(");
-            source.Should().Contain("ReferenceEdits.UpdateComplexFields(");
-            source.Should().Contain("ReferenceEdits.UnlinkComplexFields(");
+            source.Should().Contain(source == avalonia ? "MutationReferences.ToggleComplexFieldCodes(" : "ReferenceEdits.ToggleComplexFieldCodes(");
+            source.Should().Contain(source == avalonia ? "MutationReferences.SetComplexFieldsLocked(" : "ReferenceEdits.SetComplexFieldsLocked(");
+            source.Should().Contain(source == avalonia ? "MutationReferences.UpdateComplexFields(" : "ReferenceEdits.UpdateComplexFields(");
+            source.Should().Contain(source == avalonia ? "MutationReferences.UnlinkComplexFields(" : "ReferenceEdits.UnlinkComplexFields(");
         }
 
         wpf.Should().NotContain("private void MutateComplexFields(");

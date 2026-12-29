@@ -2761,14 +2761,14 @@ public sealed class DocumentPortableEditingOwnershipTests
             source.Should().Contain("DocumentTableEditingCoordinator TableEdits");
             source.Should().Contain("TableEdits.AddressesInRange(");
             source.Should().Contain("DocumentReferenceEditingCoordinator ReferenceEdits");
-            source.Should().Contain("_editingSession.FormatParagraphs(");
-            source.Should().Contain("_editingSession.SetParagraphStyles(");
-            source.Should().Contain("_editingSession.ApplyDropCap(");
-            source.Should().Contain("ReferenceEdits.InsertIndexEntry(");
-            source.Should().Contain("ReferenceEdits.MarkAllIndexEntries(");
-            source.Should().Contain("ReferenceEdits.ToggleFieldCodes()");
-            source.Should().Contain("ReferenceEdits.UpdateFields(");
-            source.Should().Contain("ReferenceEdits.ApplyNoteNumberingOptions(result)");
+            source.Should().Contain(source == avalonia ? "MutationSession.FormatParagraphs(" : "_editingSession.FormatParagraphs(");
+            source.Should().Contain(source == avalonia ? "MutationSession.SetParagraphStyles(" : "_editingSession.SetParagraphStyles(");
+            source.Should().Contain(source == avalonia ? "MutationSession.ApplyDropCap(" : "_editingSession.ApplyDropCap(");
+            source.Should().Contain(source == avalonia ? "MutationReferences.InsertIndexEntry(" : "ReferenceEdits.InsertIndexEntry(");
+            source.Should().Contain(source == avalonia ? "MutationReferences.MarkAllIndexEntries(" : "ReferenceEdits.MarkAllIndexEntries(");
+            source.Should().Contain(source == avalonia ? "MutationReferences.ToggleFieldCodes()" : "ReferenceEdits.ToggleFieldCodes()");
+            source.Should().Contain(source == avalonia ? "MutationReferences.UpdateFields(" : "ReferenceEdits.UpdateFields(");
+            source.Should().Contain(source == avalonia ? "MutationReferences.ApplyNoteNumberingOptions(result)" : "ReferenceEdits.ApplyNoteNumberingOptions(result)");
             source.Should().Contain("DocumentReferenceBlockPageResolution BuildReferenceBlockPageResolution()");
             source.Should().NotContain("CrossReferences.ResolveField(");
             source.Should().NotContain("ComplexFieldEngine.Recompute(");
@@ -2818,9 +2818,10 @@ public sealed class DocumentPortableEditingOwnershipTests
         foreach (var method in new[] { wpfShading, avaloniaShading })
         {
             method.Should().Contain("TableEdits.AddressesInRange(");
-            method.Should().Contain("TableEdits.SetCellShading(");
         }
 
+        wpfShading.Should().Contain("TableEdits.SetCellShading(");
+        avaloniaShading.Should().Contain("MutationTables.SetCellShading(");
         wpfShading.Should().Contain("TableAddressOf(Selection.Start.Parent as TextElement)");
         wpfShading.Should().Contain("TableAddressOf(Selection.End.Parent as TextElement)");
         avaloniaShading.Should().NotContain("for (var gridCol");
@@ -2838,9 +2839,10 @@ public sealed class DocumentPortableEditingOwnershipTests
         foreach (var method in new[] { wpfDirection, avaloniaDirection })
         {
             method.Should().Contain("TableEdits.AddressesInRange(");
-            method.Should().Contain("TableEdits.SetCellTextDirection(");
         }
 
+        wpfDirection.Should().Contain("TableEdits.SetCellTextDirection(");
+        avaloniaDirection.Should().Contain("MutationTables.SetCellTextDirection(");
         wpfDirection.Should().Contain("TableAddressOf(Selection.Start.Parent as TextElement)");
         wpfDirection.Should().Contain("TableAddressOf(Selection.End.Parent as TextElement)");
         avaloniaDirection.Should().Contain("SelectedCellRange is { } selection");
@@ -2902,7 +2904,7 @@ public sealed class DocumentPortableEditingOwnershipTests
             source.Should().NotContain("ApplyTableOfAuthoritiesPlanCommands(");
             source.Should().NotContain("maxStabilizationPasses");
             foreach (var operation in operations)
-                source.Should().Contain($"ReferenceEdits.{operation}(");
+                source.Should().Contain(source == avalonia ? $"MutationReferences.{operation}(" : $"ReferenceEdits.{operation}(");
             foreach (var forbidden in rendererForbidden)
                 source.Should().NotContain(forbidden);
         }
