@@ -45,8 +45,26 @@ internal static class XlsxLoadedSheetLayout
             ? captured.Item2
             : null;
 
-    public static void Capture(Sheet sheet) =>
+    private static readonly ConditionalWeakTable<Sheet, Dictionary<uint, (uint Col, Cell Cell)>> RowWitnesses = new();
+
+    public static void Capture(Sheet sheet)
+    {
         Loaded.AddOrUpdate(sheet, new Dictionary<uint, double>(sheet.RowHeights));
+
+        // One loaded cell per sized row. Inserts, deletes and sorts move cells, not copies of
+        // them, so the same cell still on the same row shows the row itself was not moved.
+        var witnesses = new Dictionary<uint, (uint Col, Cell Cell)>();
+        foreach (var ((row, col), cell) in sheet.GetOccupiedCellMap())
+        {
+            if (sheet.RowHeights.ContainsKey(row) &&
+                (!witnesses.TryGetValue(row, out var witness) || col < witness.Col))
+            {
+                witnesses[row] = (col, cell);
+            }
+        }
+
+        RowWitnesses.AddOrUpdate(sheet, witnesses);
+    }
 
     /// <summary>
     /// True when every height the sheet was loaded with is still on the same row. Heights added
@@ -64,5 +82,27 @@ internal static class XlsxLoadedSheetLayout
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Which rows a save may match with the same source row. While every loaded height is in place,
+    /// all of them. Once an insert, delete or sort has moved heights, only a row that still has the
+    /// height it was loaded with and still holds the same loaded cell: the rows above an inserted
+    /// row keep Excel's auto-fit, and a row that another row moved onto is never matched.
+    /// </summary>
+    public static Func<uint, bool> RowsInPlace(Sheet? sheet)
+    {
+        if (sheet is null || !Loaded.TryGetValue(sheet, out var loaded))
+            return static _ => false;
+        if (AreInPlace(sheet))
+            return static _ => true;
+        if (!RowWitnesses.TryGetValue(sheet, out var witnesses))
+            return static _ => false;
+
+        return row =>
+            loaded.TryGetValue(row, out var height) &&
+            sheet.RowHeights.TryGetValue(row, out var current) && current == height &&
+            witnesses.TryGetValue(row, out var witness) &&
+            ReferenceEquals(sheet.GetCell(row, witness.Col), witness.Cell);
     }
 }
