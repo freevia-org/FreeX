@@ -16784,7 +16784,7 @@ public sealed partial class DocumentView : RichTextBox
     /// element keeps the model <see cref="InlineImage"/> on its <c>Tag</c> either way, so the run still
     /// round-trips through <see cref="CommitToModel"/> unchanged.
     /// </summary>
-    private static InlineUIContainer BuildImageRun(InlineImage image)
+    internal static InlineUIContainer BuildImageRun(InlineImage image)
     {
         var widthPx = image.WidthPt * PxPerPoint;
         var heightPx = image.HeightPt * PxPerPoint;
@@ -16847,21 +16847,15 @@ public sealed partial class DocumentView : RichTextBox
                 System.Windows.Media.Colors.Black);
             var borderBrush = new System.Windows.Media.SolidColorBrush(borderColor);
 
-            System.Windows.Media.Brush strokeBrush = borderBrush;
-            // Apply dash if specified (use DashStyles for dotted/dashed).
-            if (!string.IsNullOrEmpty(image.BorderDash) && image.BorderDash != "solid")
-            {
-                strokeBrush = borderBrush; // keep solid brush; WPF Border doesn't do dash natively, we use a simpler style
-            }
-
-            inlineRoot = new System.Windows.Controls.Border
-            {
-                BorderBrush = strokeBrush,
-                BorderThickness = new Thickness(borderWidthPx),
-                Child = element,
-                Width = widthPx + borderWidthPx * 2,
-                Height = heightPx + borderWidthPx * 2,
-            };
+            System.Windows.Controls.Border border = BuildDrawingStrokeDashArray(image.BorderDash) is { } dashes
+                ? new PictureDashBorder(dashes)
+                : new System.Windows.Controls.Border();
+            border.BorderBrush = borderBrush;
+            border.BorderThickness = new Thickness(borderWidthPx);
+            border.Child = element;
+            border.Width = widthPx + borderWidthPx * 2;
+            border.Height = heightPx + borderWidthPx * 2;
+            inlineRoot = border;
         }
         else
         {
