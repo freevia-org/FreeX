@@ -93,44 +93,22 @@ public static class FormulaRangeEntryPlanner
         int rowPageSize,
         int colPageSize)
     {
-        var horizontalPageTarget = GetHorizontalPageTarget(
-            key,
-            systemKey,
-            modifiers,
-            current,
-            colPageSize);
-        if (horizontalPageTarget is { })
-            return horizontalPageTarget;
-
-        if ((modifiers & ~(FreeKeyModifiers.Control | FreeKeyModifiers.Shift)) != 0)
-            return null;
-
         var effectiveKey = key is FormulaEditorKey.None or FormulaEditorKey.System ? systemKey : key;
-        var useDataBoundary = ShouldUseDataBoundary(effectiveKey, modifiers, endMode: false);
-        var ctrlHeld = (modifiers & FreeKeyModifiers.Control) != 0;
-
-        return effectiveKey switch
+        var navigationKey = effectiveKey switch
         {
-            FormulaEditorKey.Up => useDataBoundary
-                ? ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary(sheet, current, -1)
-                : new CellAddress(current.Sheet, current.Row > 1 ? current.Row - 1 : 1u, current.Col),
-            FormulaEditorKey.Down => useDataBoundary
-                ? ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary(sheet, current, +1)
-                : new CellAddress(current.Sheet, Math.Min(current.Row + 1, CellAddress.MaxRow), current.Col),
-            FormulaEditorKey.Left => useDataBoundary
-                ? ExcelWorksheetNavigationPlanner.FindHorizontalDataBoundary(sheet, current, -1)
-                : new CellAddress(current.Sheet, current.Row, current.Col > 1 ? current.Col - 1 : 1u),
-            FormulaEditorKey.Right => useDataBoundary
-                ? ExcelWorksheetNavigationPlanner.FindHorizontalDataBoundary(sheet, current, +1)
-                : new CellAddress(current.Sheet, current.Row, Math.Min(current.Col + 1, CellAddress.MaxCol)),
-            FormulaEditorKey.Home => new CellAddress(current.Sheet, ctrlHeld ? 1u : current.Row, 1u),
-            FormulaEditorKey.End => ctrlHeld
-                ? ExcelWorksheetNavigationPlanner.GetCtrlEndCell(sheet, current.Sheet)
-                : null,
-            FormulaEditorKey.PageUp => new CellAddress(current.Sheet, (uint)Math.Max(1, (int)current.Row - rowPageSize), current.Col),
-            FormulaEditorKey.PageDown => new CellAddress(current.Sheet, Math.Min(CellAddress.MaxRow, current.Row + (uint)rowPageSize), current.Col),
-            _ => null
+            FormulaEditorKey.Up => ExcelWorksheetNavigationKey.Up,
+            FormulaEditorKey.Down => ExcelWorksheetNavigationKey.Down,
+            FormulaEditorKey.Left => ExcelWorksheetNavigationKey.Left,
+            FormulaEditorKey.Right => ExcelWorksheetNavigationKey.Right,
+            FormulaEditorKey.Home => ExcelWorksheetNavigationKey.Home,
+            FormulaEditorKey.End => ExcelWorksheetNavigationKey.End,
+            FormulaEditorKey.PageUp => ExcelWorksheetNavigationKey.PageUp,
+            FormulaEditorKey.PageDown => ExcelWorksheetNavigationKey.PageDown,
+            _ => ExcelWorksheetNavigationKey.Other
         };
+        var request = new ExcelWorksheetNavigationRequest(
+            modifiers, EndMode: false, PageRows: rowPageSize, PageColumns: colPageSize);
+        return ExcelWorksheetNavigationPlanner.ResolveTarget(sheet, current.Sheet, current, navigationKey, request)?.Target;
     }
 
     public static bool TryApplyRangeSelection(
@@ -382,40 +360,5 @@ public static class FormulaRangeEntryPlanner
 
     private static string FormatColumnReference(uint column) =>
         SpreadsheetDisplayFormatter.FormatColumnReference(column, useR1C1ReferenceStyle: false);
-
-    private static CellAddress? GetHorizontalPageTarget(
-        FormulaEditorKey key,
-        FormulaEditorKey systemKey,
-        FreeKeyModifiers modifiers,
-        CellAddress current,
-        int pageSize)
-    {
-        if (modifiers is not FreeKeyModifiers.Alt and not (FreeKeyModifiers.Alt | FreeKeyModifiers.Shift))
-            return null;
-
-        var effectiveKey = key is FormulaEditorKey.None or FormulaEditorKey.System ? systemKey : key;
-        return effectiveKey switch
-        {
-            FormulaEditorKey.PageDown => new CellAddress(
-                current.Sheet,
-                current.Row,
-                Math.Min(current.Col + (uint)Math.Max(1, pageSize), CellAddress.MaxCol)),
-            FormulaEditorKey.PageUp => new CellAddress(
-                current.Sheet,
-                current.Row,
-                (uint)Math.Max(1, (int)current.Col - Math.Max(1, pageSize))),
-            _ => null
-        };
-    }
-
-    private static bool ShouldUseDataBoundary(
-        FormulaEditorKey key,
-        FreeKeyModifiers modifiers,
-        bool endMode) =>
-        key is FormulaEditorKey.Up or FormulaEditorKey.Down or FormulaEditorKey.Left or FormulaEditorKey.Right &&
-        (endMode
-            ? modifiers is FreeKeyModifiers.None or FreeKeyModifiers.Shift
-            : modifiers is FreeKeyModifiers.Control or
-                (FreeKeyModifiers.Control | FreeKeyModifiers.Shift));
 
 }
