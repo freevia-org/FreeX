@@ -652,11 +652,11 @@ internal static partial class RowColumnShiftHelpers
         CumulativeSize(sheet.RowHeights, sheet.DefaultRowHeight, row);
 
     /// <summary>Column analogue of <see cref="CumulativeRowTop"/> — the column's own left edge, in the
-    /// same *8 character-to-pixel unit as ChartModel.Left.</summary>
+    /// same pixel unit (Excel's width * 7 + 5) as ChartModel.Left.</summary>
     private static double CumulativeColumnLeft(Sheet sheet, uint col) =>
         CumulativeSize(
-            sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, kv.Value * 8)),
-            sheet.DefaultColumnWidth * 8, col);
+            sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, ExcelColumnWidthConverter.ColumnWidthToPixels(kv.Value))),
+            ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), col);
 
     // A two-cell anchor can explicitly request absolute positioning through editAs. Its
     // physical XML element remains twoCellAnchor even though it must not move with cells.
@@ -731,17 +731,17 @@ internal static partial class RowColumnShiftHelpers
         }
     }
 
-    /// <summary>Column analogue of <see cref="ShiftChartPositionRowsUp"/>. Widths use the same *8
+    /// <summary>Column analogue of <see cref="ShiftChartPositionRowsUp"/>. Widths use the same Excel pixel rule
     /// character-to-pixel factor as XlsxWorksheetChartWriter.ToAnchorMarker so the comparison against
     /// Left (already in that pixel unit) is consistent.</summary>
     internal static void ShiftChartPositionColumnsUp(Sheet sheet, uint start, uint count)
     {
         if (sheet.Charts.Count == 0) return;
-        var insertedWidth = count * sheet.DefaultColumnWidth * 8;
+        var insertedWidth = count * ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth);
         if (insertedWidth <= 0) return;
         var boundary = CumulativeSize(
-            sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, kv.Value * 8)),
-            sheet.DefaultColumnWidth * 8, start);
+            sheet.ColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, ExcelColumnWidthConverter.ColumnWidthToPixels(kv.Value))),
+            ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), start);
         foreach (var chart in sheet.Charts)
         {
             if (ChartMovesWithCells(chart) && chart.Left >= boundary)
@@ -757,8 +757,8 @@ internal static partial class RowColumnShiftHelpers
         IEnumerable<KeyValuePair<uint, double>> originalColumnWidths, double originalDefaultColumnWidth)
     {
         if (sheet.Charts.Count == 0) return;
-        var scaledWidths = originalColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, kv.Value * 8));
-        var defaultWidth = originalDefaultColumnWidth * 8;
+        var scaledWidths = originalColumnWidths.Select(kv => new KeyValuePair<uint, double>(kv.Key, ExcelColumnWidthConverter.ColumnWidthToPixels(kv.Value)));
+        var defaultWidth = ExcelColumnWidthConverter.ColumnWidthToPixels(originalDefaultColumnWidth);
         var bandLeft = CumulativeSize(scaledWidths, defaultWidth, start);
         var bandRight = CumulativeSize(scaledWidths, defaultWidth, start + count);
         var removedWidth = bandRight - bandLeft;

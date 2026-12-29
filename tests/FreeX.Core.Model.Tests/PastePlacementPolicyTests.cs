@@ -211,7 +211,7 @@ public sealed class PastePlacementPolicyTests
         var context = new TestCommandContext(workbook);
         var sourceRange = Range(sourceSheet.Id, 2, 3, 2, 3);
         var destinationRange = Range(targetSheet.Id, 10, 20, 6, 4);
-        var sourceLeft = 2 * sourceSheet.DefaultColumnWidth * 8;
+        var sourceLeft = 2 * ExcelColumnWidthConverter.ColumnWidthToPixels(sourceSheet.DefaultColumnWidth);
         var sourceTop = sourceSheet.DefaultRowHeight;
         var chart = new ChartModel { Left = sourceLeft + 5, Top = sourceTop + 7, Width = 100, Height = 80 };
         var command = new PasteChartsCommand(
@@ -228,7 +228,7 @@ public sealed class PastePlacementPolicyTests
         targetSheet.Charts.Should().HaveCount(4);
         var tileAnchors = new[] { (10U, 20U), (10U, 22U), (13U, 20U), (13U, 22U) };
         targetSheet.Charts.Zip(tileAnchors).Should().OnlyContain(pair =>
-            Math.Abs(pair.First.Left - (((pair.Second.Item2 - 1) * targetSheet.DefaultColumnWidth * 8) + 7)) < 0.001 &&
+            Math.Abs(pair.First.Left - (((pair.Second.Item2 - 1) * ExcelColumnWidthConverter.ColumnWidthToPixels(targetSheet.DefaultColumnWidth)) + 7)) < 0.001 &&
             Math.Abs(pair.First.Top - (((pair.Second.Item1 - 1) * targetSheet.DefaultRowHeight) + 5)) < 0.001);
         outcome.AffectedCells.Should().Equal(tileAnchors.Select(tile =>
             new CellAddress(targetSheet.Id, tile.Item1, tile.Item2)));

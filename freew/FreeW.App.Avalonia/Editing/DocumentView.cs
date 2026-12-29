@@ -7248,7 +7248,23 @@ public sealed partial class DocumentView : Control
                     [new PdfPath(shadowContours, PdfColor.Black, null, 0)]));
             }
 
-            if (node.FillGradient is { } gradientPlan
+            if (node.FillOpacity < 1 || node.BorderOpacity < 1)
+            {
+                if (fill is not null)
+                {
+                    PdfDrawOp fillOp = node.FillGradient is { } translucentGradient
+                        && BuildPdfShapeGradient(translucentGradient, nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height) is { } resolvedGradient
+                        ? new PdfPathLinearGradient(contours, resolvedGradient, fill, null, null, 0)
+                        : new PdfPath(contours, fill, null, 0);
+                    ops.Add(node.FillOpacity < 1 ? new PdfOpacityGroup(node.FillOpacity, [fillOp]) : fillOp);
+                }
+                if (stroke is not null)
+                {
+                    PdfDrawOp strokeOp = new PdfPath(contours, null, stroke, strokeWidth, strokeDash);
+                    ops.Add(node.BorderOpacity < 1 ? new PdfOpacityGroup(node.BorderOpacity, [strokeOp]) : strokeOp);
+                }
+            }
+            else if (node.FillGradient is { } gradientPlan
                 && BuildPdfShapeGradient(gradientPlan, nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height) is { } gradient)
                 ops.Add(new PdfPathLinearGradient(contours, gradient, fill, null, stroke, strokeWidth, strokeDash));
             else
@@ -38524,7 +38540,7 @@ public sealed partial class DocumentView : Control
     {
         if (plan is not { BorderThickness: > 0 }) return null;
         var dash = DrawingLineDashPlanner.GetSegments(plan.BorderDashStyle) is { } segments ? new DashStyle(segments, 0) : null;
-        return new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness, dash);
+        return new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex), plan.BorderOpacity), plan.BorderThickness, dash);
     }
 
     private static void DrawSmartArtNodeBox(DrawingContext context, FloatingSmartArtData smartArt, int nodeIndex, Rect nodeRect)
@@ -38578,7 +38594,7 @@ public sealed partial class DocumentView : Control
     private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>
         plan?.NoFill == true ? global::Avalonia.Media.Brushes.Transparent : plan?.FillGradient is { } gradient
             ? BuildWordArtGradientBrush(gradient)
-            : new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
+            : new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex), plan?.FillOpacity ?? 1);
 
     private static StreamGeometry BuildSmartArtPolygonGeometry(IReadOnlyList<Point> points)
     {

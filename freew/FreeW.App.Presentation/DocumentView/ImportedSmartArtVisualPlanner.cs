@@ -64,6 +64,7 @@ internal static class ImportedSmartArtVisualPlanner
                 return false;
             DrawingObjectFillPlan? gradient = null;
             string fill;
+            var fillOpacity = 1d;
             var noFill = properties.Element(A + "noFill") is not null;
             if (noFill)
             {
@@ -77,16 +78,17 @@ internal static class ImportedSmartArtVisualPlanner
                     || !TryGradient(gradientElement, theme, out gradient)) return false;
                 fill = gradient!.GradientStops[0].ColorHex;
             }
-            else if (!Color(properties.Element(A + "solidFill"), theme, out fill)) return false;
+            else if (!SolidFillColor(properties.Element(A + "solidFill"), theme, out fill, out fillOpacity)) return false;
 
             var line = properties.Element(A + "ln");
             var border = "#000000";
             var thickness = 0d;
+            var borderOpacity = 1d;
             string? borderDash = null;
             if (line is not null && line.Element(A + "noFill") is null)
             {
                 var dash = (string?)line.Element(A + "prstDash")?.Attribute("val") ?? "solid";
-                if (!Color(line.Element(A + "solidFill"), theme, out border)
+                if (!SolidFillColor(line.Element(A + "solidFill"), theme, out border, out borderOpacity)
                     || line.Elements().Any(e => e.Name != A + "solidFill" && e.Name != A + "prstDash")
                     || dash != "solid" && DrawingLineDashPlanner.GetSegments(dash) is null)
                     return false;
@@ -179,6 +181,8 @@ internal static class ImportedSmartArtVisualPlanner
             {
                 FillGradient = gradient,
                 NoFill = noFill,
+                FillOpacity = fillOpacity,
+                BorderOpacity = borderOpacity,
                 BorderDashStyle = borderDash,
                 Bold = format?.Attribute("b")?.Value is "1" or "true",
                 Italic = format?.Attribute("i")?.Value is "1" or "true",
@@ -353,6 +357,28 @@ internal static class ImportedSmartArtVisualPlanner
     private static bool Number(XElement? element, string name, out double value) =>
         double.TryParse(element?.Attribute(name)?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
         && double.IsFinite(value);
+
+    private static bool SolidFillColor(XElement? fill, DocumentTheme? theme, out string hex, out double opacity)
+    {
+        hex = string.Empty;
+        opacity = 1;
+        if (fill?.Elements().ToList() is not { Count: 1 } colors) return false;
+        var color = colors[0];
+        var opaque = new XElement(fill);
+        var copy = opaque.Elements().Single();
+        foreach (var transform in color.Elements())
+        {
+            if (transform.Name != A + "alpha" && transform.Name != A + "alphaMod" && transform.Name != A + "alphaOff")
+                continue;
+            if (transform.HasElements || !int.TryParse(transform.Attribute("val")?.Value, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var raw)) return false;
+            var amount = raw / 100000d;
+            opacity = Math.Clamp(transform.Name == A + "alpha" ? amount
+                : transform.Name == A + "alphaMod" ? opacity * amount : opacity + amount, 0, 1);
+        }
+        copy.Elements().Where(e => e.Name == A + "alpha" || e.Name == A + "alphaMod" || e.Name == A + "alphaOff").Remove();
+        return Color(opaque, theme, out hex);
+    }
 
     private static bool Color(XElement? fill, DocumentTheme? theme, out string hex)
     {

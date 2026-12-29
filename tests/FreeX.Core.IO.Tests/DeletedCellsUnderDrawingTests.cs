@@ -148,7 +148,7 @@ public sealed class DeletedCellsUnderDrawingTests
         sheet.DrawingShapes.Should().HaveCount(2);
         sizes.Anchor.Should().Be(new CellAddress(sheet.Id, 3, 4));
         sizes.AnchorOffsetX.Should().Be(0);
-        sizes.Width.Should().BeApproximately(sizesWidth - (sheet.DefaultColumnWidth * 8 - 63500 / 9525.0), 0.01);
+        sizes.Width.Should().BeApproximately(sizesWidth - (ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth) - 63500 / 9525.0), 0.01);
         moves.Anchor.Should().Be(new CellAddress(sheet.Id, 3, 7), "column H became G when D went");
         moves.AnchorOffsetX.Should().Be(0);
         moves.Width.Should().Be(movesWidth);

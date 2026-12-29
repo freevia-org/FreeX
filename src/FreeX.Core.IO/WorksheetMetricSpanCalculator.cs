@@ -11,7 +11,7 @@ internal static class WorksheetMetricSpanCalculator
         {
             var column = firstColumn + offset;
             if (!sheet.IsColEffectivelyHidden(column))
-                width += sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8;
+                width += ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth));
         }
 
         return width;
