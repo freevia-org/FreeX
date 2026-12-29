@@ -20971,6 +20971,14 @@ public sealed partial class DocumentView : Control
             return false;
         }
 
+        if (childPath is null && LinkedTextBoxStory.Resolve(_doc, shape) is { } chain)
+        {
+            var owner = chain[0];
+            blockIndex = owner.BlockIndex;
+            runIndex = owner.RunIndex;
+            shape = owner.Shape;
+        }
+
         if (shape.TextParagraphs.Count == 0
             || !TryGetShapeTextRun(blockIndex, runIndex, 0, 0, out var run, childPath))
             return false;
@@ -21026,11 +21034,27 @@ public sealed partial class DocumentView : Control
         }
         else
         {
-            if (!TryHitTestFloat(point, out var floatHit)
-                || floatHit.BlockIndex != active.BlockIndex
-                || floatHit.RunIndex != active.RunIndex
-                || floatHit.Kind != "Shape")
+            if (!TryHitTestFloat(point, out var floatHit) || floatHit.Kind != "Shape")
                 return false;
+            if (floatHit.BlockIndex != active.BlockIndex || floatHit.RunIndex != active.RunIndex
+                || (TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var activeRun)
+                    && activeRun.Shape is { } activeShape && LinkedTextBoxStory.Resolve(_doc, activeShape) is not null))
+            {
+                if (!TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var hitRun)
+                    || hitRun.Shape is not { } hitShape || LinkedTextBoxStory.Resolve(_doc, hitShape) is not { } chain
+                    || chain[0].BlockIndex != active.BlockIndex || chain[0].RunIndex != active.RunIndex)
+                    return false;
+                var frame = _floatingShapes.FirstOrDefault(s => s.BlockIndex == floatHit.BlockIndex && s.RunIndex == floatHit.RunIndex);
+                if (frame is null) return false;
+                localPoint = point;
+                var frameStops = _shapeTextCaretStops.Where(s => s.BlockIndex == active.BlockIndex
+                    && s.RunIndex == active.RunIndex && frame.Rect.Contains(new Point(s.X, s.Y))).ToArray();
+                if (frameStops.Length == 0) return false;
+                var nearest = frameStops.OrderBy(s => VerticalDistance(point.Y, s.Y, s.Height))
+                    .ThenBy(s => Math.Abs(point.X - s.X)).First();
+                resolved = (nearest.BlockIndex, nearest.RunIndex, nearest.TextParagraphIndex, nearest.TextRunIndex, nearest.Offset);
+                return true;
+            }
             localPoint = point;
         }
 

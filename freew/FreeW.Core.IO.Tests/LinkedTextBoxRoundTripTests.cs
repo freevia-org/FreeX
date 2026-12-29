@@ -41,12 +41,23 @@ public sealed class LinkedTextBoxRoundTripTests
         shapes[1].LinkedTextBox.Should().Be(new LinkedTextBoxReference(42, 1));
         shapes[1].TextParagraphs.Should().BeEmpty();
         LinkedTextBoxStory.Resolve(read, shapes[1])!.Select(f => f.Shape).Should().Equal(shapes);
-        shapes[0].TextParagraphs[0].Runs[0].Text = "Edited";
+        var bus = new DocumentCommandBus(new Context(read));
+        bus.Execute(new ReplaceShapeTextParagraphsCommand(0, 0, [new Paragraph("Edited")]));
+        shapes[0].PlainText.Should().Be("Edited");
+        bus.Undo().Should().BeTrue();
+        shapes[0].PlainText.Should().Be("First");
+        bus.Redo().Should().BeTrue();
+        shapes[1].TextParagraphs.Should().BeEmpty();
         using var saved = new MemoryStream();
         DocxWriter.Write(read, saved);
         saved.Position = 0;
         var again = DocxReader.Read(saved).Paragraphs.Single().Runs.First(r => r.Shape is not null).Shape!;
         again.PlainText.Should().Be("Edited");
         again.TextBoxStoryId.Should().Be(42);
+    }
+
+    private sealed class Context(TextDocument document) : IDocumentCommandContext
+    {
+        public TextDocument Document { get; } = document;
     }
 }
