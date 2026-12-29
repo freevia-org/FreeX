@@ -41,6 +41,57 @@ public sealed class ImportedSmartArtVisualTests
         edited.Nodes.Single().Text.Should().Be("Edited");
     }
 
+    [Fact]
+    public void ImportedSolidFill_ResolvesAlphaTransformsInOrder()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:srgbClr val=\"123456\"/>",
+            "<a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/><a:alphaMod val=\"50000\"/><a:alphaOff val=\"10000\"/></a:srgbClr>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().FillHex.Should().Be("#123456");
+        plan.Nodes.Single().FillOpacity.Should().BeApproximately(0.35, 0.00001);
+    }
+
+    [Fact]
+    public void ImportedNoFill_PreservesTransparentShapeAndRejectsConflictingFills()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>", "<a:noFill/>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().NoFill.Should().BeTrue();
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing.Replace("<a:noFill/>",
+            "<a:noFill/><a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>"), art.DrawingSignature()!);
+        ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).UsesImportedDrawing.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("parallelogram", false, 10d)]
+    [InlineData("trapezoid", false, 10d)]
+    [InlineData("parallelogram", true, 20d)]
+    [InlineData("trapezoid", true, 20d)]
+    public void ImportedSlantedPreset_UsesShortSideForGuide(string preset, bool authored, double inset)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        var geometry = authored
+            ? $"<a:prstGeom prst=\"{preset}\"><a:avLst><a:gd name=\"adj\" fmla=\"val 50000\"/></a:avLst></a:prstGeom>"
+            : $"<a:prstGeom prst=\"{preset}\"/>";
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>", geometry);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var points = plan.LayoutGeometry!.Nodes.Single().PolygonPoints;
+        points.Should().Equal(preset == "parallelogram"
+            ? [new SmartArtLayoutPoint(20 + inset, 10), new(100, 10), new(100 - inset, 50), new(20, 50)]
+            : [new SmartArtLayoutPoint(20 + inset, 10), new(100 - inset, 10), new(100, 50), new(20, 50)]);
+    }
+
     [Theory]
     [InlineData("lgDashDot", true)]
     [InlineData("unknownDash", false)]
@@ -145,7 +196,7 @@ public sealed class ImportedSmartArtVisualTests
     [Theory]
     [InlineData("<a:prstGeom prst=\"rect\"/>", "<a:prstGeom prst=\"star5\"/>")]
     [InlineData("<a:off x=\"110\" y=\"70\"/>", "<a:off x=\"bad\" y=\"70\"/>")]
-    [InlineData("<a:srgbClr val=\"123456\"/>", "<a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr>")]
+    [InlineData("<a:srgbClr val=\"123456\"/>", "<a:srgbClr val=\"123456\"><a:alpha val=\"invalid\"/></a:srgbClr>")]
     public void UnsupportedDrawing_FallsBackAsAWhole(string from, string to)
     {
         var art = SmartArt.Create(SmartArtKind.List, ["Original"]);

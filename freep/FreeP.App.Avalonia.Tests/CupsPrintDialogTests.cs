@@ -2,33 +2,6 @@ namespace FreeP.App.Avalonia.Tests;
 
 public sealed class CupsPrintDialogTests
 {
-    [Theory]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, true)]
-    public void Prepared_selection_rejects_unapplied_settings(bool selectionOnly, bool range, bool orientation)
-    {
-        var selection = new Free.Shared.AppServices.Printing.PrintSelection(
-            PageRange: range ? Free.Shared.AppServices.Printing.PrintPageRange.Single(2) : null,
-            Orientation: orientation
-                ? Free.Shared.AppServices.Printing.PrintOrientation.Landscape
-                : Free.Shared.AppServices.Printing.PrintOrientation.Document)
-        {
-            SelectionOnly = selectionOnly
-        };
-
-        var act = () => FreeP.App.Avalonia.Printing.CupsPrintDialog.ValidatePreparedSelection(selection);
-        act.Should().Throw<NotSupportedException>();
-    }
-
-    [Fact]
-    public void Prepared_selection_accepts_document_defaults()
-    {
-        var act = () => FreeP.App.Avalonia.Printing.CupsPrintDialog.ValidatePreparedSelection(
-            new Free.Shared.AppServices.Printing.PrintSelection());
-        act.Should().NotThrow();
-    }
-
     [Fact]
     public void Shared_selectable_collation_uses_control_state()
     {

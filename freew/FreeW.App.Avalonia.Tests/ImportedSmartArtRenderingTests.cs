@@ -8,6 +8,48 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class ImportedSmartArtRenderingTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OutlineOnlyOrTranslucentShape_PreservesPdfStroke(bool translucent)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var art = SmartArt.Create(SmartArtKind.List, ["Semantic"]);
+            art.WidthPt = 150;
+            art.HeightPt = 75;
+            const string drawing = """
+                <d:drawing xmlns:d="http://schemas.microsoft.com/office/drawing/2008/diagram"
+                           xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <d:spTree>
+                    <d:grpSpPr><a:xfrm><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></d:grpSpPr>
+                    <d:sp><d:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="500"/></a:xfrm>
+                      <a:prstGeom prst="rect"/><a:noFill/><a:ln w="19050"><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:ln>
+                    </d:spPr><d:txBody><a:p><a:r><a:t>Outline</a:t></a:r></a:p></d:txBody></d:sp>
+                  </d:spTree>
+                </d:drawing>
+                """;
+            var source = translucent ? drawing.Replace("<a:noFill/>",
+                "<a:solidFill><a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr></a:solidFill>") : drawing;
+            art.ImportedDrawing = new SmartArtImportedDrawing("", source, art.DrawingSignature()!);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromSmartArt(art));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var paths = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfPath>();
+            paths.Should().ContainSingle(path => path.FillColor == null && path.StrokeColor == new PdfColor(17, 34, 51));
+            if (translucent)
+                view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfOpacityGroup>()
+                    .Should().ContainSingle(group => group.Opacity == 0.5);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task ScreenAndPdfUseImportedDrawingInsteadOfGalleryLayout()
     {

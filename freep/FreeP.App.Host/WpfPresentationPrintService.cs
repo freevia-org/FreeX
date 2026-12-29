@@ -110,7 +110,7 @@ internal static class WpfPresentationPrintService
         var document = PresentationNotesPagePdfExporter.BuildDocument(
             presentation,
             new PresentationNotesPagePdfExportRequest(request));
-        return RenderDrawOpDocument(document);
+        return RenderDrawOpDocument(PresentationPrintOutputPages.Select(document, request.OutputPageRange));
     }
 
     private static WpfPrintPageSource BuildHandoutSource(
@@ -120,7 +120,7 @@ internal static class WpfPresentationPrintService
         var document = PresentationHandoutPdfExporter.BuildDocument(
             presentation,
             new PresentationHandoutPdfExportRequest(request));
-        return RenderDrawOpDocument(document);
+        return RenderDrawOpDocument(PresentationPrintOutputPages.Select(document, request.OutputPageRange));
     }
 
     private static WpfPrintPageSource RenderDrawOpDocument(Free.Shared.Pdf.PdfContentDocument document)

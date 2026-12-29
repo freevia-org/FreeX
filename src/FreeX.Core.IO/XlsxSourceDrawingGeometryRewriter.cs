@@ -337,7 +337,13 @@ internal static class XlsxSourceDrawingGeometryRewriter
             var from = anchor?.Element(SpreadsheetDrawingNs + "from");
             var hasCells = anchor is not null && anchor.Name.LocalName != "absoluteAnchor" &&
                 TryReadMarkerCell(from, out _, out _);
-            if (hasCells)
+            if (hasCells && anchor!.Attribute("editAs")?.Value == "absolute")
+            {
+                // "Don't move or size with cells": each child keeps its place on the sheet (the shift
+                // helpers re-anchor each one by itself), so the group's frame has to follow them.
+                changed |= ReanchorAbsoluteGroup(anchor, group.ToList(), sheet, drawingNs);
+            }
+            else if (hasCells)
             {
                 TryReadMarkerCell(from, out var fromCol, out var fromRow);
                 var deltas = group
@@ -369,6 +375,98 @@ internal static class XlsxSourceDrawingGeometryRewriter
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// Checked in Excel: a row or column inserted or deleted before a group placed "Don't move or
+    /// size with cells" leaves the group, and every shape in it, where it was on the sheet; only its
+    /// anchor cells change. The model keeps each child's place on the sheet, so this works out where
+    /// the group's frame must be for every child to keep its own position inside the group, and
+    /// moves the group's anchor there (its size kept). When the children disagree (one was moved on
+    /// its own) the group stays where it is, as for a group that moves with cells.
+    /// </summary>
+    private static bool ReanchorAbsoluteGroup(XElement anchor, IReadOnlyList<GroupChildGeometry> children, Sheet sheet, XNamespace drawingNs)
+    {
+        var from = anchor.Element(SpreadsheetDrawingNs + "from");
+        var groupExt = anchor.Element(SpreadsheetDrawingNs + "grpSp")?.Element(SpreadsheetDrawingNs + "grpSpPr")?
+            .Element(drawingNs + "xfrm")?.Element(drawingNs + "ext");
+        if (!TryReadMarkerCell(from, out var fromCol, out var fromRow) ||
+            !TryReadAnchorBaseOffset(anchor, out var baseXEmu, out var baseYEmu) ||
+            groupExt is null ||
+            !TryParseEmuAttribute(groupExt, "cx", out var groupCxEmu) ||
+            !TryParseEmuAttribute(groupExt, "cy", out var groupCyEmu))
+        {
+            return false;
+        }
+
+        // Where, in pixels from the sheet's top-left corner, each child puts the group's top-left
+        // corner: the child's own place on the sheet less its (unchanged) place inside the group.
+        var implied = new List<(double X, double Y)>(children.Count);
+        foreach (var child in children)
+        {
+            var off = child.Element.Element(SpreadsheetDrawingNs + "spPr")?.Element(drawingNs + "xfrm")?.Element(drawingNs + "off");
+            if (off is null || !TryParseEmuAttribute(off, "x", out var localX) || !TryParseEmuAttribute(off, "y", out var localY))
+                return false;
+
+            var transform = XlsxWorksheetDrawingPartReader.ComputeGroupTransform(child.Element, SpreadsheetDrawingNs, drawingNs);
+            var (originX, originY) = XlsxWorksheetDrawingPartReader.ReadOutermostGroupOrigin(child.Element, SpreadsheetDrawingNs, drawingNs);
+            var insideX = transform.MatrixA * localX + transform.MatrixB * localY + transform.OffsetXEmu - originX;
+            var insideY = transform.MatrixC * localX + transform.MatrixD * localY + transform.OffsetYEmu - originY;
+            implied.Add((
+                WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, child.Anchor.Col - 1) + child.OffsetX - DrawingMlCoordinateUnits.EmuToPixels(insideX),
+                WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, child.Anchor.Row - 1) + child.OffsetY - DrawingMlCoordinateUnits.EmuToPixels(insideY)));
+        }
+
+        const double Tolerance = 0.5;
+        var (left, top) = implied[0];
+        if (implied.Any(point => Math.Abs(point.X - left) > Tolerance || Math.Abs(point.Y - top) > Tolerance))
+            return false;
+
+        var currentLeft = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, (uint)fromCol) + DrawingMlCoordinateUnits.EmuToPixels(baseXEmu);
+        var currentTop = WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, (uint)fromRow) + DrawingMlCoordinateUnits.EmuToPixels(baseYEmu);
+        if (Math.Abs(currentLeft - left) <= Tolerance && Math.Abs(currentTop - top) <= Tolerance)
+            return false;
+
+        var (column, columnOffset) = LocateColumn(sheet, Math.Max(0, left));
+        var (row, rowOffset) = LocateRow(sheet, Math.Max(0, top));
+        return RewriteAnchorGeometry(
+            anchor, sheet, new CellAddress(sheet.Id, row, column),
+            DrawingMlCoordinateUnits.EmuToPixels(groupCxEmu), DrawingMlCoordinateUnits.EmuToPixels(groupCyEmu),
+            columnOffset, rowOffset);
+    }
+
+    // The 1-based column holding the point `pixels` from the sheet's left edge, and the point's
+    // offset into it.
+    private static (uint Column, double Offset) LocateColumn(Sheet sheet, double pixels)
+    {
+        uint column = 1;
+        double left = 0;
+        while (column < MaxColumnIndex + 1)
+        {
+            var width = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, column, 1);
+            if (left + width > pixels)
+                break;
+            left += width;
+            column++;
+        }
+
+        return (column, pixels - left);
+    }
+
+    private static (uint Row, double Offset) LocateRow(Sheet sheet, double pixels)
+    {
+        uint row = 1;
+        double top = 0;
+        while (row < MaxRowIndex + 1)
+        {
+            var height = WorksheetMetricSpanCalculator.SumRowPixels(sheet, row, 1);
+            if (top + height > pixels)
+                break;
+            top += height;
+            row++;
+        }
+
+        return (row, pixels - top);
     }
 
     // Pixels from the left of 0-based column `from` to the left of 0-based column `to` (negative
