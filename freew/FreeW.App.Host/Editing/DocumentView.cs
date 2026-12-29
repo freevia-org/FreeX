@@ -15789,7 +15789,8 @@ public sealed partial class DocumentView : RichTextBox
         FlowDocument flow,
         TextDocument model,
         int physicalPageIndex,
-        IReadOnlyList<int>? blockPageIndices)
+        IReadOnlyList<int>? blockPageIndices,
+        IReadOnlyList<StyleReferencePageSpan>? blockPageSpans = null)
     {
         if (physicalPageIndex < 0 || blockPageIndices is null)
             return;
@@ -15807,8 +15808,9 @@ public sealed partial class DocumentView : RichTextBox
                     && marker.Field.Keyword == "STYLEREF"
                     && !marker.Field.IsLocked && !marker.Field.ShowCode)
                 {
-                    var resolved = StyleReferencePageResolver.Resolve(
-                        model, marker.Field, physicalPageIndex, blockPageIndices, marker.Cached);
+                    var resolved = blockPageSpans is not null
+                        ? StyleReferencePageResolver.Resolve(model, marker.Field, physicalPageIndex, blockPageSpans, marker.Cached)
+                        : StyleReferencePageResolver.Resolve(model, marker.Field, physicalPageIndex, blockPageIndices, marker.Cached);
                     if (run.Text != resolved)
                         run.Text = resolved;
                     run.Tag = marker with { PageScopedDisplay = true };

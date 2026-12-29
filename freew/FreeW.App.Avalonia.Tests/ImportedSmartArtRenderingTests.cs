@@ -32,7 +32,7 @@ public sealed class ImportedSmartArtRenderingTests
                         <a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs>
                       </a:gsLst><a:lin ang="0"/></a:gradFill>
                     </d:spPr><d:txBody><a:p><a:r><a:rPr sz="1200" b="1" i="1"/><a:t>Cached</a:t></a:r>
-                      <a:r><a:rPr sz="1200"><a:solidFill><a:srgbClr val="CC2200"/></a:solidFill></a:rPr><a:t> label</a:t></a:r></a:p></d:txBody></d:sp>
+                      <a:r><a:rPr sz="900" u="sng" strike="sngStrike"><a:solidFill><a:srgbClr val="CC2200"/></a:solidFill><a:latin typeface="Arial"/></a:rPr><a:t> label</a:t></a:r></a:p></d:txBody></d:sp>
                   </d:spTree>
                 </d:drawing>
                 """;
@@ -64,6 +64,9 @@ public sealed class ImportedSmartArtRenderingTests
             labels.First(t => t.Face == PdfFontFace.Regular).X.Should()
                 .BeGreaterThan(labels.First(t => t.Face == PdfFontFace.BoldItalic).X);
             labels.Where(t => t.Face == PdfFontFace.Regular).Should().OnlyContain(t => t.Color == new PdfColor(204, 34, 0));
+            labels.Where(t => t.Face == PdfFontFace.Regular).Should().OnlyContain(t => t.FontFamily == "Arial"
+                && t.FontSize < labels.First(b => b.Face == PdfFontFace.BoldItalic).FontSize);
+            pages.SelectMany(p => Lines(p.Ops)).Count(line => line.Color == new PdfColor(204, 34, 0)).Should().Be(2);
         });
         ran.Should().BeTrue();
     }
@@ -89,6 +92,16 @@ public sealed class ImportedSmartArtRenderingTests
                 foreach (var nested in TextOps(clip.Ops)) yield return nested;
             if (operation is PdfRotationGroup rotation)
                 foreach (var nested in TextOps(rotation.Ops)) yield return nested;
+        }
+    }
+
+    private static IEnumerable<PdfLine> Lines(IEnumerable<PdfDrawOp> operations)
+    {
+        foreach (var operation in operations)
+        {
+            if (operation is PdfLine line) yield return line;
+            if (operation is PdfClipGroup clip)
+                foreach (var nested in Lines(clip.Ops)) yield return nested;
         }
     }
 }

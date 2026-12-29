@@ -167,6 +167,10 @@ public static class ComplexFieldEngine
         if (run.ComplexField is not { } field)
             return run.Text;
 
+        // A locked sequence retains its cached display, including any nested field metadata.
+        if (field.Keyword == "SEQ" && field.IsLocked)
+            return run.Text;
+
         var refreshed = RefreshNestedFields(document, blockIndex, run, field, run.Text, pageOf, pageTextOf);
         field = refreshed.Field;
         run.ComplexField = field;
@@ -1237,7 +1241,7 @@ public static class ComplexFieldEngine
     private static string ResolveSeq(TextDocument document, ComplexField field, Run targetRun, Run? nestedOwner = null)
     {
         var name = Argument(field.Instruction);
-        if (name.Length == 0)
+        if (name.Length == 0 || !HasValidSeqSwitches(field.Instruction))
             return targetRun.Text;
         // Word ignores \h when a recognized numeric result picture is present, but MERGEFORMAT alone does
         // not make the hidden result visible.
@@ -1263,11 +1267,15 @@ public static class ComplexFieldEngine
 
                 if (paragraph.Runs[r].ComplexField is not { } cf
                     || cf.Keyword != "SEQ"
-                    || !string.Equals(Argument(cf.Instruction), name, StringComparison.Ordinal))
+                    || !string.Equals(Argument(cf.Instruction), name, StringComparison.OrdinalIgnoreCase)
+                    || !HasValidSeqSwitches(cf.Instruction))
                     continue;
 
+                // A repeat reads the previous value without consuming a pending heading restart.
+                // An explicit reset takes precedence over the heading restart for this occurrence.
+                var repeat = HasSwitch(cf.Instruction, 'c');
                 var restartLevel = SeqRestartLevel(cf.Instruction);
-                if (restartLevel is { } level
+                if (!repeat && restartLevel is { } level
                     && pendingHeadingLevel is { } precedingLevel
                     && precedingLevel <= level)
                 {
@@ -1275,13 +1283,13 @@ public static class ComplexFieldEngine
                 }
 
                 var resetTo = SeqReset(cf.Instruction);
-                var repeat = HasSwitch(cf.Instruction, 'c');
                 if (resetTo is { } reset)
                     value = reset;             // \r N restarts the running value at N for this field
                 else if (!repeat)
                     value++;                   // ordinary SEQ advances; \c repeats the current value
 
-                pendingHeadingLevel = null;
+                if (!repeat || resetTo is not null)
+                    pendingHeadingLevel = null;
                 if (nestedOwner is null && ReferenceEquals(paragraph.Runs[r], targetRun))
                     return hidden ? string.Empty : FormatIntegerFieldValue(value, field.Instruction);
             }
@@ -1342,6 +1350,11 @@ public static class ComplexFieldEngine
         && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)
             ? n
             : (int?)null;
+
+    // Do not replace a cached result with a guessed ordinal for malformed numeric switches.
+    private static bool HasValidSeqSwitches(string instruction) =>
+        (!HasSwitch(instruction, 'r') || SeqReset(instruction) is not null)
+        && (!HasSwitch(instruction, 's') || SeqRestartLevel(instruction) is not null);
 
     private static int? SeqRestartLevel(string instruction) =>
         SwitchValue(instruction, 's') is { } raw

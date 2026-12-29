@@ -403,7 +403,13 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
         _previousFirstRowIsHeader = chart.FirstRowIsHeader;
         _previousFirstColIsCategories = chart.FirstColIsCategories;
         _previousSeriesInRows = chart.SeriesInRows;
-        if (nextSeriesInRows != chart.SeriesInRows || _dataRange != chart.DataRange)
+        // Extending only the point dimension leaves every existing series in the same
+        // worksheet row/column and at the same ordinal. Keep its formatting and chart
+        // membership when adding more points. Imported explicit sources still need the
+        // normal reset because their formulas/caches describe the old range.
+        var extendsPointsOnly = IsPointRangeExtension(chart, _dataRange, nextFirstRowIsHeader,
+            nextFirstColIsCategories, nextSeriesInRows);
+        if ((nextSeriesInRows != chart.SeriesInRows || _dataRange != chart.DataRange) && !extendsPointsOnly)
         {
             // Column-based series mappings and per-series verbatim formulas describe the OLD
             // source (either the old orientation or the old DataRange); keeping them would
@@ -496,6 +502,22 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
         chart.FirstColIsCategories = nextFirstColIsCategories;
         chart.SeriesInRows = nextSeriesInRows;
         return new CommandOutcome(true, AffectedCells: [_dataRange.Start]);
+    }
+
+    private static bool IsPointRangeExtension(ChartModel chart, GridRange range,
+        bool firstRowIsHeader, bool firstColIsCategories, bool seriesInRows)
+    {
+        if (chart.Type is not (ChartType.Column or ChartType.Bar or ChartType.Line or ChartType.Area) ||
+            firstRowIsHeader != chart.FirstRowIsHeader || firstColIsCategories != chart.FirstColIsCategories ||
+            seriesInRows != chart.SeriesInRows || range.Start != chart.DataRange.Start ||
+            chart.SeriesColumnMappings.Count != 0 || chart.VerbatimSeriesFormulas is not null ||
+            chart.EmbeddedSeriesData is not null || chart.MultiLevelCategoryXml.Count != 0 ||
+            chart.SeriesRangeDataLabels.Count != 0 || chart.RangeDataLabels.Count != 0)
+            return false;
+
+        return seriesInRows
+            ? range.End.Row == chart.DataRange.End.Row && range.End.Col > chart.DataRange.End.Col
+            : range.End.Col == chart.DataRange.End.Col && range.End.Row > chart.DataRange.End.Row;
     }
 
     public void Revert(ICommandContext ctx)

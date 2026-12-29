@@ -294,6 +294,14 @@ public static class DataValidationDialogPlanner
     public static bool RequiresSecondFormula(DvType type, DvOperator op) =>
         DataValidationDialogModel.ForType(type).ShowsFormula2(op);
 
+    /// <summary>Checks the Excel limit for directly entered list items, while allowing an unchanged imported source.</summary>
+    public static bool ExceedsInlineListSourceLimit(DvType type, string? source, string? existingEditorSource = null)
+    {
+        var text = source?.Trim() ?? "";
+        return type == DvType.List && !text.StartsWith('=') && text.Length > 255 &&
+            !string.Equals(text, existingEditorSource?.Trim(), StringComparison.Ordinal);
+    }
+
     public static string NormalizeFormula1(DvType type, string? formula1) =>
         NormalizeFormulaText(type, formula1);
 

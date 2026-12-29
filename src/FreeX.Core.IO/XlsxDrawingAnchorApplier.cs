@@ -50,6 +50,23 @@ internal static class XlsxDrawingAnchorApplier
 
     private static uint ClampRow(uint zeroBased) => Math.Min(zeroBased, MaxRowIndexZeroBased);
 
+    /// <summary>
+    /// How the object behaves when rows or columns are inserted or deleted. A twoCellAnchor's editAs
+    /// overrides its element: Excel's default picture setting "move but don't size with cells" is a
+    /// twoCellAnchor with editAs="oneCell", and such a picture keeps its size when a column is inserted
+    /// under it. Only the shift commands read this kind for pictures, text boxes and shapes; the saved
+    /// anchor element and its editAs are kept from the source file.
+    /// </summary>
+    private static ChartDrawingAnchorKind BehaviourKind(XlsxDrawingAnchor anchor) =>
+        anchor.Kind == ChartDrawingAnchorKind.TwoCell
+            ? anchor.EditAs switch
+            {
+                ChartDrawingAnchorEditAs.OneCell => ChartDrawingAnchorKind.OneCell,
+                ChartDrawingAnchorEditAs.Absolute => ChartDrawingAnchorKind.Absolute,
+                _ => ChartDrawingAnchorKind.TwoCell
+            }
+            : anchor.Kind;
+
     public static void ApplyToChart(ChartModel chart, XlsxDrawingAnchor? anchor, Sheet sheet)
     {
         if (anchor is null)
@@ -84,7 +101,7 @@ internal static class XlsxDrawingAnchorApplier
 
         // R127-editas-shift-gate: mirrors ApplyToChart's `chart.DrawingAnchorKind = anchor.Kind` --
         // see this file's top doc comment for why the picture model needs its own copy of this now.
-        picture.DrawingAnchorKind = anchor.Kind;
+        picture.DrawingAnchorKind = BehaviourKind(anchor);
         var (width, height) = GetAnchorSize(anchor, sheet);
         if (width > 0)
             picture.Width = width;
@@ -118,7 +135,7 @@ internal static class XlsxDrawingAnchorApplier
             return;
 
         // R127-editas-shift-gate: see the matching comment in ApplyToPicture.
-        textBox.DrawingAnchorKind = anchor.Kind;
+        textBox.DrawingAnchorKind = BehaviourKind(anchor);
         var (width, height) = GetAnchorSize(anchor, sheet);
         if (width > 0)
             textBox.Width = width;
@@ -148,7 +165,7 @@ internal static class XlsxDrawingAnchorApplier
             return;
 
         // R127-editas-shift-gate: see the matching comment in ApplyToPicture.
-        shape.DrawingAnchorKind = anchor.Kind;
+        shape.DrawingAnchorKind = BehaviourKind(anchor);
 
         // Prefer the pre-rotation size from <a:xfrm><a:ext cx cy> when available.
         // For rotated shapes the outer anchor extent is the bounding box of the rotated shape,

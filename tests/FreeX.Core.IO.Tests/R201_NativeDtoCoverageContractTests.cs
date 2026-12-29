@@ -30,6 +30,8 @@ public sealed class R201_NativeDtoCoverageContractTests
     private static readonly Dictionary<string, string> IntentionallyNotSerialized = new()
     {
         ["Workbook.FilePath"] = "where the file currently lives is not part of its content",
+        ["CellStyle.TableStyleBase"] =
+            "marks a style FreeX painted for an Excel table, for the xlsx save only; a .fxl keeps the painted style as the cell's style",
         ["Sheet.ViewModeZoomMemory"] =
             "per-session zoom memory of the views left this session; the live ZoomPercent of the current view is saved",
         ["Workbook.HasPendingManualRecalculation"] =

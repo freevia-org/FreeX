@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
 using FluentAssertions;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 using Xunit;
 
@@ -121,14 +122,17 @@ public sealed class ExcelMadeWorkbookResaveParityTests
         }
     }
 
-    private static (Workbook Workbook, MemoryStream Saved) LoadEditAndSave(Action<Sheet>? edit = null)
+    private static (Workbook Workbook, MemoryStream Saved) LoadEditAndSave(Action<Sheet>? edit = null) =>
+        LoadEditAndSave((_, sheet) => edit?.Invoke(sheet));
+
+    private static (Workbook Workbook, MemoryStream Saved) LoadEditAndSave(Action<Workbook, Sheet> edit)
     {
         var adapter = new XlsxFileAdapter();
         using var source = CreateExcelMadePackage();
         var workbook = adapter.Load(source);
         var sheet = workbook.GetSheetAt(0);
         sheet.SetCell(new CellAddress(sheet.Id, 50, 26), new TextValue("edited"));
-        edit?.Invoke(sheet);
+        edit(workbook, sheet);
 
         var saved = new MemoryStream();
         adapter.Save(workbook, saved);
@@ -257,16 +261,35 @@ public sealed class ExcelMadeWorkbookResaveParityTests
     [Fact]
     public void FixedRowMovedOntoAnAutoFitRowOfTheSameHeight_StaysFixed()
     {
-        var (_, saved) = LoadEditAndSave(sheet =>
+        var (_, saved) = LoadEditAndSave((workbook, sheet) =>
         {
             sheet.RowHeights[1].Should().Be(sheet.RowHeights[2]);
-            sheet.RowHeights.Remove(2);
+            new DeleteRowsCommand(sheet.Id, startRow: 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
         });
         using (saved)
         {
             var row = Row(saved, 1);
             row.Attribute("ht")!.Value.Should().Be("42");
             row.Attribute("customHeight")!.Value.Should().Be("1");
+        }
+    }
+
+    // Checked in Excel: inserting a row below an auto-fitted row leaves that row auto-fitted at
+    // 58pt. FreeX restored auto-fit only while no row had moved, so an insert anywhere below
+    // saved the row as a fixed 42pt row and clipped its text.
+    [Fact]
+    public void AutoFitRowAboveAnInsertedRow_StaysAutoFit()
+    {
+        var (_, saved) = LoadEditAndSave((workbook, sheet) =>
+            new InsertRowsCommand(sheet.Id, beforeRow: 2, count: 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue());
+        using (saved)
+        {
+            var row = Row(saved, 1);
+            row.Attribute("ht")!.Value.Should().Be("58");
+            row.Attribute("customHeight").Should().BeNull();
+            var moved = Row(saved, 3);
+            moved.Attribute("ht")!.Value.Should().Be("42");
+            moved.Attribute("customHeight")!.Value.Should().Be("1");
         }
     }
 

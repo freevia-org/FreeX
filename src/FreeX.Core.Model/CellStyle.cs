@@ -425,6 +425,15 @@ public sealed class CellStyle : IEquatable<CellStyle>
     /// </summary>
     public CellColor? DxfFontColor { get; set; }
 
+    /// <summary>
+    /// Set on a style FreeX painted for an Excel table (header, banding, borders) on top of a cell's own
+    /// style: the id of that own style. Excel draws table styles itself and never stores them on the
+    /// cells, so a save writes the own style for a cell whose style is still exactly the painted one
+    /// (<see cref="Workbook.IsTableStyleOverlay"/>). Kept in equality so a painted style is never
+    /// confused with the same formatting set directly.
+    /// </summary>
+    public StyleId? TableStyleBase { get; set; }
+
     /// <summary>Returns a fresh default-valued instance.</summary>
     public static readonly CellStyle Default = new();
 
@@ -477,6 +486,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
         DxfUnderline = DxfUnderline,
         DxfStrikethrough = DxfStrikethrough,
         DxfFontColor = DxfFontColor,
+        TableStyleBase = TableStyleBase,
     };
 
     /// <inheritdoc/>
@@ -532,7 +542,8 @@ public sealed class CellStyle : IEquatable<CellStyle>
             && DxfItalic == other.DxfItalic
             && DxfUnderline == other.DxfUnderline
             && DxfStrikethrough == other.DxfStrikethrough
-            && DxfFontColor == other.DxfFontColor;
+            && DxfFontColor == other.DxfFontColor
+            && TableStyleBase == other.TableStyleBase;
     }
 
     private static bool GradientFillEquals(CellGradientFill? a, CellGradientFill? b)
@@ -617,6 +628,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
         h.Add(DxfUnderline);
         h.Add(DxfStrikethrough);
         h.Add(DxfFontColor);
+        h.Add(TableStyleBase);
         return h.ToHashCode();
     }
 

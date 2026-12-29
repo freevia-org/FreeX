@@ -15,6 +15,14 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class StructuredTableStyleSaveFidelityTests
 {
+    private sealed class TestCommandContext(Workbook workbook) : ICommandContext
+    {
+        public Workbook Workbook { get; } = workbook;
+
+        public Sheet GetSheet(SheetId sheetId) =>
+            Workbook.GetSheet(sheetId) ?? throw new KeyNotFoundException($"Sheet {sheetId} not found");
+    }
+
     [Fact]
     public void MaterializeLoadedTableStylesThenSave_LeavesTablesAndStylesPartsUnchanged()
     {
@@ -47,6 +55,98 @@ public sealed class StructuredTableStyleSaveFidelityTests
             .Should().Equal(ReadEntry(sourceBytes, "xl/styles.xml"));
         ReadEntry(savedBytes, "xl/worksheets/sheet1.xml")
             .Should().Equal(ReadEntry(sourceBytes, "xl/worksheets/sheet1.xml"));
+    }
+
+    // Excel keeps a table's style dynamic through an insert, so the rewritten sheet stores no header
+    // or band formatting on the cells. FreeX used to write the styles it painted for display.
+    [Fact]
+    public void InsertRowInsideTheTableThenSave_StoresNoTableStyleOnTheCells()
+    {
+        var workbook = LoadAndPaint(out var adapter);
+        var sheet = workbook.GetSheetAt(0);
+        new InsertRowsCommand(sheet.Id, beforeRow: 3, count: 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        workbook.GetStyle(sheet.GetCell(1, 1)!.StyleId).Bold.Should().BeTrue("FreeX still shows the table style");
+
+        var reloaded = SaveAndReload(adapter, workbook);
+        var reloadedSheet = reloaded.GetSheetAt(0);
+        foreach (var (address, cell) in reloadedSheet.EnumerateCells())
+        {
+            var style = reloaded.GetStyle(cell.StyleId);
+            style.FillColor.Should().BeNull($"{address} keeps the table's fill dynamic");
+            style.Bold.Should().BeFalse($"{address} keeps the table's header font dynamic");
+            style.BorderBottom.Style.Should().Be(BorderStyle.None, $"{address} keeps the table's borders dynamic");
+        }
+
+        reloadedSheet.GetCell(4, 1)!.Value.Should().Be(new TextValue("West"));
+        workbook.GetStyle(sheet.GetCell(1, 1)!.StyleId).Bold.Should().BeTrue("a save leaves the painted styles in place");
+    }
+
+    [Fact]
+    public void FormattingAPaintedCell_KeepsTheFormatting()
+    {
+        var workbook = LoadAndPaint(out var adapter);
+        var sheet = workbook.GetSheetAt(0);
+        var cell = sheet.GetCell(2, 2)!;
+        var italic = workbook.GetStyle(cell.StyleId);
+        italic.Italic = true;
+        cell.StyleId = workbook.RegisterStyle(italic);
+        new InsertRowsCommand(sheet.Id, beforeRow: 3, count: 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        var reloaded = SaveAndReload(adapter, workbook);
+        reloaded.GetStyle(reloaded.GetSheetAt(0).GetCell(2, 2)!.StyleId).Italic.Should().BeTrue();
+    }
+
+    // Checked in Excel: Convert to Range turns the table's look into direct formatting. FreeX also used
+    // to replay the loaded table part on save, so the table came back on reopening.
+    [Fact]
+    public void ConvertToRangeThenSave_SavesARangeWithTheTableLookAsFormatting()
+    {
+        var workbook = LoadAndPaint(out var adapter);
+        var sheet = workbook.GetSheetAt(0);
+        var table = sheet.StructuredTables.Single();
+        new ConvertStructuredTableToRangeCommand(sheet.Id, table.Id).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        var reloaded = SaveAndReload(adapter, workbook);
+        var header = reloaded.GetStyle(reloaded.GetSheetAt(0).GetCell(1, 1)!.StyleId);
+        header.Bold.Should().BeTrue();
+        header.FillColor.Should().NotBeNull();
+        reloaded.GetSheetAt(0).StructuredTables.Should().BeEmpty();
+    }
+
+    // Checked in Excel: copying part of a table elsewhere pastes the table's look as direct formatting.
+    [Fact]
+    public void PaintedCellCopiedOutsideTheTable_KeepsTheTableLookAsFormatting()
+    {
+        var workbook = LoadAndPaint(out var adapter);
+        var sheet = workbook.GetSheetAt(0);
+        var headerStyle = sheet.GetCell(1, 1)!.StyleId;
+        sheet.SetCell(new CellAddress(sheet.Id, 10, 5), new Cell { Value = new TextValue("Copy"), StyleId = headerStyle });
+
+        var reloaded = SaveAndReload(adapter, workbook);
+        var reloadedSheet = reloaded.GetSheetAt(0);
+        var copy = reloaded.GetStyle(reloadedSheet.GetCell(10, 5)!.StyleId);
+        copy.Bold.Should().BeTrue("a cell outside every table keeps the look it was pasted with");
+        copy.FillColor.Should().NotBeNull();
+        reloaded.GetStyle(reloadedSheet.GetCell(1, 1)!.StyleId).Bold.Should().BeFalse("the table's own header stays dynamic");
+    }
+
+    private static Workbook LoadAndPaint(out XlsxFileAdapter adapter)
+    {
+        adapter = new XlsxFileAdapter();
+        Workbook workbook;
+        using (var source = new MemoryStream(CreateStyledTableSourcePackage(), writable: false))
+            workbook = adapter.Load(source);
+        StructuredTableStyleService.ApplyLoadedTableStyles(workbook).Should().BeTrue();
+        adapter.RebaseLoadedPackageSnapshot(workbook).Should().BeTrue();
+        return workbook;
+    }
+
+    private static Workbook SaveAndReload(XlsxFileAdapter adapter, Workbook workbook)
+    {
+        using var saved = new MemoryStream();
+        adapter.Save(workbook, saved);
+        saved.Position = 0;
+        return new XlsxFileAdapter().Load(saved);
     }
 
     private static byte[] ReadEntry(byte[] packageBytes, string entryName)
