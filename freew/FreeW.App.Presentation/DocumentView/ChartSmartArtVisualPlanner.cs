@@ -259,7 +259,10 @@ public sealed record SmartArtNodeVisualPlan(
     double ShadowDepth,
     string ConnectorHex,
     double FontSizeDip = 11 * 96.0 / 72.0,
-    string? FontFamilyName = null);
+    string? FontFamilyName = null)
+{
+    public DrawingObjectFillPlan? FillGradient { get; init; }
+}
 
 public sealed record SmartArtHierarchyNodeGeometry(
     int NodeIndex,
@@ -2126,7 +2129,8 @@ public static partial class ChartSmartArtVisualPlanner
             FormatSignatureDouble(node.ShadowOpacity),
             FormatSignatureDouble(node.ShadowBlur),
             FormatSignatureDouble(node.ShadowDepth),
-            node.ConnectorHex);
+            node.ConnectorHex,
+            node.FillGradient?.Summary ?? string.Empty);
 
     private static string BuildSmartArtHierarchyVisualSignature(SmartArtHierarchyGeometryPlan? geometry)
     {

@@ -7235,7 +7235,11 @@ public sealed partial class DocumentView : Control
                     [new PdfPath(shadowContours, PdfColor.Black, null, 0)]));
             }
 
-            ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
+            if (node.FillGradient is { } gradientPlan
+                && BuildPdfShapeGradient(gradientPlan, nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height) is { } gradient)
+                ops.Add(new PdfPathLinearGradient(contours, gradient, fill, null, stroke, strokeWidth));
+            else
+                ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
             AddPdfSmartArtNodeText(ops, node.Text, xDip, yDip, widthDip, heightDip,
                 node.FontSizeDip * textScale / PxPerPoint, node.TextHex,
                 sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName);
@@ -38280,7 +38284,7 @@ public sealed partial class DocumentView : Control
     private static void DrawSmartArtNodeBox(DrawingContext context, FloatingSmartArtData smartArt, int nodeIndex, Rect nodeRect)
     {
         var plan = SmartArtPlanAt(smartArt, nodeIndex);
-        var fill = new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
+        var fill = SmartArtNodeFill(smartArt, nodeIndex, plan);
         var borderPen = plan is { BorderThickness: > 0 }
             ? new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness)
             : null;
@@ -38309,7 +38313,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var plan = SmartArtPlanAt(smartArt, nodeIndex);
-        var fill = new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
+        var fill = SmartArtNodeFill(smartArt, nodeIndex, plan);
         var borderPen = plan is { BorderThickness: > 0 }
             ? new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness)
             : null;
@@ -38328,6 +38332,11 @@ public sealed partial class DocumentView : Control
 
         context.DrawGeometry(fill, borderPen, BuildSmartArtPolygonGeometry(points));
     }
+
+    private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>
+        plan?.FillGradient is { } gradient
+            ? BuildWordArtGradientBrush(gradient)
+            : new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
 
     private static StreamGeometry BuildSmartArtPolygonGeometry(IReadOnlyList<Point> points)
     {
