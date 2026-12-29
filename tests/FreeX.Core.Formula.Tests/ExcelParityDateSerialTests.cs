@@ -203,6 +203,20 @@ public sealed class ExcelParityDateSerialTests
         result.Value.Should().BeApproximately(expected, 1e-12);
     }
 
+    [Fact]
+    public void TimeValue_DateQualifiedText_ExtractsFractionFromTheFullSerial()
+    {
+        // Excel 16.0.20527.20088 returns 0x3fd18e38e38e0000 for this timestamp.
+        // A time-only parse retains low bits lost when the date serial is added first.
+        var dated = _eval.Evaluate("=TIMEVALUE(\"22-Aug-2008 6:35 AM\")", Sheet())
+            .Should().BeOfType<NumberValue>().Subject;
+        dated.Value.Should().Be(BitConverter.Int64BitsToDouble(0x3fd18e38e38e0000));
+
+        var timeOnly = _eval.Evaluate("=TIMEVALUE(\"6:35 AM\")", Sheet())
+            .Should().BeOfType<NumberValue>().Subject;
+        timeOnly.Value.Should().Be(395 / 1440.0);
+    }
+
     [Theory]
     [InlineData("=TIMEVALUE(\"1/2/2024\")")]
     [InlineData("=TIMEVALUE(\"2024-01-02\")")]

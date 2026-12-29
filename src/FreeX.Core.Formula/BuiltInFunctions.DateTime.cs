@@ -527,18 +527,28 @@ public static partial class BuiltInFunctions
     private static ScalarValue Timevalue(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, TimevalueScalar);
-        return TimevalueScalar(args[0]);
+        var uses1904DateSystem = ctx.Uses1904DateSystem;
+        if (args[0] is RangeValue range)
+            return MapUnaryTextRange(range, value => TimevalueScalar(value, uses1904DateSystem));
+        return TimevalueScalar(args[0], uses1904DateSystem);
     }
 
-    private static ScalarValue TimevalueScalar(ScalarValue value)
+    private static ScalarValue TimevalueScalar(ScalarValue value, bool uses1904DateSystem)
     {
         var text = ToText(value);
         if (ExcelTextNumberParser.IsUsStyle(ExcelCulture.Current))
         {
-            return ExcelTextDateTimeParser.TryParse(text, DateTime.Today, out var usParsed)
-                ? new NumberValue(ExcelTextDateTimeParser.TimeFraction(usParsed))
-                : ErrorValue.Value;
+            if (!ExcelTextDateTimeParser.TryParse(text, DateTime.Today, out var usParsed))
+                return ErrorValue.Value;
+
+            // Excel extracts the time from the parsed serial. Adding the date first can
+            // lose low bits of the fraction, which is observable in subsequent arithmetic.
+            if (usParsed.HasDate)
+            {
+                double serial = ExcelTextDateTimeParser.ToSerial(usParsed, uses1904DateSystem);
+                return new NumberValue(serial - Math.Floor(serial));
+            }
+            return new NumberValue(ExcelTextDateTimeParser.TimeFraction(usParsed));
         }
 
         var hasTimeComponent = TextHasTimeComponent(text);
