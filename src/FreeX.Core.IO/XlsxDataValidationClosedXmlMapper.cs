@@ -232,10 +232,10 @@ internal static class XlsxDataValidationClosedXmlMapper
     internal static string DecodeImportedListLiteral(string raw)
     {
         var literal = raw.Substring(1, raw.Length - 2).Replace("\"\"", "\"", StringComparison.Ordinal);
-        // Keep the OOXML wrapper when it carries information the unquoted model cannot
-        // represent: a leading '=' looks like a formula, and embedded quotes would be
-        // consumed as item delimiters or mistaken for the wrapper on the next save.
-        return literal.StartsWith('=') || literal.Contains('"') ? raw : literal;
+        // Keep the OOXML wrapper when an unquoted item would look like a formula or a
+        // quoted item delimiter. Quotes within ordinary text remain decoded in the model.
+        return literal.TrimStart().StartsWith('=') || literal.Split(',').Any(item => item.TrimStart().StartsWith('"'))
+            ? raw : literal;
     }
 
     internal static string NormalizeListFormulaForSave(string formula)
