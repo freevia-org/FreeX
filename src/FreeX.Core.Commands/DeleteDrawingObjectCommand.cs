@@ -45,6 +45,7 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
     private bool _addedOleTombstone;
     private int _removedIndex = -1;
     private string? _tombstonedName;
+    private (string? Name, int? Id) _tombstone;
     private bool _applied;
 
     public string Label => "Delete";
@@ -83,7 +84,7 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
         sheet.Pictures.RemoveAt(index);
         _removedPicture = picture;
         _removedIndex = index;
-        TombstoneName(sheet, picture.Name);
+        _tombstone = DeletedDrawingObjectTombstone.Record(sheet, picture.Name, picture.SourceXlsxObjectId, picture.IsSourceLoaded);
         _applied = true;
         return new CommandOutcome(true, AffectedCells: [picture.Anchor]);
     }
@@ -101,7 +102,7 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
         sheet.TextBoxes.RemoveAt(index);
         _removedTextBox = textBox;
         _removedIndex = index;
-        TombstoneName(sheet, textBox.Name);
+        _tombstone = DeletedDrawingObjectTombstone.Record(sheet, textBox);
         _applied = true;
         return new CommandOutcome(true, AffectedCells: [textBox.Anchor]);
     }
@@ -119,7 +120,7 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
         sheet.DrawingShapes.RemoveAt(index);
         _removedShape = shape;
         _removedIndex = index;
-        TombstoneName(sheet, shape.Name);
+        _tombstone = DeletedDrawingObjectTombstone.Record(sheet, shape);
         _applied = true;
         return new CommandOutcome(true, AffectedCells: [shape.Anchor]);
     }
@@ -207,6 +208,8 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
 
         if (_tombstonedName is not null)
             sheet.DeletedSourceDrawingObjectNames.Remove(_tombstonedName);
+        DeletedDrawingObjectTombstone.Remove(sheet, _tombstone);
+        _tombstone = default;
 
         _removedPicture = null;
         _removedTextBox = null;

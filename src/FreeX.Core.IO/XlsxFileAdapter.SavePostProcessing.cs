@@ -2775,7 +2775,7 @@ public sealed partial class XlsxFileAdapter
             // the deleted object even though XlsxWorksheetDrawingPartMerger's own supersededSourceNames
             // check would otherwise have kept it out.
             HasSupportedDrawingObjects |= XlsxWorksheetDrawingObjectWriter.HasSupportedObjects(sheet) ||
-                sheet.DeletedSourceDrawingObjectNames.Count > 0;
+                sheet.HasDeletedSourceDrawingObjects;
             HasLiveAutoFilter |= !string.IsNullOrWhiteSpace(
                 XlsxWorksheetAutoFilterXmlMapper.GetEffectiveReference(sheet.AutoFilter));
             HasSourceLoadedDrawingObjects |= XlsxSourceDrawingGeometryRewriter.HasSourceLoadedDrawingObjects(sheet);

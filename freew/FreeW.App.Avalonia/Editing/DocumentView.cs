@@ -20974,7 +20974,8 @@ public sealed partial class DocumentView : Control
             return false;
 
         if (IsEditingLocked && !shape.TextParagraphs.Any(p => ContentControlSpans(p).Any(s =>
-                ContentControlInteractionPlanner.CanEditExistingContentControl(p.Runs[s.FirstRunIndex], RestrictEditingPolicy))))
+                ContentControlInteractionPlanner.CanEditExistingContentControl(p.Runs[s.FirstRunIndex], RestrictEditingPolicy))
+                || p.Runs.Any(r => LegacyFormFieldInteractionPlanner.IsTabStop(r.ComplexField?.FormField, RestrictEditingPolicy))))
             return false;
 
         _activeShapeTextChildPath = childPath;
@@ -25126,7 +25127,10 @@ public sealed partial class DocumentView : Control
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         if (IsEditingLocked && _shapeCaret is not null)
         {
-            if (e.Key == Key.Tab && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
+            if ((e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None
+                    || e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)
+                && OpenProtectedShapeLegacyMenu()) { }
+            else if (e.Key == Key.Tab && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
                 ShapeTextTab(shift);
             else if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Back or Key.Delete)
                 EditProtectedShapeControl(null, backward: e.Key == Key.Back, delete: true);
