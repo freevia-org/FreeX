@@ -37,8 +37,8 @@ public sealed class LambdaNameCallStaysDynamicTests
         var cells = XDocument.Load(stream).Descendants(Main + "c").ToDictionary(c => (string)c.Attribute("r")!);
 
         var callFormula = cells["A1"].Element(Main + "f")!;
-        callFormula.Attribute("t")?.Value.Should().Be("array");
-        callFormula.Attribute("ref")?.Value.Should().BeOneOf("A1", "A1:A1");
+        callFormula.Attribute("t")!.Value.Should().Be("array");
+        callFormula.Attribute("ref")!.Value.Should().BeOneOf("A1", "A1:A1");
         cells["A1"].Attribute("cm").Should().NotBeNull("the dynamic-array marker tells Excel it is not a legacy array formula");
 
         cells["A2"].Element(Main + "f")!.Attribute("t").Should().BeNull();

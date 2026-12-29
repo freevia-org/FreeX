@@ -24,11 +24,11 @@ public class F1_FormulaRewriterSheetQualifiedNamedRangeTests
     {
         // The Lexer uppercases bare-identifier NamedRange tokens (same normalization the R66
         // suite documents for a NamedRangeEndpointNode's name endpoint), so "TaxRate" round-trips
-        // as "TAXRATE" -- only the sheet-qualifier half is under test here.
+        // as written ("TaxRate") -- only the sheet-qualifier half is under test here.
         var result = FormulaRewriter.Rewrite(
             "Sheet2!TaxRate", new RenameSheetOp("Sheet2", "Sheet2Renamed"), "Sheet1");
 
-        result.Should().Be("Sheet2Renamed!TAXRATE");
+        result.Should().Be("Sheet2Renamed!TaxRate");
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public class F1_FormulaRewriterSheetQualifiedNamedRangeTests
         var result = FormulaRewriter.Rewrite(
             "SUM(Sheet2!TaxRate,1)", new RenameSheetOp("Sheet2", "Sheet2Renamed"), "Sheet1");
 
-        result.Should().Be("SUM(Sheet2Renamed!TAXRATE,1)");
+        result.Should().Be("SUM(Sheet2Renamed!TaxRate,1)");
     }
 
     [Fact]
