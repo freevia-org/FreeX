@@ -483,6 +483,15 @@ public sealed partial class AccessibilityCheckerServiceTests
     }
 
     [Fact]
+    public void FindIssues_UsesDirectLogicalErrorsBeforeArrayErrorsInConditionalFormats()
+    {
+        AssertFormulaPredicateContrastLocations("ERROR.TYPE(AND({TRUE,#N/A},1/0))=2", FormulaPredicateAllLocations);
+        AssertFormulaPredicateContrastLocations("ERROR.TYPE(OR({TRUE,#N/A},1/0))=2", FormulaPredicateAllLocations);
+        AssertFormulaPredicateContrastLocations("ERROR.TYPE(XOR({TRUE,#N/A},1/0))=2", FormulaPredicateAllLocations);
+        AssertFormulaPredicateContrastLocations("ERROR.TYPE(AND({TRUE,#N/A},1/0))=7");
+    }
+
+    [Fact]
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatNestedIsPredicates()
     {
         AssertFormulaPredicateContrastLocations("AND(ISNUMBER($A1),$A1>=40)", "B2", "B3");

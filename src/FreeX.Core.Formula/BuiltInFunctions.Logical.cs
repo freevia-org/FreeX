@@ -91,15 +91,14 @@ public static partial class BuiltInFunctions
         return hadUsableValue ? new BoolValue(false) : ErrorValue.Value;
     }
 
-    // Scans every flattened argument (including range members wrapped in ReferencedScalarValue)
-    // for an error and returns the first one found, in argument order.
+    // Excel checks direct scalar arguments before scanning references and array constants.
+    // Flattening preserves the latter as ReferencedScalarValue, including their errors.
     private static ErrorValue? FirstLogicalArgError(IReadOnlyList<ScalarValue> args)
     {
         foreach (var arg in args)
-        {
             if (arg is ErrorValue e) return e;
+        foreach (var arg in args)
             if (arg is ReferencedScalarValue { Value: ErrorValue re }) return re;
-        }
         return null;
     }
 
@@ -149,6 +148,7 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Xor(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        if (FirstLogicalArgError(args) is { } firstError) return firstError;
         bool result = false;
         bool hadUsableValue = false;
         foreach (var a in args)
