@@ -8,6 +8,64 @@ namespace FreeW.Core.IO;
 
 internal static partial class ChartSeriesValuePreservation
 {
+    // Shortening a fixed chart range does not delete worksheet cells: they may have other consumers.
+    private static bool TryShrinkImportedRanges(Chart chart, PreservedPart part, out PreservedPart updated)
+    {
+        updated = null!;
+        if (chart.Kind is ChartKind.Scatter or ChartKind.Bubble or ChartKind.Combo or ChartKind.Stock
+            || chart.CategoryParentLevels.Count != 0 || chart.Categories.Count == 0
+            || chart.Series.Count == 0 || chart.Series.Any(s => s.Values.Count != chart.Categories.Count
+                || s.Values.Any(v => !double.IsFinite(v)))) return false;
+        try
+        {
+            var xml = Load(part.Bytes);
+            if (xml.Root?.Element(C + "externalData")?.Attribute(R + "id") is null) return false;
+            var series = xml.Root.Element(C + "chart")?.Element(C + "plotArea")?.Elements()
+                .SelectMany(p => p.Elements(C + "ser")).ToArray() ?? [];
+            if (series.Length != chart.Series.Count) return false;
+            int? oldCount = null;
+            for (var i = 0; i < series.Length; i++)
+            {
+                if (!ShrinkReference(series[i].Element(C + "cat"), chart.Categories.Select(s => new CellValue(null, s)).ToArray(), false)
+                    || !ShrinkReference(series[i].Element(C + "val"), chart.Series[i].Values.Select(v => new CellValue(v, null)).ToArray(), true))
+                    return false;
+            }
+            foreach (var pointStyle in xml.Descendants().Where(e => e.Name == C + "dPt" || e.Name == C + "dLbl").ToArray())
+                if ((int?)pointStyle.Element(C + "idx")?.Attribute("val") >= chart.Categories.Count) pointStyle.Remove();
+            updated = part with { Bytes = Save(xml) };
+            return true;
+
+            bool ShrinkReference(XElement? source, IReadOnlyList<CellValue> values, bool numeric)
+            {
+                var reference = source?.Element(C + (numeric ? "numRef" : "strRef"));
+                var formula = reference?.Element(C + "f");
+                var cache = reference?.Element(C + (numeric ? "numCache" : "strCache"));
+                var count = cache?.Element(C + "ptCount");
+                if (formula is null || cache is null || count is null || !TryRange(formula.Value, out var cells)
+                    || cells.Count <= values.Count || oldCount is { } n && n != cells.Count) return false;
+                var points = cache.Elements(C + "pt").ToArray();
+                if (points.Length != cells.Count) return false;
+                for (var index = 0; index < points.Length; index++)
+                {
+                    if ((int?)points[index].Attribute("idx") != index || points[index].Element(C + "v") is not { } value) return false;
+                    if (index >= values.Count) continue;
+                    if (numeric ? !double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old) || old != values[index].Number
+                        : value.Value != values[index].Text) return false;
+                }
+                var range = formula.Value[(formula.Value.LastIndexOf('!') + 1)..].Split(':');
+                if (!TryCell(range[0], out _) || !TryCell(cells[values.Count - 1].Cell, out var end)) return false;
+                oldCount = cells.Count;
+                foreach (var point in points.Skip(values.Count)) point.Remove();
+                count.SetAttributeValue("val", values.Count);
+                var bang = formula.Value.LastIndexOf('!');
+                formula.Value = formula.Value[..(bang + 1)] + range[0] + ":$" + ColumnName(end.Column)
+                    + "$" + end.Row.ToString(CultureInfo.InvariantCulture);
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or XmlException or ArgumentException or OverflowException) { return false; }
+    }
+
     // Append only to empty worksheet cells. Never shift rows or resize tables in an imported workbook.
     private static bool TryUpdateImportedGrowth(Chart chart, PreservedPart part, IReadOnlyList<PreservedPart> parts,
         out PreservedPart updatedChart, out PreservedPart updatedWorkbook)
