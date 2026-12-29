@@ -400,10 +400,10 @@ internal static class XlsxSparklineMapper
             el.Add(new XAttribute("lineWeight",
                 representative.LineWeight.Value.ToString("G", CultureInfo.InvariantCulture)));
 
-        // displayEmptyCellsAs (omit when default Gap)
-        if (representative.DisplayEmptyCellsAs != SparklineEmptyCellDisplay.Gap)
-            el.Add(new XAttribute("displayEmptyCellsAs",
-                ToEmptyCellsAttr(representative.DisplayEmptyCellsAs)));
+        // displayEmptyCellsAs: always written, as Excel does. The schema default is "zero", so
+        // leaving it out for Gap made Excel plot every empty cell as zero.
+        el.Add(new XAttribute("displayEmptyCellsAs",
+            ToEmptyCellsAttr(representative.DisplayEmptyCellsAs)));
 
         // boolean show-flags (omit when false = default)
         if (representative.ShowMarkers)
@@ -613,9 +613,10 @@ internal static class XlsxSparklineMapper
     {
         return el.Attribute(name)?.Value?.ToLowerInvariant() switch
         {
-            "zero" => SparklineEmptyCellDisplay.Zero,
+            "gap"  => SparklineEmptyCellDisplay.Gap,
             "span" => SparklineEmptyCellDisplay.Span,
-            _      => SparklineEmptyCellDisplay.Gap,
+            // Absent (or unknown): the x14 schema's default, which Excel applies, is "zero".
+            _      => SparklineEmptyCellDisplay.Zero,
         };
     }
 
