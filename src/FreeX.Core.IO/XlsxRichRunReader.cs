@@ -183,6 +183,18 @@ internal static class XlsxRichRunReader
                 }
             }
 
+            // A run with its own <rPr> is a complete font in Excel: a toggle it leaves out is off, not
+            // taken from the cell. Excel writes "Bold and red" in a bold cell as a first run with no
+            // rPr (bold, from the cell) and later runs with an rPr and no <b/> (not bold). Reading
+            // those as "inherit" made every run bold once FreeX wrote the cell out again.
+            if (rPr is not null)
+            {
+                bold ??= false;
+                italic ??= false;
+                underline ??= false;
+                strikethrough ??= false;
+            }
+
             runs.Add(new CellTextRun(text, bold, italic, underline, strikethrough, fontName, fontSize, fontColor, vertAlign,
                 doubleUnderline, charset, family, scheme, accountingUnderline));
         }

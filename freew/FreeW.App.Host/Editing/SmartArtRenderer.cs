@@ -227,6 +227,8 @@ internal static class SmartArtRenderer
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             FontSize = Math.Max(1, node.FontSizeDip),
+            FontWeight = node.Bold ? FontWeights.Bold : FontWeights.Normal,
+            FontStyle = node.Italic ? FontStyles.Italic : FontStyles.Normal,
             TextAlignment = System.Windows.TextAlignment.Center
         };
         if (!string.IsNullOrWhiteSpace(node.FontFamilyName))
@@ -378,9 +380,21 @@ internal static class SmartArtRenderer
                 continue;
 
             var node = plan.Nodes[nodeGeometry.NodeIndex];
-            if (nodeGeometry.HasPolygon)
+            if (nodeGeometry.CustomPath is not null || nodeGeometry.HasPolygon)
             {
-                canvas.Children.Add(MakePlannedPolygon(node, nodeGeometry, strokeThickness));
+                if (nodeGeometry.CustomPath is { } path)
+                {
+                    canvas.Children.Add(new System.Windows.Shapes.Path
+                    {
+                        Data = global::Free.Shared.Drawing.Wpf.WpfShapeGeometryAdapter.ToGeometry(
+                            CustomShapePathPlanner.ToShapeGeometry([path]), FillRule.EvenOdd),
+                        Fill = NodeFill(node),
+                        Stroke = node.BorderThickness > 0 ? new SolidColorBrush(ParseHex(node.BorderHex)) : null,
+                        StrokeThickness = node.BorderThickness
+                    });
+                }
+                else
+                    canvas.Children.Add(MakePlannedPolygon(node, nodeGeometry, strokeThickness));
                 var label = MakeNodeTextBox(
                     node,
                     margin: new Thickness(0),

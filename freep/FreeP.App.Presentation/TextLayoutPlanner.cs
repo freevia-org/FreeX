@@ -1397,8 +1397,10 @@ public static class TextLayoutPlanner
                     paragraphIndex,
                     lineIndex,
                     fragment,
-                    layout.ColumnWidthDip,
-                    text.Wrap,
+                    // Scaled fragments are rendered unwrapped; measuring them at the
+                    // physical width would count a second, spurious native line.
+                    horizontalScale < 1.0 ? 0 : layout.ColumnWidthDip,
+                    horizontalScale < 1.0 ? false : text.Wrap,
                     horizontalScale));
                 fragments[(paragraphIndex, lineIndex)] = (fragment, horizontalScale);
                 lineMeasures.Add(new TextColumnLineMeasure(

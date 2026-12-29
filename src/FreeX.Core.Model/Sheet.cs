@@ -1235,6 +1235,64 @@ public sealed partial class Sheet
     }
 
     /// <summary>
+    /// The provisional cached spill members (loaded from a file, see
+    /// <see cref="SetProvisionalSpillCell"/>) among <paramref name="cells"/>, with their anchors.
+    /// Row and column inserts and deletes move cells by clearing and re-setting them, which drops
+    /// this ownership: capture it first and give it back with <see cref="RestoreProvisionalSpillMembers"/>.
+    /// Without it the moved members became ordinary values that blocked their own anchor (#SPILL!)
+    /// or cut a legacy array formula down to one cell.
+    /// </summary>
+    public IReadOnlyList<(uint Row, uint Col, uint AnchorRow, uint AnchorCol)> CaptureProvisionalSpillMembers(
+        IEnumerable<(uint Row, uint Col)> cells)
+    {
+        if (_provisionalSpillCells is not { Count: > 0 })
+            return [];
+
+        List<(uint, uint, uint, uint)>? members = null;
+        foreach (var (row, col) in cells)
+        {
+            if (_provisionalSpillCells.TryGetValue((row, col), out var anchor))
+                (members ??= []).Add((row, col, anchor.AnchorRow, anchor.AnchorCol));
+        }
+        return members is null ? [] : members;
+    }
+
+    /// <summary>
+    /// Re-registers members captured by <see cref="CaptureProvisionalSpillMembers"/> at their moved
+    /// addresses. <paramref name="move"/> maps an old address (a member's or its anchor's) to its new
+    /// one; a member whose cell is no longer there, or whose anchor no longer holds a formula, stays
+    /// an ordinary cell.
+    /// </summary>
+    public void RestoreProvisionalSpillMembers(
+        IReadOnlyList<(uint Row, uint Col, uint AnchorRow, uint AnchorCol)> members,
+        Func<uint, uint, (uint Row, uint Col)?> move)
+    {
+        if (members.Count == 0)
+            return;
+
+        if (_provisionalSpillCells is { Count: > 0 })
+        {
+            foreach (var (row, col, anchorRow, anchorCol) in members)
+            {
+                if (_provisionalSpillCells.TryGetValue((row, col), out var owner) && owner == (anchorRow, anchorCol))
+                    _provisionalSpillCells.Remove((row, col));
+            }
+        }
+
+        foreach (var (row, col, anchorRow, anchorCol) in members)
+        {
+            if (move(row, col) is not { } to || move(anchorRow, anchorCol) is not { } anchor)
+                continue;
+            if (!_cells.ContainsKey(to) || !_cells.TryGetValue(anchor, out var anchorCell) || !anchorCell.HasFormula)
+                continue;
+
+            _provisionalSpillCells ??= [];
+            _provisionalSpillCells[to] = anchor;
+        }
+        _contentVersion++;
+    }
+
+    /// <summary>
     /// Write the spill range for a dynamic-array anchor cell.
     /// Clears any previous spill from this anchor first and removes any provisional cached spill
     /// cells registered for this anchor (replacing them with freshly computed spill values).
