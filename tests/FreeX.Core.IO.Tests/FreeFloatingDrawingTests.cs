@@ -95,4 +95,25 @@ public sealed class FreeFloatingDrawingTests
         insertColumn.Revert(context);
         (shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY).Should().Be((anchor, offsetX, offsetY));
     }
+
+    [Fact]
+    public void ARowInsert_LeavesItsColumnMarkersAsAuthored()
+    {
+        // Only the axis that moved is measured again: measuring the columns too, with FreeX's
+        // column-width measure, made the shape a few pixels narrower on a row insert.
+        var workbook = Load();
+        var sheet = workbook.GetSheetAt(0);
+        new InsertRowsCommand(sheet.Id, beforeRow: 1, count: 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        saved.Position = 0;
+        using var archive = new ZipArchive(saved, ZipArchiveMode.Read);
+        using var stream = archive.GetEntry("xl/drawings/drawing1.xml")!.Open();
+        var anchor = XDocument.Load(stream).Descendants(Xdr + "twoCellAnchor").Single();
+        string Marker(string edge, string part) => anchor.Element(Xdr + edge)!.Element(Xdr + part)!.Value;
+        (Marker("from", "col"), Marker("from", "colOff"), Marker("to", "col"), Marker("to", "colOff"))
+            .Should().Be(("3", "0", "4", "406400"));
+        Marker("from", "rowOff").Should().NotBe("0", "the rows did move: the tall row 2 now sits a row lower, so the shape starts inside row 3");
+    }
 }

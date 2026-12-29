@@ -31,8 +31,9 @@ internal readonly record struct FreeFloatingPosition(double X, double Y, double 
         if (Math.Abs(x - X) < 0.001 && Math.Abs(y - Y) < 0.001)
             return null;
 
-        var (column, columnOffset) = Locate(sheet, X, columns: true);
-        var (row, rowOffset) = Locate(sheet, Y, columns: false);
+        // Only the axis that moved is located again, so the other keeps its cell and offset exactly.
+        var (column, columnOffset) = Math.Abs(x - X) < 0.001 ? (anchor.Col, OffsetX) : Locate(sheet, X, columns: true);
+        var (row, rowOffset) = Math.Abs(y - Y) < 0.001 ? (anchor.Row, OffsetY) : Locate(sheet, Y, columns: false);
         return (new CellAddress(anchor.Sheet, row, column), columnOffset, rowOffset);
     }
 
