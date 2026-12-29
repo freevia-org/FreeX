@@ -68,7 +68,11 @@ public sealed partial class MainWindow
     private async Task<bool> RunSharedSaveAsync(Func<Task<bool>> save)
     {
         var group = _sharedDocumentWindows;
-        if (group is null) return await save();
+        if (group is null)
+        {
+            _editor.CancelTransientPreviews();
+            return await save();
+        }
         if (!group.IsCurrent(this))
         {
             group.Remove(this);
@@ -79,6 +83,8 @@ public sealed partial class MainWindow
         {
             // A queued save must never target a document opened while it waited.
             if (!ReferenceEquals(group, _sharedDocumentWindows)) return false;
+            if (!group.IsCurrent(this)) return false;
+            _editor.CancelTransientPreviews();
             group.CommitPendingNotes();
             return await save();
         }

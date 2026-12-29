@@ -306,8 +306,9 @@ public sealed class FreeWDocumentFileWorkflow
                 ? _currentFileSourceLastWriteTimeUtc
                 : null;
 
+        var document = _ports.GetDocument();
         var result = await _execution.SaveAsync(new DocumentSaveExecutionRequest(
-            _ports.GetDocument(),
+            document,
             target,
             kind,
             PrepareDocumentAsync: _ports.PrepareDocumentAsync,
@@ -316,7 +317,11 @@ public sealed class FreeWDocumentFileWorkflow
             ConfirmExternallyModifiedOverwriteAsync: _ports.ConfirmExternallyModifiedOverwriteAsync,
             CompleteSaveAsync: (savedTarget, _) =>
             {
-                PublishSavedDocument(savedTarget.Path);
+                // A picker or overwrite/compatibility prompt can yield while another
+                // document is loaded. The old document was saved, but its path must
+                // never become the identity of the replacement document.
+                if (ReferenceEquals(document, _ports.GetDocument()))
+                    PublishSavedDocument(savedTarget.Path);
                 return ValueTask.CompletedTask;
             }), cancellationToken);
 

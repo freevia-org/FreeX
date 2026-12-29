@@ -14,6 +14,38 @@ public sealed class FreeWDocumentFileWorkflowTests : IDisposable
     public void Dispose() => _temporaryDirectory.Dispose();
 
     [Fact]
+    public async Task SavePathAsync_DocumentReplacedDuringPreparation_DoesNotPublishOldPath()
+    {
+        var original = Document("original");
+        var current = original;
+        var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lifecycle = CreateLifecycle();
+        var workflow = new FreeWDocumentFileWorkflow(
+            lifecycle,
+            new DocumentPersistenceWorkflow([new RecordingAdapter(".docx", true, original)]),
+            new FreeWDocumentFilePorts(
+                () => current,
+                (_, _) => ValueTask.CompletedTask,
+                PrepareDocumentAsync: async _ =>
+                {
+                    preparing.SetResult();
+                    await resume.Task;
+                }));
+        var path = Path.Combine(TempDirectory, "original.docx");
+        var saving = workflow.SavePathAsync(path);
+        await preparing.Task;
+        current = Document("replacement");
+        lifecycle.MarkDirtyWithPath(null);
+        resume.SetResult();
+
+        (await saving).Succeeded.Should().BeTrue();
+        File.ReadAllText(path).Should().Contain("original");
+        lifecycle.CurrentPath.Should().BeNull();
+        lifecycle.IsDirty.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task OpenPathAsync_LoadsUpdatesFieldsAndPublishesLifecycleMetadata()
     {
         var events = new List<string>();

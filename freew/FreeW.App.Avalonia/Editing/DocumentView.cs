@@ -457,7 +457,16 @@ public sealed partial class DocumentView : Control
     private bool _shapeEditPointDragChanged;
     private bool _shapeEditPointDragOwnsUndoGroup;
 
-    private DocumentEditingSession _editingSession;
+    private DocumentEditingSession _session = null!;
+    private DocumentEditingSession _editingSession
+    {
+        get
+        {
+            _session.AccessFrom(this);
+            return _session;
+        }
+        set => _session = value;
+    }
     private sealed class RevisionAuthorContext
     {
         public string Name { get; set; } = "FreeW User";
@@ -617,6 +626,7 @@ public sealed partial class DocumentView : Control
         // in page previews and captured document surfaces, so keep document text device-independent.
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);
         _editingSession.Changed += OnModelChanged;
+        _editingSession.PreviewInvalidated += OnPreviewInvalidated;
         CaretMoved += RaiseAutomationSelectionChanged;
         CaretMoved += () => { if (_selectedEquation is not null && SelectedEquation() is null) _selectedEquation = null; };
         FloatingSelectionChanged += RaiseAutomationSelectionChanged;
@@ -848,6 +858,7 @@ public sealed partial class DocumentView : Control
         _suspendedEditingSessions.Remove(_doc);
         _suspendedEditingSessions.Add(_doc, new(_editingSession, _revisionAuthorContext));
         _editingSession.Changed -= OnModelChanged;
+        _session.PreviewInvalidated -= OnPreviewInvalidated;
         if (_suspendedEditingSessions.TryGetValue(document, out var suspended))
         {
             _revisionAuthorContext = suspended.Author;
@@ -860,6 +871,7 @@ public sealed partial class DocumentView : Control
             _editingSession = CreateEditingSession(_revisionAuthorContext, document);
         }
         _editingSession.Changed += OnModelChanged;
+        _session.PreviewInvalidated += OnPreviewInvalidated;
         ResetDocumentView();
     }
 
@@ -868,13 +880,29 @@ public sealed partial class DocumentView : Control
         ArgumentNullException.ThrowIfNull(source);
         if (ReferenceEquals(this, source)) return;
         _editingSession.Changed -= OnModelChanged;
+        _session.PreviewInvalidated -= OnPreviewInvalidated;
         _editingSession = source._editingSession;
+        _session.MarkShared();
         _revisionAuthorContext = source._revisionAuthorContext;
         _editingSession.Changed += OnModelChanged;
+        _session.PreviewInvalidated += OnPreviewInvalidated;
         ResetDocumentView();
     }
 
-    internal void ReleaseDocumentSession() => _editingSession.Changed -= OnModelChanged;
+    internal void ReleaseDocumentSession()
+    {
+        _session.Changed -= OnModelChanged;
+        _session.PreviewInvalidated -= OnPreviewInvalidated;
+        _session.ReleaseView(this);
+    }
+
+    internal void CancelTransientPreviews() => _session.CancelTransientPreviews();
+
+    private void OnPreviewInvalidated()
+    {
+        ClearBitmapCache();
+        InvalidateLayoutAndVisual();
+    }
 
     private void ResetDocumentView()
     {
@@ -906,7 +934,6 @@ public sealed partial class DocumentView : Control
         // without this, words ignored in one document stayed silently ignored after loading another.
         _ignoredProofingWords.Clear();
         ResetProofingReviewState();
-        _trackChangesEnabled = _doc.TrackRevisions || RestrictEditingPolicy.ShouldForceTrackChanges;
         RaiseFloatingSelectionChangedIfIdentityChanged();
         InvalidateLayoutAndVisual();
         DocumentLoaded?.Invoke();
@@ -1007,8 +1034,6 @@ public sealed partial class DocumentView : Control
             return;
 
         _doc.Protection = settings;
-        if (RestrictEditingPolicy.ShouldForceTrackChanges)
-            _trackChangesEnabled = true;
         OnProtectionStateChanged();
     }
 
@@ -1030,7 +1055,7 @@ public sealed partial class DocumentView : Control
         EndPermissionTypingGroup();
         InvalidateLayoutAndVisual();
         ProtectionStateChanged?.Invoke(this, EventArgs.Empty);
-        DocumentChanged?.Invoke();
+        _editingSession.NotifyChanged();
     }
 
     /// <summary>Select the next occurrence of <paramref name="query"/> after the caret (wraps around).</summary>
@@ -3892,6 +3917,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewTableStyle(DocumentTableStyle style)
     {
+        _editingSession.PreparePreview(this);
         ArgumentNullException.ThrowIfNull(style);
         var target = TableStylePreviews.ActiveTarget ?? CurrentTableStyleTarget();
         if (target is not { } address || !TableStylePreviews.Preview(address, style))
@@ -22703,6 +22729,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewChartStyle(ChartStyle style)
     {
+        _editingSession.PreparePreview(this);
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is not { } address || !ChartDesignPreviews.PreviewStyle(address, style))
             return;
@@ -22711,6 +22738,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewChartColorScheme(ChartColorScheme scheme)
     {
+        _editingSession.PreparePreview(this);
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is not { } address || !ChartDesignPreviews.PreviewColorScheme(address, scheme))
             return;
@@ -22719,6 +22747,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewChartQuickLayout(ChartQuickLayout layout)
     {
+        _editingSession.PreparePreview(this);
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is not { } address || !ChartDesignPreviews.PreviewQuickLayout(address, layout))
             return;
@@ -22895,6 +22924,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewSmartArtLayout(SmartArtLayoutPreset preset)
     {
+        _editingSession.PreparePreview(this);
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is not { } address || !SmartArtDesignPreviews.PreviewLayout(address, preset))
             return;
@@ -22903,6 +22933,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewSmartArtColorScheme(SmartArtColorScheme scheme)
     {
+        _editingSession.PreparePreview(this);
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is not { } address || !SmartArtDesignPreviews.PreviewColorScheme(address, scheme))
             return;
@@ -22911,6 +22942,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewSmartArtStyle(SmartArtStyle style)
     {
+        _editingSession.PreparePreview(this);
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is not { } address || !SmartArtDesignPreviews.PreviewStyle(address, style))
             return;
@@ -29117,15 +29149,12 @@ public sealed partial class DocumentView : Control
     /// is kept and struck, per Word) rather than removing it — except deleting one's own still-pending tracked
     /// insertion, which is removed outright. Accept/Reject of existing revisions work regardless of this flag.
     /// </summary>
-    private bool _trackChangesEnabled;
-
     public bool TrackChangesEnabled
     {
-        get => _trackChangesEnabled;
+        get => _doc.TrackRevisions || RestrictEditingPolicy.ShouldForceTrackChanges;
         private set
         {
             EndPermissionTypingGroup();
-            _trackChangesEnabled = value;
             _doc.TrackRevisions = value;
         }
     }
@@ -29219,7 +29248,7 @@ public sealed partial class DocumentView : Control
     {
         TrackChangesEnabled = !TrackChangesEnabled;
         InvalidateVisual();
-        DocumentChanged?.Invoke();
+        _editingSession.NotifyChanged();
         return TrackChangesEnabled;
     }
 
@@ -33042,6 +33071,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Previews a Home &gt; Styles gallery choice through the shared transient transaction.</summary>
     public void PreviewParagraphStyle(string styleId)
     {
+        _editingSession.PreparePreview(this);
         if (_hfCaret is not null) return;
         var target = ParagraphStylePreviews.ActiveTarget ?? CurrentNamedStyleApplicationTarget();
         if (!ParagraphStylePreviews.Preview(styleId, target))
@@ -33192,6 +33222,7 @@ public sealed partial class DocumentView : Control
 
     private void PreviewDesign(Action preview)
     {
+        _editingSession.PreparePreview(this);
         preview();
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
@@ -35556,12 +35587,43 @@ public sealed partial class DocumentView : Control
 
     private void OnModelChanged()
     {
+        if (_session.HasSharedViews && !ReferenceEquals(_session.NotifyingOrigin, this))
+            InvalidatePeerSelection();
         _nativeDragDocumentVersion++;
         // An edit ends the nested-table cue (and the walk Find Next had on it).
         _findNested = null;
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
         DocumentChanged?.Invoke();
+    }
+
+    // A peer may have changed block indices, replaced a table, or removed a run. Until
+    // positions can be mapped through every command, discard the stale selection and
+    // return to a valid body caret instead of allowing an edit against the wrong target.
+    private void InvalidatePeerSelection()
+    {
+        _selectedEquation = null;
+        _shapeEditPointsTarget = null;
+        _shapeEditPointDragState = null;
+        _nestedCaret = null;
+        _nestedBlockAnchor = null;
+        _nestedAnchorParagraph = null;
+        _hfCaret = null;
+        _hfSelectionAnchor = null;
+        _shapeCaret = null;
+        _shapeSelectionAnchor = null;
+        _activeShapeTextChildPath = null;
+        _selectedFloating = null;
+        _selectedInlineObject = null;
+        _selectedFloatingGroupChild = null;
+        _selectedFloatingObjects.Clear();
+        _selectionAnchor = null;
+        if (_caret.Block < 0 || _caret.Block >= _session.Document.Blocks.Count
+            || _session.Document.Blocks[_caret.Block] is not Paragraph)
+            _caret = new DocPosition(_session.Interaction.FirstBodyTextBlock(), 0);
+        ClampCaret();
+        _selectionAnchor = null;
+        ProtectionStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void ClearBitmapCache()

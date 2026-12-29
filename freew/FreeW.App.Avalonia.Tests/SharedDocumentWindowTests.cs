@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Free.Shared.AppServices;
 using FreeW.App.Avalonia;
 using FreeW.App.Presentation.Options;
@@ -8,6 +9,84 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class SharedDocumentWindowTests
 {
+    [Fact]
+    public Task PeerChanges_ClearStaleSelectionsAndShareReviewAndPreviewState() =>
+        HeadlessUiThread.RunAsync(async () =>
+        {
+            using var temp = new TestTemporaryDirectory("FreeW.SharedSelection-");
+            var first = new MainWindow([], new FreeWOptions(),
+                ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
+            MainWindow? second = null;
+            first.Show();
+            try
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(new Paragraph("Original"));
+                first.SharedWindowEditor.LoadDocument(document);
+                second = first.OpenSharedDocumentWindow();
+                Assert.NotNull(second);
+                first.SharedWindowEditor.SetSelectionRangePublic(0, 0, 0, 3);
+                second.SharedWindowEditor.SetSelectionRangePublic(0, 0, 0, 0);
+                second.SharedWindowEditor.InsertText("Peer ");
+                Assert.Empty(first.SharedWindowEditor.SelectedText);
+                Assert.Equal("Peer Original", document.PlainText.Trim());
+
+                first.SharedWindowEditor.SetSelectionRangePublic(0, 0, 0, 4);
+                second.SharedWindowEditor.SetSelectionRangePublic(0, 0, 0, 5);
+                second.SharedWindowEditor.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Delete
+                });
+                Assert.Empty(first.SharedWindowEditor.SelectedText);
+                Assert.Equal("Original", document.PlainText.Trim());
+                first.SharedWindowEditor.SetSelectionRangePublic(0, 0, 0, 3);
+                second.SharedWindowEditor.Undo();
+                Assert.Empty(first.SharedWindowEditor.SelectedText);
+                Assert.Equal("Peer Original", document.PlainText.Trim());
+                first.SharedWindowEditor.SetSelectionRangePublic(0, 0, 0, 3);
+                second.SharedWindowEditor.InsertTable(2, 2);
+                Assert.Empty(first.SharedWindowEditor.SelectedText);
+                Assert.Contains(document.Blocks, block => block is Table);
+                second.SharedWindowEditor.Undo();
+                Assert.DoesNotContain(document.Blocks, block => block is Table);
+
+                Assert.True(first.SharedWindowEditor.ToggleTrackChanges());
+                Assert.True(second.SharedWindowEditor.TrackChangesEnabled);
+                second.SharedWindowEditor.InsertText("Tracked ");
+                Assert.Contains(document.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs),
+                    run => run.Revision == RevisionKind.Inserted);
+                Assert.False(second.SharedWindowEditor.ToggleTrackChanges());
+                Assert.False(first.SharedWindowEditor.TrackChangesEnabled);
+                first.SharedWindowEditor.SetProtection(ProtectionMode.ReadOnly);
+                Assert.True(second.SharedWindowEditor.IsEditingLocked);
+                second.SharedWindowEditor.SetProtection(ProtectionMode.None);
+                Assert.False(first.SharedWindowEditor.IsEditingLocked);
+                first.SharedWindowEditor.SetProtection(ProtectionMode.TrackChangesOnly);
+                Assert.True(second.SharedWindowEditor.TrackChangesEnabled);
+                second.SharedWindowEditor.SetProtection(ProtectionMode.None);
+                Assert.False(first.SharedWindowEditor.TrackChangesEnabled);
+
+                first.SharedWindowEditor.PreviewParagraphStyle("Heading1");
+                Assert.Equal("Heading1", ((Paragraph)document.Blocks[0]).StyleId);
+                second.SharedWindowEditor.InsertText("After ");
+                Assert.Null(((Paragraph)document.Blocks[0]).StyleId);
+                first.SharedWindowEditor.PreviewParagraphStyle("Heading1");
+                var path = Path.Combine(temp.Path, "baseline.docx");
+                Assert.True(await first.SaveSharedWindowToPathAsync(path));
+                Assert.Null(((Paragraph)DocxReader.Read(path).Blocks[0]).StyleId);
+            }
+            finally
+            {
+                if (second is { IsVisible: true })
+                    await second.TryCloseForApplicationQuitAsync();
+                if (first.IsVisible)
+                    await first.TryCloseForApplicationQuitAsync();
+            }
+        });
+
     [Fact]
     public Task PreviewAndDocumentSwitch_PreserveTheOtherWindowsDocumentAndHistory() =>
         HeadlessUiThread.RunAsync(async () =>
