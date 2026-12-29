@@ -956,3 +956,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-26: Multiline circular WordArt uses separate paths for each line in the Avalonia worksheet, print preview and PDF. Arch, circle-pour and ring cases have focused geometry and raster coverage. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-29: Avalonia AutoFilter restores Top and Bottom item and percentage counts when reopening worksheet and table filters. Headless checks cover editing all four modes. No WPF tests ran.
+
+- 2026-12-29: Volume-stock charts honor reversed volume axes and independently rotated price-axis labels in Avalonia and portable output. Focused rendering checks cover explicit rotation and inherited defaults. No WPF tests ran.
