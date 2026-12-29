@@ -48,7 +48,8 @@ internal static partial class RowColumnShiftHelpers
             CaptureFormControls(sheet),
             CaptureCrossSheetFormControlRefs(workbook, sheet),
             CaptureCrossSheetPictureRefs(workbook, sheet),
-            CaptureCrossSheetSparklines(workbook, sheet));
+            CaptureCrossSheetSparklines(workbook, sheet),
+            [.. sheet.DeletedSourceDrawingObjectNames]);
 
     private static IReadOnlyList<StyleOnlyEntry> CaptureStyleOnlyEntries(Sheet sheet)
     {
@@ -90,7 +91,8 @@ internal static partial class RowColumnShiftHelpers
         var snapshots = new List<TextBoxAddressSnapshot>(sheet.TextBoxes.Count);
         foreach (var textBox in sheet.TextBoxes)
             snapshots.Add(new TextBoxAddressSnapshot(textBox, textBox.Anchor, textBox.Width, textBox.Height, textBox.Hyperlink,
-                FreeFloatingPosition.Capture(sheet, textBox.DrawingAnchorKind, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY)));
+                FreeFloatingPosition.Capture(sheet, textBox.DrawingAnchorKind, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY),
+                CellAnchoredSpan.Capture(sheet, textBox.DrawingAnchorKind, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY, textBox.Width, textBox.Height)));
 
         return snapshots;
     }
@@ -103,7 +105,8 @@ internal static partial class RowColumnShiftHelpers
         var snapshots = new List<DrawingShapeAddressSnapshot>(sheet.DrawingShapes.Count);
         foreach (var shape in sheet.DrawingShapes)
             snapshots.Add(new DrawingShapeAddressSnapshot(shape, shape.Anchor, shape.Width, shape.Height, shape.Hyperlink,
-                FreeFloatingPosition.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY)));
+                FreeFloatingPosition.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY),
+                CellAnchoredSpan.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Width, shape.Height)));
 
         return snapshots;
     }
@@ -133,7 +136,8 @@ internal static partial class RowColumnShiftHelpers
                 picture.Width,
                 picture.Height,
                 picture.Hyperlink,
-                FreeFloatingPosition.Capture(sheet, picture.DrawingAnchorKind, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY)));
+                FreeFloatingPosition.Capture(sheet, picture.DrawingAnchorKind, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY),
+                CellAnchoredSpan.Capture(sheet, picture.DrawingAnchorKind, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY, picture.Width, picture.Height)));
         }
 
         return snapshots;
@@ -363,6 +367,10 @@ internal static partial class RowColumnShiftHelpers
             return;
 
         RestoreStyleOnlyEntries(sheet, snapshot.StyleOnlyEntries);
+        // A delete that removed a drawing object recorded it so the save drops its source anchor;
+        // undo brings the object back, so its record goes too.
+        sheet.DeletedSourceDrawingObjectNames.Clear();
+        sheet.DeletedSourceDrawingObjectNames.AddRange(snapshot.DeletedSourceDrawingObjectNames);
         RestoreDictionary(sheet.RowOutlineLevels, snapshot.RowOutlineLevels);
         RestoreDictionary(sheet.ColOutlineLevels, snapshot.ColOutlineLevels);
         RestoreSet(sheet.GroupHiddenRows, snapshot.GroupHiddenRows);
@@ -405,6 +413,8 @@ internal static partial class RowColumnShiftHelpers
             entry.TextBox.Hyperlink = entry.Hyperlink;
             if (entry.Position is { } textBoxPosition)
                 (entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = (textBoxPosition.OffsetX, textBoxPosition.OffsetY);
+            if (entry.Span is { } textBoxPositionSpan)
+                (entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = (textBoxPositionSpan.OffsetX, textBoxPositionSpan.OffsetY);
             sheet.TextBoxes.Add(entry.TextBox);
         }
 
@@ -414,6 +424,8 @@ internal static partial class RowColumnShiftHelpers
             entry.Shape.Anchor = entry.Anchor;
             if (entry.Position is { } shapePosition)
                 (entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = (shapePosition.OffsetX, shapePosition.OffsetY);
+            if (entry.Span is { } shapePositionSpan)
+                (entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = (shapePositionSpan.OffsetX, shapePositionSpan.OffsetY);
             entry.Shape.Width = entry.Width;
             entry.Shape.Height = entry.Height;
             entry.Shape.Hyperlink = entry.Hyperlink;
@@ -426,6 +438,8 @@ internal static partial class RowColumnShiftHelpers
             entry.Picture.Anchor = entry.Anchor;
             if (entry.Position is { } picturePosition)
                 (entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = (picturePosition.OffsetX, picturePosition.OffsetY);
+            if (entry.Span is { } picturePositionSpan)
+                (entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = (picturePositionSpan.OffsetX, picturePositionSpan.OffsetY);
             entry.Picture.LinkedSourceRange = entry.LinkedSourceRange;
             entry.Picture.IsLinkedToSourceRange = entry.IsLinkedToSourceRange;
             entry.Picture.Width = entry.Width;
@@ -1288,19 +1302,34 @@ internal static partial class RowColumnShiftHelpers
         sheet.TextBoxes.Clear();
         foreach (var entry in snapshot.TextBoxes)
         {
-            if (!TryShiftAnchoredDrawingObject(shift, entry.TextBox.DrawingAnchorKind, entry.Anchor, out var anchor))
-                continue;
-
-            entry.TextBox.Anchor = anchor;
-            if (entry.Position?.Relocate(sheet, anchor) is { } textboxSpot)
-                (entry.TextBox.Anchor, entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = textboxSpot;
-            // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
-            if (entry.TextBox.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
+            if (shift.Kind == AddressShiftKind.Delete && entry.Span is { } span)
             {
-                if (shift.Axis == AddressShiftAxis.Rows)
-                    entry.TextBox.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Height, shift);
-                else
-                    entry.TextBox.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Width, shift);
+                // A delete keeps or removes it, and moves or shrinks it, as Excel does; see CellAnchoredSpan.
+                if (!TryDeleteUnderCellAnchoredObject(shift, span, entry.Anchor, out var placed))
+                {
+                    RecordDeletedDrawingObject(sheet, entry.TextBox.Name);
+                    continue;
+                }
+                entry.TextBox.Anchor = placed.Anchor;
+                (entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = (placed.OffsetX, placed.OffsetY);
+                (entry.TextBox.Width, entry.TextBox.Height) = (placed.Width, placed.Height);
+            }
+            else
+            {
+                if (!TryShiftAnchoredDrawingObject(shift, entry.TextBox.DrawingAnchorKind, entry.Anchor, out var anchor))
+                    continue;
+
+                entry.TextBox.Anchor = anchor;
+                if (entry.Position?.Relocate(sheet, anchor) is { } textboxSpot)
+                    (entry.TextBox.Anchor, entry.TextBox.AnchorOffsetX, entry.TextBox.AnchorOffsetY) = textboxSpot;
+                // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
+                if (entry.TextBox.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
+                {
+                    if (shift.Axis == AddressShiftAxis.Rows)
+                        entry.TextBox.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Height, shift);
+                    else
+                        entry.TextBox.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Width, shift);
+                }
             }
             entry.TextBox.Hyperlink = ShiftDrawingObjectHyperlinkForShift(entry.Hyperlink, shift);
             sheet.TextBoxes.Add(entry.TextBox);
@@ -1312,19 +1341,34 @@ internal static partial class RowColumnShiftHelpers
         sheet.DrawingShapes.Clear();
         foreach (var entry in snapshot.DrawingShapes)
         {
-            if (!TryShiftAnchoredDrawingObject(shift, entry.Shape.DrawingAnchorKind, entry.Anchor, out var anchor))
-                continue;
-
-            entry.Shape.Anchor = anchor;
-            if (entry.Position?.Relocate(sheet, anchor) is { } shapeSpot)
-                (entry.Shape.Anchor, entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = shapeSpot;
-            // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
-            if (entry.Shape.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
+            if (shift.Kind == AddressShiftKind.Delete && entry.Span is { } span)
             {
-                if (shift.Axis == AddressShiftAxis.Rows)
-                    entry.Shape.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Height, shift);
-                else
-                    entry.Shape.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Width, shift);
+                // A delete keeps or removes it, and moves or shrinks it, as Excel does; see CellAnchoredSpan.
+                if (!TryDeleteUnderCellAnchoredObject(shift, span, entry.Anchor, out var placed))
+                {
+                    RecordDeletedDrawingObject(sheet, entry.Shape.Name);
+                    continue;
+                }
+                entry.Shape.Anchor = placed.Anchor;
+                (entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = (placed.OffsetX, placed.OffsetY);
+                (entry.Shape.Width, entry.Shape.Height) = (placed.Width, placed.Height);
+            }
+            else
+            {
+                if (!TryShiftAnchoredDrawingObject(shift, entry.Shape.DrawingAnchorKind, entry.Anchor, out var anchor))
+                    continue;
+
+                entry.Shape.Anchor = anchor;
+                if (entry.Position?.Relocate(sheet, anchor) is { } shapeSpot)
+                    (entry.Shape.Anchor, entry.Shape.AnchorOffsetX, entry.Shape.AnchorOffsetY) = shapeSpot;
+                // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
+                if (entry.Shape.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
+                {
+                    if (shift.Axis == AddressShiftAxis.Rows)
+                        entry.Shape.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Height, shift);
+                    else
+                        entry.Shape.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Width, shift);
+                }
             }
             entry.Shape.Hyperlink = ShiftDrawingObjectHyperlinkForShift(entry.Hyperlink, shift);
             sheet.DrawingShapes.Add(entry.Shape);
@@ -1336,19 +1380,34 @@ internal static partial class RowColumnShiftHelpers
         sheet.Pictures.Clear();
         foreach (var entry in snapshot.Pictures)
         {
-            if (!TryShiftAnchoredDrawingObject(shift, entry.Picture.DrawingAnchorKind, entry.Anchor, out var anchor))
-                continue;
-
-            entry.Picture.Anchor = anchor;
-            if (entry.Position?.Relocate(sheet, anchor) is { } pictureSpot)
-                (entry.Picture.Anchor, entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = pictureSpot;
-            // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
-            if (entry.Picture.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
+            if (shift.Kind == AddressShiftKind.Delete && entry.Span is { } span)
             {
-                if (shift.Axis == AddressShiftAxis.Rows)
-                    entry.Picture.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Height, shift);
-                else
-                    entry.Picture.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Width, shift);
+                // A delete keeps or removes it, and moves or shrinks it, as Excel does; see CellAnchoredSpan.
+                if (!TryDeleteUnderCellAnchoredObject(shift, span, entry.Anchor, out var placed))
+                {
+                    RecordDeletedDrawingObject(sheet, entry.Picture.SourceXlsxName ?? entry.Picture.Name);
+                    continue;
+                }
+                entry.Picture.Anchor = placed.Anchor;
+                (entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = (placed.OffsetX, placed.OffsetY);
+                (entry.Picture.Width, entry.Picture.Height) = (placed.Width, placed.Height);
+            }
+            else
+            {
+                if (!TryShiftAnchoredDrawingObject(shift, entry.Picture.DrawingAnchorKind, entry.Anchor, out var anchor))
+                    continue;
+
+                entry.Picture.Anchor = anchor;
+                if (entry.Position?.Relocate(sheet, anchor) is { } pictureSpot)
+                    (entry.Picture.Anchor, entry.Picture.AnchorOffsetX, entry.Picture.AnchorOffsetY) = pictureSpot;
+                // R86-commands-insert-move-refadjust-5-2 / R127-editas-shift-gate: see ResizeSpanForShift.
+                if (entry.Picture.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
+                {
+                    if (shift.Axis == AddressShiftAxis.Rows)
+                        entry.Picture.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Height, shift);
+                    else
+                        entry.Picture.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Width, shift);
+                }
             }
             var shiftedRange = entry.LinkedSourceRange is { } linkedRange
                 ? shift.ShiftRange(linkedRange)
@@ -1406,6 +1465,37 @@ internal static partial class RowColumnShiftHelpers
     /// RESIZE (handled separately by the <c>DrawingAnchorKind == TwoCell</c> gate at each call site) is
     /// exclusive to twoCellAnchor.
     /// </summary>
+    /// <summary>
+    /// A delete that removes a drawing object records it the way Delete does
+    /// (DeleteDrawingObjectCommand), so the save drops the object's anchor from the source drawing
+    /// instead of carrying it back in. The save only acts on the name when no surviving object
+    /// loaded from the file has the same one.
+    /// </summary>
+    private static void RecordDeletedDrawingObject(Sheet sheet, string? name)
+    {
+        if (!string.IsNullOrWhiteSpace(name) && !sheet.DeletedSourceDrawingObjectNames.Contains(name))
+            sheet.DeletedSourceDrawingObjectNames.Add(name);
+    }
+
+    private static bool TryDeleteUnderCellAnchoredObject(
+        AddressShift shift,
+        CellAnchoredSpan span,
+        CellAddress anchor,
+        out (CellAddress Anchor, double OffsetX, double OffsetY, double Width, double Height) placed)
+    {
+        var columns = shift.Axis == AddressShiftAxis.Columns;
+        if (span.AfterDelete(columns, columns ? anchor.Col : anchor.Row, shift.Start, shift.Count) is not { } axis)
+        {
+            placed = default;
+            return false;
+        }
+
+        placed = columns
+            ? (new CellAddress(anchor.Sheet, anchor.Row, axis.Index), axis.Offset, span.OffsetY, axis.Size, span.Height)
+            : (new CellAddress(anchor.Sheet, axis.Index, anchor.Col), span.OffsetX, axis.Offset, span.Width, axis.Size);
+        return true;
+    }
+
     private static bool TryShiftAnchoredDrawingObject(
         AddressShift shift, ChartDrawingAnchorKind kind, CellAddress currentAnchor, out CellAddress shiftedAnchor)
     {
@@ -2870,7 +2960,8 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyList<FormControlAddressSnapshot> FormControls,
     IReadOnlyList<CrossSheetFormControlRefSnapshot> CrossSheetFormControlRefs,
     IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs,
-    IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines)
+    IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines,
+    IReadOnlyList<string> DeletedSourceDrawingObjectNames)
 {
     private Dictionary<int, StructuredTableModel>? _structuredTablesById;
 
@@ -2917,9 +3008,9 @@ internal readonly record struct StyleOnlyEntry(uint Row, uint Col, StyleId Style
 // or delete that rewrites the object's internal ('Place in This Document') hyperlink target (see
 // ShiftDrawingObjectHyperlinkForShift) can be undone back to its exact pre-edit target, not just
 // its pre-edit position/size.
-internal readonly record struct TextBoxAddressSnapshot(TextBoxModel TextBox, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink, FreeFloatingPosition? Position = null);
+internal readonly record struct TextBoxAddressSnapshot(TextBoxModel TextBox, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink, FreeFloatingPosition? Position = null, CellAnchoredSpan? Span = null);
 
-internal readonly record struct DrawingShapeAddressSnapshot(DrawingShapeModel Shape, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink, FreeFloatingPosition? Position = null);
+internal readonly record struct DrawingShapeAddressSnapshot(DrawingShapeModel Shape, CellAddress Anchor, double Width, double Height, DrawingObjectHyperlink? Hyperlink, FreeFloatingPosition? Position = null, CellAnchoredSpan? Span = null);
 
 internal readonly record struct PictureAddressSnapshot(
     PictureModel Picture,
@@ -2932,7 +3023,8 @@ internal readonly record struct PictureAddressSnapshot(
     double Width,
     double Height,
     DrawingObjectHyperlink? Hyperlink,
-    FreeFloatingPosition? Position = null);
+    FreeFloatingPosition? Position = null,
+    CellAnchoredSpan? Span = null);
 
 // round-176-chart-hyperlink: only Hyperlink is captured -- unlike TextBox/DrawingShape/Picture above,
 // a chart has no CellAddress Anchor/Width/Height to snapshot here (see ShiftCharts).
