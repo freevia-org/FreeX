@@ -767,14 +767,19 @@ internal static partial class RowColumnShiftHelpers
     //    newly-inserted rows/columns join the frozen band and the pinned content stays pinned.
     //  * Insert below the band: ShiftRepeatRange's value.End < shift.Start guard leaves it untouched.
     //  * Delete entirely inside the band: End shrinks by shift.Count.
-    //  * Delete straddling or engulfing the band: End collapses to shift.Start - 1 (clamped to 0 by
-    //    the null fallback below), matching ShiftRepeatRange's own overlap branch.
+    //  * Delete straddling the band: End collapses to shift.Start - 1, matching ShiftRepeatRange's
+    //    own overlap branch; one that takes the whole band leaves one row/column frozen, as Excel.
     private static uint ShiftFrozenBandCount(uint frozenCount, AddressShift shift)
     {
         if (frozenCount == 0)
             return 0;
 
-        return ShiftRepeatRange(new WorksheetRepeatRange(1, frozenCount), shift)?.End ?? 0;
+        // Checked in Excel: a delete that takes every frozen row (or column) keeps one frozen
+        // rather than unfreezing (freeze at C4, delete rows 1:3 or 1:5: one row stays frozen;
+        // columns A:B or A:D: one column). A count of 0 left the pane half frozen, which wrote a
+        // sheet view Excel would not open.
+        var shifted = ShiftRepeatRange(new WorksheetRepeatRange(1, frozenCount), shift)?.End ?? 0;
+        return shift.Kind == AddressShiftKind.Delete ? Math.Max(1u, shifted) : shifted;
     }
 
     private static void ShiftPageBreakMetadata(Sheet sheet, AddressBearingStateSnapshot snapshot, AddressShift shift)
@@ -1607,7 +1612,7 @@ internal static partial class RowColumnShiftHelpers
             var shiftLeft = CumulativeColumnLeft(sheet, shift.Start);
             if (shiftLeft >= anchorRight) return currentSize;
 
-            var delta = shift.Count * sheet.DefaultColumnWidth * 8;
+            var delta = shift.Count * ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth);
             return shift.Kind == AddressShiftKind.Insert
                 ? currentSize + delta
                 : Math.Max(1.0, currentSize - Math.Min(delta, anchorRight - shiftLeft));
@@ -1820,9 +1825,9 @@ internal static partial class RowColumnShiftHelpers
     private const double EmuPerPixel = 9525;
 
     // Pixels measured the way the drawing code measures cells (XlsxWorksheetChartWriter,
-    // WorksheetMetricSpanCalculator): a column is its width times 8, a row its height, hidden ones 0.
+    // WorksheetMetricSpanCalculator): a column is its width in Excel pixels (width * 7 + 5), a row its height, hidden ones 0.
     private static double ColumnPixels(Sheet sheet, uint column) =>
-        sheet.IsColEffectivelyHidden(column) ? 0 : sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8;
+        sheet.IsColEffectivelyHidden(column) ? 0 : ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth));
 
     private static double RowPixels(Sheet sheet, uint row) =>
         sheet.IsRowEffectivelyHidden(row) ? 0 : sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight);

@@ -23,8 +23,7 @@ public sealed class PdfSurfaceChartPrintLayoutTests
     {
         var workbook = new Workbook();
         var sheet = workbook.AddSheet("Sheet1");
-        // The print grid and chart anchor use different column-width conversions. A narrow
-        // default width makes their difference visible without changing the chart's aspect.
+        // Narrow columns fit the whole chart on one page.
         sheet.DefaultColumnWidth = 2;
         sheet.ScaleToFit = new WorksheetScaleToFit(null, 1, 1);
         sheet.PrintArea = GridRange.Parse("A1:AB20", sheet.Id);
@@ -57,7 +56,9 @@ public sealed class PdfSurfaceChartPrintLayoutTests
             sheet.HeaderMargin, sheet.FooterMargin, sheet.RowPageBreaks, sheet.ColumnPageBreaks);
         var layout = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 0, measurer)!;
         var bounds = layout.Charts.Should().ContainSingle().Subject.Bounds;
-        Math.Abs(bounds.Width - chart.Width).Should().BeGreaterThan(10, "the print grid must exercise a different width");
+        // Chart anchors and the print grid measure columns the same way (Excel's width*7+5 px), so
+        // the chart prints at its own width before the page scale.
+        bounds.Width.Should().BeApproximately(chart.Width, 0.01);
 
         var printPlan = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(
             workbook, new WorkbookExportPrintIntent(

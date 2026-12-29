@@ -42,8 +42,8 @@ internal static class PaginationEngine
         return document.Sections.Any(section =>
         {
             var (left, _, right, _) = PageLayout.MarginsDip(section.Page);
-            return section.Page.ColumnCount > 1 && (expansion > Math.Min(left, right)
-                || 2 * expansion > section.Page.ColumnSpacingPt * 96.0 / 72.0);
+            return MirrorColumnSafetyPlanner.HasOverlap(section.Page.ColumnCount, left * 72 / 96,
+                right * 72 / 96, section.Page.ColumnSpacingPt, expansion * 72 / 96);
         });
     }
 
@@ -630,33 +630,10 @@ internal static class PaginationEngine
         IReadOnlyList<System.Windows.Documents.Block> blocks, IReadOnlyList<int> starts,
         IReadOnlyList<FreeW.Core.Model.Block> modelBlocks)
     {
-        if (starts.Count != modelBlocks.Count || starts.Any(start => start < 0 || start >= blocks.Count))
-            return false;
-        for (var index = 1; index < starts.Count; index++)
-            if (starts[index] < starts[index - 1])
-                return false;
-        var owners = starts.Select((start, index) => (start, index))
-            .GroupBy(entry => entry.start).ToDictionary(group => group.Key, group => group.Select(entry => entry.index).ToArray());
-        for (var index = 0; index < blocks.Count; index++)
-        {
-            owners.TryGetValue(index, out var mapped);
-            if (blocks[index] is System.Windows.Documents.List list)
-            {
-                if (mapped is null || mapped.Length != list.ListItems.Count
-                    || mapped.Any(owner => modelBlocks[owner] is not FreeW.Core.Model.Paragraph
-                        { Formatting.ListKind: not ListKind.None }))
-                    return false;
-            }
-            else if (mapped is { Length: > 1 })
-                return false;
-            else if (mapped is { Length: 1 }
-                && modelBlocks[mapped[0]] is FreeW.Core.Model.Paragraph { Formatting.ListKind: not ListKind.None } paragraph
-                && !(paragraph.Formatting.ListKind == ListKind.MultiLevel
-                    && string.Equals(paragraph.StyleId, "Heading1", StringComparison.OrdinalIgnoreCase)
-                    && blocks[index] is System.Windows.Documents.Paragraph))
-                return false;
-        }
-        return true;
+        var shapes = blocks.Select(block => new MirrorRenderedBlock(
+            block is System.Windows.Documents.List list ? list.ListItems.Count : null,
+            block is System.Windows.Documents.Paragraph)).ToArray();
+        return MirrorColumnSafetyPlanner.IsSafeListMapping(shapes, starts, modelBlocks);
     }
 
     private sealed class UnsupportedMirrorPrintException(string message) : Exception(message) { }
@@ -1477,9 +1454,18 @@ internal static class PaginationEngine
                 if (segmentPaginations is not null && block is System.Windows.Documents.List
                     && modelBlocks[pending[index].ModelIndex] is FreeW.Core.Model.Paragraph listParagraph
                     && DocumentParagraphFormattingResolver.Resolve(document, listParagraph).MirrorIndents == true)
-                    throw new UnsupportedMirrorPrintException(
-                        "A mirrored list item spans physical pages. Its continuation cannot yet be " +
-                        "remeasured safely without changing the list marker or indentation.");
+                {
+                    // A native marker belongs to the ListItem, not its text. For a single
+                    // paragraph item we can move the text remainder into the flow without
+                    // repeating that marker. Complex/computed-marker lists remain unsafe.
+                    var remainder = SplitMirroredNativeListItem(dynamicWork, work,
+                        (System.Windows.Documents.List)block);
+                    if (remainder is null)
+                        throw new UnsupportedMirrorPrintException(
+                            "A mirrored list item spans physical pages. Its continuation cannot yet be " +
+                            "remeasured safely without changing the list marker or indentation.");
+                    pending.Insert(index + 1, (remainder, pending[index].ModelIndex, true));
+                }
 
                 take = index + 1; // straddles the boundary; stays whole unless it can be split
                 if (block is System.Windows.Documents.Paragraph paragraph
@@ -1711,6 +1697,32 @@ internal static class PaginationEngine
 
     internal static bool HasText(TextPointer start, TextPointer end) =>
         new TextRange(start, end).Text.Any(character => !char.IsWhiteSpace(character));
+
+    /// <summary>Split only a single native-marker item whose paragraph has text on both pages.
+    /// The continuation is a top-level paragraph so it can be remeasured without a marker.</summary>
+    internal static System.Windows.Documents.Paragraph? SplitMirroredNativeListItem(
+        DynamicDocumentPaginator paginator, FlowDocument flow, System.Windows.Documents.List list)
+    {
+        if (list.MarkerStyle is not (TextMarkerStyle.Decimal or TextMarkerStyle.Disc)
+            || list.ListItems.Count != 1 || list.ListItems.FirstListItem is not { } item
+            || item.Blocks.Count != 1 || item.Blocks.FirstBlock is not System.Windows.Documents.Paragraph paragraph
+            || paginator.GetPageNumber(paragraph.ContentStart) != 0
+            || FindFirstPositionOnLaterPage(paginator, paragraph) is not { } split
+            || !HasText(paragraph.ContentStart, split) || !HasText(split, paragraph.ContentEnd))
+            return null;
+
+        var remainder = SplitParagraphAt(paragraph, split);
+        if (remainder is null)
+            return null;
+        // InsertParagraphBreak may split the ListItem as well as the paragraph.
+        if (remainder.Parent is not ListItem remainderItem || remainderItem.Parent != list)
+            return null;
+        remainderItem.Blocks.Remove(remainder);
+        if (!ReferenceEquals(remainderItem, item))
+            list.ListItems.Remove(remainderItem);
+        flow.Blocks.InsertAfter(list, remainder);
+        return remainder;
+    }
     /// <summary>
     /// Splits <paramref name="paragraph"/> at <paramref name="position"/> and returns the new paragraph
     /// holding the remainder, formatted as a continuation: no first-line indent and no space between

@@ -116,7 +116,8 @@ public sealed class FindReplaceWorkflowSession
         string? searchText = null,
         FindOptions? options = null,
         bool matchCase = false,
-        bool matchEntireCell = false)
+        bool matchEntireCell = false,
+        bool previous = false)
     {
         var text = searchText ?? _lastFindText ?? string.Empty;
         if (string.IsNullOrEmpty(text) && options?.RequiredFormat is null)
@@ -150,7 +151,7 @@ public sealed class FindReplaceWorkflowSession
                 FindReplaceDialogPolicy.BuildNotFoundStatus(text, _policyText));
         }
 
-        var index = GetNextFindResultIndex(workbook, results, effectiveOptions.SearchOrder, sameSearch);
+        var index = GetNextFindResultIndex(workbook, results, effectiveOptions.SearchOrder, sameSearch, previous);
         var result = results[index];
         var navigation = _navigateTo(result.Address);
         if (!navigation.Success || navigation.SelectedRange is null)
@@ -463,7 +464,8 @@ public sealed class FindReplaceWorkflowSession
         Workbook workbook,
         IReadOnlyList<FindResult> results,
         FindSearchOrder searchOrder,
-        bool sameSearch)
+        bool sameSearch,
+        bool previous)
     {
         // A manual cell selection moves the starting point for Find Next. The cached
         // result is only the cursor while it is still the active cell.
@@ -473,7 +475,19 @@ public sealed class FindReplaceWorkflowSession
         {
             var lastIndex = FindResultIndex(results, lastResult);
             if (lastIndex >= 0)
-                return (lastIndex + 1) % results.Count;
+                return (lastIndex + (previous ? -1 : 1) + results.Count) % results.Count;
+        }
+
+        if (previous)
+        {
+            if (activeCell is not { } current)
+                return results.Count - 1;
+
+            for (var index = results.Count - 1; index >= 0; index--)
+                if (CompareFindOrder(workbook, results[index].Address, current, searchOrder) < 0)
+                    return index;
+
+            return results.Count - 1;
         }
 
         return FindFirstResultAfterActiveCell(workbook, results, searchOrder);

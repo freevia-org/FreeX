@@ -46,7 +46,7 @@ public sealed class XlsxOleLegacyCrossCellAnchorTests
         var moved = XlsxPackageXmlEditor.LoadXml(archive.GetEntry("xl/drawings/vmlDrawing1.vml")!);
         var shape = moved.Descendants(vmlNs + "shape").Single();
         shape.Element(excelNs + "ClientData")!.Element(excelNs + "Anchor")!.Value.Should().Be("3, 1, 3, 1, 4, 2, 4, 2");
-        ((string?)shape.Attribute("style")).Should().Contain("margin-left:100.75pt")
+        ((string?)shape.Attribute("style")).Should().Contain("margin-left:97pt")
             .And.Contain("margin-top:58.25pt").And.Contain("width:130.75pt").And.Contain("height:78.25pt");
 
         item.Anchor = original;

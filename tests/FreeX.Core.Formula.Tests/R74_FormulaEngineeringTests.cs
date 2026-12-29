@@ -5,8 +5,7 @@ using FluentAssertions;
 namespace FreeX.Core.Formula.Tests;
 
 /// <summary>
-/// Round-74 formula-engineering fixes: BIT* functions truncate non-integer operands like Excel
-/// instead of erroring, CONVERT "cal" uses the IT-calorie factor (not the thermochemical-calorie
+/// Round-74 formula-engineering fixes: CONVERT "cal" uses the IT-calorie factor (not the thermochemical-calorie
 /// factor already used by "c"), and CONVERT gains the missing "admkn" (Admiralty knot) speed unit.
 /// </summary>
 public sealed class R74_FormulaEngineeringTests
@@ -15,15 +14,11 @@ public sealed class R74_FormulaEngineeringTests
 
     private static Sheet MakeSheet() => new(SheetId.New(), "S");
 
-    // ── R74-formula-engineering-4-1: BIT* truncate non-integer args ───────────
-
     [Fact]
-    public void BitAnd_NonIntegerNumberArgument_TruncatesLikeExcel()
+    public void BitAnd_NonIntegerNumberArgument_ReturnsNum()
     {
-        // Excel truncates a non-integer number argument before applying BITAND, rather than
-        // returning #NUM!: BITAND(5.5,3) == BITAND(5,3) == 1.
         var result = _eval.Evaluate("=BITAND(5.5,3)", MakeSheet());
-        result.Should().Be(new NumberValue(1));
+        result.Should().Be(ErrorValue.Num);
     }
 
     [Fact]

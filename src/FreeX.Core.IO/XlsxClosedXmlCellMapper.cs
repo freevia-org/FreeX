@@ -57,6 +57,10 @@ internal static class XlsxClosedXmlCellMapper
 
     public static ScalarValue MapFormulaValue(IXLCell xlCell, bool uses1904DateSystem = false)
     {
+        // A newly evaluated formula returns ordinary .NET text, not an encoded
+        // OOXML <v> payload. Decoding it would turn a literal such as _x0041_
+        // returned by ="_x0041_" into "A". Check before Value can evaluate it.
+        var hadCachedValue = !xlCell.CachedValue.IsBlank;
         ScalarValue value;
         try
         {
@@ -67,7 +71,7 @@ internal static class XlsxClosedXmlCellMapper
             return MapCachedFormulaValue(xlCell, uses1904DateSystem);
         }
 
-        return DecodeFormulaText(value);
+        return hadCachedValue ? DecodeFormulaText(value) : value;
     }
 
     internal static ScalarValue MapCachedFormulaValue(IXLCell xlCell, bool uses1904DateSystem = false) =>

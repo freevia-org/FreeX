@@ -552,6 +552,11 @@ public sealed class ExcelParityEngineeringTests
 
     [Theory]
     [InlineData("=BITAND(-1,1)")]
+    [InlineData("=BITAND(0,1.5)")]
+    [InlineData("=BITOR(0,1.5)")]
+    [InlineData("=BITXOR(0,1.5)")]
+    [InlineData("=BITLSHIFT(1.5,2)")]
+    [InlineData("=BITRSHIFT(1.5,2)")]
     [InlineData("=BITLSHIFT(1,54)")]
     [InlineData("=BITLSHIFT(281474976710655,1)")]
     [InlineData("=BITRSHIFT(281474976710656,1)")]
@@ -561,10 +566,9 @@ public sealed class ExcelParityEngineeringTests
     }
 
     [Theory]
-    [InlineData("=BITOR(1.5,1)", 1)]
     [InlineData("=BITLSHIFT(1,2.9)", 4)]
     [InlineData("=BITRSHIFT(8,1.9)", 4)]
-    public void BitFunctions_NonIntegerArguments_TruncateLikeExcel(string formula, double expected)
+    public void BitFunctions_NonIntegerShiftCounts_TruncateLikeExcel(string formula, double expected)
     {
         _eval.Evaluate(formula, MakeSheet()).Should().Be(new NumberValue(expected));
     }

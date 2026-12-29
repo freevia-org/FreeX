@@ -262,6 +262,10 @@ public sealed record SmartArtNodeVisualPlan(
     string? FontFamilyName = null)
 {
     public DrawingObjectFillPlan? FillGradient { get; init; }
+    public bool NoFill { get; init; }
+    public double FillOpacity { get; init; } = 1;
+    public double BorderOpacity { get; init; } = 1;
+    public string? BorderDashStyle { get; init; }
     public bool Bold { get; init; }
     public bool Italic { get; init; }
     public IReadOnlyList<SmartArtLabelEmphasis> LabelEmphasis { get; init; } = [];
@@ -2139,9 +2143,13 @@ public static partial class ChartSmartArtVisualPlanner
             node.Depth.ToString(CultureInfo.InvariantCulture),
             node.ColorIndex.ToString(CultureInfo.InvariantCulture),
             node.FillHex,
+            node.NoFill,
+            FormatSignatureDouble(node.FillOpacity),
+            FormatSignatureDouble(node.BorderOpacity),
             node.TextHex,
             node.BorderHex,
             FormatSignatureDouble(node.BorderThickness),
+            node.BorderDashStyle ?? "",
             FormatSignatureDouble(node.CornerRadius),
             FormatSignatureDouble(node.ShadowOpacity),
             FormatSignatureDouble(node.ShadowBlur),

@@ -20,7 +20,7 @@ public static class ChartAnchorGeometry
         {
             var col = firstColumn + offset;
             if (!sheet.IsColEffectivelyHidden(col))
-                width += sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth) * 8;
+                width += ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth));
         }
 
         return width;
@@ -42,13 +42,12 @@ public static class ChartAnchorGeometry
 
     /// <summary>
     /// Converts an absolute chart-anchor X offset from column 1 (in <see cref="SumColumnPixels"/>'s
-    /// <c>width-in-chars * 8</c> convention) into the equivalent offset in the print grid's real pixel
+    /// Excel <c>width * 7 + 5</c> pixel convention) into the equivalent offset in the print grid's real pixel
     /// space (<see cref="ColumnWidthPixelMapper.ColumnWidthToPixels"/>'s <c>width*7+5</c> convention,
-    /// which <see cref="Core.Model.PrintGridMeasurement.ColumnOffset"/> is built from). Chart anchors and
-    /// the printed grid otherwise use two different, incompatible pixel-per-character conventions, so a
-    /// raw offset computed in one space cannot be summed with a position computed in the other (the
-    /// error grows with the number/width of columns between the sheet origin and the anchor). This walks
-    /// whole columns in the anchor's *8 space to find which column the offset lands in and how far into
+    /// which <see cref="Core.Model.PrintGridMeasurement.ColumnOffset"/> is built from). Both now measure
+    /// columns the same way, so this only re-projects across the grid's own minimum widths; it is kept
+    /// so the two spaces can never drift apart again. This walks
+    /// whole columns in the anchor's space to find which column the offset lands in and how far into
     /// it, then re-projects that same (column, fraction-of-column) position using each column's real
     /// grid-space pixel width, so the result lands in the same coordinate space as
     /// <see cref="Core.Model.PrintGridMeasurement.ColumnOffset"/>/<c>bodyGridLeft</c>.
@@ -58,7 +57,7 @@ public static class ChartAnchorGeometry
         return ConvertOffsetToGridSpace(
             anchorSpaceOffsetX,
             col => sheet.IsColEffectivelyHidden(col),
-            col => sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth) * 8,
+            col => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth)),
             col => ColumnWidthPixelMapper.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth)));
     }
 
@@ -79,7 +78,7 @@ public static class ChartAnchorGeometry
     }
 
     /// <summary>
-    /// Converts a chart-anchor width (in <see cref="SumColumnPixels"/>'s <c>width-in-chars * 8</c>
+    /// Converts a chart-anchor width (in <see cref="SumColumnPixels"/>'s Excel <c>width * 7 + 5</c> pixel
     /// convention) that starts at anchor-space offset <paramref name="anchorSpaceOffsetX"/> into the
     /// equivalent extent in the print grid's pixel space. A chart's Width/Height (as derived by
     /// <c>XlsxDrawingAnchorApplier</c>) are anchor-space extents, not absolute offsets, so they cannot be

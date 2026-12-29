@@ -267,13 +267,12 @@ public sealed class SetColumnWidthCommand : IWorkbookCommand
 /// </summary>
 internal static class DrawingAnchorResizeHelper
 {
-    /// <summary>Matches the character-width-to-DIP-pixel conversion used when a column-anchored
-    /// object's width is first derived from its span at load time (see
-    /// <c>XlsxDrawingAnchorApplier.SumColumnPixels</c>), so a live resize keeps the same units.</summary>
-    private const double ColumnCharWidthToPixelFactor = 8;
-
     private static double ColumnPixelWidth(Sheet sheet, uint col) =>
-        sheet.IsColEffectivelyHidden(col) ? 0 : sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth) * ColumnCharWidthToPixelFactor;
+        sheet.IsColEffectivelyHidden(col) ? 0 : ColumnPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth));
+
+    // Excel's column pixels (width * 7 + 5), the same measure an object's width is derived from at
+    // load time (WorksheetMetricSpanCalculator), so a live resize keeps the same units.
+    private static double ColumnPixels(double width) => ExcelColumnWidthConverter.ColumnWidthToPixels(width);
 
     private static double RowPixelHeight(Sheet sheet, uint row) =>
         sheet.IsRowEffectivelyHidden(row) ? 0 : sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight);
@@ -283,10 +282,10 @@ internal static class DrawingAnchorResizeHelper
         if (width == 0)
             return 0;
         if (width.HasValue)
-            return width.Value * ColumnCharWidthToPixelFactor;
+            return ColumnPixels(width.Value);
         // A null width clears the explicit override without touching hidden state, matching the
         // mutation loop in SetColumnWidthCommand.Apply.
-        return sheet.IsColEffectivelyHidden(col) ? 0 : sheet.DefaultColumnWidth * ColumnCharWidthToPixelFactor;
+        return sheet.IsColEffectivelyHidden(col) ? 0 : ColumnPixels(sheet.DefaultColumnWidth);
     }
 
     private static double EffectiveNewRowHeight(Sheet sheet, uint row, double? height)
@@ -351,7 +350,14 @@ internal static class DrawingAnchorResizeHelper
             {
                 var oldWidth = oldColumnWidth[col];
                 if (oldWidth <= 0)
+                {
+                    // A hidden column strictly inside the object is under it in full, so showing it
+                    // again widens the object by the column's new width, as Excel does. One at the
+                    // object's edge can't be told apart from the cell next to it and is left alone.
+                    if (columnLeft[col] > itemLeft && columnLeft[col] < itemRight)
+                        totalDelta += EffectiveNewColumnWidth(sheet, col, width);
                     continue;
+                }
 
                 var newWidth = EffectiveNewColumnWidth(sheet, col, width);
                 var delta = newWidth - oldWidth;

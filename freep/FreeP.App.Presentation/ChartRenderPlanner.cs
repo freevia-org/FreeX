@@ -7662,6 +7662,7 @@ public static partial class ChartRenderPlanner
             drawMarkers = true;
 
         var (gridLines, xLabels, yLabels) = BuildScatterAxisPrimitives(
+            chart,
             plot,
             xMin,
             xRange,
@@ -7880,6 +7881,7 @@ public static partial class ChartRenderPlanner
         }
 
         var (gridLines, xLabels, yLabels) = BuildScatterAxisPrimitives(
+            chart,
             plot,
             xMin,
             xRange,
@@ -9835,6 +9837,7 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<ChartGridLinePlan> gridLines,
         IReadOnlyList<ChartTextPlan> xLabels,
         IReadOnlyList<ChartTextPlan> yLabels) BuildScatterAxisPrimitives(
+            ChartShape chart,
             ChartPlanRect plot,
             double xMin,
             double xRange,
@@ -9878,9 +9881,9 @@ public static partial class ChartRenderPlanner
             double value = xMin + xUnit * tickIndex;
             xLabels.Add(new ChartTextPlan(
                 FormatAxisLabelValue(value, xAxisLabelFormat?.FormatCode),
-                new ChartPlanRect(x - 20, plot.Bottom + 2, 40, 12),
+                new ChartPlanRect(x - 20, plot.Bottom + (UsesImportedTextMetrics(chart) ? ImportedCartesianCategoryLabelOffset : 2), 40, ResolveCategoryLabelHeight(chart)),
                 IsBold: false,
-                FontSize: 6.5,
+                FontSize: ResolveTextFontSize(chart, 6.5),
                 Alignment: ChartPlanTextAlignment.Center,
                 AxisLabelFormat: xAxisLabelFormat));
         }
@@ -9902,9 +9905,11 @@ public static partial class ChartRenderPlanner
                     : tickIndex);
                 yLabels.Add(new ChartTextPlan(
                     FormatAxisLabelValue(value, yAxisLabelFormat?.FormatCode),
-                    new ChartPlanRect(plot.X - 38, y - 6, 36, 12),
+                    new ChartPlanRect(plot.X - (UsesImportedTextMetrics(chart) ? 92 : 38),
+                        y - (UsesImportedTextMetrics(chart) ? ImportedCartesianValueLabelVerticalOffset : 6),
+                        UsesImportedTextMetrics(chart) ? 70 : 36, ResolveCategoryLabelHeight(chart)),
                     IsBold: false,
-                    FontSize: 6.5,
+                    FontSize: ResolveTextFontSize(chart, 6.5),
                     Alignment: ChartPlanTextAlignment.Right,
                     AxisLabelFormat: yAxisLabelFormat));
             }

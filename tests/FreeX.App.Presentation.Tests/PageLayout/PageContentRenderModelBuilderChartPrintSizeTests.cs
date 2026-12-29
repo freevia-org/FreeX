@@ -71,8 +71,8 @@ public sealed class PageContentRenderModelBuilderChartPrintSizeTests
         // straight through. Confirm the fixed width/height is measurably smaller than that (grid-space
         // per-column is narrower than anchor-space for these default-width columns), i.e. the conversion
         // actually ran rather than being a no-op.
-        block.Bounds.Width.Should().BeLessThan(anchorWidth,
-            "grid-space per-column pixels (width*7+5) are narrower than anchor-space (width*8) for default-width columns");
+        block.Bounds.Width.Should().BeApproximately(anchorWidth, 0.01,
+            "chart anchors measure columns as the grid does (width*7+5 px), so the printed width is the chart's own");
         block.Bounds.Height.Should().BeApproximately(anchorHeight, 0.01,
             "row height uses the same convention in both anchor-space and grid-space, so height should be unchanged");
     }
@@ -113,7 +113,7 @@ public sealed class PageContentRenderModelBuilderChartPrintSizeTests
 
         // Finding's concrete numbers: 8 default-width (8.43 char) columns give 539.52px in anchor-space
         // vs 512px (8 * round(8.43*7+5) = 8*64) in real grid space.
-        anchorWidth.Should().BeApproximately(539.52, 0.01);
+        anchorWidth.Should().BeApproximately(512.0, 0.01, "anchors measure columns as Excel does: 8 * 64 px");
         block.Bounds.Width.Should().BeApproximately(512.0, 0.01);
     }
 

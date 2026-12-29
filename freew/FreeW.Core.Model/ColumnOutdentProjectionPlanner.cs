@@ -62,7 +62,7 @@ public static class ColumnOutdentProjectionPlanner
         var b = right.PaintClip;
         var overlapLeft = Math.Max(a.LeftPt, b.LeftPt);
         var overlapRight = Math.Min(a.RightPt, b.RightPt);
-        if (overlapLeft >= overlapRight)
+        if (!MirrorColumnSafetyPlanner.PaintSpansOverlap(a, b))
             return new(a, b, false);
 
         var midpoint = left.Column.RightPt + (right.Column.LeftPt - left.Column.RightPt) / 2;

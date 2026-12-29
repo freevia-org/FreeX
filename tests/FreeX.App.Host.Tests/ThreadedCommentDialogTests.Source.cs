@@ -14,6 +14,20 @@ public sealed partial class ThreadedCommentDialogTests
     }
 
     [Fact]
+    public void DialogSource_RootBox_PostsWithControlEnter()
+    {
+        var source = ReadThreadedCommentDialogSource();
+        var start = source.IndexOf("_rootBox.PreviewKeyDown +=", StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0);
+        var end = source.IndexOf("inner.Children.Add(_rootBox);", start, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start);
+        var handler = source[start..end];
+        handler.Should().Contain("Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Enter");
+        handler.Should().Contain("e.Handled = true");
+        handler.Should().Contain("SubmitThreadedCommentDialog(existing)");
+    }
+
+    [Fact]
     public void DialogSource_ReplyBox_CommitsWithControlEnter()
     {
         var source = ReadThreadedCommentDialogSource();

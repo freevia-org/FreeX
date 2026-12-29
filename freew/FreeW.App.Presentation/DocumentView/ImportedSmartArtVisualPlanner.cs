@@ -57,30 +57,42 @@ internal static class ImportedSmartArtVisualPlanner
             if (properties is null || xfrm is null || !PlainTransform(xfrm)
                 || (preset is null) == (custom is null)
                 || properties.Elements().Any(e => e.Name != A + "xfrm" && e.Name != A + "prstGeom" && e.Name != A + "custGeom"
-                    && e.Name != A + "solidFill" && e.Name != A + "gradFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
+                    && e.Name != A + "solidFill" && e.Name != A + "gradFill" && e.Name != A + "noFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
                 || properties.Element(A + "effectLst")?.HasElements == true
                 || !Number(off, "x", out var x) || !Number(off, "y", out var y)
                 || !Number(size, "cx", out var w) || !Number(size, "cy", out var h) || w <= 0 || h <= 0)
                 return false;
             DrawingObjectFillPlan? gradient = null;
             string fill;
-            if (properties.Element(A + "gradFill") is { } gradientElement)
+            var fillOpacity = 1d;
+            var noFill = properties.Element(A + "noFill") is not null;
+            if (noFill)
+            {
+                if (properties.Element(A + "solidFill") is not null || properties.Element(A + "gradFill") is not null)
+                    return false;
+                fill = "#000000";
+            }
+            else if (properties.Element(A + "gradFill") is { } gradientElement)
             {
                 if (properties.Element(A + "solidFill") is not null
                     || !TryGradient(gradientElement, theme, out gradient)) return false;
                 fill = gradient!.GradientStops[0].ColorHex;
             }
-            else if (!Color(properties.Element(A + "solidFill"), theme, out fill)) return false;
+            else if (!SolidFillColor(properties.Element(A + "solidFill"), theme, out fill, out fillOpacity)) return false;
 
             var line = properties.Element(A + "ln");
             var border = "#000000";
             var thickness = 0d;
+            var borderOpacity = 1d;
+            string? borderDash = null;
             if (line is not null && line.Element(A + "noFill") is null)
             {
-                if (!Color(line.Element(A + "solidFill"), theme, out border)
+                var dash = (string?)line.Element(A + "prstDash")?.Attribute("val") ?? "solid";
+                if (!SolidFillColor(line.Element(A + "solidFill"), theme, out border, out borderOpacity)
                     || line.Elements().Any(e => e.Name != A + "solidFill" && e.Name != A + "prstDash")
-                    || (line.Element(A + "prstDash")?.Attribute("val")?.Value ?? "solid") != "solid")
+                    || dash != "solid" && DrawingLineDashPlanner.GetSegments(dash) is null)
                     return false;
+                if (dash != "solid") borderDash = dash;
                 thickness = Number(line, "w", out var lw) ? lw / 9525 : 1;
             }
 
@@ -168,6 +180,10 @@ internal static class ImportedSmartArtVisualPlanner
                 fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value)
             {
                 FillGradient = gradient,
+                NoFill = noFill,
+                FillOpacity = fillOpacity,
+                BorderOpacity = borderOpacity,
+                BorderDashStyle = borderDash,
                 Bold = format?.Attribute("b")?.Value is "1" or "true",
                 Italic = format?.Attribute("i")?.Value is "1" or "true",
                 LabelEmphasis = mixedEmphasis ? emphasis : []
@@ -311,6 +327,14 @@ internal static class ImportedSmartArtVisualPlanner
             case "diamond" when Only():
                 polygon = Points((w / 2, 0), (w, h / 2), (w / 2, h), (0, h / 2));
                 return true;
+            case "parallelogram" when Only("adj"):
+            case "trapezoid" when Only("adj"):
+                // DrawingML measures the slant against the shorter side, bounded by half the width.
+                var slant = Math.Clamp(Math.Min(w, h) * Math.Clamp(Guide("adj", 0.25), 0, 1), 0, w / 2);
+                polygon = kind == "parallelogram"
+                    ? Points((slant, 0), (w, 0), (w - slant, h), (0, h))
+                    : Points((slant, 0), (w - slant, 0), (w, h), (0, h));
+                return true;
             case "chevron" when Only("adj"):
                 var inset = Math.Min(w, h) * Math.Clamp(Guide("adj", 0.5), 0, 1);
                 polygon = Points((0, 0), (w - inset, 0), (w, h / 2), (w - inset, h), (0, h), (inset, h / 2));
@@ -333,6 +357,28 @@ internal static class ImportedSmartArtVisualPlanner
     private static bool Number(XElement? element, string name, out double value) =>
         double.TryParse(element?.Attribute(name)?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
         && double.IsFinite(value);
+
+    private static bool SolidFillColor(XElement? fill, DocumentTheme? theme, out string hex, out double opacity)
+    {
+        hex = string.Empty;
+        opacity = 1;
+        if (fill?.Elements().ToList() is not { Count: 1 } colors) return false;
+        var color = colors[0];
+        var opaque = new XElement(fill);
+        var copy = opaque.Elements().Single();
+        foreach (var transform in color.Elements())
+        {
+            if (transform.Name != A + "alpha" && transform.Name != A + "alphaMod" && transform.Name != A + "alphaOff")
+                continue;
+            if (transform.HasElements || !int.TryParse(transform.Attribute("val")?.Value, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var raw)) return false;
+            var amount = raw / 100000d;
+            opacity = Math.Clamp(transform.Name == A + "alpha" ? amount
+                : transform.Name == A + "alphaMod" ? opacity * amount : opacity + amount, 0, 1);
+        }
+        copy.Elements().Where(e => e.Name == A + "alpha" || e.Name == A + "alphaMod" || e.Name == A + "alphaOff").Remove();
+        return Color(opaque, theme, out hex);
+    }
 
     private static bool Color(XElement? fill, DocumentTheme? theme, out string hex)
     {

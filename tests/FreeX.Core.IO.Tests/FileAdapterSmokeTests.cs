@@ -7392,9 +7392,9 @@ public partial class FileAdapterSmokeTests
             new CellAddress(loadedSheet.Id, 4, 2)));
         loadedChart.SeriesFormats.Should().ContainSingle().Which.Should().Be(
             new ChartSeriesFormat(0, FillThemeColor: new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2)));
-        loadedChart.Left.Should().BeApproximately(3 * loadedSheet.DefaultColumnWidth * 8 + 10, 0.01);
+        loadedChart.Left.Should().BeApproximately(3 * ExcelColumnWidthConverter.ColumnWidthToPixels(loadedSheet.DefaultColumnWidth) + 10, 0.01);
         loadedChart.Top.Should().BeApproximately(loadedSheet.DefaultRowHeight + 20, 0.01);
-        loadedChart.Width.Should().BeApproximately(5 * loadedSheet.DefaultColumnWidth * 8 - 5, 0.01);
+        loadedChart.Width.Should().BeApproximately(5 * ExcelColumnWidthConverter.ColumnWidthToPixels(loadedSheet.DefaultColumnWidth) - 5, 0.01);
         loadedChart.Height.Should().BeApproximately(15 * loadedSheet.DefaultRowHeight - 10, 0.01);
     }
 
@@ -7493,7 +7493,7 @@ public partial class FileAdapterSmokeTests
 
         var loadedChart = loadedSheet.Charts.Should().ContainSingle().Subject;
         loadedChart.Type.Should().Be(ChartType.Column);
-        loadedChart.Left.Should().BeApproximately(4 * loadedSheet.DefaultColumnWidth * 8 + 10, 0.01);
+        loadedChart.Left.Should().BeApproximately(4 * ExcelColumnWidthConverter.ColumnWidthToPixels(loadedSheet.DefaultColumnWidth) + 10, 0.01);
         loadedChart.Top.Should().BeApproximately(2 * loadedSheet.DefaultRowHeight + 20, 0.01);
         loadedChart.Width.Should().BeApproximately(200, 0.01);
         loadedChart.Height.Should().BeApproximately(120, 0.01);
