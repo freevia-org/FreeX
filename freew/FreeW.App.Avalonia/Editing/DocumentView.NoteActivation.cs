@@ -72,9 +72,6 @@ public sealed partial class DocumentView
         }
     }
 
-    internal IReadOnlyList<Point> ShapeNoteReferenceHitPointsForTest() => ShapeNoteReferenceRegions()
-        .Select(hit => RotateAround(hit.Bounds.Center, hit.Center, hit.Rotation)).ToArray();
-
     private static bool NoteAtOffset(Paragraph paragraph, int offset, out bool footnote, out int id)
     {
         var start = 0;
