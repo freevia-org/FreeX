@@ -244,7 +244,9 @@ internal static class XlsxWorksheetFormControlWriter
         {
             case FormControlKind.CheckBox:
             case FormControlKind.OptionButton:
-                properties.SetAttributeValue("checked", control.Value == 2 ? "Mixed" : control.IsChecked ? "Checked" : "Unchecked");
+                // Checked in Excel: it writes no checked attribute for a clear box, and refuses to
+                // open a file whose box says checked="Unchecked".
+                properties.SetAttributeValue("checked", control.Value == 2 ? "Mixed" : control.IsChecked ? "Checked" : null);
                 break;
             case FormControlKind.Spinner:
             case FormControlKind.ScrollBar:

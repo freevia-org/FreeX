@@ -195,4 +195,33 @@ public sealed class ExcelMadeFormControlResaveTests
         children.Take(controls).Select(child => child.Name.LocalName)
             .Should().NotContain(["webPublishItems", "tableParts", "extLst"]);
     }
+
+    /// <summary>
+    /// Checked in Excel: a clear check box is stored with no checked attribute, and Excel refuses
+    /// to open a file whose check box says checked="Unchecked". FreeX wrote that for every clear
+    /// box on any edit, so an Excel file with a clear check box no longer opened in Excel.
+    /// </summary>
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "Checked")]
+    public void ACheckBox_IsStoredAsExcelStoresIt_AfterAnEdit(bool isChecked, string? stored)
+    {
+        using var source = CreateExcelMadePackage();
+        var workbook = new XlsxFileAdapter().Load(source);
+        var sheet = workbook.GetSheetAt(0);
+        var box = sheet.FormControls.Should().ContainSingle().Subject;
+        box.IsChecked = isChecked;
+        box.Value = isChecked ? 1 : 0;
+        sheet.SetCell(new CellAddress(sheet.Id, 5, 1), Cell.FromValue(new TextValue("edited")));
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        saved.Position = 0;
+        using (var archive = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+        using (var stream = archive.GetEntry("xl/ctrlProps/ctrlProp1.xml")!.Open())
+            ((string?)XDocument.Load(stream).Root!.Attribute("checked")).Should().Be(stored);
+
+        saved.Position = 0;
+        new XlsxFileAdapter().Load(saved).GetSheetAt(0).FormControls.Single().IsChecked.Should().Be(isChecked);
+    }
 }

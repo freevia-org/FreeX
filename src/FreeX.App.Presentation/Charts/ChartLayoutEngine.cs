@@ -2116,7 +2116,8 @@ public static class ChartLayoutEngine
             AxisSide.Left,
             chart.YAxisMinimum,
             chart.YAxisMaximum,
-            chart.YAxisMajorUnit);
+            chart.YAxisMajorUnit,
+            reverseOrder: chart.YAxisReverseOrder);
 
         var seriesLayouts = new List<SeriesLayout>(request.Series.Count + (hasVolume ? 1 : 0));
         if (hasVolume && stock is not null)
@@ -2234,7 +2235,7 @@ public static class ChartLayoutEngine
                     stockSecondaryLine,
                     chart.SecondaryAxisNumberFormat,
                     chart.SecondaryAxisNumberFormatCode,
-                    chart.YAxisLabelAngle,
+                    chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
                     secondary: true),
             Series = seriesLayouts,
             Legend = legend,
