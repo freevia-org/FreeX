@@ -13,6 +13,33 @@ public sealed class PageNumberFormatRenderTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public async Task NumericPictureSwitchesApplyToLivePageFields()
+    {
+        string[]? pages = null;
+        await Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph
+            {
+                Runs = { Run.ComplexFieldRun(" PAGE \\# \"000000\" ", "old"), new Run("/"),
+                    Run.ComplexFieldRun(" NUMPAGES \\# \"0.00\" ", "old") }
+            });
+            doc.Blocks.Add(new Paragraph("Second")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            pages = view.BuildPdfContent().Pages.Select(page =>
+                string.Concat(page.Ops.OfType<PdfText>().Select(op => op.Text))).ToArray();
+        }, CancellationToken.None);
+        pages.Should().HaveCount(2);
+        pages![0].Should().Contain("000001/2.00");
+    }
+
+    [Fact]
     public async Task NestedTablePageFieldsAndBookmarksUsePlacedPagesInPdf()
     {
         string[][]? pages = null;
