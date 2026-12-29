@@ -7,6 +7,10 @@ namespace FreeX.Core.Commands;
 /// <summary>Deletes <paramref name="count"/> rows starting at <paramref name="startRow"/>.</summary>
 public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand, IEstimatesMemory
 {
+    // Charts, held in pixels, put back on their moved cells after the insert or delete (see
+    // DrawingCellAnchorKeeper.Shift): hidden rows and columns, and their sizes, are measured as drawn.
+    private DrawingCellAnchorKeeper? _chartKeeper;
+
     // R120-commands-undo-byte-budget-2: _deletedSnapshot/_shiftedSnapshot below each retain a
     // CellStateSnapshot (value, formula text, cached AST, style, array-mode metadata) for EVERY
     // occupied cell in the deleted row band PLUS every occupied cell shifted up below it -- plus
@@ -108,6 +112,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         var deletedTableNames = RowColumnShiftHelpers.FindStructuredTablesRemovedByRowDelete(sheet, _startRow, _count);
 
         _detachedSpillAnchors = RowColumnShiftHelpers.DetachStraddlingDynamicSpills(sheet, deletedRowsShiftRegion);
+        _chartKeeper = DrawingCellAnchorKeeper.CaptureCharts(sheet);
         _mutationSnapshot = RowColumnMutationSnapshot.Capture(
             ctx.Workbook,
             sheet,
@@ -158,10 +163,6 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         RowColumnShiftHelpers.DeleteRowSetDictionaryRangeAndShiftDown(sheet.ColumnFilterOwnedRows, _startRow, _count);
 
         _rowHeightSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.RowHeights);
-        // R86-commands-insert-move-refadjust-5-1: must run BEFORE sheet.RowHeights is re-keyed below
-        // — the deleted band's own heights are needed to measure the removed band's pixel height, and
-        // they are gone from the live dictionary once ShiftIndexesDown below has run.
-        RowColumnShiftHelpers.ShiftChartPositionRowsDown(sheet, _startRow, _count, sheet.RowHeights, sheet.DefaultRowHeight);
         RowColumnShiftHelpers.ShiftIndexesDown(sheet.RowHeights, _startRow, _count);
 
         // R136-io-worksheet-props-col-row-default-style-shift: same key-space as RowHeights -- must
@@ -270,6 +271,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
                 .Concat(VacatedAddressesForShiftedFormulaCells(_sheetId, shiftedSnapshot))
                 .Concat(deletedSnapshot.Select(s => s.ToAddress(_sheetId))));
         if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
+        _chartKeeper.Reapply(new DrawingCellAnchorKeeper.Shift(true, _startRow, _count, Delete: true));
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -436,6 +438,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreSortedSet(sheet.RowPageBreaks, _rowPageBreakSnapshot);
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
+        _chartKeeper?.Restore();
         RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);
         _chartSeriesReferenceRestores = null;
         RowColumnShiftHelpers.RestoreAddressBearingState(ctx.Workbook, sheet, _addressStateSnapshot);

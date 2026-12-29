@@ -265,6 +265,255 @@ public sealed class DrawingsStayOnTheirCellsTests
         reopenedSheet.DrawingShapes.Single().Height.Should().BeApproximately(height, 0.01);
     }
 
+    [Fact]
+    public void ADeletedHiddenFirstRowOrColumn_LeavesTheChartDrawnAsItWas()
+    {
+        // Checked in Excel: the chart on G2:H4 is 96x29 pt after its hidden first row is deleted, and
+        // 48 pt wide (column H only) after its hidden first column is deleted.
+        var (workbook, bus) = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var chart = sheet.Charts.Single();
+        var (left, top, width, height) = (chart.Left, chart.Top, chart.Width, chart.Height);
+        var row = sheet.RowHeights.GetValueOrDefault(2u, sheet.DefaultRowHeight);
+
+        bus.Execute(workbook.Id, new SetRowsHiddenCommand(sheet.Id, 2, 2, hidden: true)).Success.Should().BeTrue();
+        bus.Execute(workbook.Id, new DeleteRowsCommand(sheet.Id, 2)).Success.Should().BeTrue();
+        chart.Height.Should().BeApproximately(height - row, 0.01);
+        chart.HiddenRowsAtTopEdge.Should().Be(0u);
+        ChartRows(Save(workbook)).Should().Be((1, 3));
+
+        bus.Execute(workbook.Id, new SetColumnsHiddenCommand(sheet.Id, 7, 7, hidden: true)).Success.Should().BeTrue();
+        bus.Execute(workbook.Id, new DeleteColumnsCommand(sheet.Id, 7)).Success.Should().BeTrue();
+        chart.Width.Should().BeApproximately(width - 64, 0.01);
+        chart.HiddenColumnsAtLeftEdge.Should().Be(0u);
+        ChartColumns(Save(workbook)).Should().Be((6, 7));
+
+        for (var i = 0; i < 4; i++)
+            bus.Undo(workbook.Id).Success.Should().BeTrue();
+        (chart.Left, chart.Top, chart.Width, chart.Height).Should().Be((left, top, width, height));
+        (chart.HiddenRowsAtTopEdge, chart.HiddenColumnsAtLeftEdge).Should().Be((0u, 0u));
+    }
+
+    [Fact]
+    public void HidingEveryRowOfAChart_AndShowingThemAgain_GivesItBackWhole_ThroughASaveAndReopen()
+    {
+        // Checked in Excel: with rows 2:4 hidden the objects are 0 pt high, saved still on rows 2 to 4
+        // (from row 1, to row 4), and 43.5 pt again when shown, also after a reopen. Hiding rows 2:6
+        // does the same.
+        foreach (var lastHidden in new uint[] { 4, 6 })
+        {
+            var (workbook, bus) = Load();
+            var sheet = workbook.GetSheetAt(0);
+            var chart = sheet.Charts.Single();
+            var (top, height) = (chart.Top, chart.Height);
+
+            bus.Execute(workbook.Id, new SetRowsHiddenCommand(sheet.Id, 2, lastHidden, hidden: true)).Success.Should().BeTrue();
+            chart.Height.Should().BeApproximately(0, 0.01);
+            var saved = Save(workbook);
+            ChartRows(saved).Should().Be((1, 4));
+
+            bus.Execute(workbook.Id, new SetRowsHiddenCommand(sheet.Id, 2, lastHidden, hidden: false)).Success.Should().BeTrue();
+            (chart.Top, chart.Height).Should().Be((top, height));
+
+            var reopened = Reopen(saved);
+            var reopenedSheet = reopened.workbook.GetSheetAt(0);
+            var reopenedChart = reopenedSheet.Charts.Single();
+            reopenedChart.Height.Should().BeApproximately(0, 0.01);
+            ChartRows(Save(reopened.workbook)).Should().Be((1, 4));
+            reopened.bus.Execute(reopened.workbook.Id, new SetRowsHiddenCommand(reopenedSheet.Id, 2, lastHidden, hidden: false)).Success.Should().BeTrue();
+            (reopenedChart.Top, reopenedChart.Height).Should().Be((top, height));
+        }
+    }
+
+    public static TheoryData<string> MixedOrders() => new()
+    {
+        "hide row 2, delete row 2",
+        "hide col 7, delete col 7",
+        "hide rows 2:4, show rows 2:4",
+        "hide rows 2:6, insert row 1, show rows 3:7",
+        "hide row 3, insert row 2, delete row 3",
+        "filter row 2, delete row 7, insert col 1, unfilter",
+        "group rows 2:3, collapse, insert row 1, delete col 2, expand",
+        "hide cols 4:4, hide cols 7:8, insert col 1, show cols 5:9, delete col 2",
+        "hide rows 1:2, delete row 1, insert row 6, show rows 1:3",
+        "hide row 4, delete row 3, hide cols 9:9, insert col 8, show rows 3:3",
+    };
+
+    [Theory]
+    [MemberData(nameof(MixedOrders))]
+    public void HideShowInsertDeleteFilterAndGroup_InMixedOrders_KeepEveryObjectOnItsCells_AndUndoGivesThemBack(string steps)
+    {
+        // Every object is followed as Excel's from and to markers move: an insert at or before a
+        // marker's cell moves it on (a to marker right at the insert stays), a delete before it moves it
+        // back, and a delete of its cell leaves it on the cell that takes its place; hiding, a filter and
+        // a group move no marker. An object is drawn over the visible part of its cells.
+        var (workbook, bus) = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var (shape, chart) = (sheet.DrawingShapes.Single(), sheet.Charts.Single());
+        var picture = new PictureModel
+        {
+            Kind = PictureKind.Image,
+            Anchor = new CellAddress(sheet.Id, 2, 10),
+            Width = 128,
+            Height = shape.Height,
+            ImageBytes = [0x89, 0x50, 0x4E, 0x47],
+            ContentType = "image/png",
+        };
+        sheet.Pictures.Add(picture);
+        var button = new FormControlModel
+        {
+            Kind = FormControlKind.Button,
+            Anchor = GridRange.Parse("M2:O5", sheet.Id),
+            AnchorOffsets = new DrawingAnchorRange(new DrawingAnchorPoint(12, 0, 1, 0), new DrawingAnchorPoint(14, 0, 4, 0)),
+        };
+        sheet.FormControls.Add(button);
+        var before = (chart.Left, chart.Top, chart.Width, chart.Height, shape.Anchor, shape.Width, shape.Height, picture.Anchor, picture.Width, picture.Height, button.AnchorOffsets);
+
+        // Zero-based from and to markers: shape D2:E4, chart G2:H4, picture J2:K4, button M2:N4.
+        var expected = new Dictionary<string, (int FromCol, int FromRow, int ToCol, int ToRow)>
+        {
+            ["shape"] = (3, 1, 5, 4), ["chart"] = (6, 1, 8, 4), ["picture"] = (9, 1, 11, 4), ["button"] = (12, 1, 14, 4),
+        };
+        var filterValues = Enumerable.Range(2, 7).Select(v => v.ToString()).ToList();
+        var executed = 0;
+        uint filterColumn = 1, filterLastRow = 8;
+        foreach (var step in steps.Split(", "))
+        {
+            var words = step.Split(' ');
+            var (from, to) = words.Length > 2 ? Span(words[2]) : (0u, 0u);
+            IWorkbookCommand command = (words[0], words.Length > 1 ? words[1] : "") switch
+            {
+                ("hide", "row" or "rows") => new SetRowsHiddenCommand(sheet.Id, from, to, hidden: true),
+                ("show", "row" or "rows") => new SetRowsHiddenCommand(sheet.Id, from, to, hidden: false),
+                ("hide", "col" or "cols") => new SetColumnsHiddenCommand(sheet.Id, from, to, hidden: true),
+                ("show", "col" or "cols") => new SetColumnsHiddenCommand(sheet.Id, from, to, hidden: false),
+                ("insert", "row") => new InsertRowsCommand(sheet.Id, from),
+                ("delete", "row") => new DeleteRowsCommand(sheet.Id, from),
+                ("insert", "col") => new InsertColumnsCommand(sheet.Id, from),
+                ("delete", "col") => new DeleteColumnsCommand(sheet.Id, from),
+                ("filter", _) => new FilterCommand(sheet.Id, FilterRange(), 0, [.. filterValues.Where(v => v != "2")]),
+                ("unfilter", _) => new FilterCommand(sheet.Id, FilterRange(), 0, [.. filterValues]),
+                ("group", _) => new GroupRowsCommand(sheet.Id, from, to, 1),
+                ("collapse", _) => new CollapseRowGroupCommand(sheet.Id, 1),
+                ("expand", _) => new ExpandRowGroupCommand(sheet.Id, 1),
+                _ => throw new InvalidOperationException(step),
+            };
+            bus.Execute(workbook.Id, command).Success.Should().BeTrue(step);
+            executed++;
+
+            foreach (var key in expected.Keys.ToList())
+            {
+                var m = expected[key];
+                expected[key] = (words[0], words.Length > 1 ? words[1] : "") switch
+                {
+                    ("insert", "row") => (m.FromCol, Inserted(m.FromRow, from, isEnd: false), m.ToCol, Inserted(m.ToRow, from, isEnd: true)),
+                    ("delete", "row") => (m.FromCol, Deleted(m.FromRow, from), m.ToCol, Deleted(m.ToRow, from)),
+                    ("insert", "col") => (Inserted(m.FromCol, from, isEnd: false), m.FromRow, Inserted(m.ToCol, from, isEnd: true), m.ToRow),
+                    ("delete", "col") => (Deleted(m.FromCol, from), m.FromRow, Deleted(m.ToCol, from), m.ToRow),
+                    _ => m,
+                };
+            }
+
+            if (words is ["delete", "row", "7"])
+                filterValues.Remove("7");
+            (filterColumn, filterLastRow) = (words[0], words.Length > 1 ? words[1] : "") switch
+            {
+                ("insert", "row") when from <= filterLastRow => (filterColumn, filterLastRow + 1),
+                ("delete", "row") when from <= filterLastRow => (filterColumn, filterLastRow - 1),
+                ("insert", "col") when from <= filterColumn => (filterColumn + 1, filterLastRow),
+                ("delete", "col") when from < filterColumn => (filterColumn - 1, filterLastRow),
+                _ => (filterColumn, filterLastRow),
+            };
+
+            var anchors = SavedAnchors(Save(workbook));
+            anchors["shape"].Should().Be(expected["shape"], $"the shape after {step} in {steps}");
+            anchors["chart"].Should().Be(expected["chart"], $"the chart after {step} in {steps}");
+            Covers(picture.Anchor, picture.Width, picture.Height).Should().Be(expected["picture"], $"the picture after {step} in {steps}");
+            var offsets = button.AnchorOffsets!;
+            ((int)offsets.From.Column, (int)offsets.From.Row, (int)offsets.To.Column, (int)offsets.To.Row).Should().Be(expected["button"], $"the button after {step} in {steps}");
+            chart.Height.Should().BeApproximately(Drawn(rows: true, expected["chart"].FromRow, expected["chart"].ToRow), 0.01, $"the chart's height after {step} in {steps}");
+            chart.Width.Should().BeApproximately(Drawn(rows: false, expected["chart"].FromCol, expected["chart"].ToCol), 0.01, $"the chart's width after {step} in {steps}");
+        }
+
+        for (var i = 0; i < executed; i++)
+            bus.Undo(workbook.Id).Success.Should().BeTrue();
+        (chart.Left, chart.Top, chart.Width, chart.Height, shape.Anchor, shape.Width, shape.Height, picture.Anchor, picture.Width, picture.Height, button.AnchorOffsets)
+            .Should().Be(before, $"Undo of {steps}");
+        (chart.HiddenRowsAtTopEdge, chart.HiddenColumnsAtLeftEdge, chart.HiddenRowsAtBottomEdge, chart.HiddenColumnsAtRightEdge).Should().Be((0u, 0u, 0u, 0u));
+
+        GridRange FilterRange() => new(new CellAddress(sheet.Id, 1, filterColumn), new CellAddress(sheet.Id, filterLastRow, filterColumn));
+
+        static (uint, uint) Span(string text)
+        {
+            var parts = text.Split(':');
+            return (uint.Parse(parts[0]), uint.Parse(parts[^1]));
+        }
+
+        // A zero-based marker is on the one-based cell after it.
+        static int Inserted(int marker, uint at, bool isEnd) => isEnd ? (marker + 1 > at ? marker + 1 : marker) : (marker + 1 >= at ? marker + 1 : marker);
+        static int Deleted(int marker, uint at) => marker + 1 > at ? marker - 1 : marker;
+
+        double Drawn(bool rows, int fromZeroBased, int toZeroBased)
+        {
+            double total = 0;
+            for (var index = (uint)fromZeroBased + 1; index <= toZeroBased; index++)
+            {
+                total += rows
+                    ? (sheet.IsRowEffectivelyHidden(index) ? 0 : sheet.RowHeights.GetValueOrDefault(index, sheet.DefaultRowHeight))
+                    : (sheet.IsColEffectivelyHidden(index) ? 0 : ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(index, sheet.DefaultColumnWidth)));
+            }
+
+            return total;
+        }
+
+        // The cells a picture at a cell, drawn this wide and high, covers, as zero-based markers: past
+        // its far edge, the hidden cells its count says it spans there (as the file's to marker does).
+        (int, int, int, int) Covers(CellAddress anchor, double width, double height) =>
+            ((int)anchor.Col - 1, (int)anchor.Row - 1,
+             End(rows: false, anchor.Col, width, picture.HiddenColumnsAtRightEdge), End(rows: true, anchor.Row, height, picture.HiddenRowsAtBottomEdge));
+
+        int End(bool rows, uint start, double extent, uint hiddenAtEdge)
+        {
+            var index = start;
+            var remaining = extent;
+            uint taken = 0;
+            for (; index <= 200; index++)
+            {
+                var size = Drawn(rows, (int)index - 1, (int)index);
+                if (remaining <= 0.01)
+                {
+                    if (size <= 0 && taken < hiddenAtEdge)
+                    {
+                        taken++;
+                        continue;
+                    }
+
+                    if (size > 0 || taken > 0 || hiddenAtEdge == 0)
+                        return (int)index - 1;
+                }
+
+                remaining -= size;
+            }
+
+            return -1;
+        }
+    }
+
+    private static Dictionary<string, (int, int, int, int)> SavedAnchors(byte[] saved)
+    {
+        using var archive = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var stream = archive.GetEntry("xl/drawings/drawing1.xml")!.Open();
+        var anchors = XDocument.Load(stream).Descendants(Xdr + "twoCellAnchor").ToList();
+        (int, int, int, int) Read(XElement anchor) => (
+            int.Parse(anchor.Element(Xdr + "from")!.Element(Xdr + "col")!.Value), int.Parse(anchor.Element(Xdr + "from")!.Element(Xdr + "row")!.Value),
+            int.Parse(anchor.Element(Xdr + "to")!.Element(Xdr + "col")!.Value), int.Parse(anchor.Element(Xdr + "to")!.Element(Xdr + "row")!.Value));
+        return new Dictionary<string, (int, int, int, int)>
+        {
+            ["shape"] = Read(anchors.Single(a => a.Element(Xdr + "sp") is not null)),
+            ["chart"] = Read(anchors.Single(a => a.Element(Xdr + "graphicFrame") is not null)),
+        };
+    }
+
     private static (int From, int To) ChartRows(byte[] saved)
     {
         var anchor = ChartAnchor(saved);
