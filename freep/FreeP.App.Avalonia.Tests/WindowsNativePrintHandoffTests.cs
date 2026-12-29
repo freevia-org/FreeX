@@ -91,7 +91,7 @@ public sealed class WindowsNativePrintHandoffTests
         var capability = WindowsNativePrintOutput.DetectWindowsVideoCapability(
             new FakeWindowsRecordingDeviceCatalog());
 
-        capability.CanMuxTimedCaptions.Should().Be(WindowsNativeVideoExportAdapter.CanUseCaptionFallback);
+        capability.CanMuxTimedCaptions.Should().Be(WindowsNativeVideoExportAdapter.CanMuxNativeCaptions);
         if (capability.CanMuxTimedCaptions)
             capability.Reason.Should().Contain("Timed captions");
     }
