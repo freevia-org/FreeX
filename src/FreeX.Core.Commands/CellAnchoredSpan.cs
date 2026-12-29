@@ -77,7 +77,7 @@ internal sealed record CellAnchoredSpan(
     }
 
     // Measured the way the drawing code measures cells (see FreeFloatingPosition): a column is its
-    // width times 8, a row its height, hidden ones 0. Enough cells to reach the far edge.
+    // width in Excel pixels (width * 7 + 5), a row its height, hidden ones 0. Enough cells to reach the far edge.
     private static double[] Sizes(Sheet sheet, uint start, double extent, bool columns)
     {
         var limit = columns ? 16384u : 1048576u;
@@ -86,7 +86,7 @@ internal sealed record CellAnchoredSpan(
         for (var index = start; index <= limit && (total < extent || sizes.Count == 0) && sizes.Count < 100_000; index++)
         {
             var size = columns
-                ? sheet.IsColEffectivelyHidden(index) ? 0 : sheet.ColumnWidths.GetValueOrDefault(index, sheet.DefaultColumnWidth) * 8
+                ? sheet.IsColEffectivelyHidden(index) ? 0 : ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(index, sheet.DefaultColumnWidth))
                 : sheet.IsRowEffectivelyHidden(index) ? 0 : sheet.RowHeights.GetValueOrDefault(index, sheet.DefaultRowHeight);
             sizes.Add(size);
             total += size;

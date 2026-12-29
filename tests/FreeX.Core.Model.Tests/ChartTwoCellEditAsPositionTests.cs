@@ -34,7 +34,7 @@ public sealed class ChartTwoCellEditAsPositionTests
             Type = ChartType.Column,
             DrawingAnchorKind = ChartDrawingAnchorKind.TwoCell,
             DrawingAnchorEditAs = editAs,
-            Left = sheet.DefaultColumnWidth * 8 * 10,
+            Left = ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth) * 10,
             Top = sheet.DefaultRowHeight * 10
         };
         sheet.Charts.Add(chart);
@@ -50,7 +50,7 @@ public sealed class ChartTwoCellEditAsPositionTests
 
         command.Apply(context).Success.Should().BeTrue();
         var direction = editAs == ChartDrawingAnchorEditAs.Absolute ? 0 : insert ? 1 : -1;
-        chart.Left.Should().BeApproximately(left + (rows ? 0 : direction * sheet.DefaultColumnWidth * 8 * 2), 0.001);
+        chart.Left.Should().BeApproximately(left + (rows ? 0 : direction * ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth) * 2), 0.001);
         chart.Top.Should().BeApproximately(top + (rows ? direction * sheet.DefaultRowHeight * 2 : 0), 0.001);
         chart.DrawingAnchorEditAs.Should().Be(editAs);
 

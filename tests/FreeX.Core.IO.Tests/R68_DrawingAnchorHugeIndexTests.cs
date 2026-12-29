@@ -75,7 +75,7 @@ public sealed class R68_DrawingAnchorHugeIndexTests
 
         var (width, _) = await work;
         var expectedSpan = MaxColumnIndexZeroBased - 5u; // clamped toCol (16383) - fromCol (5)
-        var expectedWidth = sheet.DefaultColumnWidth * 8 * expectedSpan;
+        var expectedWidth = ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth) * expectedSpan;
         width.Should().BeApproximately(expectedWidth, 1e-6,
             "the column span must clamp to Excel's real ceiling (16384 columns, zero-based 16383), matching Excel " +
             "effectively ignoring/truncating an out-of-range column index");
@@ -116,7 +116,7 @@ public sealed class R68_DrawingAnchorHugeIndexTests
             "ApplyToChart must also cap the huge to-column index before its inline span walk, not hang file load");
 
         var expectedSpan = MaxColumnIndexZeroBased - 5u;
-        var expectedWidth = sheet.DefaultColumnWidth * 8 * expectedSpan;
+        var expectedWidth = ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth) * expectedSpan;
         chart.Width.Should().BeApproximately(expectedWidth, 1e-6);
     }
 
@@ -130,7 +130,7 @@ public sealed class R68_DrawingAnchorHugeIndexTests
 
         var (width, height) = XlsxDrawingAnchorApplier.GetAnchorSize(anchor, sheet);
 
-        var expectedWidth = sheet.DefaultColumnWidth * 8 * 3; // columns 2,3,4 (zero-based 1,2,3) => 3 columns
+        var expectedWidth = ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth) * 3; // columns 2,3,4 (zero-based 1,2,3) => 3 columns
         var expectedHeight = sheet.DefaultRowHeight * 2; // rows 1,2 (zero-based 0,1) => 2 rows
 
         width.Should().Be(expectedWidth);

@@ -518,7 +518,7 @@ public static class GoToSpecialService
             if (sheet.IsColEffectivelyHidden(col))
                 continue;
 
-            var width = sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth) * 8;
+            var width = ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth));
             if (cumulative + width > targetPixel)
                 return col;
 

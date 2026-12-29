@@ -1392,10 +1392,10 @@ internal static class XlsxSourceDrawingGeometryRewriter
                 var fromLeft = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, fromCol) + offsetXPixels;
                 var (toCol, toColOffset) = ToMarkerIndex(
                     fromLeft + widthPixels,
-                    sheet.DefaultColumnWidth * 8,
+                    ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth),
                     MaxColumnIndex,
                     column => sheet.IsColEffectivelyHidden(column),
-                    column => sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8);
+                    column => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth)));
                 changed |= SetIndexElement(to, "col", toCol);
                 changed |= SetOffsetElement(to, "colOff", toColOffset);
             }
