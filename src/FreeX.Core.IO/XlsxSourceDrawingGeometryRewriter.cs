@@ -1210,7 +1210,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
     /// marker (implicitly) accounted for. See XlsxSourceDrawingGeometryRewriterTests' R94_* tests.
     /// </param>
     /// <param name="sourceLoadedHeightPixels">The same baseline for <paramref name="heightPixels"/>.</param>
-    private static bool RewriteAnchorGeometry(
+    internal static bool RewriteAnchorGeometry(
         XElement anchor,
         Sheet sheet,
         CellAddress anchorCell,

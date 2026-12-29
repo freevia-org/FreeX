@@ -182,6 +182,67 @@ public sealed class DeleteSaveUndoTests
         AnchorOf(SaveAndReopen(workbook).Drawing, name).Should().Contain(first);
     }
 
+    [Theory]
+    [InlineData("Rounded", "roundRect")]
+    [InlineData("Glowing", "<a:glow")]
+    [InlineData("Words", "<a:softEdge")]
+    public void AMoveResizeAndAltTextChangeAfterTheUndo_AreKept_WithTheFormatting(string name, string formatting)
+    {
+        var workbook = LoadFormatted();
+        var sheet = workbook.GetSheetAt(0);
+        var context = new TestCommandContext(workbook);
+        var delete = DeleteNamed(sheet, name);
+        delete.Apply(context).Success.Should().BeTrue();
+        SaveAndReopen(workbook);
+        delete.Revert(context);
+
+        // Move it two rows down and three columns right, make it wider, and give it alt text.
+        dynamic item = (object?)sheet.Pictures.FirstOrDefault(p => p.Name == name)
+            ?? (object?)sheet.TextBoxes.FirstOrDefault(t => t.Name == name)
+            ?? sheet.DrawingShapes.Single(s => s.Name == name);
+        var anchor = (CellAddress)item.Anchor;
+        item.Anchor = anchor with { Row = anchor.Row + 2, Col = anchor.Col + 3 };
+        item.Width = (double)item.Width + 40;
+        item.AltText = "Described after undo";
+
+        for (var save = 0; save < 2; save++)
+        {
+            var (reopened, drawing) = SaveAndReopen(workbook);
+            var xml = AnchorOf(drawing, name);
+            xml.Should().Contain(formatting).And.Contain("descr=\"Described after undo\"");
+            var restored = Item(reopened.GetSheetAt(0), name);
+            var moved = (CellAddress)restored.Anchor;
+            (moved.Row, moved.Col).Should().Be((anchor.Row + 2, anchor.Col + 3));
+            ((double)restored.Width).Should().BeApproximately((double)item.Width, 1);
+            ((string?)restored.AltText).Should().Be("Described after undo");
+        }
+    }
+
+    [Fact]
+    public void ATextEditAfterTheUndo_IsKept()
+    {
+        var workbook = LoadFormatted();
+        var sheet = workbook.GetSheetAt(0);
+        var context = new TestCommandContext(workbook);
+        var delete = DeleteNamed(sheet, "Words");
+        delete.Apply(context).Success.Should().BeTrue();
+        SaveAndReopen(workbook);
+        delete.Revert(context);
+
+        sheet.TextBoxes.Single(t => t.Name == "Words").Text = "New words";
+        for (var save = 0; save < 2; save++)
+        {
+            var (reopened, drawing) = SaveAndReopen(workbook);
+            AnchorOf(drawing, "Words").Should().Contain("<a:softEdge").And.Contain("anchor=\"ctr\"");
+            reopened.GetSheetAt(0).TextBoxes.Single(t => t.Name == "Words").Text.Should().Be("New words");
+        }
+    }
+
+    private static dynamic Item(Sheet sheet, string name) =>
+        (object?)sheet.Pictures.FirstOrDefault(p => p.Name == name)
+            ?? (object?)sheet.TextBoxes.FirstOrDefault(t => t.Name == name)
+            ?? sheet.DrawingShapes.Single(s => s.Name == name);
+
     [Fact]
     public void DeletingTheRowsUnderAFormattedPicture_ThenSavingAndUndoing_KeepsItsFormatting()
     {

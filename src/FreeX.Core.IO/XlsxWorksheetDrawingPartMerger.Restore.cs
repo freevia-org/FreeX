@@ -9,10 +9,13 @@ namespace FreeX.Core.IO;
 // the saved package becomes the one objects loaded from the file are kept from on the next save. If
 // undo then brings the object back, that package no longer has it, and the model can't rebuild all
 // of it (a picture's outline, shadow and shape, a shape's effects, its place in a group). So each
-// dropped anchor is remembered with the package it came from, and the next save puts that exact XML
-// back: the writer first writes the object as a new one (so the drawing part and its relationships
-// exist even when the sheet had no drawing left), and the remembered anchor then takes its place,
-// back inside its group when the group is still there.
+// dropped anchor is remembered with the package it came from, and the next save puts it back: the
+// writer first writes the object as a new one from the model (so the drawing part and its
+// relationships exist even when the sheet had no drawing left), and the remembered anchor then takes
+// its place, back inside its group when the group is still there. What the model holds (where it
+// sits and how big it is, its name, alt text and link, the image and crop, and edited text) comes
+// from the new anchor, so an edit made after the undo is kept; the rest of the formatting comes from
+// the remembered one.
 internal static partial class XlsxWorksheetDrawingPartMerger
 {
     private sealed record RetiredSource(Func<Stream> OpenPackage, string DrawingPath);
@@ -30,6 +33,13 @@ internal static partial class XlsxWorksheetDrawingPartMerger
     }
 
     private static readonly ConditionalWeakTable<Sheet, RetiredAnchors> Retired = new();
+
+    // Parts copied from an earlier package during one restore, so the ones the model's own parts
+    // replaced (an image) can be taken out again. Saves are serialized, so one list is enough.
+    [ThreadStatic]
+    private static List<string>? copiedParts;
+
+    private static List<string> CopiedParts => copiedParts ??= [];
 
     private static string? SourceName(PictureModel picture) => picture.SourceXlsxName ?? picture.Name;
     private static string? SourceName(TextBoxModel textBox) => textBox.SourceXlsxName ?? textBox.Name;
@@ -149,7 +159,9 @@ internal static partial class XlsxWorksheetDrawingPartMerger
         if (targetXml.Root is not { } targetRoot)
             return;
 
+        CopiedParts.Clear();
         var changed = false;
+        var items = retired.Restoring.ToDictionary(item => item.Name, item => item.Item, StringComparer.Ordinal);
         foreach (var bySource in retired.Restoring.GroupBy(item => retired.Sources[item.Name]))
         {
             var source = bySource.Key;
@@ -172,7 +184,10 @@ internal static partial class XlsxWorksheetDrawingPartMerger
                 {
                     var copy = CopyWithRelationships(topLevel, oldArchive, source.DrawingPath, targetArchive, targetDrawingPath, relNs, packageRelNs);
                     if (fresh is not null)
+                    {
+                        TakeModelPartsOfAnchor(sheet, items[name], copy, fresh, xdr);
                         fresh.ReplaceWith(copy);
+                    }
                     else
                         targetRoot.Add(copy);
                     changed = true;
@@ -200,6 +215,8 @@ internal static partial class XlsxWorksheetDrawingPartMerger
                 {
                     // Back into its group, after the member it followed.
                     var memberCopy = CopyWithRelationships(member, oldArchive, source.DrawingPath, targetArchive, targetDrawingPath, relNs, packageRelNs);
+                    if (ObjectOf(fresh, xdr) is { } freshMember)
+                        TakeModelParts(memberCopy, freshMember, xdr, withPlacement: false);
                     var previous = member.ElementsBeforeSelf().Reverse()
                         .Select(sibling => IsGroupMember(sibling, xdr) ? MemberName(sibling, xdr) : null)
                         .Where(siblingName => siblingName is not null)
@@ -221,7 +238,17 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
                 var groupCopy = CopyWithRelationships(oldAnchor, oldArchive, source.DrawingPath, targetArchive, targetDrawingPath, relNs, packageRelNs);
                 if (groupCopy.Element(xdr + "grpSp") is { } copiedGroup)
+                {
                     KeepOnlyGroupMembers(copiedGroup, names, xdr);
+                    foreach (var copiedMember in copiedGroup.Descendants().Where(element => element.Parent?.Name == xdr + "grpSp" && element.Name != xdr + "grpSp" && IsGroupMember(element, xdr)).ToList())
+                    {
+                        if (MemberName(copiedMember, xdr) is { } memberName &&
+                            ObjectOf(targetRoot.Elements().FirstOrDefault(anchor => ReadFirstNonVisualPropertyName(anchor, xdr) == memberName), xdr) is { } freshMember)
+                        {
+                            TakeModelParts(copiedMember, freshMember, xdr, withPlacement: false);
+                        }
+                    }
+                }
                 if (fresh is not null)
                     fresh.ReplaceWith(groupCopy);
                 else
@@ -236,7 +263,89 @@ internal static partial class XlsxWorksheetDrawingPartMerger
         EnsureUniqueDrawingObjectIds(targetRoot);
         XlsxPackageXmlEditor.ReplaceXml(targetArchive, targetDrawingPath, targetXml);
         PruneUnreferencedDrawingRelationships(targetArchive, targetDrawingPath, targetRoot, relNs, packageRelNs);
+
+        // A copied part no relationship of this drawing points at any more is not needed.
+        var relsEntry = targetArchive.GetEntry(XlsxPackagePath.GetRelationshipPartPath(targetDrawingPath));
+        var targets = relsEntry is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : (XlsxPackageXmlEditor.LoadXml(relsEntry).Root?.Elements(packageRelNs + "Relationship") ?? [])
+                .Where(rel => !string.Equals(rel.Attribute("TargetMode")?.Value, "External", StringComparison.OrdinalIgnoreCase))
+                .Select(rel => XlsxPackagePath.ResolveRelationshipTarget(targetDrawingPath, rel.Attribute("Target")?.Value ?? ""))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var part in CopiedParts.Where(part => !targets.Contains(part)))
+            targetArchive.GetEntry(part)?.Delete();
+        CopiedParts.Clear();
     }
+
+    // The object (pic, sp, cxnSp) of a top-level anchor.
+    private static XElement? ObjectOf(XElement? anchor, XNamespace xdr) =>
+        anchor?.Elements().FirstOrDefault(element =>
+            element.Name == xdr + "pic" || element.Name == xdr + "sp" || element.Name == xdr + "cxnSp");
+
+    // Where the anchor sits comes from the model, written into the remembered anchor the way an
+    // object kept from the file is (so it keeps its kind: how it moves and sizes with cells).
+    private static void TakeModelPartsOfAnchor(Sheet sheet, object item, XElement remembered, XElement fresh, XNamespace xdr)
+    {
+        switch (item)
+        {
+            case PictureModel picture:
+                XlsxSourceDrawingGeometryRewriter.RewriteAnchorGeometry(remembered, sheet, picture.Anchor, picture.Width, picture.Height,
+                    picture.AnchorOffsetX, picture.AnchorOffsetY, picture.SourceLoadedWidthPixels, picture.SourceLoadedHeightPixels);
+                break;
+            case TextBoxModel textBox:
+                XlsxSourceDrawingGeometryRewriter.RewriteAnchorGeometry(remembered, sheet, textBox.Anchor, textBox.Width, textBox.Height,
+                    textBox.AnchorOffsetX, textBox.AnchorOffsetY, textBox.SourceLoadedWidthPixels, textBox.SourceLoadedHeightPixels);
+                break;
+            case DrawingShapeModel shape:
+                XlsxSourceDrawingGeometryRewriter.RewriteAnchorGeometry(remembered, sheet, shape.Anchor, shape.Width, shape.Height,
+                    shape.AnchorOffsetX, shape.AnchorOffsetY, shape.SourceLoadedWidthPixels, shape.SourceLoadedHeightPixels);
+                break;
+        }
+
+        if (ObjectOf(remembered, xdr) is { } rememberedObject && ObjectOf(fresh, xdr) is { } freshObject)
+            TakeModelParts(rememberedObject, freshObject, xdr, withPlacement: true);
+    }
+
+    // What the model holds of the object itself: its name, alt text and link (cNvPr), its size,
+    // rotation and flips when it is not inside a group (a member's place is in the group's
+    // coordinates), the image and crop, and its text when that was edited.
+    private static void TakeModelParts(XElement remembered, XElement fresh, XNamespace xdr, bool withPlacement)
+    {
+        XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        var rememberedProperties = remembered.Elements().FirstOrDefault(element => element.Name.LocalName.StartsWith("nv", StringComparison.Ordinal))?.Element(xdr + "cNvPr");
+        var freshProperties = fresh.Elements().FirstOrDefault(element => element.Name.LocalName.StartsWith("nv", StringComparison.Ordinal))?.Element(xdr + "cNvPr");
+        if (rememberedProperties is not null && freshProperties is not null)
+        {
+            var id = rememberedProperties.Attribute("id")?.Value;
+            var copy = new XElement(freshProperties);
+            if (id is not null)
+                copy.SetAttributeValue("id", id);
+            rememberedProperties.ReplaceWith(copy);
+        }
+
+        // Size, rotation and flips; a:off follows the anchor, so it stays.
+        if (withPlacement &&
+            remembered.Element(xdr + "spPr")?.Element(a + "xfrm") is { } rememberedTransform &&
+            fresh.Element(xdr + "spPr")?.Element(a + "xfrm") is { } freshTransform)
+        {
+            foreach (var attribute in new[] { "rot", "flipH", "flipV" })
+                rememberedTransform.SetAttributeValue(attribute, freshTransform.Attribute(attribute)?.Value);
+            if (freshTransform.Element(a + "ext") is { } freshExtent && rememberedTransform.Element(a + "ext") is { } rememberedExtent)
+                rememberedExtent.ReplaceWith(new XElement(freshExtent));
+        }
+
+        if (remembered.Element(xdr + "blipFill") is { } rememberedFill && fresh.Element(xdr + "blipFill") is { } freshFill)
+            rememberedFill.ReplaceWith(new XElement(freshFill));
+
+        if (remembered.Element(xdr + "txBody") is { } rememberedText && fresh.Element(xdr + "txBody") is { } freshText &&
+            !string.Equals(PlainText(rememberedText, a), PlainText(freshText, a), StringComparison.Ordinal))
+        {
+            rememberedText.ReplaceWith(new XElement(freshText));
+        }
+    }
+
+    private static string PlainText(XElement body, XNamespace a) =>
+        string.Join("\n", body.Elements(a + "p").Select(paragraph => string.Concat(paragraph.Descendants(a + "t").Select(text => text.Value))));
 
     // Keeps only the named members (and nested groups that still have one).
     private static bool KeepOnlyGroupMembers(XElement group, IReadOnlySet<string> names, XNamespace xdr)
@@ -363,6 +472,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
         using (var output = targetArchive.CreateEntry(path).Open())
             output.Write(bytes);
+        CopiedParts.Add(path);
         EnsureContentType(sourceArchive, sourcePartPath, targetArchive, path);
         return path;
     }
