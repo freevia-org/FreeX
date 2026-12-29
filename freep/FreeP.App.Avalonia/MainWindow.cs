@@ -491,7 +491,7 @@ public sealed partial class MainWindow : Window,
             LinuxNativeOutputCapabilities.Unavailable(PresentationShellTextCatalog.Resolve(
                 PresentationShellTextCatalog.NativeOutputDetectionPendingStatus));
         _printService = printService ?? CreatePlatformPrintService();
-        _portablePrintWorkflow = new PortablePrintSubmissionWorkflow(_printService);
+        _portablePrintWorkflow = new PortablePrintSubmissionWorkflow(new PresentationPreparedPrintService(_printService));
         _showPrintSelectionDialog = showPrintSelectionDialog ??
             ShowPlatformPrintSelectionDialogAsync;
         _videoExportAdapter = videoExportAdapter ?? CreateVideoExportAdapter(_nativeOutputCapabilities.Video);
@@ -3747,9 +3747,10 @@ public sealed partial class MainWindow : Window,
         PresentationPrintRequest? request = null,
         CancellationToken cancellationToken = default)
     {
+        LastPrintSubmissionResult = null;
         await _fileSession.PrintAsync(request, cancellationToken).ConfigureAwait(true);
         return LastPrintSubmissionResult ?? new PrintSubmissionResult(
-            PrintSubmissionStatus.Cancelled,
+            _fileSession.CanPrint ? PrintSubmissionStatus.Cancelled : PrintSubmissionStatus.Unavailable,
             _selectedPrinterName);
     }
 
@@ -3777,39 +3778,35 @@ public sealed partial class MainWindow : Window,
                 async (intent, token) =>
                 {
                     selectedSelection = promptForSelection
-                        ? await _showPrintSelectionDialog(
-                            this,
-                            intent.Discovery,
-                            intent.RequestedSelection,
-                            token).ConfigureAwait(true)
+                        ? await (await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync<Task<PrintSelection?>>(() =>
+                            _showPrintSelectionDialog(this, intent.Discovery, intent.RequestedSelection, token)))
                         : intent.RequestedSelection;
                     return selectedSelection;
                 },
                 async (output, pdfSelection, token) =>
                 {
-                    CupsPrintDialog.ValidatePreparedSelection(pdfSelection);
-                    var selection = selectedSelection ?? requestedSelection;
-                    _selectedPrinterName = selection.PrinterName;
-                    _lastPrintSelection = selection;
-                    var package = buildPackage(request with
+                    var bytes = await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
                     {
-                        Copies = selection.Copies,
-                        Collate = selection.Collate,
+                        token.ThrowIfCancellationRequested();
+                        var selection = selectedSelection ?? requestedSelection;
+                        var prepared = PresentationPortablePrintPreparation.Prepare(_presentation, request, pdfSelection);
+                        _selectedPrinterName = selection.PrinterName;
+                        _lastPrintSelection = selection;
+                        var package = buildPackage(prepared);
+                        LastPrintOutputPackage = package;
+                        LastPrintExecutionDescriptor = _fileSession.LastPrintExecutionDescriptor;
+                        LastNativePrintHandoffPlan = _fileSession.LastNativePrintHandoffPlan;
+                        var validation = PresentationPrintOutputPackageExecutor.ValidatePackage(package);
+                        if (!validation.IsValid)
+                        {
+                            packageFailureMessage = validation.FailureReason ??
+                                PresentationNativeCommandOutcomePlanner.PrintPackageNotBuiltFailure;
+                            throw new InvalidDataException(packageFailureMessage);
+                        }
+                        return package.Bytes;
                     });
-                    LastPrintOutputPackage = package;
-                    LastPrintExecutionDescriptor = _fileSession.LastPrintExecutionDescriptor;
-                    LastNativePrintHandoffPlan = _fileSession.LastNativePrintHandoffPlan;
-                    var validation = package is null
-                        ? null
-                        : PresentationPrintOutputPackageExecutor.ValidatePackage(package);
-                    if (validation?.IsValid != true)
-                    {
-                        packageFailureMessage = validation?.FailureReason ??
-                            PresentationNativeCommandOutcomePlanner.PrintPackageNotBuiltFailure;
-                        throw new InvalidDataException(packageFailureMessage);
-                    }
 
-                    await output.WriteAsync(package!.Bytes, token).ConfigureAwait(true);
+                    await output.WriteAsync(bytes, token).ConfigureAwait(false);
                 },
                 requestedSelection,
                 linkedCancellation.Token).ConfigureAwait(true);
@@ -4220,19 +4217,8 @@ public sealed partial class MainWindow : Window,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-#if FREEP_WINDOWS_CAPTURE
-        if (OperatingSystem.IsWindows())
-        {
-            var currentPrinter = requested?.PrinterName ?? discovery.DefaultPrinter;
-            return Task.FromResult(
-                WindowsNativePrintOutput.TryShowPrinterSelectionDialog(
-                    currentPrinter,
-                    out var selectedPrinter) &&
-                !string.IsNullOrWhiteSpace(selectedPrinter)
-                    ? (requested ?? new PrintSelection()) with { PrinterName = selectedPrinter }
-                    : null);
-        }
-#endif
+        // The Windows queue picker does not return copies or driver settings. Use the shared
+        // selection surface for execution so no settings chosen in a native dialog are discarded.
         return CupsPrintDialog.ShowAsync(
             owner,
             discovery,
