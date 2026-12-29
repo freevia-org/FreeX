@@ -658,20 +658,29 @@ public partial class FunctionLibraryTests
         _eval.Evaluate("=MODE(A1:A4)", sheet).Should().Be(new NumberValue(2));
     }
 
-    [Fact] public void Mode_DirectLogical_IncludesValue()
+    [Theory]
+    [InlineData("=MODE(TRUE,1)")]
+    [InlineData("=MODE.SNGL(TRUE,TRUE,2)")]
+    [InlineData("=MODE.MULT(TRUE,1)")]
+    [InlineData("=MODE(\"2\",2)")]
+    [InlineData("=MODE.SNGL(\"1E309\",\"1E309\")")]
+    public void Mode_DirectLogicalAndText_AreIgnored(string formula)
     {
-        _eval.Evaluate("=MODE(TRUE,TRUE,2)", MakeSheet()).Should().Be(new NumberValue(1));
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(ErrorValue.NA);
     }
 
-    [Fact] public void Mode_DirectNumericText_IncludesValue()
+    [Theory]
+    [InlineData("=MODE(\"x\",2,2)")]
+    [InlineData("=MODE.SNGL(\"2\",TRUE,2,2)")]
+    public void Mode_IgnoresDirectTextAndLogicalWhileCountingNumbers(string formula)
     {
-        _eval.Evaluate("=MODE(\"2\",2,3)", MakeSheet()).Should().Be(new NumberValue(2));
+        _eval.Evaluate(formula, MakeSheet()).Should().Be(new NumberValue(2));
     }
 
     [Fact]
-    public void Mode_NonFiniteDirectNumericText_ReturnsValueError()
+    public void Mode_PropagatesErrorsEvenWhenOtherArgumentsAreIgnored()
     {
-        _eval.Evaluate("=MODE(\"1E309\",\"1E309\")", MakeSheet()).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=MODE(\"x\",2,2,1/0)", MakeSheet()).Should().Be(ErrorValue.DivByZero);
     }
 
     [Fact] public void Mode_AllUnique_ReturnsNA()
