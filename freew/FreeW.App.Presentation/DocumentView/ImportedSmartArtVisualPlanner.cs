@@ -52,10 +52,11 @@ internal static class ImportedSmartArtVisualPlanner
             var xfrm = properties?.Element(A + "xfrm");
             var off = xfrm?.Element(A + "off");
             var size = xfrm?.Element(A + "ext");
-            var preset = properties?.Element(A + "prstGeom")?.Attribute("prst")?.Value;
+            var preset = properties?.Element(A + "prstGeom");
+            var custom = properties?.Element(A + "custGeom");
             if (properties is null || xfrm is null || !PlainTransform(xfrm)
-                || preset is not ("rect" or "roundRect")
-                || properties.Elements().Any(e => e.Name != A + "xfrm" && e.Name != A + "prstGeom"
+                || (preset is null) == (custom is null)
+                || properties.Elements().Any(e => e.Name != A + "xfrm" && e.Name != A + "prstGeom" && e.Name != A + "custGeom"
                     && e.Name != A + "solidFill" && e.Name != A + "ln" && e.Name != A + "effectLst")
                 || properties.Element(A + "effectLst")?.HasElements == true
                 || !Number(off, "x", out var x) || !Number(off, "y", out var y)
@@ -101,30 +102,147 @@ internal static class ImportedSmartArtVisualPlanner
             var fontSize = Number(format, "sz", out var sz) && sz > 0 ? sz * 0.01 * 96 / 72 : 11 * 96 / 72;
             var boxWidth = w / ew * width;
             var boxHeight = h / eh * height;
-            var adjustment = properties.Element(A + "prstGeom")?.Element(A + "avLst");
-            var radiusRatio = 1d / 6;
-            if (adjustment?.HasElements == true)
-            {
-                var guides = adjustment.Elements(A + "gd").ToList();
-                if (preset != "roundRect" || guides.Count != 1 || guides[0].Attribute("name")?.Value != "adj"
-                    || guides[0].Attribute("fmla")?.Value is not { } formula || !formula.StartsWith("val ", StringComparison.Ordinal)
-                    || !double.TryParse(formula[4..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var adjustmentValue)
-                    || !double.IsFinite(adjustmentValue))
-                    return false;
-                radiusRatio = Math.Clamp(adjustmentValue / 100000, 0, 0.5);
-            }
+            var left = (x - ox) / ew * width;
+            var top = (y - oy) / eh * height;
+            double radius = 0;
+            IReadOnlyList<SmartArtLayoutPoint> polygon;
+            if (preset is not null
+                ? !TryPreset(preset, left, top, boxWidth, boxHeight, out radius, out polygon)
+                : !TryCustom(custom!, left, top, boxWidth, boxHeight, out polygon))
+                return false;
             var index = visuals.Count;
             visuals.Add(new SmartArtNodeVisualPlan(text, 0, index, fill, textColor, border, thickness,
-                preset == "roundRect" ? Math.Min(boxWidth, boxHeight) * radiusRatio : 0, 0, 0, 0, border,
+                radius, 0, 0, 0, border,
                 fontSize, format?.Element(A + "latin")?.Attribute("typeface")?.Value));
-            boxes.Add(new SmartArtLayoutNodeGeometry(index, (x - ox) / ew * width, (y - oy) / eh * height,
-                boxWidth, boxHeight));
+            boxes.Add(new SmartArtLayoutNodeGeometry(index, left, top, boxWidth, boxHeight, polygon));
         }
 
         if (boxes.Count == 0) return false;
         nodes = visuals;
         geometry = new SmartArtLayoutGeometryPlan(SmartArtLayoutGeometryKind.BasicList, boxes, [], width, height);
         return true;
+    }
+
+    private static bool TryCustom(XElement custom, double x, double y, double w, double h,
+        out IReadOnlyList<SmartArtLayoutPoint> polygon)
+    {
+        polygon = [];
+        var paths = custom.Element(A + "pathLst")?.Elements(A + "path").ToList();
+        if (paths is not { Count: 1 } || !Number(paths[0], "w", out var pw) || !Number(paths[0], "h", out var ph)
+            || pw <= 0 || ph <= 0 || paths[0].Attribute("fill")?.Value is { } fill && fill != "norm"
+            || paths[0].Attribute("stroke")?.Value is "0" or "false")
+            return false;
+
+        var commands = paths[0].Elements().ToList();
+        if (commands.Count is < 3 or > 512 || commands[0].Name != A + "moveTo"
+            || commands[^1].Name != A + "close")
+            return false;
+
+        var points = new List<SmartArtLayoutPoint>();
+        SmartArtLayoutPoint Project(double px, double py) => new(x + px / pw * w, y + py / ph * h);
+        bool ReadPoint(XElement element, out SmartArtLayoutPoint point)
+        {
+            point = new(0, 0);
+            if (!Number(element, "x", out var px) || !Number(element, "y", out var py)) return false;
+            point = Project(px, py);
+            return double.IsFinite(point.X) && double.IsFinite(point.Y);
+        }
+
+        foreach (var command in commands)
+        {
+            var vertices = command.Elements(A + "pt").ToList();
+            if (vertices.Count != command.Elements().Count()) return false;
+            if (command.Name == A + "moveTo" || command.Name == A + "lnTo")
+            {
+                if ((command.Name == A + "moveTo") != (points.Count == 0)
+                    || vertices.Count != 1 || !ReadPoint(vertices[0], out var point)) return false;
+                points.Add(point);
+            }
+            else if (command.Name == A + "cubicBezTo" || command.Name == A + "quadBezTo")
+            {
+                var cubic = command.Name == A + "cubicBezTo";
+                if (points.Count == 0 || vertices.Count != (cubic ? 3 : 2)
+                    || !ReadPoint(vertices[0], out var c1) || !ReadPoint(vertices[1], out var c2))
+                    return false;
+                var end = c2;
+                if (cubic && !ReadPoint(vertices[2], out end)) return false;
+                var start = points[^1];
+                for (var step = 1; step <= 16; step++)
+                {
+                    var t = step / 16d;
+                    var s = 1 - t;
+                    points.Add(cubic
+                        ? new(s * s * s * start.X + 3 * s * s * t * c1.X + 3 * s * t * t * c2.X + t * t * t * end.X,
+                            s * s * s * start.Y + 3 * s * s * t * c1.Y + 3 * s * t * t * c2.Y + t * t * t * end.Y)
+                        : new(s * s * start.X + 2 * s * t * c1.X + t * t * end.X,
+                            s * s * start.Y + 2 * s * t * c1.Y + t * t * end.Y));
+                }
+            }
+            else if (command != commands[^1] || command.Name != A + "close" || vertices.Count != 0)
+                return false;
+        }
+        if (points.Count < 3 || points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y))) return false;
+        polygon = points;
+        return true;
+    }
+
+    private static bool TryPreset(XElement preset, double x, double y, double w, double h,
+        out double radius, out IReadOnlyList<SmartArtLayoutPoint> polygon)
+    {
+        radius = 0;
+        polygon = [];
+        var kind = preset.Attribute("prst")?.Value;
+        var guides = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var guide in preset.Element(A + "avLst")?.Elements() ?? [])
+        {
+            var name = guide.Attribute("name")?.Value;
+            var formula = guide.Attribute("fmla")?.Value;
+            if (guide.Name != A + "gd" || name is null || formula is null
+                || !formula.StartsWith("val ", StringComparison.Ordinal)
+                || !int.TryParse(formula[4..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                || !guides.TryAdd(name, value / 100000d))
+                return false;
+        }
+        bool Only(params string[] allowed) => guides.Keys.All(allowed.Contains);
+        double Guide(string name, double fallback) => guides.TryGetValue(name, out var value) ? value : fallback;
+        List<SmartArtLayoutPoint> Points(params (double X, double Y)[] points) =>
+            points.Select(p => new SmartArtLayoutPoint(x + p.X, y + p.Y)).ToList();
+
+        switch (kind)
+        {
+            case "rect" when Only():
+                return true;
+            case "roundRect" when Only("adj"):
+                radius = Math.Min(w, h) * Math.Clamp(Guide("adj", 1d / 6), 0, 0.5);
+                return true;
+            case "ellipse" when Only():
+                polygon = Enumerable.Range(0, 64).Select(i =>
+                {
+                    var angle = 2 * Math.PI * i / 64;
+                    return new SmartArtLayoutPoint(x + w * (1 + Math.Cos(angle)) / 2,
+                        y + h * (1 + Math.Sin(angle)) / 2);
+                }).ToList();
+                return true;
+            case "triangle" when Only("adj"):
+                polygon = Points((w * Math.Clamp(Guide("adj", 0.5), 0, 1), 0), (w, h), (0, h));
+                return true;
+            case "diamond" when Only():
+                polygon = Points((w / 2, 0), (w, h / 2), (w / 2, h), (0, h / 2));
+                return true;
+            case "chevron" when Only("adj"):
+                var inset = Math.Min(w, h) * Math.Clamp(Guide("adj", 0.5), 0, 1);
+                polygon = Points((0, 0), (w - inset, 0), (w, h / 2), (w - inset, h), (0, h), (inset, h / 2));
+                return true;
+            case "rightArrow" when Only("adj1", "adj2"):
+                var shaft = Math.Clamp(Guide("adj1", 0.5), 0, 1);
+                var head = Math.Min(w, h) * Math.Clamp(Guide("adj2", 0.5), 0, 1);
+                var shoulder = h * (1 - shaft) / 2;
+                polygon = Points((0, shoulder), (w - head, shoulder), (w - head, 0), (w, h / 2),
+                    (w - head, h), (w - head, h - shoulder), (0, h - shoulder));
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static bool PlainTransform(XElement element) =>

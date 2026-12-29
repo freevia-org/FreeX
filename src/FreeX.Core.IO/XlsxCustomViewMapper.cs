@@ -627,7 +627,12 @@ internal static class XlsxCustomViewMapper
                 frozenCols > 0 ? new XAttribute("xSplit", frozenCols) : null,
                 frozenRows > 0 ? new XAttribute("ySplit", frozenRows) : null,
                 new XAttribute("state", hasFrozenPanes ? "frozen" : "split"),
-                geometry?.TopLeftCell is { } origin ? new XAttribute("topLeftCell", origin) : null,
+                geometry?.TopLeftCell is { } origin ? new XAttribute("topLeftCell", origin) :
+                    // Excel refuses the whole workbook when a custom view's frozen pane has no
+                    // topLeftCell (the first cell of the scrolling pane).
+                    hasFrozenPanes && ToCellReference(frozenRows + 1, frozenCols + 1) is { } scrollOrigin
+                        ? new XAttribute("topLeftCell", scrollOrigin)
+                        : null,
                 activePaneName is not null && !string.Equals(activePaneName, "topLeft", StringComparison.Ordinal)
                     ? new XAttribute("activePane", activePaneName)
                     : null));

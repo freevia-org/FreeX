@@ -125,6 +125,8 @@ internal static class XlsxWorksheetSinglePassNormalizer
             changed |= XlsxWorksheetPageLayoutNormalizer.NormalizeWorksheetRoot(root);
             // Step 28 – XlsxWorksheetPageBreakNormalizer
             changed |= XlsxWorksheetPageBreakNormalizer.NormalizeWorksheetRoot(root);
+            // Step 29 – XlsxWorksheetMarkupCompatibilityNormalizer (last: earlier steps add elements)
+            changed |= XlsxWorksheetMarkupCompatibilityNormalizer.NormalizeWorksheetRoot(root);
 
             if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, entry.FullName, xml);

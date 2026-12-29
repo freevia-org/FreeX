@@ -66,4 +66,83 @@ public sealed class ImportedSmartArtVisualTests
         plan.UsesImportedDrawing.Should().BeTrue();
         plan.Nodes.Single().FillHex.Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData("ellipse", 64)]
+    [InlineData("triangle", 3)]
+    [InlineData("diamond", 4)]
+    [InlineData("chevron", 6)]
+    [InlineData("rightArrow", 7)]
+    public void ImportedPresetShapes_ProduceVectorContours(string preset, int pointCount)
+    {
+        var art = SmartArt.Create(SmartArtKind.Process, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        art.ImportedDrawing = new SmartArtImportedDrawing("",
+            Drawing.Replace("prst=\"rect\"", $"prst=\"{preset}\""), art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var box = plan.LayoutGeometry!.Nodes.Single();
+        box.PolygonPoints.Should().HaveCount(pointCount);
+        box.PolygonPoints.Should().OnlyContain(p => p.X >= 20 - 0.0001 && p.X <= 100.0001
+            && p.Y >= 10 - 0.0001 && p.Y <= 50.0001);
+    }
+
+    [Fact]
+    public void ImportedArrow_UsesAuthoredShaftAndHeadGuides()
+    {
+        var art = SmartArt.Create(SmartArtKind.Process, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>",
+            "<a:prstGeom prst=\"rightArrow\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 25000\"/>"
+            + "<a:gd name=\"adj2\" fmla=\"val 75000\"/></a:avLst></a:prstGeom>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var points = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).LayoutGeometry!.Nodes.Single().PolygonPoints;
+        points[0].Should().Be(new SmartArtLayoutPoint(20, 25));
+        points[2].Should().Be(new SmartArtLayoutPoint(70, 10));
+        points[3].Should().Be(new SmartArtLayoutPoint(100, 30));
+    }
+
+    [Fact]
+    public void ImportedCustomPath_ProjectsLinesAndBezierCurves()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        const string custom = """
+            <a:custGeom><a:pathLst><a:path w="100" h="100">
+              <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+              <a:lnTo><a:pt x="100" y="0"/></a:lnTo>
+              <a:cubicBezTo><a:pt x="100" y="50"/><a:pt x="50" y="100"/><a:pt x="0" y="100"/></a:cubicBezTo>
+              <a:quadBezTo><a:pt x="0" y="50"/><a:pt x="0" y="0"/></a:quadBezTo><a:close/>
+            </a:path></a:pathLst></a:custGeom>
+            """;
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>", custom);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var points = plan.LayoutGeometry!.Nodes.Single().PolygonPoints;
+        points.Should().HaveCount(34);
+        points[0].Should().Be(new SmartArtLayoutPoint(20, 10));
+        points[1].Should().Be(new SmartArtLayoutPoint(100, 10));
+        points[17].Should().Be(new SmartArtLayoutPoint(20, 50));
+        points[^1].Should().Be(points[0]);
+    }
+
+    [Theory]
+    [InlineData("<a:pt x=\"0\" y=\"0\"/>", "<a:pt x=\"wd2\" y=\"0\"/>")]
+    [InlineData("<a:close/>", "<a:moveTo><a:pt x=\"0\" y=\"0\"/></a:moveTo><a:close/>")]
+    public void UnsupportedCustomPath_FallsBack(string from, string to)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        const string custom = "<a:custGeom><a:pathLst><a:path w=\"100\" h=\"100\">"
+            + "<a:moveTo><a:pt x=\"0\" y=\"0\"/></a:moveTo>"
+            + "<a:lnTo><a:pt x=\"100\" y=\"0\"/></a:lnTo>"
+            + "<a:lnTo><a:pt x=\"0\" y=\"100\"/></a:lnTo><a:close/>"
+            + "</a:path></a:pathLst></a:custGeom>";
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>", custom.Replace(from, to));
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).UsesImportedDrawing.Should().BeFalse();
+    }
 }
