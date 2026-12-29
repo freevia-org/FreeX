@@ -218,7 +218,7 @@ public sealed class WorkbookOpenServiceTests
             parseStarted.Set();
             // Bounded so the background thread always finishes (and closes its FileStream) rather
             // than leaking an indefinitely-blocked thread-pool thread past the end of this test.
-            releaseParse.Wait(TimeSpan.FromSeconds(10));
+            releaseParse.Wait(TimeSpan.FromSeconds(30));
             var workbook = new Workbook("Loaded");
             workbook.AddSheet("Sheet1");
             parseFinished.Set();
@@ -236,20 +236,19 @@ public sealed class WorkbookOpenServiceTests
         parseStarted.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue("the adapter's Load must have started");
         cancellation.Cancel();
 
-        var act = async () => await loadTask;
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        await act.Should().ThrowAsync<OperationCanceledException>();
-        // Generous bound: this only needs to prove LoadAsync returned long before the 10-second
-        // block releases (never, under the pre-fix behavior, since nothing ever set releaseParse
-        // early) -- not race a tight deadline against thread-pool scheduling latency under a busy
-        // parallel test run.
-        stopwatch.Elapsed.Should().BeLessThan(
-            TimeSpan.FromSeconds(5),
-            "cancellation must be observed immediately instead of waiting for the still-running parse to finish");
+        try
+        {
+            var act = async () => await loadTask.WaitAsync(TimeSpan.FromSeconds(15));
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            parseFinished.IsSet.Should().BeFalse("cancellation must return while parsing is still blocked");
+        }
+        finally
+        {
+            releaseParse.Set();
+        }
 
         // Let the abandoned background parse finish (and its FileStream close) before this method's
         // `using var temp` disposal tries to recursively delete the directory that file lives in.
-        releaseParse.Set();
         parseFinished.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue("the abandoned background parse must still complete on its own");
         // The outer WorkbookOpenService lambda disposes its FileStream immediately after the
         // adapter callback returns, but on the background thread -- give that a brief window to

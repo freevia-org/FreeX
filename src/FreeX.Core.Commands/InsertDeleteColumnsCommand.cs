@@ -729,7 +729,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // deleted series as a #REF! series the way Excel does. The mutation snapshot above already
         // holds the charts' previous mappings and verbatim formulas for undo.
         _chartSeriesBeforeRefErrors = RowColumnShiftHelpers.KeepDeletedChartSeriesAsReferenceErrors(ctx.Workbook, sheet, _startCol, _count);
-        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _startCol);
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _startCol, deleting: true);
         // R102: must run BEFORE ShiftChartColumnsDown below — it needs each chart's PRE-delete
         // DataRange to tell which plotted series positions the deleted band actually removed.
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsDown(ctx.Workbook, _sheetId, _startCol, _count);

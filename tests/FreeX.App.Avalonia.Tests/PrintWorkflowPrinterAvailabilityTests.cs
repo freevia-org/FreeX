@@ -152,6 +152,8 @@ public sealed class PrintWorkflowPrinterAvailabilityTests
                 var collated = Find<CheckBox>(dialog, "PrintPreviewToolbarCollated");
                 var railCollation = Find<ComboBox>(dialog, "PrintPreviewSettingsCollation");
 
+                // Choose a physical printer explicitly, since preview initially preserves PDF intent.
+                toolbarPrinter.SelectedItem = QueueName;
                 railPrinter.SelectedItem = SecondQueueName;
                 toolbarPrinter.SelectedItem.Should().Be(SecondQueueName);
                 railCollation.SelectedIndex = 1;
@@ -177,6 +179,36 @@ public sealed class PrintWorkflowPrinterAvailabilityTests
                 submission.Should().Match<PrintSelection>(selection =>
                     selection.PrinterName == SecondQueueName && selection.Copies == 3 &&
                     selection.Sides == PrintSides.TwoSidedShortEdge && !selection.Collate);
+            });
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task PageSetupOptions_OpensDefaultPrinterPropertiesWithoutSubmittingPrint() =>
+        Session.Dispatch(async () =>
+        {
+            var service = new PrinterOptionsPrintService();
+            service.AllowDiscovery();
+            await WithWindowAsync(service, async window =>
+            {
+                var show = typeof(MainWindow).GetMethod(
+                    "ShowPageSetupPrinterOptionsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var pending = (Task)show.Invoke(window, null)!;
+                await SettleAsync();
+                var properties = window.OwnedWindows.Should().ContainSingle().Which;
+                AutomationProperties.GetAutomationId(properties).Should().Be("PrinterPropertiesDialog");
+                service.OptionsRequests.Should().Equal(QueueName);
+                Find<ComboBox>(properties, "PrinterPropertiesOption-ColorModel").SelectedIndex = 2;
+                ClickButton(properties, "PrinterPropertiesOkButton");
+                await pending.WaitAsync(TimeSpan.FromSeconds(15));
+                service.Submission.Should().BeNull();
+
+                var print = await OpenModalAsync(window, "ShowPrintDialogAsync", []);
+                properties = await OpenPropertiesAsync(print, Find<Button>(print, "PrintPrinterPropertiesButton"));
+                Find<ComboBox>(properties, "PrinterPropertiesOption-ColorModel").SelectedIndex.Should().Be(2);
+                ClickButton(properties, "PrinterPropertiesCancelButton");
+                await SettleAsync();
+                ClickButton(print, "PrintCancelButton");
             });
             return true;
         }, CancellationToken.None);

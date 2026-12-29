@@ -412,6 +412,7 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
                 if (items.Count == 0)
                     return PlatformClipboardWriteResult.Failed("No file paths could be resolved.");
                 await clipboard.SetFilesAsync(items);
+                await FlushAfterWriteAsync(clipboard);
                 return PlatformClipboardWriteResult.Success();
             }
 
@@ -433,20 +434,11 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
                 if (!_options.FallBackToText || content.Text is null)
                     throw;
                 await clipboard.SetTextAsync(content.Text);
+                await FlushAfterWriteAsync(clipboard);
                 return PlatformClipboardWriteResult.Success();
             }
 
-            if (_options.FlushAfterWrite)
-            {
-                try
-                {
-                    await clipboard.FlushAsync();
-                }
-                catch
-                {
-                    // Ownership has already transferred; flush is advisory.
-                }
-            }
+            await FlushAfterWriteAsync(clipboard);
             return PlatformClipboardWriteResult.Success();
         }
         catch (OperationCanceledException)
@@ -460,6 +452,21 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
         catch (Exception ex)
         {
             return PlatformClipboardWriteResult.Failed(ex.Message);
+        }
+    }
+
+    private async Task FlushAfterWriteAsync(IClipboard clipboard)
+    {
+        if (!_options.FlushAfterWrite)
+            return;
+
+        try
+        {
+            await clipboard.FlushAsync();
+        }
+        catch
+        {
+            // Ownership has already transferred; flush is advisory.
         }
     }
 
