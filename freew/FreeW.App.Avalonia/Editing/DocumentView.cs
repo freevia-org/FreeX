@@ -7926,7 +7926,7 @@ public sealed partial class DocumentView : Control
         var pattern = BuildPdfShapePattern(plan.Fill);
         PdfColor? outlineColor = plan.Outline.IsVisible ? ParseColor(plan.Outline.ColorHex) : null;
         var strokeWidth = Math.Max(0.1, plan.Outline.WidthDip / PxPerPoint);
-        var dash = BuildPdfShapeDash(plan.Outline.DashStyle);
+        var dash = BuildPdfShapeDash(plan.Outline.DashStyle, strokeWidth);
         var gradient = BuildPdfShapeGradient(plan.Fill, x, y, width, height);
 
         switch (plan.GeometryKind)
@@ -8240,14 +8240,10 @@ public sealed partial class DocumentView : Control
             unitScale: 1 / PxPerPoint);
     }
 
-    private static PdfDashPattern? BuildPdfShapeDash(string? dashStyle) =>
-        dashStyle?.Trim().ToLowerInvariant() switch
-        {
-            "dash" => new PdfDashPattern([4, 3]),
-            "sysdot" => new PdfDashPattern([1, 2]),
-            "dashdot" => new PdfDashPattern([4, 2, 1, 2]),
-            _ => null,
-        };
+    private static PdfDashPattern? BuildPdfShapeDash(string? dashStyle, double strokeWidth) =>
+        DrawingLineDashPlanner.GetSegments(dashStyle) is { } segments
+            ? new PdfDashPattern(segments.Select(segment => segment * strokeWidth).ToArray())
+            : null;
 
     private static PdfLinearGradient? BuildPdfShapeGradient(
         DrawingObjectFillPlan fill,
@@ -16465,13 +16461,9 @@ public sealed partial class DocumentView : Control
         {
             var strokeBrush = ParseSolidBrush(plan.Outline.ColorHex);
             var strokeW = plan.Outline.WidthDip > 0 ? plan.Outline.WidthDip : 1.0;
-            DashStyle? dashStyle = plan.Outline.DashStyle?.ToLowerInvariant() switch
-            {
-                "dash" => new DashStyle([4, 3], 0),
-                "sysdot" => new DashStyle([1, 2], 0),
-                "dashdot" => new DashStyle([4, 2, 1, 2], 0),
-                _ => null,
-            };
+            DashStyle? dashStyle = DrawingLineDashPlanner.GetSegments(plan.Outline.DashStyle) is { } segments
+                ? new DashStyle(segments, 0)
+                : null;
             outlinePen = dashStyle is not null
                 ? new Pen(strokeBrush, strokeW, dashStyle)
                 : new Pen(strokeBrush, strokeW);
