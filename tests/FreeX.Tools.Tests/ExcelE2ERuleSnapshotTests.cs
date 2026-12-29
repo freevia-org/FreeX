@@ -36,8 +36,23 @@ public sealed class ExcelE2ERuleSnapshotTests
         second.Should().Equal(first);
     }
 
+    [Fact]
+    public void ExtendedRulesAreComparedEvenWhenLegacyFallbackIsUnchanged()
+    {
+        var first = Read("A1>5", "FF112233", "Choose a value", "0", extendedValue: "10");
+        var second = Read("A1>5", "FF112233", "Choose a value", "0", extendedValue: "20");
+
+        first.Should().Contain(f => f.Kind == "condFormatExtended");
+        first.Should().Contain(f => f.Kind == "validationExtended");
+        second.Single(f => f.Kind == "condFormatExtended").Value.Should()
+            .NotBe(first.Single(f => f.Kind == "condFormatExtended").Value);
+        second.Single(f => f.Kind == "validationExtended").Value.Should()
+            .NotBe(first.Single(f => f.Kind == "validationExtended").Value);
+    }
+
     private static IReadOnlyList<WorkbookRuleSnapshot.Fact> Read(
-        string formula, string color, string prompt, string allowBlank, bool alternateStyleIndex = false)
+        string formula, string color, string prompt, string allowBlank, bool alternateStyleIndex = false,
+        string? extendedValue = null)
     {
         const string main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         const string rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -55,10 +70,18 @@ public sealed class ExcelE2ERuleSnapshotTests
             Add("xl/_rels/workbook.xml.rels", $"""<Relationships xmlns="{package}"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>""");
             var style = $"""<dxf><font><color rgb="{color}"/></font></dxf>""";
             Add("xl/styles.xml", $"""<styleSheet xmlns="{main}"><dxfs>{(alternateStyleIndex ? "<dxf/>" : "")}{style}</dxfs></styleSheet>""");
+            var extension = extendedValue is null ? "" : $"""
+                <extLst><ext uri="test"><x:conditionalFormatting xmlns:x="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:m="http://schemas.microsoft.com/office/excel/2006/main">
+                  <x:cfRule type="expression" priority="1"><x:formula>{extendedValue}</x:formula></x:cfRule><m:sqref>C1</m:sqref>
+                </x:conditionalFormatting><x:dataValidation xmlns:x="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" type="whole">
+                  <x:formula1><m:f xmlns:m="http://schemas.microsoft.com/office/excel/2006/main">{extendedValue}</m:f></x:formula1>
+                </x:dataValidation></ext></extLst>
+                """;
             Add("xl/worksheets/sheet1.xml", $"""
                 <worksheet xmlns="{main}">
                   <conditionalFormatting sqref="A1:A5"><cfRule type="expression" priority="7" dxfId="{(alternateStyleIndex ? 1 : 0)}" stopIfTrue="0"><formula>{formula}</formula></cfRule></conditionalFormatting>
                   <dataValidations><dataValidation type="list" sqref="B1:B5" allowBlank="{allowBlank}" prompt="{prompt}"><formula1>Choices</formula1></dataValidation></dataValidations>
+                  {extension}
                 </worksheet>
                 """);
         }

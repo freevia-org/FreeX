@@ -407,11 +407,8 @@ internal sealed class WorkbookSnapshot
         var list = new List<Discrepancy>();
         if (excel.Error is not null || freex.Error is not null)
         {
-            if (excel.Error != freex.Error)
-            {
-                list.Add(new Discrepancy("load", "(file)", "", excel.Error ?? "ok", freex.Error ?? "ok"));
-            }
-
+            // Two identical read failures provide no evidence that the files match.
+            list.Add(new Discrepancy("load", "(file)", "", excel.Error ?? "ok", freex.Error ?? "ok"));
             return list;
         }
 

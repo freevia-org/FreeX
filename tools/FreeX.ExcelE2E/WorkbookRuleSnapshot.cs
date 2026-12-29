@@ -12,6 +12,8 @@ internal static class WorkbookRuleSnapshot
     internal sealed record Fact(string Kind, string Sheet, string Where, string Value);
 
     private static readonly XNamespace Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    private static readonly XNamespace Extended = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+    private static readonly XNamespace ExcelMain = "http://schemas.microsoft.com/office/excel/2006/main";
     private static readonly XNamespace Rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static readonly XNamespace PackageRel = "http://schemas.openxmlformats.org/package/2006/relationships";
 
@@ -66,6 +68,10 @@ internal static class WorkbookRuleSnapshot
                 var copy = new XElement(rule);
                 copy.Attribute("priority")?.Remove();
                 copy.Attribute("dxfId")?.Remove();
+                foreach (var link in copy.Descendants(Extended + "id").ToArray())
+                    link.Parent?.Remove();
+                foreach (var emptyExtensions in copy.Descendants(Main + "extLst").Where(e => !e.HasElements).ToArray())
+                    emptyExtensions.Remove();
                 RemoveFalseDefaults(copy, "stopIfTrue", "equalAverage", "bottom", "percent");
                 if ((string?)copy.Attribute("aboveAverage") is "1" or "true")
                     copy.Attribute("aboveAverage")?.Remove();
@@ -86,6 +92,35 @@ internal static class WorkbookRuleSnapshot
                 .Order(StringComparer.Ordinal).ToArray();
             for (var i = 0; i < validations.Length; i++)
                 facts.Add(new("validation", name, $"#{i}", validations[i]));
+
+            // Excel also stores newer rules in worksheet extensions. Their presence
+            // matters even when a legacy fallback rule exists alongside them.
+            var extendedRules = xml.Descendants(Extended + "conditionalFormatting")
+                .SelectMany(group => group.Elements(Extended + "cfRule")
+                    .Select(rule => (Range: (string?)group.Element(ExcelMain + "sqref") ?? "", Rule: rule)))
+                .OrderBy(item => int.TryParse((string?)item.Rule.Attribute("priority"), out var p) ? p : int.MaxValue)
+                .ToArray();
+            for (var i = 0; i < extendedRules.Length; i++)
+            {
+                var (range, rule) = extendedRules[i];
+                var copy = new XElement(rule);
+                copy.Attribute("priority")?.Remove();
+                copy.Attribute("id")?.Remove();
+                facts.Add(new("condFormatExtended", name, $"#{i}", range + "|" + Canonical(copy)));
+            }
+
+            var extendedValidations = xml.Descendants(Extended + "dataValidation")
+                .Select(rule =>
+                {
+                    var copy = new XElement(rule);
+                    foreach (var attribute in copy.Attributes().Where(a => a.Name.LocalName == "uid").ToArray())
+                        attribute.Remove();
+                    RemoveFalseDefaults(copy, "allowBlank", "showDropDown", "showInputMessage", "showErrorMessage");
+                    return Canonical(copy);
+                })
+                .Order(StringComparer.Ordinal).ToArray();
+            for (var i = 0; i < extendedValidations.Length; i++)
+                facts.Add(new("validationExtended", name, $"#{i}", extendedValidations[i]));
         }
         return facts;
     }
