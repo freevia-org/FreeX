@@ -73,7 +73,7 @@ public sealed partial class MainWindow : Window
     private readonly IScreenClipService _screenClipService;
     private readonly ScreenClipWorkflowCoordinator _screenClipWorkflow = new();
     private readonly IPlatformClipboard _platformClipboard;
-    private readonly DocumentView _editor = new() { SpellingProvider = LinuxSystemSpellingProvider.Default };
+    private readonly DocumentView _editor = new() { SpellingProvider = SystemSpellingProvider.Create() };
     private readonly QuickPartLibrary _quickParts = QuickPartLibrary.Load();
     private TextBlock _pageStatus = null!;
     private TextBlock _sectionStatus = null!;
