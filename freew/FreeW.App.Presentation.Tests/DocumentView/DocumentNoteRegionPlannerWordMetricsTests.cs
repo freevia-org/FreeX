@@ -178,6 +178,18 @@ public sealed class DocumentNoteRegionPlannerWordMetricsTests
     }
 
     [Fact]
+    public void SequentialBands_DoNotConsumeCombiningMarksAsPageSeparators()
+    {
+        var document = DocumentWithFootnoteStyle("aa \u0301bbbb");
+        var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(
+            document, [([1], 0, 1), ([], 0, 2)], 4, (_, text) => text.Length);
+
+        var fragments = bands.SelectMany(band => band.Fragments).ToArray();
+        fragments.Select(fragment => fragment.Text).Should().Equal("aa \u0301", "bbbb");
+        fragments[0].BoundarySeparator.Should().BeEmpty();
+    }
+
+    [Fact]
     public void SequentialBands_KeepNonbreakingSpacesWithTheirWords()
     {
         foreach (var space in new[] { '\u00A0', '\u2007', '\u202F' })

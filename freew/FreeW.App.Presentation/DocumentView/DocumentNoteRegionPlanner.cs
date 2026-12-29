@@ -1495,10 +1495,14 @@ public static class DocumentNoteRegionPlanner
 
                 var whitespace = IsBreakableSpace(_text[cursor]);
                 var end = cursor + StringInfo.GetNextTextElementLength(_text, cursor);
+                var lastElementStart = cursor;
                 while (end < _text.Length && _text[end] != '\n'
                     && IsBreakableSpace(_text[end]) == whitespace
                     && !CanBreakBetween(_text, end))
+                {
+                    lastElementStart = end;
                     end += StringInfo.GetNextTextElementLength(_text, end);
+                }
 
                 var tokenWidth = measure(_text[cursor..end]);
                 if (lineWidth + tokenWidth <= width)
@@ -1506,7 +1510,8 @@ public static class DocumentNoteRegionPlanner
                     lineWidth += tokenWidth;
                     if (whitespace)
                     {
-                        breakEnd = end - 1;
+                        // Only discard a plain space; a combining sequence must stay intact.
+                        breakEnd = end - lastElementStart == 1 ? lastElementStart : end;
                         breakNext = end;
                     }
                     else if (end < _text.Length && CanBreakBetween(_text, end))
