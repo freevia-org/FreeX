@@ -76,7 +76,10 @@ internal sealed class ChartXySeriesReferenceConversion
                 var header = Address(strip, rows ? range.Start.Col : range.Start.Row);
                 names.Add(new(index, prefix + Cell(header.Col, header.Row)));
             }
-            embedded.Add(new(index, null, x, Read(strip), stride == 2 ? Read(strip + 1) : null));
+            var name = chart.FirstRowIsHeader && Address(strip, rows ? range.Start.Col : range.Start.Row) is var nameCell
+                ? ChartColumnSeriesReferenceConversion.HeaderText(source, nameCell.Row, nameCell.Col)
+                : null;
+            embedded.Add(new(index, name, x, Read(strip), stride == 2 ? Read(strip + 1) : null));
             if ((ulong)strip + stride > uint.MaxValue) break;
         }
         chart.DataRange = new GridRange(new CellAddress(host.Id, 1, 1), new CellAddress(host.Id, 1, 1));
