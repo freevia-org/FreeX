@@ -7,6 +7,22 @@ public sealed class ScreenClipWorkflowCoordinatorTests
     private readonly ScreenClipWorkflowCoordinator _coordinator = new();
 
     [Fact]
+    public void ExecutePreservesRetinaRasterMetadataAndLogicalSelectionSize()
+    {
+        InlineImage? inserted = null;
+        var result = _coordinator.Execute(
+            () => new ScreenClipCapture([1], 200, 100, 100, 50),
+            image => inserted = image);
+
+        result.Should().Be(new ScreenClipWorkflowResult(ScreenClipWorkflowOutcome.Inserted, 200, 100));
+        inserted.Should().NotBeNull();
+        inserted!.WidthPt.Should().Be(75);
+        inserted.HeightPt.Should().Be(37.5);
+        inserted.OriginalPixelWidth.Should().Be(200);
+        inserted.OriginalPixelHeight.Should().Be(100);
+    }
+
+    [Fact]
     public void ExecuteBuildsAndInsertsImageBeforeReportingSuccess()
     {
         var calls = new List<string>();

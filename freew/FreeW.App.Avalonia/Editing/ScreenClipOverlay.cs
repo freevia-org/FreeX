@@ -112,14 +112,26 @@ internal sealed partial class ScreenClipOverlay : Window
             return;
 
         args.Pointer.Capture(null);
-        var selection = ScreenClipPlanner.BuildPhysicalSelection(
-            completion.Origin.X,
-            completion.Origin.Y,
-            completion.Current.X,
-            completion.Current.Y,
-            _virtualBounds.X,
-            _virtualBounds.Y,
-            RenderScaling);
+        ScreenPixelRect? selection;
+        if (OperatingSystem.IsMacOS())
+        {
+            // The macOS backend maps PointToScreen to global AppKit screen coordinates.
+            // RenderScaling is the backing-store scale and must not be applied to those points.
+            var start = _canvas.PointToScreen(new Point(completion.Origin.X, completion.Origin.Y));
+            var end = _canvas.PointToScreen(new Point(completion.Current.X, completion.Current.Y));
+            selection = ScreenClipPlanner.BuildPhysicalSelectionFromMappedEndpoints(start.X, start.Y, end.X, end.Y);
+        }
+        else
+        {
+            selection = ScreenClipPlanner.BuildPhysicalSelection(
+                completion.Origin.X,
+                completion.Origin.Y,
+                completion.Current.X,
+                completion.Current.Y,
+                _virtualBounds.X,
+                _virtualBounds.Y,
+                RenderScaling);
+        }
         _result = selection is { } selected
             ? ScreenClipPlanner.IntersectDesktop(selected, new ScreenPixelRect(
                 _virtualBounds.X, _virtualBounds.Y, _virtualBounds.Width, _virtualBounds.Height))

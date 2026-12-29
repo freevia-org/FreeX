@@ -20974,7 +20974,7 @@ public sealed partial class DocumentView : Control
             return false;
 
         if (IsEditingLocked && !shape.TextParagraphs.Any(p => ContentControlSpans(p).Any(s =>
-                ContentControlInteractionPlanner.CanEditContentControlText(p.Runs[s.FirstRunIndex], RestrictEditingPolicy))))
+                ContentControlInteractionPlanner.CanEditExistingContentControl(p.Runs[s.FirstRunIndex], RestrictEditingPolicy))))
             return false;
 
         _activeShapeTextChildPath = childPath;

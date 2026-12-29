@@ -451,6 +451,7 @@
   <data name="ScreenClip_Failed_Status_Format" xml:space="preserve"><value>Impossible de capturer l'écran : {0}</value></data>
   <data name="ScreenClip_Failed_Message_Format" xml:space="preserve"><value>Impossible de capturer l'écran :&#xA;{0}</value></data>
   <data name="DocumentProperties_Updated_Status" xml:space="preserve"><value>Propriétés du document mises à jour.</value></data>
+  <data name="MacMenu_Quit" xml:space="preserve"><value>Quitter FreeW</value></data>
   <data name="MacMenu_Settings" xml:space="preserve"><value>Réglages…</value></data>
   <data name="Options_Dialog_Title" xml:space="preserve"><value>Options FreeW</value></data>
   <data name="Options_CrashAnalytics_ConsentLabel" xml:space="preserve"><value>Envoyer des rapports de plantage filtrés pour la confidentialité (prend effet au prochain lancement)</value></data>
