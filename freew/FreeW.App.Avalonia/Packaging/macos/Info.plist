@@ -27,6 +27,19 @@
       <key>LSHandlerRank</key>
       <string>Alternate</string>
     </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>OpenDocument Text</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>org.oasis-open.opendocument.text</string>
+        <string>org.oasis-open.opendocument.text-template</string>
+      </array>
+    </dict>
   </array>
   <key>CFBundleExecutable</key>
   <string>FreeW</string>
