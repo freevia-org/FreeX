@@ -51,7 +51,19 @@ public sealed class ImportedSmartArtVisualTests
         var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
         plan.UsesImportedDrawing.Should().BeTrue();
         plan.Nodes.Single().LabelEmphasis.Should().Equal(
-            new SmartArtLabelEmphasis(0, 8, false, false), new SmartArtLabelEmphasis(8, 5, true, false));
+            new SmartArtLabelEmphasis(0, 8, false, false, "#FFFFFF"), new SmartArtLabelEmphasis(8, 5, true, false, "#FFFFFF"));
+    }
+
+    [Fact]
+    public void ImportedColorOnlyRuns_ProduceDistinctResolvedColors()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:t>Original</a:t></a:r>",
+            "<a:t>Original</a:t></a:r><a:r><a:rPr sz=\"1200\"><a:solidFill><a:srgbClr val=\"CC2200\"/></a:solidFill></a:rPr><a:t> red</a:t></a:r>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().LabelEmphasis.Select(run => run.ColorHex).Should().Equal("#FFFFFF", "#CC2200");
     }
 
     [Theory]
