@@ -375,13 +375,14 @@ internal static partial class XlsxWorksheetMetadataPreserver
         XNamespace workbookNs,
         Func<uint, uint?>? sourceRowFor = null,
         IReadOnlySet<uint>? autoFitRows = null,
-        IEnumerable<uint>? loadedRows = null)
+        IEnumerable<uint>? loadedRows = null,
+        Func<uint, uint?>? autoFitHeightSourceRowFor = null)
     {
         if (sourceSheetData is null)
             return false;
 
         if (sourceRowFor is not null)
-            return MergeWorksheetRowAttributesBySourceRow(sourceSheetData, targetRoot, workbookNs, sourceRowFor, autoFitRows, loadedRows);
+            return MergeWorksheetRowAttributesBySourceRow(sourceSheetData, targetRoot, workbookNs, sourceRowFor, autoFitRows, loadedRows, autoFitHeightSourceRowFor);
 
         var targetSheetData = targetRoot.Element(workbookNs + "sheetData");
         if (targetSheetData is null)
@@ -494,7 +495,8 @@ internal static partial class XlsxWorksheetMetadataPreserver
         XNamespace workbookNs,
         Func<uint, uint?> sourceRowFor,
         IReadOnlySet<uint>? autoFitRows,
-        IEnumerable<uint>? loadedRows)
+        IEnumerable<uint>? loadedRows,
+        Func<uint, uint?>? autoFitHeightSourceRowFor)
     {
         var targetSheetData = targetRoot.Element(workbookNs + "sheetData");
         if (targetSheetData is null)
@@ -515,21 +517,29 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 continue;
 
             var isAutoFit = autoFitRows?.Contains(row) ?? true;
-            var ownRowWasAutoFit = false;
+
+            // The file row the row's auto-fitted height is from: its own loaded row, or, after a
+            // sort moved the height with the row's contents, the row it came from.
+            var heightSourceNumber = autoFitHeightSourceRowFor is not null ? autoFitHeightSourceRowFor(row) : sourceRowFor(row);
+            var heightWasAutoFit = false;
+            if (isAutoFit && heightSourceNumber is { } heightSource &&
+                sourceRowsByNumber.TryGetValue(heightSource, out var heightSourceRow))
+            {
+                heightWasAutoFit = heightSourceRow.Attribute("ht") is not null &&
+                    !XlsxWorksheetXmlValueParser.IsTruthy(heightSourceRow.Attribute("customHeight")?.Value);
+                if (RestoreUnchangedAutoFitRowHeight(heightSourceRow, targetRow))
+                    changed = true;
+            }
+
             if (sourceRowFor(row) is { } sourceNumber &&
                 sourceRowsByNumber.TryGetValue(sourceNumber, out var sourceRow))
             {
-                ownRowWasAutoFit = sourceRow.Attribute("ht") is not null &&
-                    !XlsxWorksheetXmlValueParser.IsTruthy(sourceRow.Attribute("customHeight")?.Value);
-                if (isAutoFit && RestoreUnchangedAutoFitRowHeight(sourceRow, targetRow))
-                    changed = true;
                 changed |= MergeRowAttributesFrom(sourceRow, targetRow, workbookNs);
             }
 
-            // An auto-fitted height that came from another row (a sort moves it with the row's
-            // contents): Excel fits the row again when it opens the file. A row whose own
-            // auto-fitted height was not restored above was resized, and keeps customHeight.
-            if (autoFitRows is not null && isAutoFit && !ownRowWasAutoFit &&
+            // An auto-fitted height FreeX measured: Excel fits the row again when it opens the
+            // file. One whose file height was not restored above was resized, and keeps customHeight.
+            if (autoFitRows is not null && isAutoFit && !heightWasAutoFit &&
                 XlsxWorksheetXmlValueParser.IsTruthy(targetRow.Attribute("customHeight")?.Value))
             {
                 targetRow.SetAttributeValue("customHeight", null);

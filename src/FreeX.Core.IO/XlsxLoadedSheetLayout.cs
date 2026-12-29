@@ -61,6 +61,23 @@ internal static class XlsxLoadedSheetLayout
         sheet.LoadedRowNumbers.Clear();
         foreach (var row in rows)
             sheet.LoadedRowNumbers[row] = row;
+
+        sheet.AutoFitHeightLoadedRows.Clear();
+        foreach (var row in sheet.AutoFitRowHeights)
+            sheet.AutoFitHeightLoadedRows[row] = row;
+    }
+
+    /// <summary>
+    /// For an auto-fitted row, the loaded row its height came from (<see cref="Sheet.AutoFitHeightLoadedRows"/>),
+    /// which a sort moves with the row's contents; null where the height is FreeX's own.
+    /// </summary>
+    public static Func<uint, uint?>? AutoFitHeightSourceRows(Sheet? sheet)
+    {
+        if (sheet is null || sheet.LoadedRowNumbers.Count == 0)
+            return null;
+
+        var loaded = sheet.AutoFitHeightLoadedRows;
+        return row => loaded.TryGetValue(row, out var sourceRow) ? sourceRow : null;
     }
 
     /// <summary>

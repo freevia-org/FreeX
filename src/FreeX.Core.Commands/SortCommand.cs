@@ -64,6 +64,14 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
     private Dictionary<uint, double>? _rowHeightSnapshot;
     // The rows in range whose height Excel auto-fitted (Sheet.AutoFitRowHeights) before the sort.
     private HashSet<uint>? _autoFitRowsSnapshot;
+    // Sheet.AutoFitHeightLoadedRows over the range before the sort: moved with the fitted heights.
+    private Dictionary<uint, uint>? _autoFitHeightLoadedRowsSnapshot;
+    // The row whose contents each row of the range received (destination → origin), so Undo moves
+    // Sheet.AutoFitHeightLoadedRows back rather than restoring the snapshot above: a save in
+    // between makes the saved file what those row numbers refer to.
+    private Dictionary<uint, uint>? _rowOrigins;
+    // Empty cells in the range whose only format is their row's (Sheet.RowStyles), before the sort.
+    private HashSet<(uint Row, uint Col)>? _rowFormatOnlyCells;
     // R136: a whole-row DEFAULT style (sheet.RowStyles, the <row s="..." customFormat="1"> banner
     // format that empty cells in that row inherit) belongs to the row's CONTENT, so it has to follow
     // the row to its new position exactly like RowHeights does. Left unpermuted it stays pinned to
@@ -165,6 +173,9 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         public HyperlinkMetadata? HyperlinkMetadata { get; }
         public IReadOnlyList<CellTextRun>? RichTextRuns { get; }
         public CellPhoneticGuide? PhoneticGuide { get; }
+
+        public SortCellPayload WithStyleOnly(StyleId? styleOnly) =>
+            new(Cell, EffectiveValue, styleOnly, Comment, CommentAuthor, CommentShown, ThreadedComment, Hyperlink, HyperlinkMetadata, RichTextRuns, PhoneticGuide);
     }
 
     public string Label => _sortKeys.Count == 1
@@ -346,7 +357,12 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         _autoFitRowsSnapshot = sheet.AutoFitRowHeights
             .Where(row => row >= startRow && row < startRow + (uint)rowCount)
             .ToHashSet();
+        _rowOrigins = null;
+        _autoFitHeightLoadedRowsSnapshot = sheet.AutoFitHeightLoadedRows
+            .Where(entry => entry.Key >= startRow && entry.Key < startRow + (uint)rowCount)
+            .ToDictionary();
         _rowStyleSnapshot = CaptureRowStyles(sheet, startRow, rowCount);
+        _rowFormatOnlyCells = CaptureRowFormatOnlyCells(sheet, _rowStyleSnapshot, startCol, colCount);
         _hiddenRowsSnapshot = CaptureHiddenRows(sheet, startRow, rowCount);
         _filterHiddenRowsSnapshot = CaptureFilterHiddenRows(sheet, startRow, rowCount);
         _valueFilterHiddenRowsSnapshot = CaptureValueFilterHiddenRows(sheet, startRow, rowCount);
@@ -516,23 +532,19 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
                 var origin = startRow + (uint)finalRows[ri].OriginalIndex;
                 sheet.RowHeights.Remove(row);
                 sheet.AutoFitRowHeights.Remove(row);
+                sheet.AutoFitHeightLoadedRows.Remove(row);
                 if (finalRows[ri].HasRowHeight && _autoFitRowsSnapshot?.Contains(origin) == true)
                 {
                     sheet.RowHeights[row] = finalRows[ri].RowHeight;
                     sheet.AutoFitRowHeights.Add(row);
+                    if (_autoFitHeightLoadedRowsSnapshot?.TryGetValue(origin, out var loadedRow) == true)
+                        sheet.AutoFitHeightLoadedRows[row] = loadedRow;
                 }
             }
-            // Permuted from the pre-sort snapshot via OriginalIndex rather than carried in the row
-            // tuple: the whole-row default style is keyed by row number in sheet.RowStyles, so the
-            // row that MOVED here must bring its own banner format with it. _rowStyleSnapshot is
-            // read-only here (it is also the Revert baseline), so it stays correct across the loop
-            // even as sheet.RowStyles is being rewritten.
-            sheet.RowStyles.Remove(row);
-            if (_rowStyleSnapshot is { } rowStyles
-                && rowStyles.TryGetValue(startRow + (uint)finalRows[ri].OriginalIndex, out var movedRowStyle))
-            {
-                sheet.RowStyles[row] = movedRowStyle;
-            }
+            // Checked in Excel: a sort leaves a row's own format (its s and customFormat) on the
+            // row, and the cells move with their own formats. sheet.RowStyles is therefore left as
+            // it is; a moved cell that only showed its old row's format takes that format as its
+            // own (StampMovedRowFormat), as Excel's cells in a formatted row carry it.
             sheet.HiddenRows.Remove(row);
             if (finalRows[ri].IsHidden)
                 sheet.HiddenRows.Add(row);
@@ -586,11 +598,16 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
             // written back completely unchanged.
             int rowDelta = ri - finalRows[ri].OriginalIndex;
 
+            var originRow = startRow + (uint)finalRows[ri].OriginalIndex;
+            (_rowOrigins ??= [])[row] = originRow;
             for (int ci = 0; ci < colCount; ci++)
             {
                 uint col  = startCol + (uint)ci;
                 var addr  = new CellAddress(_sheetId, row, col);
-                WriteCellPayload(sheet, addr, finalRows[ri].Payloads[ci], rowDelta, 0, sheet.Name);
+                var payload = rowDelta == 0
+                    ? finalRows[ri].Payloads[ci]
+                    : StampMovedRowFormat(finalRows[ri].Payloads[ci], originRow, row, col);
+                WriteCellPayload(sheet, addr, payload, rowDelta, 0, sheet.Name);
                 affected.Add(addr);
             }
         }
@@ -651,6 +668,9 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         // Left-to-right sort permutes COLUMNS, so per-ROW state (heights, banner styles, hidden
         // flags) is untouched by it -- null here means Revert skips restoring what Apply never moved.
         _rowStyleSnapshot = null;
+        _rowFormatOnlyCells = null;
+        _autoFitHeightLoadedRowsSnapshot = null;
+        _rowOrigins = null;
         _hiddenRowsSnapshot = null;
         _filterHiddenRowsSnapshot = null;
         _valueFilterHiddenRowsSnapshot = null;
@@ -1053,6 +1073,51 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         return new SortPayloadCapture(rows, cellSnapshot, commentSnapshot, commentAuthorsSnapshot, shownCommentsSnapshot, threadedCommentSnapshot);
     }
 
+    // A cell with no format of its own shows its row's format. Moving it to another row (whose own
+    // format stays put) must not change how it looks: it takes its old row's format as its own. An
+    // empty cell that only showed its old row's format moves nothing (in Excel there is no cell to
+    // move), so the row it lands on shows its own format there.
+    private SortCellPayload StampMovedRowFormat(SortCellPayload payload, uint originRow, uint row, uint col)
+    {
+        if (_rowStyleSnapshot is not { Count: > 0 } rowStyles)
+            return payload;
+
+        var hasOriginStyle = rowStyles.TryGetValue(originRow, out var originStyle);
+        if (payload.Cell is { } cell)
+        {
+            if (hasOriginStyle && cell.StyleId == StyleId.Default)
+                cell.StyleId = originStyle;
+            return payload;
+        }
+
+        if (hasOriginStyle && payload.StyleOnly == originStyle && _rowFormatOnlyCells?.Contains((originRow, col)) == true)
+            return payload.WithStyleOnly(null);
+        return payload;
+    }
+
+    private static HashSet<(uint Row, uint Col)>? CaptureRowFormatOnlyCells(
+        Sheet sheet, Dictionary<uint, StyleId> rowStyles, uint startCol, int colCount)
+    {
+        if (rowStyles.Count == 0)
+            return null;
+
+        var cells = new HashSet<(uint Row, uint Col)>();
+        foreach (var (row, rowStyle) in rowStyles)
+        {
+            for (var col = startCol; col < startCol + (uint)colCount; col++)
+            {
+                if (sheet.GetCell(row, col) is null &&
+                    sheet.CaptureStyleOnlyState(row, col).Overlay is null &&
+                    sheet.GetStyleOnly(row, col) == rowStyle)
+                {
+                    cells.Add((row, col));
+                }
+            }
+        }
+
+        return cells;
+    }
+
     private static Dictionary<uint, StyleId> CaptureRowStyles(Sheet sheet, uint startRow, int rowCount)
     {
         var snapshot = new Dictionary<uint, StyleId>();
@@ -1425,6 +1490,21 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         {
             sheet.AutoFitRowHeights.RemoveWhere(row => row >= _range.Start.Row && row <= _range.End.Row);
             sheet.AutoFitRowHeights.UnionWith(_autoFitRowsSnapshot);
+        }
+
+        if (_rowOrigins is not null)
+        {
+            var movedBack = new Dictionary<uint, uint>();
+            foreach (var (row, origin) in _rowOrigins)
+            {
+                if (sheet.AutoFitHeightLoadedRows.Remove(row, out var loadedRow) && _autoFitRowsSnapshot?.Contains(origin) == true)
+                    movedBack[origin] = loadedRow;
+                else if (_autoFitHeightLoadedRowsSnapshot?.TryGetValue(origin, out var before) == true)
+                    movedBack.TryAdd(origin, before); // its height did not move (it landed on a set height)
+            }
+
+            foreach (var (row, loadedRow) in movedBack)
+                sheet.AutoFitHeightLoadedRows[row] = loadedRow;
         }
     }
 

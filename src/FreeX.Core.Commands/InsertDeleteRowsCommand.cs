@@ -145,6 +145,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         _autoFitRowsSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.AutoFitRowHeights);
         RowColumnShiftHelpers.ShiftSetUpFrom(sheet.AutoFitRowHeights, _beforeRow, _count);
         RowColumnShiftHelpers.ShiftIndexesUp(sheet.LoadedRowNumbers, _beforeRow, _count);
+        RowColumnShiftHelpers.ShiftIndexesUp(sheet.AutoFitHeightLoadedRows, _beforeRow, _count);
 
         // R136-io-worksheet-props-col-row-default-style-shift: sheet.RowStyles is the same
         // absolute-row key space as RowHeights above -- re-key it in lockstep or the whole-row
@@ -475,6 +476,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         // Shifted back rather than restored: a save in between makes the saved file what the
         // numbers refer to (XlsxLoadedSheetLayout.RebaseLoadedRows), and a snapshot would undo that.
         RowColumnShiftHelpers.ShiftIndexesDown(sheet.LoadedRowNumbers, _beforeRow, _count);
+        RowColumnShiftHelpers.ShiftIndexesDown(sheet.AutoFitHeightLoadedRows, _beforeRow, _count);
         RowColumnShiftHelpers.RestoreDictionary(sheet.RowStyles, _rowStyleSnapshot);
         _mutationSnapshot.RestoreCommonState(ctx.Workbook, sheet, restoreRulesInPlace: true);
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);
