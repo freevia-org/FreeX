@@ -732,7 +732,7 @@ public sealed partial class Sheet
     /// on the sheet still has. A tombstone by name would drop both objects' anchors on save, so such a
     /// delete is recorded by id instead and only that one anchor is left out.
     /// </summary>
-    public List<int> DeletedSourceDrawingObjectIds { get; } = [];
+    public List<DeletedDrawingObjectId> DeletedSourceDrawingObjectIds { get; } = [];
 
     /// <summary>True when a deleted object's anchor is left out on save, by name or by id.</summary>
     public bool HasDeletedSourceDrawingObjects =>
@@ -2007,3 +2007,6 @@ public enum WorksheetViewMode
     PageBreakPreview,
     PageLayout
 }
+
+/// <summary>A deleted drawing object recorded by its <c>cNvPr</c> id, with the name it had in the file.</summary>
+public readonly record struct DeletedDrawingObjectId(int Id, string Name);

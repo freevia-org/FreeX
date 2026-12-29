@@ -3035,7 +3035,7 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs,
     IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines,
     IReadOnlyList<string> DeletedSourceDrawingObjectNames,
-    IReadOnlyList<int> DeletedSourceDrawingObjectIds)
+    IReadOnlyList<DeletedDrawingObjectId> DeletedSourceDrawingObjectIds)
 {
     private Dictionary<int, StructuredTableModel>? _structuredTablesById;
 

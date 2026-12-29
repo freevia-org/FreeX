@@ -17,7 +17,7 @@ internal static class DeletedDrawingObjectTombstone
 
         if (isSourceLoaded && sourceObjectId is { } id && IsNameShared(sheet, name))
         {
-            sheet.DeletedSourceDrawingObjectIds.Add(id);
+            sheet.DeletedSourceDrawingObjectIds.Add(new DeletedDrawingObjectId(id, name));
             return (null, id);
         }
 
@@ -39,11 +39,18 @@ internal static class DeletedDrawingObjectTombstone
         if (record.Name is { } name)
             sheet.DeletedSourceDrawingObjectNames.Remove(name);
         if (record.Id is { } id)
-            sheet.DeletedSourceDrawingObjectIds.Remove(id);
+        {
+            var index = sheet.DeletedSourceDrawingObjectIds.FindIndex(item => item.Id == id);
+            if (index >= 0)
+                sheet.DeletedSourceDrawingObjectIds.RemoveAt(index);
+        }
     }
 
-    // Another object still on the sheet has this name, now or as loaded from the file.
+    // Another object still on the sheet has this name, now or as loaded from the file, or one
+    // already deleted with this name was recorded by id (deleting both of two same-named objects
+    // records both by id; a name would also take out any other anchor with it).
     private static bool IsNameShared(Sheet sheet, string name) =>
+        sheet.DeletedSourceDrawingObjectIds.Any(item => item.Name == name) ||
         sheet.Pictures.Any(picture => picture.Name == name || picture.SourceXlsxName == name) ||
         sheet.TextBoxes.Any(textBox => textBox.Name == name || textBox.SourceXlsxName == name) ||
         sheet.DrawingShapes.Any(shape => shape.Name == name || shape.SourceXlsxName == name) ||

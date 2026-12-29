@@ -20,14 +20,15 @@ public sealed class SameNamedObjectDeleteTests
     private const string TextBox = """<xdr:twoCellAnchor><xdr:from><xdr:col>{0}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>{2}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{3}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{4}" name="Note"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1219200" cy="381000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Note {4}</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>""";
 
     // Two of each, the second set ten rows below the first (rows 11 to 19 hold only the second set).
-    private static Workbook Load()
+    private static Workbook Load(bool sameIds = false)
     {
+        var second = sameIds ? 0 : 1;
         var parts = (Dictionary<string, string>)typeof(ExcelMadeShapeGroupSaveTests)
             .GetField("Parts", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         var drawing = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"""
-            + string.Format(Picture, 1, 1, 3, 5, 2) + string.Format(Picture, 5, 11, 7, 15, 3)
-            + string.Format(Shape, 1, 6, 3, 8, 4) + string.Format(Shape, 5, 16, 7, 18, 5)
-            + string.Format(TextBox, 9, 1, 11, 3, 6) + string.Format(TextBox, 9, 11, 11, 13, 7)
+            + string.Format(Picture, 1, 1, 3, 5, 2) + string.Format(Picture, 5, 11, 7, 15, 2 + second)
+            + string.Format(Shape, 1, 6, 3, 8, 4) + string.Format(Shape, 5, 16, 7, 18, 4 + second)
+            + string.Format(TextBox, 9, 1, 11, 3, 6) + string.Format(TextBox, 9, 11, 11, 13, 6 + second)
             + "</xdr:wsDr>";
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -84,15 +85,22 @@ public sealed class SameNamedObjectDeleteTests
         });
 
     [Theory]
-    [InlineData(SelectionPaneObjectKind.Picture, 0)]
-    [InlineData(SelectionPaneObjectKind.Picture, 1)]
-    [InlineData(SelectionPaneObjectKind.Shape, 0)]
-    [InlineData(SelectionPaneObjectKind.Shape, 1)]
-    [InlineData(SelectionPaneObjectKind.TextBox, 0)]
-    [InlineData(SelectionPaneObjectKind.TextBox, 1)]
-    public void DeletingOneOfTwoSameNamedObjects_KeepsTheOther_AndUndoBringsItBack(SelectionPaneObjectKind kind, int index)
+    [InlineData(SelectionPaneObjectKind.Picture, 0, false)]
+    [InlineData(SelectionPaneObjectKind.Picture, 1, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, 0, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, 1, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 0, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 1, false)]
+    // A file can also give the two the same id.
+    [InlineData(SelectionPaneObjectKind.Picture, 0, true)]
+    [InlineData(SelectionPaneObjectKind.Picture, 1, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, 0, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, 1, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 0, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 1, true)]
+    public void DeletingOneOfTwoSameNamedObjects_KeepsTheOther_AndUndoBringsItBack(SelectionPaneObjectKind kind, int index, bool sameIds)
     {
-        var workbook = Load();
+        var workbook = Load(sameIds);
         var sheet = workbook.GetSheetAt(0);
         var context = new TestCommandContext(workbook);
         var both = Places(workbook, kind);
@@ -116,6 +124,43 @@ public sealed class SameNamedObjectDeleteTests
         Places(SaveAndReopen(workbook), kind).Should().Equal(kept);
         delete.Revert(context);
         Places(SaveAndReopen(workbook), kind).Should().Equal(both);
+    }
+
+    [Theory]
+    [InlineData(SelectionPaneObjectKind.Picture, false, false)]
+    [InlineData(SelectionPaneObjectKind.Picture, false, true)]
+    [InlineData(SelectionPaneObjectKind.Picture, true, false)]
+    [InlineData(SelectionPaneObjectKind.Picture, true, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, false, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, false, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, true, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, true, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, false, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, false, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, true, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, true, true)]
+    public void DeletingBothSameNamedObjects_WithoutASaveBetween_SavesAndUndoesEachOne(SelectionPaneObjectKind kind, bool sameIds, bool saveBetweenUndos)
+    {
+        var workbook = Load(sameIds);
+        var sheet = workbook.GetSheetAt(0);
+        var context = new TestCommandContext(workbook);
+        var both = Places(workbook, kind);
+        var second = Places(workbook, kind, except: 0);
+        var first = Delete(sheet, kind, 0);
+        first.Apply(context).Success.Should().BeTrue();
+        var last = Delete(sheet, kind, 0);
+        last.Apply(context).Success.Should().BeTrue();
+
+        Places(SaveAndReopen(workbook), kind).Should().BeEmpty();
+        Places(SaveAndReopen(workbook), kind).Should().BeEmpty();
+
+        // Undo brings back the second one deleted (the object that was second), then the first.
+        last.Revert(context);
+        if (saveBetweenUndos)
+            Places(SaveAndReopen(workbook), kind).Should().Equal(second);
+        first.Revert(context);
+        for (var save = 0; save < 2; save++)
+            Places(SaveAndReopen(workbook), kind).Should().Equal(both);
     }
 
     [Fact]

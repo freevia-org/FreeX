@@ -598,7 +598,7 @@ public sealed partial class XlsxFileAdapter
                 continue;
 
             var deletedNames = sheet.DeletedSourceDrawingObjectNames.ToHashSet(StringComparer.Ordinal);
-            var deletedIds = sheet.DeletedSourceDrawingObjectIds.ToHashSet();
+            var deletedIds = sheet.DeletedSourceDrawingObjectIds.Select(item => item.Id).ToHashSet();
             foreach (var (anchorName, anchorId, mediaTarget) in GetOrReadPictureAnchorMediaTargets(sourceDrawingPath))
             {
                 if (!IsDeletedAnchor(anchorName, anchorId, deletedNames, deletedIds))
@@ -670,7 +670,7 @@ public sealed partial class XlsxFileAdapter
             {
                 var relId = blip.Attribute(relNs + "embed")?.Value;
                 if (!string.IsNullOrWhiteSpace(relId) && drawingRels.TryGetValue(relId, out var mediaTarget))
-                    yield return (name, XlsxWorksheetDrawingPartMerger.ReadFirstNonVisualPropertyId(anchor, spreadsheetDrawingNs), mediaTarget);
+                    yield return (name, XlsxDrawingObjectIds.Of(anchor), mediaTarget);
             }
         }
     }

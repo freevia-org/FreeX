@@ -78,7 +78,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
             foreach (var picture in sheet.Pictures)
             {
-                if (picture.IsSourceLoaded && retired.Find(SourceName(picture), picture.SourceXlsxObjectId) is { } key)
+                if (picture.IsSourceLoaded && retired.Find(SourceName(picture), picture.SourceXlsxObjectId) is { } key && !retired.Restoring.Any(entry => entry.Key == key))
                 {
                     picture.IsSourceLoaded = false;
                     retired.Restoring.Add((picture, key));
@@ -88,7 +88,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
             foreach (var textBox in sheet.TextBoxes)
             {
-                if (textBox.IsSourceLoaded && retired.Find(SourceName(textBox), textBox.SourceXlsxObjectId) is { } key)
+                if (textBox.IsSourceLoaded && retired.Find(SourceName(textBox), textBox.SourceXlsxObjectId) is { } key && !retired.Restoring.Any(entry => entry.Key == key))
                 {
                     textBox.IsSourceLoaded = false;
                     retired.Restoring.Add((textBox, key));
@@ -98,7 +98,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
             foreach (var shape in sheet.DrawingShapes)
             {
-                if (shape.IsSourceLoaded && retired.Find(SourceName(shape), shape.SourceDrawingObjectId) is { } key)
+                if (shape.IsSourceLoaded && retired.Find(SourceName(shape), shape.SourceDrawingObjectId) is { } key && !retired.Restoring.Any(entry => entry.Key == key))
                 {
                     shape.IsSourceLoaded = false;
                     retired.Restoring.Add((shape, key));
@@ -184,21 +184,34 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
         CopiedParts.Clear();
         var changed = false;
-        var items = retired.Restoring.ToDictionary(item => item.Key, item => item.Item);
+        var items = new Dictionary<RetiredKey, object>();
+        foreach (var (item, key) in retired.Restoring)
+            items.TryAdd(key, item);
         // Objects still kept as the file had them keep their ids, so an anchor with another object's
         // name and one of these ids is not the one the writer wrote for the object being restored.
         var keptIds = sheet.Pictures.Where(picture => picture.IsSourceLoaded).Select(picture => picture.SourceXlsxObjectId)
             .Concat(sheet.TextBoxes.Where(textBox => textBox.IsSourceLoaded).Select(textBox => textBox.SourceXlsxObjectId))
             .Concat(sheet.DrawingShapes.Where(shape => shape.IsSourceLoaded).Select(shape => shape.SourceDrawingObjectId))
             .OfType<int>().ToHashSet();
-        XElement? Fresh(string name) => targetRoot.Elements().FirstOrDefault(anchor =>
-            ReadFirstNonVisualPropertyName(anchor, xdr) == name &&
-            !(ReadFirstNonVisualPropertyId(anchor, xdr) is { } id && keptIds.Contains(id)));
+        // The writer wrote the objects being restored in the order they are listed, so with two of
+        // the same name each takes the next anchor with it that no earlier one took.
+        var taken = new HashSet<XElement>();
+        XElement? Fresh(string name)
+        {
+            var fresh = targetRoot.Elements().FirstOrDefault(anchor =>
+                !taken.Contains(anchor) &&
+                ReadFirstNonVisualPropertyName(anchor, xdr) == name &&
+                !(ReadFirstNonVisualPropertyId(anchor, xdr) is { } id && keptIds.Contains(id)));
+            if (fresh is not null)
+                taken.Add(fresh);
+            return fresh;
+        }
+
         var restored = new List<XElement>();
         foreach (var bySource in retired.Restoring.GroupBy(item => retired.Sources[item.Key]))
         {
             var source = bySource.Key;
-            var keys = bySource.Select(item => item.Key).ToList();
+            var keys = bySource.Select(item => item.Key).Distinct().ToList();
             using var oldStream = source.OpenPackage();
             using var oldArchive = new ZipArchive(oldStream, ZipArchiveMode.Read);
             if (oldArchive.GetEntry(source.DrawingPath) is not { } oldEntry ||
@@ -214,11 +227,12 @@ internal static partial class XlsxWorksheetDrawingPartMerger
                 var fresh = Fresh(name);
                 var topLevel = oldRoot.Elements().FirstOrDefault(anchor =>
                     anchor.Element(xdr + "grpSp") is null &&
-                    key.Matches(ReadFirstNonVisualPropertyName(anchor, xdr), ReadFirstNonVisualPropertyId(anchor, xdr)));
+                    key.Matches(ReadFirstNonVisualPropertyName(anchor, xdr), XlsxDrawingObjectIds.Of(anchor)));
                 if (topLevel is not null)
                 {
                     var copy = CopyWithRelationships(topLevel, oldArchive, source.DrawingPath, targetArchive, targetDrawingPath, relNs, packageRelNs);
                     restored.Add(copy);
+                    taken.Add(copy);
                     if (fresh is not null)
                     {
                         TakeModelPartsOfAnchor(sheet, items[key], copy, fresh, xdr);
@@ -232,7 +246,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
                 var member = oldRoot.Descendants(xdr + "grpSp").SelectMany(group => group.Elements())
                     .FirstOrDefault(element => IsGroupMember(element, xdr) && element.Name != xdr + "grpSp" &&
-                        key.Matches(MemberName(element, xdr), MemberId(element, xdr)));
+                        key.Matches(MemberName(element, xdr), XlsxDrawingObjectIds.Of(element)));
                 if (member?.Parent is not { } oldGroup)
                     continue;
 
@@ -276,16 +290,23 @@ internal static partial class XlsxWorksheetDrawingPartMerger
 
                 var groupCopy = CopyWithRelationships(oldAnchor, oldArchive, source.DrawingPath, targetArchive, targetDrawingPath, relNs, packageRelNs);
                 restored.Add(groupCopy);
+                taken.Add(groupCopy);
                 if (groupCopy.Element(xdr + "grpSp") is { } copiedGroup)
                 {
                     KeepOnlyGroupMembers(copiedGroup, keys, xdr);
                     foreach (var copiedMember in copiedGroup.Descendants().Where(element => element.Parent?.Name == xdr + "grpSp" && element.Name != xdr + "grpSp" && IsGroupMember(element, xdr)).ToList())
                     {
-                        if (MemberName(copiedMember, xdr) is { } memberName &&
-                            ObjectOf(Fresh(memberName), xdr) is { } freshMember)
-                        {
+                        if (MemberName(copiedMember, xdr) is not { } memberName)
+                            continue;
+
+                        // This object's own written anchor is replaced by the group below; another
+                        // member's written anchor is not needed once the group has it.
+                        var isThisObject = key.Matches(memberName, ReadFirstNonVisualPropertyId(copiedMember, xdr));
+                        var freshAnchor = isThisObject ? fresh : Fresh(memberName);
+                        if (ObjectOf(freshAnchor, xdr) is { } freshMember)
                             TakeModelParts(copiedMember, freshMember, xdr, withPlacement: false);
-                        }
+                        if (!isThisObject)
+                            freshAnchor?.Remove();
                     }
                 }
                 if (fresh is not null)
@@ -418,6 +439,7 @@ internal static partial class XlsxWorksheetDrawingPartMerger
         XNamespace packageRelNs)
     {
         var copy = new XElement(element);
+        XlsxDrawingObjectIds.Apply(element, copy);
         var ids = copy.DescendantsAndSelf().Attributes().Where(attribute => attribute.Name.Namespace == relNs)
             .Select(attribute => attribute.Value).Distinct(StringComparer.Ordinal).ToList();
         if (ids.Count == 0)

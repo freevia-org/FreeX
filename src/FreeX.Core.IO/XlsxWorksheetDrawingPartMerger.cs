@@ -268,11 +268,10 @@ internal static partial class XlsxWorksheetDrawingPartMerger
         if (sourceDrawingXml.Root is null || targetDrawingXml.Root is null)
             return;
 
-        if (supersededSourceNames is { Count: > 0 } && sourceDrawingXml.Root.Elements()
-            .Select(anchor => ReadFirstNonVisualPropertyName(anchor, spreadsheetDrawingNs))
-            .Where(name => name is not null && supersededSourceNames.Contains(name))
-            .GroupBy(name => name, StringComparer.Ordinal).Any(group => group.Count() > 1))
-            throw new InvalidOperationException("Cannot safely replace an ambiguous source drawing anchor.");
+        // A replaced or deleted name can be on more than one anchor (two same-named objects both
+        // deleted, or both written again). No object still kept from the file has that name (see
+        // GetRewrittenSourceObjectNames), so every anchor with it is left out; refusing to save
+        // would lose the user's work instead.
 
         var relIdMap = MergeDrawingRelationships(
             sourceArchive,
@@ -302,10 +301,10 @@ internal static partial class XlsxWorksheetDrawingPartMerger
         var preservedAnchors = new List<XElement>();
         // A deleted object that shares its name with another is recorded by its cNvPr id: leave out
         // only the anchor with that id.
-        var deletedIds = sheet?.DeletedSourceDrawingObjectIds.ToHashSet() ?? [];
+        var deletedIds = sheet?.DeletedSourceDrawingObjectIds.Select(item => item.Id).ToHashSet() ?? [];
         foreach (var sourceAnchor in sourceDrawingXml.Root.Elements())
         {
-            if (deletedIds.Count > 0 && ReadFirstNonVisualPropertyId(sourceAnchor, spreadsheetDrawingNs) is { } sourceObjectId &&
+            if (deletedIds.Count > 0 && XlsxDrawingObjectIds.Of(sourceAnchor) is { } sourceObjectId &&
                 deletedIds.Contains(sourceObjectId))
             {
                 if (sheet is not null && ReadFirstNonVisualPropertyName(sourceAnchor, spreadsheetDrawingNs) is { } deletedName)
@@ -331,6 +330,8 @@ internal static partial class XlsxWorksheetDrawingPartMerger
             }
 
             var anchorCopy = new XElement(sourceAnchor);
+            // Objects that shared an id in the file are written with the distinct ids they were loaded with.
+            XlsxDrawingObjectIds.Apply(sourceAnchor, anchorCopy);
             // A grouped object the user deleted is a member of the group's anchor, which is kept by
             // the group's own name, so take it out of the group here; a group left with no members
             // is not kept at all.

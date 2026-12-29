@@ -1583,14 +1583,8 @@ internal static partial class XlsxWorksheetDrawingPartReader
         return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
-    private static int? ReadNonVisualDrawingObjectId(XElement element)
-    {
-        XNamespace spreadsheetDrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
-        var value = element.Descendants(spreadsheetDrawingNs + "cNvPr").FirstOrDefault()?.Attribute("id")?.Value;
-        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id > 0
-            ? id
-            : null;
-    }
+    // Two objects with the same id in the file get distinct ids here (see XlsxDrawingObjectIds).
+    private static int? ReadNonVisualDrawingObjectId(XElement element) => XlsxDrawingObjectIds.Of(element);
 
     private static (string? Name, string? Title, string? Description) ReadNonVisualProperties(XElement element)
     {
