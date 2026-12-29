@@ -66,6 +66,21 @@ public sealed class ImportedSmartArtVisualTests
         plan.Nodes.Single().LabelEmphasis.Select(run => run.ColorHex).Should().Equal("#FFFFFF", "#CC2200");
     }
 
+    [Fact]
+    public void ImportedMixedFonts_ProducesRelativeSizesAndFamilies()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:t>Original</a:t></a:r>",
+            "<a:t>Original</a:t></a:r><a:r><a:rPr sz=\"900\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill><a:latin typeface=\"Arial\"/></a:rPr><a:t> small</a:t></a:r>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var spans = plan.Nodes.Single().LabelEmphasis;
+        spans.Should().HaveCount(2);
+        spans[1].FontScale.Should().BeApproximately(0.75, 0.00001);
+        spans[1].FontFamilyName.Should().Be("Arial");
+    }
+
     [Theory]
     [InlineData("b=\"1\" i=\"true\"", true, true)]
     [InlineData("b=\"true\" i=\"0\"", true, false)]

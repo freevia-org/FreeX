@@ -7404,10 +7404,10 @@ public sealed partial class DocumentView : Control
     {
         var family = format.FontFamily is { Length: > 0 } name ? new FontFamily(name) : FontFamily.Default;
         var spans = emphasis?.Select(span => new ValueSpan<TextRunProperties>(span.Start, span.Length,
-            new GenericTextRunProperties(new Typeface(family,
+            new GenericTextRunProperties(new Typeface(span.FontFamilyName is { Length: > 0 } runFamily ? new FontFamily(runFamily) : FontFamily.Default,
                 span.Italic ? FontStyle.Italic : FontStyle.Normal,
                 span.Bold ? FontWeight.Bold : FontWeight.Normal),
-                FontSizePx(format), foregroundBrush: BrushFor(span.ColorHex ?? format.ColorHex)))).ToList();
+                Math.Max(1, FontSizePx(format) * span.FontScale), foregroundBrush: BrushFor(span.ColorHex ?? format.ColorHex)))).ToList();
         return new(text, new Typeface(family,
                 format.Italic ? FontStyle.Italic : FontStyle.Normal,
                 format.Bold ? FontWeight.Bold : FontWeight.Normal), FontSizePx(format), BrushFor(format.ColorHex),
@@ -7461,8 +7461,8 @@ public sealed partial class DocumentView : Control
                             (false, true) => PdfFontFace.Italic,
                             _ => PdfFontFace.Regular
                         };
-                        lines.Add(new PdfText(PdfPageX(sourceRect.Left + spanX), spanBaseline, Math.Max(1, fontSizePt),
-                            face, ParseColor(span.ColorHex ?? colorHex), text.Substring(spanStart, spanEnd - spanStart), fontFamily));
+                        lines.Add(new PdfText(PdfPageX(sourceRect.Left + spanX), spanBaseline, Math.Max(1, fontSizePt * span.FontScale),
+                            face, ParseColor(span.ColorHex ?? colorHex), text.Substring(spanStart, spanEnd - spanStart), span.FontFamilyName));
                     }
                     lineTop += line.Height;
                     continue;

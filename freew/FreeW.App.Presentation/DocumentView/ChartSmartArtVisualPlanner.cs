@@ -267,7 +267,8 @@ public sealed record SmartArtNodeVisualPlan(
     public IReadOnlyList<SmartArtLabelEmphasis> LabelEmphasis { get; init; } = [];
 }
 
-public sealed record SmartArtLabelEmphasis(int Start, int Length, bool Bold, bool Italic, string? ColorHex = null);
+public sealed record SmartArtLabelEmphasis(int Start, int Length, bool Bold, bool Italic, string? ColorHex = null,
+    double FontScale = 1, string? FontFamilyName = null);
 
 public sealed record SmartArtHierarchyNodeGeometry(
     int NodeIndex,
@@ -2138,7 +2139,7 @@ public static partial class ChartSmartArtVisualPlanner
             node.ConnectorHex,
             node.Bold,
             node.Italic,
-            string.Join(",", node.LabelEmphasis.Select(run => $"{run.Start}:{run.Length}:{run.Bold}:{run.Italic}:{run.ColorHex}")),
+            string.Join(",", node.LabelEmphasis.Select(run => $"{run.Start}:{run.Length}:{run.Bold}:{run.Italic}:{run.ColorHex}:{FormatSignatureDouble(run.FontScale)}:{run.FontFamilyName}")),
             node.FillGradient?.Summary ?? string.Empty);
 
     private static string BuildSmartArtHierarchyVisualSignature(SmartArtHierarchyGeometryPlan? geometry)
