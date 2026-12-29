@@ -41,6 +41,20 @@ public sealed class ImportedSmartArtVisualTests
         edited.Nodes.Single().Text.Should().Be("Edited");
     }
 
+    [Fact]
+    public void ImportedNoFill_PreservesTransparentShapeAndRejectsConflictingFills()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>", "<a:noFill/>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().NoFill.Should().BeTrue();
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing.Replace("<a:noFill/>",
+            "<a:noFill/><a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>"), art.DrawingSignature()!);
+        ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).UsesImportedDrawing.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("parallelogram", false, 10d)]
     [InlineData("trapezoid", false, 10d)]

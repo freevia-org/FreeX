@@ -4558,6 +4558,31 @@ public sealed class ChartRenderPlannerTests
             new ChartPlanPoint(200, 100));
     }
 
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void BuildXYPrimitivePlan_UsesImportedChartTextMetricsForAxisLabels(ChartType type)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = type,
+            TextStyle = new ChartTextStyle { FontSizePt = 18 }
+        };
+        var series = new ChartSeries { Name = "XY" };
+        series.XValues.AddRange(new double?[] { 1, 3 });
+        series.Values.AddRange(new double?[] { 2, 4 });
+        series.BubbleSizes.AddRange(new double?[] { 5, 6 });
+        chart.Series.Add(series);
+        var plot = new ChartPlanRect(100, 100, 400, 300);
+        var labels = type == ChartType.Scatter
+            ? ChartRenderPlanner.BuildScatterPrimitivePlan(chart, plot).XAxisLabels
+                .Concat(ChartRenderPlanner.BuildScatterPrimitivePlan(chart, plot).YAxisLabels)
+            : ChartRenderPlanner.BuildBubblePrimitivePlan(chart, plot).XAxisLabels
+                .Concat(ChartRenderPlanner.BuildBubblePrimitivePlan(chart, plot).YAxisLabels);
+
+        labels.Should().NotBeEmpty().And.OnlyContain(label => label.FontSize == 18 && label.Bounds.Height == 32);
+    }
+
     [Fact]
     public void BuildScatterPrimitivePlan_PlansAxesAndPreservesSeriesGaps()
     {
