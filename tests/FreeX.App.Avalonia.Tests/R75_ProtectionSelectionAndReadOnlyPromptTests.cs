@@ -168,6 +168,51 @@ public sealed class R75_ProtectionSelectionAndReadOnlyPromptTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(GridSelectionBorderEdge.Left, false)]
+    [InlineData(GridSelectionBorderEdge.Left, true)]
+    [InlineData(GridSelectionBorderEdge.Right, false)]
+    [InlineData(GridSelectionBorderEdge.Right, true)]
+    public async Task RightToLeftSelectionBorderJump_SkipsLockedCellsInLogicalDirection(
+        GridSelectionBorderEdge edge, bool extend)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("RtlProtectedBorderJump");
+                sheet.IsRightToLeft = true;
+                window.Session.SelectSheet(sheet.Id);
+                var step = edge == GridSelectionBorderEdge.Left ? -1 : 1;
+                var start = new CellAddress(sheet.Id, 1, 5);
+                var locked = new CellAddress(sheet.Id, 1, (uint)(5 + step));
+                var destination = new CellAddress(sheet.Id, 1, (uint)(5 + 2 * step));
+                var opposite = new CellAddress(sheet.Id, 1, (uint)(5 - step));
+                var unlocked = window.Session.Workbook.RegisterStyle(new CellStyle { Locked = false });
+                foreach (var address in new[] { start, destination, opposite })
+                    sheet.SetStyleOnly(address.Row, address.Col, unlocked);
+                sheet.SetCell(start, new NumberValue(1));
+                sheet.SetCell(locked, new NumberValue(2));
+                sheet.IsProtected = true;
+                sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+                window.Session.SelectCell(start);
+
+                window.JumpFromSelectionBorder(edge, extend);
+
+                if (extend)
+                    window.Session.SelectedRange.Should().Be(new GridRange(start, destination));
+                else
+                    window.Session.ActiveCell.Should().Be(destination);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     // ── SelectClickedCell (plain click) ───────────────────────────────────────
 
     [Fact]
