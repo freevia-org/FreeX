@@ -794,6 +794,10 @@ public sealed partial class XlsxFileAdapter
 
         void NormalizeWorkbookForSchema()
         {
+            // Excel refuses a plain cached #SPILL!/#CALC! (and the other newer codes): store them as
+            // Excel does, #VALUE! bound to an _error rich value.
+            packageStream.Position = 0;
+            XlsxRichErrorValueWriter.Save(packageStream);
             packageStream.Position = 0;
             XlsxWorkbookSchemaNormalizer.Normalize(packageStream);
             packageStream.Position = 0;
