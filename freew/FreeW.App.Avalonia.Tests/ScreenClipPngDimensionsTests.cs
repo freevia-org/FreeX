@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using FreeW.App.Avalonia.Editing;
+using Free.Shared.Drawing;
 
 namespace FreeW.App.Avalonia.Tests;
 
@@ -19,7 +19,7 @@ public sealed class ScreenClipPngDimensionsTests
     [Fact]
     public void ReadsBackingRasterDimensionsFromPngHeader()
     {
-        ScreenClipPngDimensions.TryRead(Header(200, 100), out var width, out var height).Should().BeTrue();
+        ImageHeader.TryReadPngSize(Header(200, 100), out var width, out var height).Should().BeTrue();
         width.Should().Be(200);
         height.Should().Be(100);
     }
@@ -27,12 +27,12 @@ public sealed class ScreenClipPngDimensionsTests
     [Fact]
     public void RejectsInvalidOrTruncatedHeadersAndDimensions()
     {
-        ScreenClipPngDimensions.TryRead([], out _, out _).Should().BeFalse();
-        ScreenClipPngDimensions.TryRead(Header(0, 100), out _, out _).Should().BeFalse();
-        ScreenClipPngDimensions.TryRead(Header(uint.MaxValue, 100), out _, out _).Should().BeFalse();
-        ScreenClipPngDimensions.TryRead(Header(20, 10).AsSpan(0, 24), out _, out _).Should().BeFalse();
+        ImageHeader.TryReadPngSize([], out _, out _).Should().BeFalse();
+        ImageHeader.TryReadPngSize(Header(0, 100), out _, out _).Should().BeFalse();
+        ImageHeader.TryReadPngSize(Header(uint.MaxValue, 100), out _, out _).Should().BeFalse();
+        ImageHeader.TryReadPngSize(Header(20, 10).AsSpan(0, 23), out _, out _).Should().BeFalse();
         var wrongType = Header(20, 10);
         wrongType[12] = 0;
-        ScreenClipPngDimensions.TryRead(wrongType, out _, out _).Should().BeFalse();
+        ImageHeader.TryReadPngSize(wrongType, out _, out _).Should().BeFalse();
     }
 }
