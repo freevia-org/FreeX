@@ -451,7 +451,8 @@ internal static class PaginationEngine
         List<SegmentPagination>? segmentPaginations,
         bool layoutOnly = false,
         bool mirrorPrintFallback = false,
-        Action<string>? mirrorWarning = null)
+        Action<string>? mirrorWarning = null,
+        StyleReferencePageSpan[]? blockPageSpans = null)
     {
         totalPageCount = 1;
         var modelBlocks = editor.Model.Blocks;
@@ -518,6 +519,8 @@ internal static class PaginationEngine
                     "The rendered list items could not be prepared safely for mirrored printing.");
             }
         }
+        var renderedSpans = blockPageSpans is null ? null
+            : Enumerable.Repeat(new StyleReferencePageSpan(-1, -1), scratchBlocks.Length).ToArray();
         IReadOnlyList<FreeW.Core.Model.Block> segmentBlocks = modelBlocks;
         var segmentAssignment = assignment;
         if (renderedStart is not null && !IsIdentityMap(renderedStart, scratchBlocks.Length))
@@ -560,7 +563,7 @@ internal static class PaginationEngine
                 }
                 var segmentPages = ComputeSegmentPageAssignment(
                     flow, scratchBlocks, segmentBlocks, editor.Model, segment, pageOffset, segmentAssignment,
-                    segmentPaginations, physicalPageOffset, mirrorPrintFallback);
+                    segmentPaginations, physicalPageOffset, mirrorPrintFallback, renderedSpans);
                 pageOffset += segmentPages;
                 physicalPageOffset += segmentPages;
             }
@@ -573,6 +576,22 @@ internal static class PaginationEngine
                     assignment[modelIndex] = renderedStart![modelIndex] < segmentAssignment.Length
                         ? segmentAssignment[renderedStart[modelIndex]]
                         : Math.Max(0, totalPageCount - 1);
+                }
+            }
+
+            if (blockPageSpans is not null && renderedSpans is not null && blockPageSpans.Length == modelBlocks.Count)
+            {
+                for (var i = 0; i < modelBlocks.Count; i++)
+                {
+                    var rendered = renderedStart is null ? i : renderedStart[i];
+                    var unique = renderedStart is not null
+                        && (i == 0 || renderedStart[i - 1] != rendered)
+                        && (i + 1 == modelBlocks.Count || renderedStart[i + 1] != rendered);
+                    blockPageSpans[i] = modelBlocks[i] is FreeW.Core.Model.Paragraph
+                        && unique && rendered >= 0 && rendered < renderedSpans.Length
+                        && renderedSpans[rendered].FirstPage >= 0
+                        ? renderedSpans[rendered]
+                        : new StyleReferencePageSpan(assignment[i], assignment[i]);
                 }
             }
 
@@ -877,7 +896,8 @@ internal static class PaginationEngine
         int[] assignment,
         List<SegmentPagination>? segmentPaginations = null,
         int physicalPageOffset = 0,
-        bool mirrorPrintFallback = false)
+        bool mirrorPrintFallback = false,
+        StyleReferencePageSpan[]? renderedSpans = null)
     {
         var end = Math.Min(segment.End, Math.Min(scratchBlocks.Length, modelBlocks.Count));
         if (segment.Start >= end)
@@ -985,7 +1005,7 @@ internal static class PaginationEngine
                 sourceFlow, scratchBlocks, modelBlocks, document, segment, end,
                 new Size(pageWidth, pageHeight), new Thickness(left, top, right, bottom),
                 pageOffset, assignment, segmentPaginations, topInsetDip, bottomInsetDip, physicalPageOffset,
-                mirrorPrintFallback);
+                mirrorPrintFallback, renderedSpans);
         }
 
         var segmentFlow = new FlowDocument
@@ -1014,6 +1034,9 @@ internal static class PaginationEngine
         for (var i = segment.Start; i < end; i++)
         {
             var scratch = scratchBlocks[i];
+            if (renderedSpans is not null && dynamicPaginator is not null
+                && scratch is System.Windows.Documents.Paragraph)
+                RecordParagraphSpan(renderedSpans, i, scratch, dynamicPaginator, pageOffset);
             try
             {
                 if (dynamicPaginator is not null)
@@ -1081,7 +1104,8 @@ internal static class PaginationEngine
         double topInsetDip,
         double bottomInsetDip,
         int physicalPageOffset,
-        bool mirrorPrintFallback)
+        bool mirrorPrintFallback,
+        StyleReferencePageSpan[]? renderedSpans)
     {
         // The note plan already includes Word's separator line box, which is the only clearance Word keeps
         // between the last body line and the notes.
@@ -1507,6 +1531,9 @@ internal static class PaginationEngine
                 DocumentView.RenumberFootnoteMarksByPage(chunk, dynamicChunk, document);
             for (var i = 0; i < take; i++)
             {
+                if (renderedSpans is not null && dynamicChunk is not null
+                    && pending[i].Block is System.Windows.Documents.Paragraph)
+                    RecordParagraphSpan(renderedSpans, pending[i].ModelIndex, pending[i].Block, dynamicChunk, pageOffset + localPage);
                 if (pending[i].IsContinuation)
                     continue;
                 var page = chunkPages > 1 && dynamicChunk is not null
@@ -1559,6 +1586,37 @@ internal static class PaginationEngine
         }
 
         return Math.Max(1, localPage);
+    }
+
+    private static void RecordParagraphSpan(StyleReferencePageSpan[] spans, int index,
+        System.Windows.Documents.Block block, DynamicDocumentPaginator paginator, int offset)
+    {
+        try
+        {
+            var first = paginator.GetPageNumber(block.ContentStart);
+            var last = first;
+            var position = block.ContentEnd;
+            while (position is not null && position.CompareTo(block.ContentStart) > 0)
+            {
+                if (position.GetPointerContext(LogicalDirection.Backward) == TextPointerContext.Text)
+                {
+                    if (position.GetPositionAtOffset(-1, LogicalDirection.Backward) is { } probe)
+                        last = paginator.GetPageNumber(probe);
+                    break;
+                }
+                position = position.GetNextContextPosition(LogicalDirection.Backward);
+            }
+            if (first < 0 || last < first)
+                return;
+            var previous = spans[index];
+            spans[index] = new StyleReferencePageSpan(
+                previous.FirstPage < 0 ? offset + first : Math.Min(previous.FirstPage, offset + first),
+                Math.Max(previous.LastPage, offset + last));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            // Leave this block at its start-page fallback if WPF cannot locate the text.
+        }
     }
 
     /// <summary>

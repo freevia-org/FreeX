@@ -1,5 +1,8 @@
 namespace FreeW.Core.Model;
 
+/// <summary>Inclusive zero-based physical pages occupied by a body block. Negative values mean unknown.</summary>
+public readonly record struct StyleReferencePageSpan(int FirstPage, int LastPage);
+
 /// <summary>Resolves a header/footer STYLEREF against the physical page, without changing its cached run.</summary>
 public static class StyleReferencePageResolver
 {
@@ -8,11 +11,21 @@ public static class StyleReferencePageResolver
         TextDocument document, ComplexField field, int physicalPageIndex,
         IReadOnlyList<int> blockPageIndices, string cached)
     {
+        ArgumentNullException.ThrowIfNull(blockPageIndices);
+        return Resolve(document, field, physicalPageIndex,
+            blockPageIndices.Select(page => new StyleReferencePageSpan(page, page)).ToArray(), cached);
+    }
+
+    /// <summary>Resolves against inclusive block spans, including paragraphs continued onto the current page.</summary>
+    public static string Resolve(
+        TextDocument document, ComplexField field, int physicalPageIndex,
+        IReadOnlyList<StyleReferencePageSpan> blockPageSpans, string cached)
+    {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(field);
-        ArgumentNullException.ThrowIfNull(blockPageIndices);
+        ArgumentNullException.ThrowIfNull(blockPageSpans);
         if (field.Keyword != "STYLEREF" || field.IsLocked || physicalPageIndex < 0
-            || blockPageIndices.Count != document.Blocks.Count)
+            || blockPageSpans.Count != document.Blocks.Count)
             return cached;
 
         var argument = ComplexFieldEngine.Argument(field.Instruction);
@@ -31,16 +44,16 @@ public static class StyleReferencePageResolver
         {
             if (!ComplexFieldEngine.StyleRefMatches(document, location.Paragraph, argument, headingStyleId))
                 continue;
-            var page = blockPageIndices[location.BlockIndex];
+            var span = blockPageSpans[location.BlockIndex];
             // An unassigned matching block could change the result. Keep the authored cache until layout is known.
-            if (page < 0)
+            if (span.FirstPage < 0 || span.LastPage < span.FirstPage)
                 return cached;
-            if (page == physicalPageIndex)
+            if (span.FirstPage <= physicalPageIndex && physicalPageIndex <= span.LastPage)
             {
                 if (onPage is null || lastOnPage)
                     onPage = location;
             }
-            else if (page < physicalPageIndex)
+            else if (span.LastPage < physicalPageIndex)
                 preceding = location;
             else
                 following ??= location;
