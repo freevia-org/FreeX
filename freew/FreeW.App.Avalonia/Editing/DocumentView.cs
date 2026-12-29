@@ -7407,7 +7407,7 @@ public sealed partial class DocumentView : Control
             new GenericTextRunProperties(new Typeface(family,
                 span.Italic ? FontStyle.Italic : FontStyle.Normal,
                 span.Bold ? FontWeight.Bold : FontWeight.Normal),
-                FontSizePx(format), foregroundBrush: BrushFor(format.ColorHex)))).ToList();
+                FontSizePx(format), foregroundBrush: BrushFor(span.ColorHex ?? format.ColorHex)))).ToList();
         return new(text, new Typeface(family,
                 format.Italic ? FontStyle.Italic : FontStyle.Normal,
                 format.Bold ? FontWeight.Bold : FontWeight.Normal), FontSizePx(format), BrushFor(format.ColorHex),
@@ -7462,7 +7462,7 @@ public sealed partial class DocumentView : Control
                             _ => PdfFontFace.Regular
                         };
                         lines.Add(new PdfText(PdfPageX(sourceRect.Left + spanX), spanBaseline, Math.Max(1, fontSizePt),
-                            face, ParseColor(colorHex), text.Substring(spanStart, spanEnd - spanStart), fontFamily));
+                            face, ParseColor(span.ColorHex ?? colorHex), text.Substring(spanStart, spanEnd - spanStart), fontFamily));
                     }
                     lineTop += line.Height;
                     continue;
