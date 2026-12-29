@@ -885,6 +885,41 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedChart_ResizePreservesChartDetailsAndEditableWorkbook()
+    {
+        const string chartPath = "word/charts/chart1.xml";
+        var original = WriteBytes(SingleColumnChartDocument());
+        var xml = EntryXml(original, chartPath);
+        xml.Root!.AddFirst(new XComment("source chart detail"));
+        using var input = new MemoryStream(ReplaceEntryXml(original, chartPath, xml));
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Categories.Add("Q4");
+        chart.Series[0].Values.Add(456);
+
+        var saved = WriteBytes(document);
+        var savedChart = EntryXml(saved, chartPath);
+        savedChart.DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "source chart detail");
+        savedChart.Descendants(C + "val").Single().Descendants(C + "f").Single().Value.Should().Be("Sheet1!$B$2:$B$5");
+        using var package = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        var embedding = package.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal));
+        using var workbookBytes = new MemoryStream();
+        using (var stream = embedding.Open())
+            stream.CopyTo(workbookBytes);
+        workbookBytes.Position = 0;
+        using var workbook = new ZipArchive(workbookBytes, ZipArchiveMode.Read);
+        using var sheetStream = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var sheet = XDocument.Load(sheetStream);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        sheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == "B5")
+            .Element(s + "v")!.Value.Should().Be("456");
+        using var reopened = new MemoryStream(saved);
+        var result = DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        result.Categories.Should().Equal("Q1", "Q2", "Q3", "Q4");
+        result.Series[0].Values.Should().Equal(10, 25.5, 17, 456);
+    }
+
+    [Fact]
     public void ImportedChart_ChangedSeriesLengthUsesRegeneratedData()
     {
         var original = WriteBytes(SingleColumnChartDocument());

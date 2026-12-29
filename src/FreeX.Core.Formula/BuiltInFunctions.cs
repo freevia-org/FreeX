@@ -765,7 +765,7 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue ModeMult(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        var (nums, err) = CollectNumbers(args);
+        var (nums, err) = CollectModeNumbers(args);
         if (err is not null) return err;
 
         var freq = new Dictionary<double, int>();
