@@ -51,5 +51,22 @@ public sealed class AndOrErrorPropagationTests
         _eval.Evaluate("=OR(TRUE,A1:A2)", sheet, workbook).Should().Be(ErrorValue.DivByZero);
     }
 
+    [Theory]
+    [InlineData("AND")]
+    [InlineData("OR")]
+    [InlineData("XOR")]
+    public void LogicalFunctions_CheckDirectErrorsBeforeReferencedErrors(string function)
+    {
+        var workbook = new Workbook("Test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), ErrorValue.NA);
+
+        _eval.Evaluate($"={function}(A1,1/0)", sheet, workbook).Should().Be(ErrorValue.DivByZero);
+        _eval.Evaluate($"={function}(A1:A2,1/0)", sheet, workbook).Should().Be(ErrorValue.DivByZero);
+        _eval.Evaluate($"={function}({{TRUE,#N/A}},1/0)", sheet, workbook).Should().Be(ErrorValue.DivByZero);
+        _eval.Evaluate($"={function}(A1,TRUE)", sheet, workbook).Should().Be(ErrorValue.NA);
+        _eval.Evaluate($"={function}(NA(),1/0)", sheet, workbook).Should().Be(ErrorValue.NA);
+    }
+
     private static Sheet Sheet() => new(SheetId.New(), "S");
 }

@@ -152,7 +152,8 @@ public sealed class DocumentReferenceEditingCoordinator
             return run;
 
         run.Text = ComplexFieldDisplayPlanner.IsPageSectionField(field.Keyword)
-            ? ComplexFieldDisplayPlanner.ResolvePageSectionField(field, string.Empty, 1, 1)
+            ? ComplexFieldDisplayPlanner.ResolvePageSectionField(field, string.Empty,
+                PageSettingsSectionResolver.ResolveSectionIndex(evaluationDocument ?? _session.Document, insertionBlockIndex) + 1, 1)
             : ComplexFieldEngine.CanRecompute(field)
                 ? ComplexFieldEngine.Recompute(evaluationDocument ?? _session.Document, insertionBlockIndex, run)
                 : liveDisplayResolver(run);
