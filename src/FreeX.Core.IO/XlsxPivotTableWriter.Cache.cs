@@ -426,6 +426,7 @@ internal static partial class XlsxPivotTableWriter
             // fix -- reconciling upward remains Refresh's job.
             var fieldCount = cache.Fields.Count;
             var sourceColCount = (int)sourceRange.ColCount;
+            var sourceColumns = SourceColumnsOfFields(cache, sourceSheet, sourceRange);
             for (var row = sourceRange.Start.Row + 1; row <= sourceRange.End.Row; row++)
             {
                 var values = new List<XElement>(fieldCount);
@@ -436,9 +437,9 @@ internal static partial class XlsxPivotTableWriter
                     if (!cache.Fields[index].IsDatabaseField)
                         continue;
 
-                    if (index < sourceColCount)
+                    if (sourceColumns[index] is { } sourceIndex && sourceIndex < sourceColCount)
                     {
-                        var col = sourceRange.Start.Col + (uint)index;
+                        var col = sourceRange.Start.Col + (uint)sourceIndex;
                         values.Add(ToPivotCacheRecordValueXml(sourceSheet.GetValue(row, col), workbookNs));
                     }
                     else
@@ -474,11 +475,14 @@ internal static partial class XlsxPivotTableWriter
             return;
         }
 
-        var fieldCount = Math.Min(cache.Fields.Count, (int)sourceRange.ColCount);
-        for (var index = 0; index < fieldCount; index++)
+        var sourceColumns = SourceColumnsOfFields(cache, sourceSheet, sourceRange);
+        for (var index = 0; index < cache.Fields.Count; index++)
         {
+            if (sourceColumns[index] is not { } sourceIndex || sourceIndex >= sourceRange.ColCount)
+                continue;
+
             var field = cache.Fields[index];
-            var col = sourceRange.Start.Col + (uint)index;
+            var col = sourceRange.Start.Col + (uint)sourceIndex;
             var containsString = field.ContainsString;
             var containsNumber = field.ContainsNumber;
             var containsDate = field.ContainsDate;
@@ -554,6 +558,61 @@ internal static partial class XlsxPivotTableWriter
     // Consolidation/Scenario): reuses the verbatim <pivotCacheRecords> XML captured at load time
     // (XlsxPivotCacheReader) instead of authoring an empty records part. See
     // R91-io-external-data-model-5-1.
+    // The source column each cache field reads, counted from the range's first column. Until a refresh,
+    // a cache whose source lost or moved a column keeps its fields: one whose column moved in FreeX reads
+    // it where it went, and one from a file whose source no longer has a column for each field (Excel
+    // saves it that way) reads the column with its name. A field whose column is gone reads none.
+    internal static int?[] SourceColumnsOfFields(PivotCacheModel cache, Sheet sourceSheet, GridRange sourceRange)
+    {
+        var result = new int?[cache.Fields.Count];
+        if (cache.PendingSourceFieldRemap is { } remap)
+        {
+            for (var index = 0; index < result.Length; index++)
+                result[index] = index >= remap.Length ? index : remap[index] >= 0 ? remap[index] : null;
+            return result;
+        }
+
+        var columnCount = (int)sourceRange.ColCount;
+        if (cache.Fields.Count(field => field.IsDatabaseField) == columnCount)
+        {
+            for (var index = 0; index < result.Length; index++)
+                result[index] = index;
+            return result;
+        }
+
+        var headers = Enumerable.Range(0, columnCount)
+            .Select(column => sourceSheet.GetValue(sourceRange.Start.Row, sourceRange.Start.Col + (uint)column) switch
+            {
+                TextValue text => text.Value,
+                NumberValue number => number.Value.ToString(CultureInfo.InvariantCulture),
+                _ => null,
+            })
+            .ToList();
+        var taken = new bool[columnCount];
+        for (var index = 0; index < result.Length; index++)
+        {
+            if (!cache.Fields[index].IsDatabaseField)
+                continue;
+
+            var column = headers.FindIndex(header => header is not null &&
+                                                   string.Equals(header, cache.Fields[index].Name, StringComparison.OrdinalIgnoreCase));
+            while (column >= 0 && taken[column])
+            {
+                var next = headers.Skip(column + 1).ToList().FindIndex(header => header is not null &&
+                    string.Equals(header, cache.Fields[index].Name, StringComparison.OrdinalIgnoreCase));
+                column = next < 0 ? -1 : column + 1 + next;
+            }
+
+            if (column >= 0)
+            {
+                taken[column] = true;
+                result[index] = column;
+            }
+        }
+
+        return result;
+    }
+
     private static bool TryGetPreservedPivotCacheRecordsXml(
         PivotCacheModel cache,
         XNamespace workbookNs,

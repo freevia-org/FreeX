@@ -89,6 +89,9 @@ public sealed class ChartLayoutRequest
     /// <summary>Original point indexes when hidden source rows or columns were removed.</summary>
     public IReadOnlyList<int>? SourcePointIndexes { get; init; }
 
+    /// <summary>Rendering-only number formats keyed by displayed series and point indexes.</summary>
+    public IReadOnlyDictionary<(int Series, int Point), string>? SourceDataLabelNumberFormats { get; init; }
+
     /// <summary>Keep category groups visible while a data table supplies the leaf labels.</summary>
     public bool SuppressCategoryTickLabels { get; init; }
 
@@ -143,6 +146,7 @@ public sealed class ChartLayoutRequest
             CategoryDatePositions = CategoryDatePositions,
             Series = Series,
             SourcePointIndexes = SourcePointIndexes,
+            SourceDataLabelNumberFormats = SourceDataLabelNumberFormats,
             SuppressCategoryTickLabels = SuppressCategoryTickLabels,
             DataTableRows = DataTableRows,
             PlotArea = PlotArea,
@@ -166,6 +170,7 @@ public sealed class ChartLayoutRequest
             CategoryDatePositions = CategoryDatePositions,
             Series = Series,
             SourcePointIndexes = SourcePointIndexes,
+            SourceDataLabelNumberFormats = SourceDataLabelNumberFormats,
             SuppressCategoryTickLabels = SuppressCategoryTickLabels,
             DataTableRows = DataTableRows,
             PlotArea = plotArea,
@@ -197,6 +202,10 @@ public sealed class ChartLayoutRequest
         Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
             AxisTitleGutterBottom, AxisTitleGutterTop, series);
 
+    public ChartLayoutRequest WithSourceDataLabelNumberFormats(IReadOnlyDictionary<(int Series, int Point), string> formats) =>
+        Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
+            AxisTitleGutterBottom, AxisTitleGutterTop, sourceDataLabelNumberFormats: formats);
+
     private ChartLayoutRequest Clone(
         double chartWidth,
         double chartHeight,
@@ -207,7 +216,8 @@ public sealed class ChartLayoutRequest
         IReadOnlyList<ChartSeriesData>? series = null,
         bool? suppressCategoryTickLabels = null,
         IReadOnlyList<IReadOnlyList<string>>? dataTableRows = null,
-        WorkbookTheme? theme = null) =>
+        WorkbookTheme? theme = null,
+        IReadOnlyDictionary<(int Series, int Point), string>? sourceDataLabelNumberFormats = null) =>
         new()
         {
             Chart = Chart,
@@ -215,6 +225,7 @@ public sealed class ChartLayoutRequest
             CategoryDatePositions = CategoryDatePositions,
             Series = series ?? Series,
             SourcePointIndexes = SourcePointIndexes,
+            SourceDataLabelNumberFormats = sourceDataLabelNumberFormats ?? SourceDataLabelNumberFormats,
             SuppressCategoryTickLabels = suppressCategoryTickLabels ?? SuppressCategoryTickLabels,
             DataTableRows = dataTableRows ?? DataTableRows,
             PlotArea = PlotArea,

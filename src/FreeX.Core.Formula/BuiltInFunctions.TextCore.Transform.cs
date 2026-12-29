@@ -72,7 +72,7 @@ public static partial class BuiltInFunctions
         {
             var ch = text[i];
             if (ch == 'İ') sb.Append('i');
-            else if (ch == 'Σ') sb.Append(i + 1 < text.Length && char.IsLetter(text[i + 1]) ? 'σ' : 'ς');
+            else if (ch == 'Σ') sb.Append(HasFollowingLetterOrMark(text, i) ? 'σ' : 'ς');
             else sb.Append(char.ToLowerInvariant(ch));
         }
 
@@ -81,6 +81,18 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue LowerText(ScalarValue value) =>
         TextResult(ApplyExcelLowerCase(ToText(value)));
+
+    // Excel also uses medial sigma before a combining mark (e.g. U+0300 or U+0301).
+    // A punctuation character such as a full stop still produces final sigma.
+    private static bool HasFollowingLetterOrMark(string text, int index)
+    {
+        if (index + 1 >= text.Length) return false;
+        var next = text[index + 1];
+        return char.IsLetter(next) || char.GetUnicodeCategory(next) is
+            System.Globalization.UnicodeCategory.NonSpacingMark or
+            System.Globalization.UnicodeCategory.SpacingCombiningMark or
+            System.Globalization.UnicodeCategory.EnclosingMark;
+    }
 
     private static ScalarValue ProperText(ScalarValue value)
     {
@@ -93,7 +105,7 @@ public static partial class BuiltInFunctions
             var ch = text[i];
             if (char.IsWhiteSpace(ch) || !char.IsLetter(ch)) { capitaliseNext = true; sb.Append(ch); }
             else if (capitaliseNext) { sb.Append(ch == 'İ' ? 'I' : ApplyExcelUpperCase(ch.ToString())[0]); capitaliseNext = false; }
-            else if (ch == 'Σ') sb.Append(i + 1 < text.Length && char.IsLetter(text[i + 1]) ? 'σ' : 'ς');
+            else if (ch == 'Σ') sb.Append(HasFollowingLetterOrMark(text, i) ? 'σ' : 'ς');
             else sb.Append(char.ToLowerInvariant(ch));
         }
         return TextResult(sb.ToString());

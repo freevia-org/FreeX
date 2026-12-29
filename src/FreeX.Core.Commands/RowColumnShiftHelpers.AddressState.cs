@@ -349,7 +349,10 @@ internal static partial class RowColumnShiftHelpers
 
         var snapshots = new List<PivotCacheSourceSnapshot>(workbook.PivotCaches.Count);
         foreach (var cache in workbook.PivotCaches)
-            snapshots.Add(new PivotCacheSourceSnapshot(cache, cache.SourceSheetName, cache.SourceReference, cache.SourceTableId));
+            snapshots.Add(new PivotCacheSourceSnapshot(cache, cache.SourceSheetName, cache.SourceReference, cache.SourceTableId)
+            {
+                PendingSourceFieldRemap = cache.PendingSourceFieldRemap is { } pending ? [.. pending] : null,
+            });
 
         return snapshots;
     }
@@ -499,6 +502,7 @@ internal static partial class RowColumnShiftHelpers
             // R107-round2: undoes ShiftStructuredTables's orphan-id pin (if any) the same way every
             // other field on this snapshot is put back — see PivotCacheSourceSnapshot.SourceTableId.
             entry.Cache.SourceTableId = entry.SourceTableId;
+            entry.Cache.PendingSourceFieldRemap = entry.PendingSourceFieldRemap is { } pending ? [.. pending] : null;
         }
 
         workbook.Scenarios.Clear();
@@ -2079,6 +2083,7 @@ internal static partial class RowColumnShiftHelpers
     // LastRenderedRange regardless of which of those actually lives on the edited sheet.
     private static void ShiftPivotTables(Workbook workbook, AddressBearingStateSnapshot snapshot, AddressShift shift)
     {
+        var deferredCaches = new HashSet<PivotCacheModel>(ReferenceEqualityComparer.Instance);
         foreach (var hostSheetId in DistinctPivotHostSheets(snapshot.PivotTables))
             workbook.GetSheet(hostSheetId)?.PivotTables.Clear();
 
@@ -2124,7 +2129,19 @@ internal static partial class RowColumnShiftHelpers
                 ? shift.ShiftRange(lastRenderedRange)
                 : null;
 
-            RemapPivotFieldSourceIndexes(entry.PivotTable, entry.SourceRange, sourceRange, shift);
+            // Deleting a column of the source range leaves the cache and its pivot tables as they
+            // were until the next refresh, as in Excel (see PivotCacheModel.PendingSourceFieldRemap).
+            var cache = workbook.PivotCaches.Find(item => item.CacheId == entry.PivotTable.CacheId);
+            if (cache is not null && cache.Fields.Count > 0 &&
+                (cache.PendingSourceFieldRemap is not null || MovesSourceColumn(entry.SourceRange, shift)))
+            {
+                if (deferredCaches.Add(cache))
+                    cache.PendingSourceFieldRemap = ComposeSourceFieldRemap(cache, entry.SourceRange, sourceRange, shift);
+            }
+            else
+            {
+                RemapPivotFieldSourceIndexes(entry.PivotTable, entry.SourceRange, sourceRange, shift);
+            }
 
             hostSheet.PivotTables.Add(entry.PivotTable);
         }
@@ -2151,6 +2168,132 @@ internal static partial class RowColumnShiftHelpers
     // returns null for it -- so the binding is set to the existing -1 "invalid" sentinel, which
     // IsValidField/IsValidDataField already prune on the very next refresh, exactly like a field whose
     // backing column vanished any other way (R92-app-pivot-drilldown-5-3).
+    private static bool MovesSourceColumn(GridRange sourceRange, AddressShift shift)
+    {
+        if (shift.Axis != AddressShiftAxis.Columns ||
+            sourceRange.Start.Sheet != shift.SheetId ||
+            SelectionRangeService.IsWholeRowSelection(sourceRange))
+        {
+            return false;
+        }
+
+        // An insert or delete inside the range moves a column relative to the range's first one.
+        var first = shift.ShiftIndex(sourceRange.Start.Col);
+        for (var col = sourceRange.Start.Col; col <= sourceRange.End.Col; col++)
+        {
+            if (first is null || shift.ShiftIndex(col) is not { } shifted || shifted - first != col - sourceRange.Start.Col)
+                return true;
+        }
+
+        return false;
+    }
+
+    // Each cache field's column in the source range after this shift, starting from where it is now
+    // (the pending remap, or the field's own column). Fields past the source columns (date groups,
+    // manual groups) stay after them.
+    private static int[] ComposeSourceFieldRemap(PivotCacheModel cache, GridRange oldSourceRange, GridRange newSourceRange, AddressShift shift)
+    {
+        var current = cache.PendingSourceFieldRemap ?? [.. Enumerable.Range(0, cache.Fields.Count)];
+        var oldCount = (int)(oldSourceRange.End.Col - oldSourceRange.Start.Col + 1);
+        var newCount = (int)(newSourceRange.End.Col - newSourceRange.Start.Col + 1);
+        var result = new int[current.Length];
+        for (var index = 0; index < current.Length; index++)
+        {
+            var column = current[index];
+            if (column < 0)
+                result[index] = -1;
+            else if (column >= oldCount)
+                result[index] = column - oldCount + newCount;
+            else if (shift.ShiftIndex(oldSourceRange.Start.Col + (uint)column) is { } shifted)
+                result[index] = (int)(shifted - newSourceRange.Start.Col);
+            else
+                result[index] = -1;
+        }
+
+        return result;
+    }
+
+    /// <summary>Remaps the fields of every pivot table that uses <paramref name="cache"/>.</summary>
+    internal static void RemapPivotTablesOnCache(Workbook workbook, PivotCacheModel cache, Func<int, int> remap)
+    {
+        foreach (var pivotTable in workbook.Sheets.SelectMany(sheet => sheet.PivotTables))
+        {
+            if (pivotTable.CacheId == cache.CacheId)
+                RemapPivotFieldIndexes(pivotTable, remap);
+        }
+    }
+
+    /// <summary>
+    /// What a refresh changes on the pivot tables of a cache when it moves them to the source's
+    /// columns (<see cref="RemapPivotTablesOnCache"/>), so its undo can put it back.
+    /// </summary>
+    internal sealed record PendingSourceFieldRemapState(
+        PivotCacheModel Cache,
+        int[]? Remap,
+        IReadOnlyList<(PivotTableModel PivotTable, PivotFieldIndexState Fields)> PivotTables)
+    {
+        public static PendingSourceFieldRemapState? Capture(Workbook workbook, PivotCacheModel? cache) =>
+            cache is null
+                ? null
+                : new(cache, cache.PendingSourceFieldRemap is { } remap ? [.. remap] : null, [.. workbook.Sheets.SelectMany(sheet => sheet.PivotTables)
+                    .Where(pivotTable => pivotTable.CacheId == cache.CacheId)
+                    .Select(pivotTable => (pivotTable, PivotFieldIndexState.Capture(pivotTable)))]);
+
+        /// <summary>True when the pivot tables and the pending remap are as captured.</summary>
+        public bool Matches() =>
+            (Cache.PendingSourceFieldRemap ?? []).SequenceEqual(Remap ?? []) &&
+            PivotTables.All(entry => entry.Fields.Equals(PivotFieldIndexState.Capture(entry.PivotTable)));
+
+        public void Restore()
+        {
+            Cache.PendingSourceFieldRemap = Remap is null ? null : [.. Remap];
+            foreach (var (pivotTable, fields) in PivotTables)
+                fields.Restore(pivotTable);
+        }
+    }
+
+    internal sealed record PivotFieldIndexState(
+        PivotFieldModel[] RowFields,
+        PivotFieldModel[] ColumnFields,
+        PivotFieldModel[] PageFields,
+        PivotDataFieldModel[] DataFields,
+        PivotCalculatedItemModel[] CalculatedItems,
+        PivotLabelFilterModel[] LabelFilters,
+        PivotValueFilterModel[] ValueFilters,
+        PivotSortModel[] Sorts)
+    {
+        public bool Equals(PivotFieldIndexState? other) =>
+            other is not null &&
+            RowFields.SequenceEqual(other.RowFields) && ColumnFields.SequenceEqual(other.ColumnFields) &&
+            PageFields.SequenceEqual(other.PageFields) && DataFields.SequenceEqual(other.DataFields) &&
+            CalculatedItems.SequenceEqual(other.CalculatedItems) && LabelFilters.SequenceEqual(other.LabelFilters) &&
+            ValueFilters.SequenceEqual(other.ValueFilters) && Sorts.SequenceEqual(other.Sorts);
+
+        public override int GetHashCode() => RowFields.Length;
+
+        public static PivotFieldIndexState Capture(PivotTableModel pivotTable) =>
+            new([.. pivotTable.RowFields], [.. pivotTable.ColumnFields], [.. pivotTable.PageFields], [.. pivotTable.DataFields],
+                [.. pivotTable.CalculatedItems], [.. pivotTable.LabelFilters], [.. pivotTable.ValueFilters], [.. pivotTable.Sorts]);
+
+        public void Restore(PivotTableModel pivotTable)
+        {
+            Replace(pivotTable.RowFields, RowFields);
+            Replace(pivotTable.ColumnFields, ColumnFields);
+            Replace(pivotTable.PageFields, PageFields);
+            Replace(pivotTable.DataFields, DataFields);
+            Replace(pivotTable.CalculatedItems, CalculatedItems);
+            Replace(pivotTable.LabelFilters, LabelFilters);
+            Replace(pivotTable.ValueFilters, ValueFilters);
+            Replace(pivotTable.Sorts, Sorts);
+
+            static void Replace<T>(List<T> target, T[] items)
+            {
+                target.Clear();
+                target.AddRange(items);
+            }
+        }
+    }
+
     private static void RemapPivotFieldSourceIndexes(
         PivotTableModel pivotTable,
         GridRange oldSourceRange,
@@ -2182,6 +2325,11 @@ internal static partial class RowColumnShiftHelpers
             return (int)(shiftedAbsoluteCol - newSourceRange.Start.Col);
         }
 
+        RemapPivotFieldIndexes(pivotTable, Remap);
+    }
+
+    private static void RemapPivotFieldIndexes(PivotTableModel pivotTable, Func<int, int> Remap)
+    {
         for (var index = 0; index < pivotTable.RowFields.Count; index++)
         {
             var field = pivotTable.RowFields[index];
@@ -3131,7 +3279,10 @@ internal readonly record struct PivotCacheSourceSnapshot(
     // SourceTableId back to whatever it was pre-Apply -- undoing ShiftStructuredTables's orphan pin
     // (see its doc comment) without a separate tracked list, exactly like SourceReference already does
     // for ShiftPivotCaches's own mutation.
-    int? SourceTableId);
+    int? SourceTableId)
+{
+    public int[]? PendingSourceFieldRemap { get; init; }
+}
 
 internal readonly record struct FormControlAddressSnapshot(
     FormControlModel Control,

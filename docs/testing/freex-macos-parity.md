@@ -962,3 +962,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-29: Avalonia AutoFilter restores Above/Below Average selections for worksheet and table filters. Headless checks cover reopening and switching either direction. No WPF tests ran.
 
 - 2026-12-29: Source-linked chart value-axis number formats follow current worksheet styles in Avalonia and portable output. Focused checks cover live changes, explicit formats, and independently referenced secondary series. No WPF tests ran.
+
+- 2026-12-29: Source-linked chart data labels follow each current worksheet cell’s number format in Avalonia and portable output. Focused checks cover filtered points, cross-sheet references, explicit overrides and live style changes. No WPF tests ran.

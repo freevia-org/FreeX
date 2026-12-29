@@ -20,6 +20,15 @@ public sealed class PivotCacheModel
     /// renamed" from "a different table that now happens to share the name".
     /// </summary>
     public int? SourceTableId { get; set; }
+
+    /// <summary>
+    /// Set after a column of the source range is deleted: for each cache field, the column of the
+    /// source range it is in now, or -1 for a deleted column. As in Excel, the cache and its pivot
+    /// tables keep their fields until the next refresh, which applies this to the pivot tables' fields
+    /// and drops the deleted ones.
+    /// </summary>
+    public int[]? PendingSourceFieldRemap { get; set; }
+
     public int? ConnectionId { get; set; }
     public bool IsOlap { get; set; }
     public string PackagePart { get; init; } = "";

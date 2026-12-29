@@ -11,6 +11,7 @@ public static class LiveChartRangeDataLabelResolver
         Func<int, bool>? retainSourceIndexesForSeries = null)
     {
         request = LiveChartAxisNumberFormatResolver.Apply(workbook, request);
+        request = LiveChartDataLabelNumberFormatResolver.Apply(workbook, request);
         var titledChart = LiveChartTitleResolver.Apply(workbook, request.Chart, hostSheetId);
         if (!ReferenceEquals(titledChart, request.Chart))
             request = request.WithChart(titledChart);
