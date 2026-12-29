@@ -562,13 +562,13 @@ public sealed partial class XlsxFileAdapter
         // excluded wholesale via removedWorksheetPackageParts, and none of its anchors can keep a
         // media part "alive" for some other, still-live sheet either.
         var aliveMediaTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var sheetsWithDeletions = new List<(string SourceDrawingPath, HashSet<string> DeletedNames)>();
+        var sheetsWithDeletions = new List<(string SourceDrawingPath, HashSet<string> DeletedNames, HashSet<int> DeletedIds)>();
         // A deleted drawing participates in both passes below. Materialize its source anchors once:
         // each enumeration otherwise reopens and parses the drawing XML and its relationship part.
         // ZIP entry paths remain ordinal here, matching ZipArchive.GetEntry's exact lookup behavior.
-        var pictureAnchorMediaTargetsByDrawingPath = new Dictionary<string, (string AnchorName, string MediaTarget)[]>(StringComparer.Ordinal);
+        var pictureAnchorMediaTargetsByDrawingPath = new Dictionary<string, (string AnchorName, int? AnchorId, string MediaTarget)[]>(StringComparer.Ordinal);
 
-        (string AnchorName, string MediaTarget)[] GetOrReadPictureAnchorMediaTargets(string sourceDrawingPath)
+        (string AnchorName, int? AnchorId, string MediaTarget)[] GetOrReadPictureAnchorMediaTargets(string sourceDrawingPath)
         {
             if (pictureAnchorMediaTargetsByDrawingPath.TryGetValue(sourceDrawingPath, out var targets))
                 return targets;
@@ -597,25 +597,26 @@ public sealed partial class XlsxFileAdapter
             if (string.IsNullOrWhiteSpace(sourceDrawingPath))
                 continue;
 
-            var deletedNames = sheet.DeletedSourceDrawingObjectNames;
-            foreach (var (anchorName, mediaTarget) in GetOrReadPictureAnchorMediaTargets(sourceDrawingPath))
+            var deletedNames = sheet.DeletedSourceDrawingObjectNames.ToHashSet(StringComparer.Ordinal);
+            var deletedIds = sheet.DeletedSourceDrawingObjectIds.Select(item => item.Id).ToHashSet();
+            foreach (var (anchorName, anchorId, mediaTarget) in GetOrReadPictureAnchorMediaTargets(sourceDrawingPath))
             {
-                if (deletedNames.Count == 0 || !deletedNames.Contains(anchorName))
+                if (!IsDeletedAnchor(anchorName, anchorId, deletedNames, deletedIds))
                     aliveMediaTargets.Add(mediaTarget);
             }
 
-            if (deletedNames.Count > 0)
-                sheetsWithDeletions.Add((sourceDrawingPath, deletedNames.ToHashSet(StringComparer.Ordinal)));
+            if (sheet.HasDeletedSourceDrawingObjects)
+                sheetsWithDeletions.Add((sourceDrawingPath, deletedNames, deletedIds));
         }
 
         if (sheetsWithDeletions.Count == 0)
             return excluded;
 
-        foreach (var (sourceDrawingPath, deletedNames) in sheetsWithDeletions)
+        foreach (var (sourceDrawingPath, deletedNames, deletedIds) in sheetsWithDeletions)
         {
-            foreach (var (anchorName, mediaTarget) in GetOrReadPictureAnchorMediaTargets(sourceDrawingPath))
+            foreach (var (anchorName, anchorId, mediaTarget) in GetOrReadPictureAnchorMediaTargets(sourceDrawingPath))
             {
-                if (!deletedNames.Contains(anchorName) || aliveMediaTargets.Contains(mediaTarget))
+                if (!IsDeletedAnchor(anchorName, anchorId, deletedNames, deletedIds) || aliveMediaTargets.Contains(mediaTarget))
                     continue;
 
                 excluded.Add(mediaTarget);
@@ -628,12 +629,16 @@ public sealed partial class XlsxFileAdapter
         return excluded;
     }
 
+    // A deleted object's anchor: by name, or by cNvPr id when another object has the same name.
+    private static bool IsDeletedAnchor(string anchorName, int? anchorId, IReadOnlySet<string> deletedNames, IReadOnlySet<int> deletedIds) =>
+        deletedNames.Contains(anchorName) || anchorId is { } id && deletedIds.Contains(id);
+
     // Resolved (anchor cNvPr@name, media target path) pairs for every picture anchor's <a:blip r:embed>
     // in the SOURCE drawing part. Mirrors GetDeletedChartPartPaths's own resolution shape but yields
     // every picture anchor (not just tombstoned ones) so GetExcludedDeletedPicturePartPaths above can
     // reuse this single scan both to find deleted anchors' media targets and to know which media
     // targets a SURVIVING anchor still needs.
-    private static IEnumerable<(string AnchorName, string MediaTarget)> GetPictureAnchorMediaTargets(
+    private static IEnumerable<(string AnchorName, int? AnchorId, string MediaTarget)> GetPictureAnchorMediaTargets(
         ZipArchive sourceArchive,
         string sourceDrawingPath,
         XNamespace relNs,
@@ -665,7 +670,7 @@ public sealed partial class XlsxFileAdapter
             {
                 var relId = blip.Attribute(relNs + "embed")?.Value;
                 if (!string.IsNullOrWhiteSpace(relId) && drawingRels.TryGetValue(relId, out var mediaTarget))
-                    yield return (name, mediaTarget);
+                    yield return (name, XlsxDrawingObjectIds.Of(anchor), mediaTarget);
             }
         }
     }

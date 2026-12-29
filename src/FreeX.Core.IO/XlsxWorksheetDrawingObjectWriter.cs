@@ -144,6 +144,9 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         foreach (var picture in sheet.Pictures.Where(IsSupportedPicture))
         {
             if (picture.SourceXlsxName is not { } sourceName) continue;
+            // A picture brought back by undo after a save goes back at its remembered anchor, found by
+            // its id; no anchor of the file is replaced by name.
+            if (XlsxWorksheetDrawingPartMerger.IsRestoringById(sheet, picture)) continue;
             if (sourceNames.GetValueOrDefault(sourceName) > 1 ||
                 sheet.Pictures.Any(p => !ReferenceEquals(p, picture) && p.Name == picture.Name) ||
                 sheet.TextBoxes.Any(t => t.Name == picture.Name) || sheet.DrawingShapes.Any(s => s.Name == picture.Name) ||
@@ -253,7 +256,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
             // empty of anchors, but present in the archive -- so CopyUnknownPackageParts skips its raw
             // copy and the merger's filtered add-back is what actually repopulates it.
             if (pictures.Count == 0 && textBoxes.Count == 0 && shapes.Count == 0 &&
-                sheet.DeletedSourceDrawingObjectNames.Count == 0)
+                !sheet.HasDeletedSourceDrawingObjects)
             {
                 continue;
             }
