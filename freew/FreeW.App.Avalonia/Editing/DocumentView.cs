@@ -16334,7 +16334,7 @@ public sealed partial class DocumentView : Control
 
                 case DocumentFloatingObjectKind.Shape when run.Shape is { IsFloating: true } shape:
                     var shapeData = BuildFloatingShapeData(
-                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot),
+                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc),
                         snapshot.BlockIndex,
                         snapshot.RunIndex);
                     shapeData.TextLayout = BuildFloatingShapeTextLayout(shapeData, rect);
@@ -16382,7 +16382,7 @@ public sealed partial class DocumentView : Control
         var isRotated = plan.Direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
         var layoutWidth = isRotated ? rect.Height : rect.Width;
         var layoutHeight = isRotated ? rect.Width : rect.Height;
-        if (TryBuildNativeShapeText(plan, layoutWidth, layoutHeight, out var native, out var geometry))
+        if (plan.LinkedFrame is null && TryBuildNativeShapeText(plan, layoutWidth, layoutHeight, out var native, out var geometry))
         {
             shapeData.NativeShapeText = native;
             return geometry;
@@ -16415,9 +16415,10 @@ public sealed partial class DocumentView : Control
 
         foreach (var stop in layout.CaretStops)
         {
+            var owner = shapeData.TextPlan?.LinkedFrame;
             AddShapeTextCaretStop(
-                shapeData.BlockIndex,
-                shapeData.RunIndex,
+                owner?.OwnerBlockIndex ?? shapeData.BlockIndex,
+                owner?.OwnerRunIndex ?? shapeData.RunIndex,
                 stop.ParagraphIndex,
                 stop.RunIndex,
                 stop.Offset,
