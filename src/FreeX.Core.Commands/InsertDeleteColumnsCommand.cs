@@ -181,6 +181,13 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // Must run after the ShiftAddressBearingColumnsUp call above, which rebuilds the whole
         // style-only store from the pre-insert snapshot and would otherwise wipe these new entries.
         RowColumnShiftHelpers.InheritVacatedColumnFormatFromLeft(sheet, _beforeCol, _count);
+        // The inserted columns also take the width of the column to their left, as Excel's do.
+        // Undo restores ColumnWidths from its snapshot.
+        if (_beforeCol > 1 && sheet.ColumnWidths.TryGetValue(_beforeCol - 1, out var widthLeft))
+        {
+            for (var col = _beforeCol; col < _beforeCol + _count && col <= CellAddress.MaxCol; col++)
+                sheet.ColumnWidths[col] = widthLeft;
+        }
 
         sheet.ReplaceMergedRegions(RowColumnShiftHelpers.InsertColumnsIntoMergedRegions(
             sheet.MergedRegions,
