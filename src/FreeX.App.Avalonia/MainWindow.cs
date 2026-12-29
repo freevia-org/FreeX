@@ -11532,7 +11532,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (_session.Workbook.GetSheet(current.Sheet) is { IsProtected: true } sheet)
         {
             var selectable = ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
-                _session.Workbook, sheet, target, ToWorksheetNavigationKey(key), shiftHeld);
+                _session.Workbook, sheet, target, ToWorksheetNavigationKey(key), shiftHeld, AfterEnterDirection);
             if (selectable is not { } resolved)
                 return;
             target = resolved;
@@ -31808,7 +31808,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 sheet,
                 navigationTarget,
                 navigationKey,
-                navigationModifiers.HasFlag(FreeKeyModifiers.Shift));
+                navigationModifiers.HasFlag(FreeKeyModifiers.Shift),
+                AfterEnterDirection);
             if (adjustedTarget is null)
             {
                 // No selectable cell exists further in this direction (e.g. every remaining cell

@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Protected worksheets skip locked cells along the configured Enter direction in Avalonia, including Shift+Enter and edited cells. Focused headless checks cover all four directions. No WPF tests ran.
+
 - Avalonia data validation rejects newly entered inline lists over 255 characters and retains unchanged imported lists. Focused dialog checks cover the boundary, correction and imported sources. No WPF tests ran.
 
 - RTL selection-border jumps skip protected cells in the direction of the displayed border. Focused Avalonia checks cover both edges and extending the selection. No WPF tests ran.
