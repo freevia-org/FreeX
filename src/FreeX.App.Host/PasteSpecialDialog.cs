@@ -178,7 +178,59 @@ public sealed partial class PasteSpecialDialog : Window
         stack.Children.Add(CreateFooterRow());
 
         Content = stack;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (TryApplyShortcut(e.Key, Keyboard.Modifiers))
+                e.Handled = true;
+        };
         Loaded += (_, _) => FocusInitialKeyboardTarget();
+    }
+
+    // Excel's Paste Special dialog accepts single letters without Alt.
+    internal bool TryApplyShortcut(Key key, ModifierKeys modifiers)
+    {
+        if (modifiers != ModifierKeys.None)
+            return false;
+
+        RadioButton? choice = key switch
+        {
+            Key.A => _rbAll,
+            Key.F => _rbFormulas,
+            Key.V => _rbValues,
+            Key.T => _rbFormats,
+            Key.C => _rbComments,
+            Key.H => _rbAllUsingSourceTheme,
+            Key.X => _rbAllExceptBorders,
+            Key.W => _rbColumnWidths,
+            Key.R => _rbFormulasAndNumberFormats,
+            Key.U => _rbValuesAndNumberFormats,
+            Key.G => _rbAllMergingConditionalFormats,
+            Key.O => _opNone,
+            Key.D => _opAdd,
+            Key.S => _opSubtract,
+            Key.M => _opMultiply,
+            Key.I => _opDivide,
+            _ => null
+        };
+        if (choice is { IsEnabled: true })
+        {
+            choice.IsChecked = true;
+            choice.Focus();
+            return true;
+        }
+
+        CheckBox? toggle = key switch
+        {
+            Key.B => _skipBlanks,
+            Key.E => _transpose,
+            _ => null
+        };
+        if (toggle is not { IsEnabled: true })
+            return false;
+
+        toggle.IsChecked = toggle.IsChecked != true;
+        toggle.Focus();
+        return true;
     }
 
     private void FocusInitialKeyboardTarget()
