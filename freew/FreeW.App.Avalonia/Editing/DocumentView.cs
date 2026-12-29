@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Media.Immutable;
 using Avalonia.Media.Imaging;
+using Avalonia.Utilities;
 using Free.Shared.Drawing;
 using Free.Shared.Pdf;
 using Free.Shared.Ribbon;
@@ -7253,7 +7254,7 @@ public sealed partial class DocumentView : Control
                 ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
             AddPdfSmartArtNodeText(ops, node.Text, xDip, yDip, widthDip, heightDip,
                 node.FontSizeDip * textScale / PxPerPoint, node.TextHex,
-                sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName, node.Bold, node.Italic);
+                sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName, node.Bold, node.Italic, node.LabelEmphasis);
         }
 
         void AddConnector(int nodeIndex, double x1Dip, double y1Dip, double x2Dip, double y2Dip, bool arrow)
@@ -7398,17 +7399,27 @@ public sealed partial class DocumentView : Control
 
     private static double SmartArtLabelInset(double width) => Math.Min(4, Math.Max(0, width / 4));
 
-    private TextLayout LayoutSmartArtLabel(string text, RunFormatting format, double width) =>
-        new(text, new Typeface(format.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+    private TextLayout LayoutSmartArtLabel(string text, RunFormatting format, double width,
+        IReadOnlyList<SmartArtLabelEmphasis>? emphasis = null)
+    {
+        var family = format.FontFamily is { Length: > 0 } name ? new FontFamily(name) : FontFamily.Default;
+        var spans = emphasis?.Select(span => new ValueSpan<TextRunProperties>(span.Start, span.Length,
+            new GenericTextRunProperties(new Typeface(family,
+                span.Italic ? FontStyle.Italic : FontStyle.Normal,
+                span.Bold ? FontWeight.Bold : FontWeight.Normal),
+                FontSizePx(format), foregroundBrush: BrushFor(format.ColorHex)))).ToList();
+        return new(text, new Typeface(family,
                 format.Italic ? FontStyle.Italic : FontStyle.Normal,
                 format.Bold ? FontWeight.Bold : FontWeight.Normal), FontSizePx(format), BrushFor(format.ColorHex),
             global::Avalonia.Media.TextAlignment.Center, TextWrapping.WrapWithOverflow, TextTrimming.None, null,
-            FlowDirection.LeftToRight, maxWidth: Math.Max(1, width - 2 * SmartArtLabelInset(width)));
+            FlowDirection.LeftToRight, maxWidth: Math.Max(1, width - 2 * SmartArtLabelInset(width)), textStyleOverrides: spans);
+    }
 
     private void AddPdfSmartArtNodeText(
         List<PdfDrawOp> ops, string text, double x, double y, double width, double height,
         double fontSizePt, string colorHex, Rect sourceRect, double pageTopDip, double pageHeightPt,
-        PdfRectValue bounds, string? fontFamily = null, bool bold = false, bool italic = false)
+        PdfRectValue bounds, string? fontFamily = null, bool bold = false, bool italic = false,
+        IReadOnlyList<SmartArtLabelEmphasis>? emphasis = null)
     {
         if (string.IsNullOrEmpty(text) || width <= 0 || height <= 0)
             return;
@@ -7421,7 +7432,7 @@ public sealed partial class DocumentView : Control
             Italic = italic,
             ColorHex = colorHex
         };
-        using var layout = LayoutSmartArtLabel(text, format, width);
+        using var layout = LayoutSmartArtLabel(text, format, width, emphasis);
         var lines = new List<PdfDrawOp>();
         var lineTop = y + Math.Max(0, (height - layout.Height) / 2);
         foreach (var line in layout.TextLines)
@@ -7431,6 +7442,31 @@ public sealed partial class DocumentView : Control
             var content = text.Substring(start, length).TrimEnd();
             if (content.Length > 0)
             {
+                if (emphasis is { Count: > 0 })
+                {
+                    var end = start + content.Length;
+                    foreach (var span in emphasis)
+                    {
+                        var spanStart = Math.Max(start, span.Start);
+                        var spanEnd = Math.Min(end, span.Start + span.Length);
+                        if (spanEnd <= spanStart) continue;
+                        var rectangles = line.GetTextBounds(spanStart, spanEnd - spanStart);
+                        if (rectangles.Count == 0) continue;
+                        var spanX = x + SmartArtLabelInset(width) + rectangles[0].Rectangle.Left;
+                        var spanBaseline = pageHeightPt - ((sourceRect.Top + lineTop + line.Baseline - pageTopDip) / PxPerPoint);
+                        var face = (span.Bold, span.Italic) switch
+                        {
+                            (true, true) => PdfFontFace.BoldItalic,
+                            (true, false) => PdfFontFace.Bold,
+                            (false, true) => PdfFontFace.Italic,
+                            _ => PdfFontFace.Regular
+                        };
+                        lines.Add(new PdfText(PdfPageX(sourceRect.Left + spanX), spanBaseline, Math.Max(1, fontSizePt),
+                            face, ParseColor(colorHex), text.Substring(spanStart, spanEnd - spanStart), fontFamily));
+                    }
+                    lineTop += line.Height;
+                    continue;
+                }
                 var lineWidth = Build(content, format).WidthIncludingTrailingWhitespace;
                 var lineX = x + (width - lineWidth) / 2;
                 var baseline = pageHeightPt - ((sourceRect.Top + lineTop + line.Baseline - pageTopDip) / PxPerPoint);
@@ -38417,7 +38453,7 @@ public sealed partial class DocumentView : Control
             Italic = plan?.Italic ?? false,
             ColorHex = $"#{textColor.R:X2}{textColor.G:X2}{textColor.B:X2}"
         };
-        using var layout = LayoutSmartArtLabel(text, fmt, nodeRect.Width);
+        using var layout = LayoutSmartArtLabel(text, fmt, nodeRect.Width, plan?.LabelEmphasis);
         var tx = nodeRect.X + SmartArtLabelInset(nodeRect.Width);
         var ty = nodeRect.Y + Math.Max(0, (nodeRect.Height - layout.Height) / 2);
         using (context.PushClip(nodeRect))

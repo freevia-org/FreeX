@@ -233,6 +233,24 @@ internal static class SmartArtRenderer
         };
         if (!string.IsNullOrWhiteSpace(node.FontFamilyName))
             text.FontFamily = new FontFamily(node.FontFamilyName);
+        if (node.LabelEmphasis.Count > 0)
+        {
+            text.Text = string.Empty;
+            var offset = 0;
+            foreach (var span in node.LabelEmphasis)
+            {
+                if (span.Start > offset)
+                    text.Inlines.Add(new System.Windows.Documents.Run(node.Text[offset..span.Start]));
+                text.Inlines.Add(new System.Windows.Documents.Run(node.Text.Substring(span.Start, span.Length))
+                {
+                    FontWeight = span.Bold ? FontWeights.Bold : FontWeights.Normal,
+                    FontStyle = span.Italic ? FontStyles.Italic : FontStyles.Normal
+                });
+                offset = span.Start + span.Length;
+            }
+            if (offset < node.Text.Length)
+                text.Inlines.Add(new System.Windows.Documents.Run(node.Text[offset..]));
+        }
         return text;
     }
 
