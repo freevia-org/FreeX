@@ -1063,6 +1063,26 @@ public sealed class DocumentReferenceEditingCoordinatorTests
         author.ComplexField.Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(0, "I")]
+    [InlineData(1, "II")]
+    [InlineData(2, "II")]
+    [InlineData(3, "III")]
+    public void InsertedSectionFieldUsesCaretSectionOrdinal(int blockIndex, string expected)
+    {
+        var document = new TextDocument();
+        document.Blocks.Add(new Paragraph("First") { SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage) });
+        document.Blocks.Add(new Paragraph("Second"));
+        document.Blocks.Add(new Paragraph("Second end") { SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage) });
+        document.Blocks.Add(new Paragraph("Third"));
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        var run = session.References.BuildComplexFieldInsertionRun("SECTION \\* ROMAN", null, _ => "fallback", document, blockIndex);
+        run.Text.Should().Be(expected);
+        run.ComplexField!.Keyword.Should().Be("SECTION");
+    }
+
     [Fact]
     public void ComplexFieldInsertionBuildsCanonicalPortableRuns()
     {
