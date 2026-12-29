@@ -18,6 +18,35 @@ namespace FreeX.App.Host.Tests;
 public sealed partial class FormatCellsDialogXamlTests
 {
     [Fact]
+    public void FormatCellsDialog_NumberTab_FormatsSelectedValueInsteadOfSample()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new FormatCellsDialog(new CellStyle(), WorkbookTheme.Office, FormatCellsDialogTab.Number,
+                numberPreviewText: "42", numberPreviewValue: new NumberValue(42));
+            dialog.Show();
+            PumpDispatcher();
+            try
+            {
+                var categories = GetControl<ListBox>(dialog, "NumberCategoryList");
+                var preview = GetControl<TextBlock>(dialog, "NumberPreview");
+                categories.SelectedItem = "Number";
+                GetControl<TextBox>(dialog, "NumberDecimalPlacesBox").Text = "2";
+                preview.Text.Should().Be("42.00");
+                categories.SelectedItem = "Percentage";
+                GetControl<TextBox>(dialog, "NumberDecimalPlacesBox").Text = "2";
+                preview.Text.Should().Be("4200.00%");
+                categories.SelectedItem = "General";
+                preview.Text.Should().Be("42");
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void FormatCellsDialog_GeneralPreviewUsesSelectedCellTextAndBlankRemainsEmpty()
     {
         StaTestRunner.Run(() =>

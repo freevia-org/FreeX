@@ -441,6 +441,22 @@ public static class FreeWClipboardApplicationWorkflow
                 var runStart = position;
                 position = runStart + run.Text.Length;
 
+                // Inline drawings and other non-text payloads occupy no plain-text offsets.
+                // Keep those inside the selection, including trailing objects at paragraph end.
+                if (run.Text.Length == 0)
+                {
+                    if ((end > start || range.IncludesParagraphMark)
+                        && runStart >= start && (runStart < end || runStart == end && end == textLength)
+                        && (RevisionEditPlanner.RunCarriesNonTextContent(run) || run.FootnoteId is not null
+                            || run.EndnoteId is not null || run.IsCommentReference || run.IsPageBreak
+                            || run.IsColumnBreak || run.PositionalTab is not null))
+                    {
+                        sliced.Runs.Add(DocumentModelCloner.CloneRun(run, RevisionClonePolicy.Preserve));
+                        wroteAnyContent = true;
+                    }
+                    continue;
+                }
+
                 var overlapStart = Math.Max(start, runStart);
                 var overlapEnd = Math.Min(end, position);
                 if (overlapEnd <= overlapStart)

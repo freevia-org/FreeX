@@ -52,10 +52,12 @@ public sealed class HomeCellsCommandSourceTests
         // pinned "var selectedCell = sheet.GetCell(range.Start);", which encoded the bug: a backward-
         // extended selection (e.g. click C5, Shift+click A1) seeded the dialog from A1 instead of C5,
         // contradicting the ribbon toggles shown for the same selection.
-        source.Should().Contain("var selectedCell = sheet.GetCell(ResolveFormatCellsSeedCell(range));");
+        source.Should().Contain("var seedAddress = ResolveFormatCellsSeedCell(range);");
+        source.Should().Contain("var selectedCell = sheet.GetCell(seedAddress);");
         source.Should().Contain("var numberPreviewText = selectedCell is null");
         source.Should().Contain(": GetAutoFitDisplayText(sheet, selectedCell);");
-        source.Should().Contain("new FormatCellsDialog(currentStyle, _workbook.Theme, initialTab, mergeCells, numberPreviewText)");
+        source.Should().Contain("new FormatCellsDialog(currentStyle, _workbook.Theme, initialTab, mergeCells, numberPreviewText,");
+        source.Should().Contain("numberPreviewValue: sheet.GetValue(seedAddress)");
         source.Should().Contain("CellMergePlanner.IsSelectionMerged(sheet, range)");
         source.Should().Contain("dlg.ResultMergeCells == true && !TryResolveMergeContentResolution(range, out mergeContentResolution)");
         source.Should().Contain("MergeCellContentResolution mergeContentResolution = MergeCellContentResolution.KeepFirstCell");
