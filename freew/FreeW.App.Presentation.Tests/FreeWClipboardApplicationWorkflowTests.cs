@@ -9,6 +9,53 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class FreeWClipboardApplicationWorkflowTests
 {
     [Fact]
+    public void BuildSelectionNativeDocument_PreservesOnlyInlineObjectsWithinSelection()
+    {
+        var source = TextDocument.CreateEmpty();
+        source.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromImage(new InlineImage([1], 10, 10)));
+        paragraph.Runs.Add(new Run("abc"));
+        paragraph.Runs.Add(Run.FromImage(new InlineImage([2], 10, 10)));
+        paragraph.Runs.Add(new Run("def"));
+        paragraph.Runs.Add(Run.FromImage(new InlineImage([3], 10, 10)));
+        source.Blocks.Add(paragraph);
+
+        var partial = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(
+            source, [new DocumentFormattingTextRange(paragraph, 2, 5, false)])!;
+        var partialParagraph = (Paragraph)partial.Blocks[0];
+        partialParagraph.PlainText.Should().Be("cde");
+        partialParagraph.Runs.Where(run => run.Image is not null)
+            .Select(run => run.Image!.Bytes[0]).Should().Equal((byte)2);
+
+        var full = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(
+            source, [new DocumentFormattingTextRange(paragraph, 0, 6, true)])!;
+        ((Paragraph)full.Blocks[0]).Runs.Where(run => run.Image is not null)
+            .Select(run => run.Image!.Bytes[0]).Should().Equal((byte)1, (byte)2, (byte)3);
+    }
+
+    [Fact]
+    public void BuildSelectionNativeDocument_PreservesZeroWidthNoteAndBreakMarkers()
+    {
+        var source = TextDocument.CreateEmpty();
+        source.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("abc"));
+        paragraph.Runs.Add(new Run("") { FootnoteId = 1 });
+        paragraph.Runs.Add(new Run("") { IsPageBreak = true });
+        paragraph.Runs.Add(new Run("def"));
+        source.Blocks.Add(paragraph);
+        source.Footnotes[1] = new Footnote(1, "Note");
+
+        var selected = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(
+            source, [new DocumentFormattingTextRange(paragraph, 2, 4, false)])!;
+        var runs = ((Paragraph)selected.Blocks[0]).Runs;
+        runs.Should().ContainSingle(run => run.FootnoteId == 1);
+        runs.Should().ContainSingle(run => run.IsPageBreak);
+        selected.Footnotes.Should().ContainKey(1);
+    }
+
+    [Fact]
     public async Task ReadPasteSpecialAsync_ProjectsTextAndParsedRtfInOneTransfer()
     {
         const string rtf = @"{\rtf1\ansi\b Bold\b0  plain}";

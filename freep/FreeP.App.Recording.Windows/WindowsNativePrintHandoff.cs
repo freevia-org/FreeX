@@ -32,7 +32,7 @@ public static class WindowsNativePrintOutput
         ArgumentNullException.ThrowIfNull(deviceCatalog);
 
         var availability = WindowsRecordingDeviceAvailabilityPlanner.Detect(deviceCatalog);
-        var canMuxTimedCaptions = WindowsNativeVideoExportAdapter.CanUseCaptionFallback;
+        const bool canMuxTimedCaptions = WindowsNativeVideoExportAdapter.CanMuxNativeCaptions;
         var reason = BuildWindowsVideoCapabilityReason(
             availability.HasMicrophone,
             availability.HasCamera,
@@ -64,7 +64,7 @@ public static class WindowsNativePrintOutput
 
     private static string AppendTimedCaptionReason(string reason, bool canMuxTimedCaptions) =>
         canMuxTimedCaptions
-            ? $"{reason} Timed captions use the available ffmpeg mov_text fallback."
+            ? $"{reason} Plain WebVTT captions are muxed natively; unsupported captions require ffmpeg."
             : $"{reason} {PresentationVideoCaptionPreflight.UnavailableReason}";
 
     /// <summary>

@@ -960,7 +960,7 @@ public partial class MainWindow
         // just copied elsewhere. Re-read the OS clipboard's marker (the same WorkbookClipboardSession
         // custom marker format TryCopySelectedDrawingObject now always attaches via AttachMarker) and
         // only trust objectClip when it is still the exact thing that marker was written for.
-        if (_drawingObjectClipboard.Content is { } objectClip)
+        if (!externalTextAsText && _drawingObjectClipboard.Content is { } objectClip)
         {
             var drawingClipObservation = ReadWorkbookClipboardForPastePlanning();
             if (drawingClipObservation.ReadFailed)
@@ -1250,7 +1250,7 @@ public partial class MainWindow
             return;
 
         var text = currentClipboardTextRead ? currentClipboardText : TryGetClipboardText();
-        if (ClipboardPastePlanner.ShouldPasteClipboardImageForNormalPaste(
+        if (!externalTextAsText && ClipboardPastePlanner.ShouldPasteClipboardImageForNormalPaste(
                 mode,
                 text,
                 TryClipboardContainsImage()) &&
@@ -1266,12 +1266,7 @@ public partial class MainWindow
         // \r/\n as a new row, which misreads a source cell whose rendered text spans multiple
         // lines (e.g. a wrapped address, or an explicit <br>) as a row break, shifting every
         // subsequent row by one (R39-io-external-clipboard-2-3).
-        var htmlRows = TryGetClipboardHtml() is { } htmlPayload
-            ? HtmlClipboardTableParser.Parse(htmlPayload)
-            : null;
-        var capturedRows = htmlRows is { Count: > 0 } htmlRowList
-            ? htmlRowList
-            : ClipboardSerializer.Deserialize(text).Select(row => (IReadOnlyList<string>)row).ToList();
+        var capturedRows = ParseExternalClipboardRows(text, externalTextAsText ? null : TryGetClipboardHtml(), externalTextAsText);
         if (capturedRows.Count == 0 || capturedRows.All(r => r.Count == 0)) return;
 
         IWorkbookCommand CreateExternalPasteCommand()
@@ -1300,6 +1295,15 @@ public partial class MainWindow
             RecordCompletedCellPaste(clipboardCutMoveCompleted: false);
         UpdateViewport();
         RefreshToolbar();
+    }
+
+    internal static IReadOnlyList<IReadOnlyList<string>> ParseExternalClipboardRows(
+        string text, string? htmlPayload, bool textOnly)
+    {
+        var htmlRows = !textOnly && htmlPayload is not null ? HtmlClipboardTableParser.Parse(htmlPayload) : null;
+        return htmlRows is { Count: > 0 }
+            ? htmlRows
+            : ClipboardSerializer.Deserialize(text).Select(row => (IReadOnlyList<string>)row).ToList();
     }
 
     private void RecordCompletedCellPaste(bool clipboardCutMoveCompleted)

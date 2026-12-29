@@ -715,7 +715,8 @@ public partial class MainWindow
         if (SheetGrid.SelectedRange is not { } range) return;
         var sheet = _workbook.GetSheet(_currentSheetId);
         if (sheet is null) return;
-        var selectedCell = sheet.GetCell(ResolveFormatCellsSeedCell(range));
+        var seedAddress = ResolveFormatCellsSeedCell(range);
+        var selectedCell = sheet.GetCell(seedAddress);
         // mergeCells stays range-based (CellMergePlanner.IsSelectionMerged) -- that mirrors the
         // Avalonia shell's equivalent dialog opener, which likewise seeds style fields from the
         // active cell (_session.CreateFormatDiffFromActiveCell) but the merge checkbox from the
@@ -726,7 +727,8 @@ public partial class MainWindow
         var numberPreviewText = selectedCell is null
             ? null
             : GetAutoFitDisplayText(sheet, selectedCell);
-        var dlg = new FormatCellsDialog(currentStyle, _workbook.Theme, initialTab, mergeCells, numberPreviewText) { Owner = this };
+        var dlg = new FormatCellsDialog(currentStyle, _workbook.Theme, initialTab, mergeCells, numberPreviewText,
+            numberPreviewValue: sheet.GetValue(seedAddress), uses1904DateSystem: _workbook.Uses1904DateSystem) { Owner = this };
         if (dlg.ShowDialog() != true || dlg.ResultDiff is null) return;
         var mergeContentResolution = MergeCellContentResolution.KeepFirstCell;
         if (dlg.ResultMergeCells == true && !TryResolveMergeContentResolution(range, out mergeContentResolution))

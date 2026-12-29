@@ -134,6 +134,7 @@ public sealed partial class XlsxFileAdapter
             ? XlsxSaveDiagnostics.FullSave("no_source_package")
             : patchDiagnostics;
 
+        using var retiredAnchorSave = XlsxWorksheetDrawingPartMerger.BeginRetiredAnchorSave(workbook);
         using var xlWorkbook = new XLWorkbook();
         // F4: put ClosedXML into the workbook's date system so it writes the correct on-disk serial
         // for date cells (1904-relative when date1904="1"). Without this, ClosedXML always emits a
@@ -353,7 +354,7 @@ public sealed partial class XlsxFileAdapter
                     }
                     else if (hasExtent || staleBlockedExtent ||
                              (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.Value is ErrorValue { Code: "#SPILL!" }) ||
-                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0 && CallsAUserFunction(formula)))
+                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0 && CallsAUserFunction(cell.FormulaText!)))
                     {
                         // Either (a) a known 1x1 dynamic-array/CSE array result — hasExtent is true but
                         // the extent is exactly 1x1 (e.g. UNIQUE() collapsing to a single equal value),

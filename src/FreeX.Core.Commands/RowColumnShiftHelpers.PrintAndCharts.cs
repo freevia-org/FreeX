@@ -211,8 +211,15 @@ internal static partial class RowColumnShiftHelpers
     /// an insert, the chart is stored as independently referenced series (as editing a single series
     /// already does), whose references the insert's formula rewrite then moves. Charts that already
     /// carry series references are left alone. Undo with <see cref="RestoreChartSeriesReferences"/>.
+    /// <para>
+    /// Deletes follow the same rule (also checked in Excel): deleting row 3 of that row-series chart
+    /// leaves three series, the middle one now =SERIES(...,#REF!,...), and deleting the scatter's
+    /// column C keeps its second series as #REF!; a bubble chart whose sizes column is deleted keeps
+    /// its series with #REF! sizes. FreeX dropped those series (the bubble chart saved with none);
+    /// with explicit references the delete's rewrite turns the deleted ones into #REF! instead.
+    /// </para>
     /// </summary>
-    internal static List<Action>? GiveChartSeriesReferencesBeforeInteriorInsert(Workbook workbook, Sheet dataSheet, bool rows, uint start)
+    internal static List<Action>? GiveChartSeriesReferencesBeforeInteriorEdit(Workbook workbook, Sheet dataSheet, bool rows, uint start)
     {
         List<Action>? restores = null;
         foreach (var hostSheet in workbook.Sheets)

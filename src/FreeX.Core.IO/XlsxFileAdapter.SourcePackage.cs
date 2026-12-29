@@ -110,7 +110,7 @@ public sealed partial class XlsxFileAdapter
         XlsxExternalLinkAuthoringWriter.Save(generatedArchive, workbook);
         if (sourceParts.HasUnsupportedSheetParts)
             XlsxUnsupportedSheetReferencePreserver.Preserve(context, workbook);
-        if (sourceParts.HasDrawings)
+        if (sourceParts.HasDrawings || XlsxWorksheetDrawingPartMerger.HasRetiredAnchorsToRestore(workbook))
         {
             var drawingPaths = XlsxWorksheetDrawingPartMerger.MergeAndGetDrawingPaths(sourceArchive, generatedArchive, context, workbook);
             XlsxWorksheetDrawingReferencePreserver.Preserve(context, drawingPaths);

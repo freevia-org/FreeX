@@ -146,16 +146,16 @@ public sealed class R102_InsertDeleteRowsChartSeriesFormattingRemapTests
         var cmd = new DeleteRowsCommand(sheet.Id, startRow: 3, count: 1);
         cmd.Apply(ctx).Success.Should().BeTrue();
 
-        chart.DataRange.Should().Be(new GridRange(
-            new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 4)),
-            because: "DataRange shrinks from A1:D4 to A1:D3");
-
+        // Checked in Excel: the deleted row's series stays, reading #REF!, and the blue series
+        // moves up to row 3; every series keeps its index and its own format.
+        chart.VerbatimSeriesFormulas!.Select(f => f.ValFormula).Should().Equal(
+            "'Sheet1'!$B$2:$D$2", "Sheet1!#REF!", "Sheet1!$B$3:$D$3");
         chart.SeriesFormats.Should().BeEquivalentTo(
         [
             new ChartSeriesFormat(0, FillColor: CellColor.FromArgb(255, 0, 0)),
-            new ChartSeriesFormat(1, FillColor: CellColor.FromArgb(0, 0, 255)) // old row 4, was SeriesIndex 2
-        ], because: "the removed row's own (green) format must be dropped, and the surviving " +
-                    "(blue) series that slid up from row 4 to row 3 must keep ITS OWN format at its new position");
+            new ChartSeriesFormat(1, FillColor: CellColor.FromArgb(0, 255, 0)), // the #REF! series
+            new ChartSeriesFormat(2, FillColor: CellColor.FromArgb(0, 0, 255))  // now on row 3
+        ]);
     }
 
     [Fact]
@@ -168,10 +168,11 @@ public sealed class R102_InsertDeleteRowsChartSeriesFormattingRemapTests
         var cmd = new DeleteRowsCommand(sheet.Id, startRow: 3, count: 1);
 
         cmd.Apply(ctx).Success.Should().BeTrue();
-        chart.SeriesFormats.Should().HaveCount(2);
+        chart.VerbatimSeriesFormulas.Should().HaveCount(3);
 
         cmd.Revert(ctx);
 
+        chart.VerbatimSeriesFormulas.Should().BeNullOrEmpty();
         chart.DataRange.Should().Be(ThreeSeriesRowRange(sheet));
         chart.SeriesFormats.Select(f => (f.SeriesIndex, f.FillColor)).Should().BeEquivalentTo(
         [

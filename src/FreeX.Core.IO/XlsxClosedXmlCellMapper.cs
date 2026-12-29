@@ -64,9 +64,17 @@ internal static class XlsxClosedXmlCellMapper
         }
         catch (NotImplementedException ex) when (ShouldUseCachedExternalFormulaValue(xlCell, ex))
         {
-            value = MapValue(xlCell.CachedValue, uses1904DateSystem);
+            return MapCachedFormulaValue(xlCell, uses1904DateSystem);
         }
 
+        return DecodeFormulaText(value);
+    }
+
+    internal static ScalarValue MapCachedFormulaValue(IXLCell xlCell, bool uses1904DateSystem = false) =>
+        DecodeFormulaText(MapValue(xlCell.CachedValue, uses1904DateSystem));
+
+    private static ScalarValue DecodeFormulaText(ScalarValue value)
+    {
         // ClosedXML resolves the OOXML _xHHHH_ escaping when reading shared strings, but NOT when reading
         // the cached <v> of a string-valued formula (t="str"). Excel and ClosedXML write characters that
         // cannot be emitted literally there — notably astral-plane characters such as emoji, one _xHHHH_
@@ -99,6 +107,7 @@ internal static class XlsxClosedXmlCellMapper
 
         normalized = RemoveFormulaPrefixes(normalized);
         normalized = UnwrapSpillReferences(normalized);
+        normalized = XlsxFutureFunctionPrefixer.ShowImplicitIntersections(normalized);
 
         var dataTableMatch = DataTableFormulaTextPattern.Match(normalized);
         if (dataTableMatch.Success)
@@ -107,6 +116,24 @@ internal static class XlsxClosedXmlCellMapper
         }
 
         return normalized;
+    }
+
+    /// <summary>
+    /// A conditional-format or data-validation formula as Excel shows it: without the file's
+    /// <c>_xlfn.</c>-style prefixes, with <c>SINGLE(...)</c> as @ and <c>ANCHORARRAY(F1)</c> as F1#.
+    /// A leading '=' (FreeX's marker on some validation formulas) is kept.
+    /// </summary>
+    public static string? NormalizeRuleFormulaText(string? formula)
+    {
+        if (string.IsNullOrEmpty(formula))
+            return formula;
+
+        var marker = formula.StartsWith('=') ? "=" : "";
+        var body = formula[marker.Length..];
+        body = RemoveFormulaPrefixes(body);
+        body = UnwrapSpillReferences(body);
+        body = XlsxFutureFunctionPrefixer.ShowImplicitIntersections(body);
+        return marker + body;
     }
 
     // Excel stores the spill operator F1# as ANCHORARRAY(F1); show it the way Excel's formula bar does.

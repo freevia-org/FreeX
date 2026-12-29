@@ -361,6 +361,42 @@ public sealed class AutoFilterCriteriaFlyoutTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false, "top:", "2", "1")]
+    [InlineData(true, "top:", "2", "1")]
+    [InlineData(false, "bottom:", "2", "1")]
+    [InlineData(true, "bottom:", "2", "1")]
+    [InlineData(false, "toppercent:", "50", "25")]
+    [InlineData(true, "toppercent:", "50", "25")]
+    [InlineData(false, "bottompercent:", "50", "25")]
+    [InlineData(true, "bottompercent:", "50", "25")]
+    public async Task TopBottomCriteriaReopenAndCanBeEdited(bool useTable, string prefix, string count, string editedCount)
+    {
+        await Session.Dispatch(() =>
+        {
+            using var fixture = new FilterFixture(
+                [new NumberValue(10), new NumberValue(20), new NumberValue(30), new NumberValue(40)], useTable);
+            var options = AutoFilterMenuPlanner.CreateCriteriaOptions(
+                AutoFilterMenuFilterKind.Number, InvariantAutoFilterMenuTextProvider.Instance);
+            var index = options.ToList().FindIndex(option => option.CriteriaPrefix == prefix);
+            Assert.True(index >= 0);
+            var panel = fixture.Open();
+            Find<ComboBox>(panel, "AutoFilterCriteriaOperatorBox").SelectedIndex = index;
+            Find<TextBox>(panel, "AutoFilterCriteriaValueBox").Text = count;
+            Click(panel, "AutoFilterOkButton");
+            Assert.Equal(2, fixture.Sheet.FilterHiddenRows.Count);
+
+            panel = fixture.Open();
+            Assert.Equal(index, Find<ComboBox>(panel, "AutoFilterCriteriaOperatorBox").SelectedIndex);
+            Assert.Equal(count, Find<TextBox>(panel, "AutoFilterCriteriaValueBox").Text);
+            Assert.Equal(prefix + count, RawCriteria(panel).Text);
+            Find<TextBox>(panel, "AutoFilterCriteriaValueBox").Text = editedCount;
+            Click(panel, "AutoFilterOkButton");
+            Assert.Equal(prefix.StartsWith("top", StringComparison.Ordinal) ? new uint[] { 2, 3, 4 } : [3u, 4u, 5u],
+                fixture.Sheet.FilterHiddenRows.Order());
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task ColorPanelGroupsSwatchesBySectionLikeWpf()
     {

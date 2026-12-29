@@ -20936,7 +20936,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public bool EnterSelectedShapeTextEditing()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked && !RestrictEditingPolicy.IsFormFieldEditingOnly)
             return false;
 
         int blockIndex;
@@ -20973,11 +20973,17 @@ public sealed partial class DocumentView : Control
             || !TryGetShapeTextRun(blockIndex, runIndex, 0, 0, out var run, childPath))
             return false;
 
+        if (IsEditingLocked && !shape.TextParagraphs.Any(p => ContentControlSpans(p).Any(s =>
+                ContentControlInteractionPlanner.CanEditExistingContentControl(p.Runs[s.FirstRunIndex], RestrictEditingPolicy))))
+            return false;
+
         _activeShapeTextChildPath = childPath;
         _pendingShapeRunFmt = null;
 
         _shapeCaret = (blockIndex, runIndex, 0, 0, run.Text.Length);
         _shapeSelectionAnchor = _shapeCaret;
+        if (IsEditingLocked)
+            NavigateProtectedShapeControl(shape, reverse: false, fromStart: true);
         Focus();
         InvalidateVisual();
         CaretMoved?.Invoke();
@@ -24781,6 +24787,12 @@ public sealed partial class DocumentView : Control
             return;
         }
         // AV-CCEDIT: a locked body still lets the caret's form field take typed text.
+        if (IsEditingLocked && _shapeCaret is not null)
+        {
+            EditProtectedShapeControl(e.Text);
+            e.Handled = true;
+            return;
+        }
         if (IsEditingLocked && !CanEditContentControlTextAtCaret() && !CanFillLegacyFieldAtCaret())
         {
             e.Handled = true;
@@ -25112,6 +25124,23 @@ public sealed partial class DocumentView : Control
         { BeginEditEquation(); e.Handled = true; return; }
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (IsEditingLocked && _shapeCaret is not null)
+        {
+            if (e.Key == Key.Tab && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))
+                ShapeTextTab(shift);
+            else if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Back or Key.Delete)
+                EditProtectedShapeControl(null, backward: e.Key == Key.Back, delete: true);
+            else if (e.Key == Key.Escape)
+                ExitShapeTextEditing();
+            else if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)
+            {
+                if (e.Key is Key.Left or Key.Right) MoveShapeTextCaret(e.Key == Key.Left ? -1 : 1, shift, ctrl);
+                else if (e.Key is Key.Up or Key.Down) MoveShapeTextVertical(e.Key == Key.Up ? -1 : 1, shift);
+                else SetShapeTextEdge(e.Key == Key.Home, shift, ctrl);
+            }
+            e.Handled = true;
+            return;
+        }
         if (ctrl && shift && (e.KeyModifiers & KeyModifiers.Alt) == 0
             && e.Key is Key.Home or Key.End && _hfCaret is null && _shapeCaret is null
             && SelectTableCaretToDocumentEdge(e.Key == Key.End))
@@ -25236,6 +25265,13 @@ public sealed partial class DocumentView : Control
         // too while forms protection is on, where it is a move between fields rather than an edit.
         var isFormFieldTab = input.Intent == DocumentEditorInputIntent.NavigateTab
             && RestrictEditingPolicy.IsFormFieldEditingOnly;
+        if (IsEditingLocked && RestrictEditingPolicy.IsFormFieldEditingOnly
+            && e.Key is Key.Enter or Key.F2 && _selectedFloating is { Kind: "Shape" }
+            && EnterSelectedShapeTextEditing())
+        {
+            e.Handled = true;
+            return;
+        }
         if (TryHandleLegacyFieldKey(e, input))
         {
             e.Handled = true;
@@ -25597,6 +25633,11 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text)
     {
+        if (IsEditingLocked && _shapeCaret is not null)
+        {
+            EditProtectedShapeControl(text);
+            return;
+        }
         if (IsEditingLocked && TryEditPermissionRange(text))
             return;
         if (IsWholeBodyTableSelection || IsTableBoundaryBodySelection)
@@ -27131,6 +27172,11 @@ public sealed partial class DocumentView : Control
 
     internal void Backspace()
     {
+        if (IsEditingLocked && _shapeCaret is not null)
+        {
+            EditProtectedShapeControl(null, backward: true, delete: true);
+            return;
+        }
         if (IsEditingLocked && TryEditPermissionRange("", deleteBackward: true))
             return;
         if (IsWholeBodyTableSelection) { DeleteSelection(); return; }
@@ -27296,6 +27342,11 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForward()
     {
+        if (IsEditingLocked && _shapeCaret is not null)
+        {
+            EditProtectedShapeControl(null, delete: true);
+            return;
+        }
         if (IsEditingLocked && TryEditPermissionRange("", deleteBackward: false))
             return;
         if (IsWholeBodyTableSelection) { DeleteSelection(); return; }

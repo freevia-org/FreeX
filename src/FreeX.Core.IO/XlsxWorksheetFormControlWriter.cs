@@ -244,7 +244,9 @@ internal static class XlsxWorksheetFormControlWriter
         {
             case FormControlKind.CheckBox:
             case FormControlKind.OptionButton:
-                properties.SetAttributeValue("checked", control.Value == 2 ? "Mixed" : control.IsChecked ? "Checked" : "Unchecked");
+                // Checked in Excel: it writes no checked attribute for a clear box, and refuses to
+                // open a file whose box says checked="Unchecked".
+                properties.SetAttributeValue("checked", control.Value == 2 ? "Mixed" : control.IsChecked ? "Checked" : null);
                 break;
             case FormControlKind.Spinner:
             case FormControlKind.ScrollBar:
@@ -276,7 +278,10 @@ internal static class XlsxWorksheetFormControlWriter
                 new XAttribute("autoFill", "0"),
                 new XAttribute("autoLine", "0"),
                 new XAttribute("autoPict", "0"),
+                // As Excel writes them: every control moves with cells, buttons and labels also size.
                 new XElement(WorksheetNs + "anchor",
+                    control.MovesWithCells ? new XAttribute("moveWithCells", "1") : null,
+                    control.MovesWithCells && control.SizesWithCells ? new XAttribute("sizeWithCells", "1") : null,
                     BuildAnchorMarker("from", anchor.Start.Col - 1, anchor.Start.Row - 1, offsets?.From),
                     BuildAnchorMarker("to", anchor.End.Col - 1, anchor.End.Row - 1, offsets?.To))));
     }
@@ -303,6 +308,10 @@ internal static class XlsxWorksheetFormControlWriter
 
         var clientData = new XElement(ExcelVmlNs + "ClientData",
             new XAttribute("ObjectType", definition.VmlObjectType),
+            // VML names what the object does NOT do: Excel writes <x:SizeWithCells/> for a control
+            // that moves but does not size with cells, and nothing for one that also sizes.
+            control.MovesWithCells ? null : new XElement(ExcelVmlNs + "MoveWithCells"),
+            control.MovesWithCells && control.SizesWithCells ? null : new XElement(ExcelVmlNs + "SizeWithCells"),
             new XElement(ExcelVmlNs + "Anchor", BuildVmlAnchor(control.Anchor!.Value, control.AnchorOffsets)));
         if (!string.IsNullOrWhiteSpace(control.LinkedCell))
             clientData.Add(new XElement(ExcelVmlNs + "FmlaLink", control.LinkedCell));

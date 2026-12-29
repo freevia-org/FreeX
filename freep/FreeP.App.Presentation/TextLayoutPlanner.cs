@@ -715,7 +715,7 @@ public static class TextLayoutPlanner
         if (HasTabCharacters(paragraph))
             return TextParagraphRenderRoute.Tabs;
 
-        return paragraph.Runs.Any(run => run.BaselineOffset.HasValue)
+        return paragraph.Runs.Any(run => run.BaselineOffset.GetValueOrDefault() != 0)
             ? TextParagraphRenderRoute.Baseline
             : TextParagraphRenderRoute.Plain;
     }

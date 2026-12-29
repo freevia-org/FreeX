@@ -5,7 +5,9 @@ namespace FreeW.App.Presentation.Dialogs;
 public sealed record ScreenClipCapture(
     byte[] PngBytes,
     int PixelWidth,
-    int PixelHeight);
+    int PixelHeight,
+    int? DisplayWidth = null,
+    int? DisplayHeight = null);
 
 public enum ScreenClipWorkflowOutcome
 {
@@ -82,7 +84,9 @@ public sealed class ScreenClipWorkflowCoordinator
         var image = ScreenClipImageFactory.Create(
             capture.PngBytes,
             capture.PixelWidth,
-            capture.PixelHeight);
+            capture.PixelHeight,
+            capture.DisplayWidth,
+            capture.DisplayHeight);
         insert(image);
         return new ScreenClipWorkflowResult(
             ScreenClipWorkflowOutcome.Inserted,

@@ -11532,7 +11532,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (_session.Workbook.GetSheet(current.Sheet) is { IsProtected: true } sheet)
         {
             var selectable = ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
-                _session.Workbook, sheet, target, ToWorksheetNavigationKey(key), shiftHeld);
+                _session.Workbook, sheet, target, ToWorksheetNavigationKey(key), shiftHeld, AfterEnterDirection);
             if (selectable is not { } resolved)
                 return;
             target = resolved;
@@ -27570,6 +27570,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var initialRule = activeRule is not null && activeTypeChoice is not null
             ? DataValidationService.RebaseRule(activeRule, selectionAnchorRange, _session.ActiveSheet.Name)
             : DataValidationDialogPlanner.CreateDefaultRule(initialType, _session.SelectedRange);
+        var existingListSource = activeRule?.Type == DvType.List
+            ? DataValidationDialogPlanner.FormatFormula1ForEditor(DvType.List, initialRule.Formula1)
+            : null;
 
         // Native/passthrough data captured from the rule being edited (e.g. x14 extLst flag and
         // unmodeled attributes/child XML preserved on load). The dialog's UI controls have no
@@ -27979,6 +27982,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, messageError.Message, dialog.Title ?? string.Empty);
                 box.Focus();
                 box.SelectAll();
+                return;
+            }
+
+            if (DataValidationDialogPlanner.ExceedsInlineListSourceLimit(type, formula1Box.Text, existingListSource))
+            {
+                if (validationTabStrip is not null)
+                    validationTabStrip.SelectedIndex = 0;
+                await AvaloniaUserMessageDialog.ShowWarningAsync(
+                    dialog, UiText.Get("DataValidation_InlineListSourceTooLong"), dialog.Title ?? string.Empty);
+                formula1Box.Focus();
+                formula1Box.SelectAll();
                 return;
             }
 
@@ -29247,18 +29261,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!CanContinueClipboardPaste(pasteSession))
             return;
 
-        if (!textRead.Available)
+        if (!textRead.Available || textRead.ReadFailed)
         {
-            ShowEditIssue(UiText.Get("Clipboard_UnavailableOnPlatform"));
+            ShowEditIssue(textRead.ReadFailed ? ClipboardFeedbackPlanner.ReadFailed.FallbackText : UiText.Get("Clipboard_UnavailableOnPlatform"));
             return;
         }
 
         var (text, clipboardReadFailed) = (textRead.Text, textRead.ReadFailed);
-        var html = await TryGetClipboardHtmlAsync();
-        if (!CanContinueClipboardPaste(pasteSession))
-            return;
         var destination = _session.ActiveCell;
-        var result = _session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html);
+        // Text and Unicode Text explicitly use the plain-text clipboard representation.
+        // HTML table boundaries can differ from the text's tabs and newlines.
+        var result = _session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteSpecialTextFailed"));
@@ -31794,7 +31807,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 sheet,
                 navigationTarget,
                 navigationKey,
-                navigationModifiers.HasFlag(FreeKeyModifiers.Shift));
+                navigationModifiers.HasFlag(FreeKeyModifiers.Shift),
+                AfterEnterDirection);
             if (adjustedTarget is null)
             {
                 // No selectable cell exists further in this direction (e.g. every remaining cell
