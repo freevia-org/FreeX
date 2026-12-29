@@ -165,6 +165,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.ShiftPrintAreaColumnsUp(sheet, _beforeCol, _count);
         _columnPageBreakSnapshot = RowColumnShiftHelpers.CaptureSortedSet(sheet.ColumnPageBreaks);
         RowColumnShiftHelpers.ShiftSortedSetUp(sheet.ColumnPageBreaks, _beforeCol, _count);
+        RowColumnShiftHelpers.PinChartSeriesColumnsBeforeInteriorInsert(ctx.Workbook, _sheetId, _beforeCol);
         // R102: must run BEFORE ShiftChartColumnsUp below — it needs each chart's PRE-insert
         // DataRange to tell whether _beforeCol lands strictly inside the plotted data-column span.
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
