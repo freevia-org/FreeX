@@ -66,4 +66,41 @@ public sealed class ImportedSmartArtVisualTests
         plan.UsesImportedDrawing.Should().BeTrue();
         plan.Nodes.Single().FillHex.Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData("ellipse", 64)]
+    [InlineData("triangle", 3)]
+    [InlineData("diamond", 4)]
+    [InlineData("chevron", 6)]
+    [InlineData("rightArrow", 7)]
+    public void ImportedPresetShapes_ProduceVectorContours(string preset, int pointCount)
+    {
+        var art = SmartArt.Create(SmartArtKind.Process, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        art.ImportedDrawing = new SmartArtImportedDrawing("",
+            Drawing.Replace("prst=\"rect\"", $"prst=\"{preset}\""), art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var box = plan.LayoutGeometry!.Nodes.Single();
+        box.PolygonPoints.Should().HaveCount(pointCount);
+        box.PolygonPoints.Should().OnlyContain(p => p.X >= 20 - 0.0001 && p.X <= 100.0001
+            && p.Y >= 10 - 0.0001 && p.Y <= 50.0001);
+    }
+
+    [Fact]
+    public void ImportedArrow_UsesAuthoredShaftAndHeadGuides()
+    {
+        var art = SmartArt.Create(SmartArtKind.Process, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>",
+            "<a:prstGeom prst=\"rightArrow\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 25000\"/>"
+            + "<a:gd name=\"adj2\" fmla=\"val 75000\"/></a:avLst></a:prstGeom>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var points = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).LayoutGeometry!.Nodes.Single().PolygonPoints;
+        points[0].Should().Be(new SmartArtLayoutPoint(20, 25));
+        points[2].Should().Be(new SmartArtLayoutPoint(70, 10));
+        points[3].Should().Be(new SmartArtLayoutPoint(100, 30));
+    }
 }
