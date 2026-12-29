@@ -92,15 +92,16 @@ public sealed class R111_FreezeSplitPanesShiftTests
     }
 
     [Fact]
-    public void R111_DeleteRowsAtTopOfFrozenBand_ClampsFrozenRowsToZero()
+    public void R111_DeleteRowsAtTopOfFrozenBand_KeepsOneRowFrozen()
     {
+        // Checked in Excel: deleting every frozen row keeps one row frozen rather than unfreezing.
         var (_, sheet, ctx) = Setup();
         sheet.FrozenRows = 2;
 
         var command = new DeleteRowsCommand(sheet.Id, startRow: 1, count: 2);
         command.Apply(ctx).Success.Should().BeTrue();
 
-        sheet.FrozenRows.Should().Be(0);
+        sheet.FrozenRows.Should().Be(1);
 
         command.Revert(ctx);
         sheet.FrozenRows.Should().Be(2);
