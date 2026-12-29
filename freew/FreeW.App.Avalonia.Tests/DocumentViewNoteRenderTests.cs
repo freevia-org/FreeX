@@ -27,6 +27,32 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Fact]
+    public async Task TextBoxReference_UsesItsRenderedPageRatherThanTheLastBodyPage()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 120, 60)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.Square }
+            };
+            shape.TextParagraphs.Add(new Paragraph { Runs = { new Run("Box "), Run.FootnoteReference(1) } });
+            doc.Blocks.Add(new Paragraph { Runs = { new Run(string.Empty) { Shape = shape } } });
+            for (var index = 0; index < 70; index++) doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "TextBoxAnchorNote");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+        if (!ran) return;
+        var note = items!.First(item => item.Text.Contains("TextBoxAnchorNote", StringComparison.Ordinal));
+        Math.Floor((note.Y - 24) / (1056 + 20)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task SuppressedSectionEndnotes_MoveToNextUnsuppressedSection()
     {
         var ran = await OnUiThread(() =>

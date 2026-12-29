@@ -11111,6 +11111,20 @@ public sealed partial class DocumentView : Control
 
                 if (anchor.Position is not { } position)
                 {
+                    // Text-box paragraphs have no body/cell offset. Their shaped caret stops
+                    // retain the owning paragraph and run indices, including group-child paths.
+                    foreach (var shapeStop in _shapeTextCaretStops)
+                    {
+                        if (!TryGetShapeTextTarget(shapeStop.BlockIndex, shapeStop.RunIndex, shapeStop.ChildPath ?? Array.Empty<int>(),
+                                out _, out var shape)
+                            || shapeStop.TextParagraphIndex < 0 || shapeStop.TextParagraphIndex >= shape.TextParagraphs.Count
+                            || !ReferenceEquals(shape.TextParagraphs[shapeStop.TextParagraphIndex], anchor.Paragraph)
+                            || shapeStop.TextRunIndex < 0 || shapeStop.TextRunIndex >= anchor.Paragraph.Runs.Count
+                            || !ReferenceEquals(anchor.Paragraph.Runs[shapeStop.TextRunIndex], anchor.Run)) continue;
+                        var point = RotateAround(new Point(shapeStop.X, shapeStop.Y),
+                            new Point(shapeStop.RotationCenterX, shapeStop.RotationCenterY), shapeStop.RotationRadians);
+                        return Math.Clamp(RenderedPageIndexForPoint(point.X, point.Y), 0, Math.Max(0, _pageCount - 1));
+                    }
                     // A wrap boundary has both an end-of-line and a start-of-line stop.
                     // The latter belongs to the reference's first source character.
                     var stop = _nestedCaretStops.LastOrDefault(stop => stop.Block == block
