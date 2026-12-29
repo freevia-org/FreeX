@@ -108,10 +108,79 @@ internal static class XlsxWorksheetSheetViewNormalizer
 
     public static bool NormalizeWorksheetRoot(XElement worksheetRoot)
     {
-        if (worksheetRoot.Element(WorksheetNs + "sheetViews") is not { } sheetViews)
+        var changed = false;
+        if (worksheetRoot.Element(WorksheetNs + "sheetViews") is { } sheetViews)
+            changed |= NormalizeSheetViewsElement(sheetViews);
+        if (worksheetRoot.Element(WorksheetNs + "customSheetViews") is { } customViews)
+        {
+            foreach (var customView in customViews.Elements(WorksheetNs + "customSheetView"))
+                changed |= RepairFrozenPane(customView);
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Whether a sheet view (or custom view) has a frozen pane that Excel refuses: one that names a
+    /// pane it does not make (frozen rows only with the bottom-right pane active, say), in its
+    /// active pane or a selection, or one that freezes nothing. An older FreeX saved such a pane
+    /// after a delete took every frozen column or row. A zero split on its own is valid (FreeX
+    /// writes <c>xSplit="0"</c> for a rows-only freeze, and Excel opens it), so it is not flagged.
+    /// </summary>
+    public static bool HasInconsistentFrozenPane(XElement view) =>
+        view.Element(WorksheetNs + "pane") is { } pane && FrozenPanes(pane) is { } panes &&
+        (panes.Count == 1 ||
+         (pane.Attribute("activePane")?.Value ?? "topLeft") is var active && !panes.Contains(active) ||
+         view.Elements(WorksheetNs + "selection").Any(selection => (selection.Attribute("pane")?.Value ?? "topLeft") is var name && !panes.Contains(name)));
+
+    /// <summary>
+    /// Makes a frozen pane name only panes that exist, as Excel writes it: the active pane is the
+    /// bottom-right one when rows and columns are frozen, the bottom-left one for rows only and the
+    /// top-right one for columns only; selections of other panes go; a zero split is left out; and
+    /// a pane that freezes nothing goes with its selections.
+    /// </summary>
+    public static bool RepairFrozenPane(XElement view)
+    {
+        if (!HasInconsistentFrozenPane(view))
             return false;
 
-        return NormalizeSheetViewsElement(sheetViews);
+        var pane = view.Element(WorksheetNs + "pane")!;
+        var panes = FrozenPanes(pane)!;
+        if (panes.Count == 1)
+        {
+            pane.Remove();
+            foreach (var selection in view.Elements(WorksheetNs + "selection").Where(selection => selection.Attribute("pane") is not null).ToList())
+                selection.Remove();
+            return true;
+        }
+
+        if (pane.Attribute("xSplit")?.Value is "0") pane.Attribute("xSplit")!.Remove();
+        if (pane.Attribute("ySplit")?.Value is "0") pane.Attribute("ySplit")!.Remove();
+        if ((pane.Attribute("activePane")?.Value ?? "topLeft") is var active && !panes.Contains(active))
+            pane.SetAttributeValue("activePane", panes.Contains("bottomRight") ? "bottomRight" : panes.Contains("bottomLeft") ? "bottomLeft" : "topRight");
+        foreach (var selection in view.Elements(WorksheetNs + "selection")
+                     .Where(selection => selection.Attribute("pane")?.Value is { } name && !panes.Contains(name))
+                     .ToList())
+        {
+            selection.Remove();
+        }
+
+        return true;
+    }
+
+    // The panes a frozen pane makes, or null for a split pane (whose splits are positions).
+    private static HashSet<string>? FrozenPanes(XElement pane)
+    {
+        if (pane.Attribute("state")?.Value is not ("frozen" or "frozenSplit"))
+            return null;
+
+        var columns = double.TryParse(pane.Attribute("xSplit")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.IsFinite(x) && x > 0;
+        var rows = double.TryParse(pane.Attribute("ySplit")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && double.IsFinite(y) && y > 0;
+        var panes = new HashSet<string>(StringComparer.Ordinal) { "topLeft" };
+        if (columns) panes.Add("topRight");
+        if (rows) panes.Add("bottomLeft");
+        if (columns && rows) panes.Add("bottomRight");
+        return panes;
     }
 
     public static bool NormalizeSheetViewElement(XElement sheetView)
@@ -131,6 +200,7 @@ internal static class XlsxWorksheetSheetViewNormalizer
             changed |= NormalizePaneElement(pane);
         foreach (var selection in sheetView.Elements(WorksheetNs + "selection"))
             changed |= NormalizeSelectionElement(selection);
+        changed |= RepairFrozenPane(sheetView);
 
         return changed;
     }
