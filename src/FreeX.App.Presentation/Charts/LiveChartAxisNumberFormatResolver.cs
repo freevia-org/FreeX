@@ -10,7 +10,7 @@ public static class LiveChartAxisNumberFormatResolver
     public static ChartLayoutRequest Apply(Workbook workbook, ChartLayoutRequest request)
     {
         var chart = request.Chart;
-        if (chart.XAxisNumberFormatSourceLinked != true && chart.YAxisNumberFormatSourceLinked != true &&
+        if (chart.XAxisNumberFormatSourceLinked is null && chart.YAxisNumberFormatSourceLinked != true &&
             chart.SecondaryAxisNumberFormatSourceLinked != true)
             return request;
 
@@ -119,13 +119,14 @@ public static class LiveChartAxisNumberFormatResolver
             SetFormat(ValueFormat(false), (model, code) => { model.YAxisNumberFormatCode = code; model.YAxisNumberFormat = ChartDataLabelNumberFormat.General; });
         if ((chart.SecondaryAxisNumberFormatSourceLinked ?? chart.YAxisNumberFormatSourceLinked) == true)
             SetFormat(ValueFormat(true), (model, code) => { model.SecondaryAxisNumberFormatCode = code; model.SecondaryAxisNumberFormat = ChartDataLabelNumberFormat.General; });
-        if (projection is null)
-            return request;
-        var result = request.WithChart(projection);
+        var result = projection is null ? request : request.WithChart(projection);
         // Date axes format their generated ticks. Discrete category labels were extracted
         // before the linked format was resolved, so refresh numeric labels from their cells.
-        if (chart.XAxisNumberFormatSourceLinked == true && !bar && !xy && !chart.XAxisIsDateAxis &&
-            projection.XAxisNumberFormatCode is { } format && CategoryRange() is { } categories &&
+        var categoryFormat = chart.XAxisNumberFormatSourceLinked == true
+            ? projection?.XAxisNumberFormatCode
+            : chart.XAxisNumberFormatSourceLinked == false ? chart.XAxisNumberFormatCode : null;
+        if (!bar && !xy && !chart.XAxisIsDateAxis &&
+            !string.IsNullOrWhiteSpace(categoryFormat) && CategoryRange() is { } categories &&
             workbook.GetSheet(categories.Start.Sheet) is { } sheet)
         {
             var vertical = categories.Start.Col == categories.End.Col;
@@ -143,7 +144,7 @@ public static class LiveChartAxisNumberFormatResolver
                     continue;
                 try
                 {
-                    var formatted = NumberFormatter.Format(raw, format, chart.Uses1904DateSystem);
+                    var formatted = NumberFormatter.Format(raw, categoryFormat, chart.Uses1904DateSystem);
                     if (!string.IsNullOrEmpty(formatted))
                         labels[index] = formatted;
                 }
