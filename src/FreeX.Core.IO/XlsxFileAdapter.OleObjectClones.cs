@@ -13,6 +13,14 @@ public sealed partial class XlsxFileAdapter
 
     // Keep only paths and object identities at load time. Payloads, VML and drawing
     // resources are captured from the preserved package only when a clone is saved.
+    // The saved package is now what objects loaded from the file are kept from on the next save.
+    // An object a command removed before this save is not in it, so undo must not count on it.
+    private static void AdvanceSourcePackageVersions(Workbook workbook)
+    {
+        foreach (var sheet in workbook.Sheets)
+            sheet.AdvanceSourcePackageVersion();
+    }
+
     private static void RememberOleSourceLocations(Workbook workbook, Stream package)
     {
         OleSourceLocations.Remove(workbook);

@@ -288,6 +288,10 @@ internal static class XlsxWorksheetDrawingPartMerger
         var targetChartTargets = CollectAnchoredChartTargets(
             targetDrawingXml.Root, targetArchive, targetDrawingPath, relNs, packageRelNs);
 
+        // Only objects the user deleted, not ones the writer re-emitted, leave a group.
+        var deletedSourceNames = supersededSourceNames is { Count: > 0 } && sheet is { DeletedSourceDrawingObjectNames.Count: > 0 }
+            ? supersededSourceNames.Where(sheet.DeletedSourceDrawingObjectNames.Contains).ToHashSet(StringComparer.Ordinal)
+            : null;
         var changed = false;
         foreach (var sourceAnchor in sourceDrawingXml.Root.Elements())
         {
@@ -305,6 +309,16 @@ internal static class XlsxWorksheetDrawingPartMerger
             }
 
             var anchorCopy = new XElement(sourceAnchor);
+            // A grouped object the user deleted is a member of the group's anchor, which is kept by
+            // the group's own name, so take it out of the group here; a group left with no members
+            // is not kept at all.
+            if (deletedSourceNames is { Count: > 0 } &&
+                anchorCopy.Element(spreadsheetDrawingNs + "grpSp") is { } group &&
+                !KeepGroupMembers(group, deletedSourceNames, spreadsheetDrawingNs))
+            {
+                continue;
+            }
+
             RemapRelationshipReferences(anchorCopy, relNs, relIdMap);
             if (!existingAnchorKeys.Add(GetDrawingAnchorIdentity(anchorCopy)))
                 continue;
@@ -813,6 +827,33 @@ internal static class XlsxWorksheetDrawingPartMerger
             element.Attribute("y")?.Value,
             element.Attribute("cx")?.Value,
             element.Attribute("cy")?.Value);
+    }
+
+    // Removes the members of a group (nested groups included) whose names were deleted. Returns
+    // false when the group has no member left.
+    private static bool KeepGroupMembers(XElement group, IReadOnlySet<string> deletedNames, XNamespace spreadsheetDrawingNs)
+    {
+        var members = group.Elements()
+            .Where(element => element.Name != spreadsheetDrawingNs + "nvGrpSpPr" && element.Name != spreadsheetDrawingNs + "grpSpPr")
+            .ToList();
+        foreach (var member in members)
+        {
+            if (member.Name == spreadsheetDrawingNs + "grpSp")
+            {
+                if (!KeepGroupMembers(member, deletedNames, spreadsheetDrawingNs))
+                    member.Remove();
+                continue;
+            }
+
+            var name = member.Elements()
+                .FirstOrDefault(element => element.Name.Namespace == spreadsheetDrawingNs && element.Name.LocalName.StartsWith("nv", StringComparison.Ordinal))?
+                .Element(spreadsheetDrawingNs + "cNvPr")?.Attribute("name")?.Value;
+            if (name is not null && deletedNames.Contains(name))
+                member.Remove();
+        }
+
+        return group.Elements().Any(element =>
+            element.Name != spreadsheetDrawingNs + "nvGrpSpPr" && element.Name != spreadsheetDrawingNs + "grpSpPr");
     }
 
     private static string? ReadFirstNonVisualPropertyName(XElement anchor, XNamespace spreadsheetDrawingNs)

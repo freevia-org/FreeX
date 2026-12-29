@@ -775,6 +775,7 @@ public sealed partial class XlsxFileAdapter
                 SourceNeedsPackageGraphNormalization = false
             });
         RememberOleSourceLocations(workbook, packageStream);
+        AdvanceSourcePackageVersions(workbook);
 
         void SaveSourcePackageIndependentPostProcessingMetadata()
         {
