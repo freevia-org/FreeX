@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Formula signature help retains the enclosing function inside plain grouping parentheses, including nested groups and calls in comma and semicolon locales.
+
 - Regional formula pointing and signature help cover comma and semicolon locales, quoted text, nested calls, and array constants.
 
 - 2026-12-28: Text to Columns warns before overwriting a destination formula even when its cached value is blank. Focused planner checks cover the warning and empty destinations. No WPF tests ran.
