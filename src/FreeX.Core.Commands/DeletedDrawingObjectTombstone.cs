@@ -61,7 +61,8 @@ internal static class DeletedDrawingObjectTombstone
             _ => null,
         };
         return id is not null &&
-            (sheet.Pictures.Any(item => item.Id != objectId && (item.Name == name || item.SourceXlsxName == name)) ||
+            (sheet.DeletedSourceDrawingObjectIds.Any(item => item.Name == name) ||
+             sheet.Pictures.Any(item => item.Id != objectId && (item.Name == name || item.SourceXlsxName == name)) ||
              sheet.TextBoxes.Any(item => item.Id != objectId && (item.Name == name || item.SourceXlsxName == name)) ||
              sheet.DrawingShapes.Any(item => item.Id != objectId && (item.Name == name || item.SourceXlsxName == name)) ||
              sheet.Charts.Any(chart => chart.Name == name));

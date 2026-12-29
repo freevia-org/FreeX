@@ -321,4 +321,85 @@ public void RenamingOneOfTwoSameNamedObjects_KeepsTheOther_AndUndoPutsTheNameBac
             workbook = new XlsxFileAdapter().Load(new MemoryStream(saved.ToArray()));
         }
     }
+
+    [Theory]
+    [InlineData(SelectionPaneObjectKind.Picture, 0, false)]
+    [InlineData(SelectionPaneObjectKind.Picture, 1, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, 0, false)]
+    [InlineData(SelectionPaneObjectKind.Shape, 1, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 0, false)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 1, false)]
+    [InlineData(SelectionPaneObjectKind.Picture, 0, true)]
+    [InlineData(SelectionPaneObjectKind.Picture, 1, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, 0, true)]
+    [InlineData(SelectionPaneObjectKind.Shape, 1, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 0, true)]
+    [InlineData(SelectionPaneObjectKind.TextBox, 1, true)]
+    public void EditingOneOfTwoSameNamedObjects_DeletingTheOther_SavingAndUndoing_KeepsBoth(SelectionPaneObjectKind kind, int edited, bool rename)
+    {
+        var workbook = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var context = new TestCommandContext(workbook);
+        var places = Places(workbook, kind);
+        if (rename)
+        {
+            var id = kind switch
+            {
+                SelectionPaneObjectKind.Picture => sheet.Pictures[edited].Id,
+                SelectionPaneObjectKind.Shape => sheet.DrawingShapes[edited].Id,
+                _ => sheet.TextBoxes[edited].Id,
+            };
+            new RenameSelectionPaneObjectCommand(sheet.Id, kind, id, "Renamed").Apply(context).Success.Should().BeTrue();
+        }
+        else
+        {
+            Edit(sheet, kind, edited);
+        }
+
+        var expected = NamedPlaces(workbook, kind);
+        var delete = Delete(sheet, kind, 1 - edited);
+        delete.Apply(context).Success.Should().BeTrue();
+        NamedPlaces(SaveAndReopen(workbook), kind).Should().Equal(NamedPlaces(workbook, kind));
+
+        delete.Revert(context);
+        for (var save = 0; save < 2; save++)
+        {
+            var reopened = SaveAndReopen(workbook);
+            NamedPlaces(reopened, kind).Should().Equal(expected);
+            Places(reopened, kind).Should().Equal(places);
+            if (!rename)
+                Edited(reopened, kind).Should().Be(1);
+        }
+    }
+
+    // A format edit, as the edit commands make it: the save writes the object again from the model.
+    private static void Edit(Sheet sheet, SelectionPaneObjectKind kind, int index)
+    {
+        switch (kind)
+        {
+            case SelectionPaneObjectKind.Picture:
+                sheet.Pictures[index].RotationDegrees = 90;
+                sheet.Pictures[index].IsSourceLoaded = false;
+                break;
+            case SelectionPaneObjectKind.Shape:
+                sheet.DrawingShapes[index].FillColor = new CellColor(0xFF, 0x00, 0x00);
+                sheet.DrawingShapes[index].IsSourceLoaded = false;
+                break;
+            default:
+                sheet.TextBoxes[index].Text = "Edited";
+                sheet.TextBoxes[index].IsSourceLoaded = false;
+                break;
+        }
+    }
+
+    private static int Edited(Workbook workbook, SelectionPaneObjectKind kind)
+    {
+        var sheet = workbook.GetSheetAt(0);
+        return kind switch
+        {
+            SelectionPaneObjectKind.Picture => sheet.Pictures.Count(picture => picture.RotationDegrees == 90),
+            SelectionPaneObjectKind.Shape => sheet.DrawingShapes.Count(shape => shape.FillColor == new CellColor(0xFF, 0x00, 0x00)),
+            _ => sheet.TextBoxes.Count(textBox => textBox.Text == "Edited"),
+        };
+    }
 }

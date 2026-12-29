@@ -193,6 +193,9 @@ internal static partial class XlsxWorksheetDrawingPartMerger
             .Concat(sheet.TextBoxes.Where(textBox => textBox.IsSourceLoaded).Select(textBox => textBox.SourceXlsxObjectId))
             .Concat(sheet.DrawingShapes.Where(shape => shape.IsSourceLoaded).Select(shape => shape.SourceDrawingObjectId))
             .OfType<int>().ToHashSet();
+        // So do edited objects the writer wrote again with their loaded ids.
+        keptIds.UnionWith(XlsxWorksheetDrawingObjectWriter.GetIdTrackedRewrittenObjects(sheet)
+            .Where(entry => !items.ContainsValue(entry.Key)).Select(entry => entry.Value));
         // The writer wrote the objects being restored in the order they are listed, so with two of
         // the same name each takes the next anchor with it that no earlier one took.
         var taken = new HashSet<XElement>();

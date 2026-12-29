@@ -184,6 +184,9 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
             .Concat(sheet.TextBoxes.SelectMany(t => new[] { t.Name, t.SourceXlsxName }.Distinct()))
             .Concat(sheet.DrawingShapes.SelectMany(s => new[] { s.Name, s.SourceXlsxName }.Distinct()))
             .Concat(sheet.Charts.Select(c => c.Name))
+            // A deleted object recorded by its id still has its anchor in the file (and undo can bring
+            // it back), so its name still counts as taken.
+            .Concat(sheet.DeletedSourceDrawingObjectIds.Select(item => (string?)item.Name))
             .Where(name => !string.IsNullOrEmpty(name))
             .GroupBy(name => name!, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
