@@ -74,6 +74,10 @@ public sealed class PrintSelectionDocumentTests
         source.Blocks.Add(paragraph);
         source.Page.MarginLeftPt = 91;
         source.Page.Landscape = true;
+        source.CompatibilityMode = 12;
+        source.DoNotFlipMirrorIndents = true;
+        source.CompatibilityFlags.Add("usePrinterMetrics");
+        source.DefaultParagraph = source.DefaultParagraph with { MirrorIndents = true };
         var view = new DocumentView();
         view.LoadDocument(source);
         view.CreateSelectionPrintDocument().Should().BeNull();
@@ -86,6 +90,11 @@ public sealed class PrintSelectionDocumentTests
         printed.Runs.Single().Formatting.Bold.Should().BeTrue();
         selected.Page.MarginLeftPt.Should().Be(91);
         selected.Page.Landscape.Should().BeTrue();
+        selected.CompatibilityMode.Should().Be(12);
+        selected.DoNotFlipMirrorIndents.Should().BeTrue();
+        selected.CompatibilityFlags.Should().Contain("usePrinterMetrics");
+        selected.CompatibilityFlags.Should().NotBeSameAs(source.CompatibilityFlags);
+        selected.DefaultParagraph.MirrorIndents.Should().BeTrue();
         paragraph.PlainText.Should().Be("before selected after");
         selected.Header.Should().BeNull();
     }
