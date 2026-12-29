@@ -3567,7 +3567,14 @@ public sealed partial class MainWindow : Window
 
     private void NewDocument() => RunUiTask(NewDocumentAsync);
 
-    private Task<bool> NewDocumentAsync() => _fileCommands.NewAsync();
+    private Task<bool> NewDocumentAsync()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return _fileCommands.NewAsync();
+
+        OpenBlankMacOsDocumentWindow();
+        return Task.FromResult(true);
+    }
 
     private void ToggleFindBar(bool show)
     {
