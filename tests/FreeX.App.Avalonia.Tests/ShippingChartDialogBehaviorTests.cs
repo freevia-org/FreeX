@@ -1176,6 +1176,35 @@ public sealed class ShippingChartDialogBehaviorTests
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(false, true)]
+    public Task AxisSourceLinkCanBeEnabledAndDisabled(bool xAxis, bool secondary) => Run(async f =>
+    {
+        f.Chart.Type = ChartType.Scatter;
+        f.Chart.ShowSecondaryAxis = true;
+        f.Chart.SecondaryAxisSeriesIndexes = [1];
+        bool? ReadLink(ChartModel chart) => secondary ? chart.SecondaryAxisNumberFormatSourceLinked
+            : xAxis ? chart.XAxisNumberFormatSourceLinked : chart.YAxisNumberFormatSourceLinked;
+
+        foreach (var linked in new[] { true, false })
+        {
+            var before = f.Capture();
+            var method = typeof(ShippingMainWindow).GetMethod("ShowChartAxisFormatDialog", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var pending = (Task)method.Invoke(f.Window, [xAxis, "Axis", secondary])!;
+            await DrainAsync();
+            var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+            var checkbox = Find<CheckBox>(dialog, "ChartAxisLinkedNumberFormatCheck");
+            (checkbox.IsChecked == true).Should().Be(!linked);
+            checkbox.IsChecked = linked;
+            Find<TextBox>(dialog, "ChartAxisCustomNumberFormatBox").IsEnabled.Should().Be(!linked);
+            Click(dialog, "ChartAxisFormatOkButton");
+            await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            await f.AssertHistoryAndRoundTripAsync(before, 1, chart => ReadLink(chart).Should().Be(linked));
+        }
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
     public Task AxisCustomNumberFormatSurvivesHistoryAndXlsx(bool xAxis, bool secondary) => Run(async f =>
     {
         f.Chart.Type = ChartType.Scatter;

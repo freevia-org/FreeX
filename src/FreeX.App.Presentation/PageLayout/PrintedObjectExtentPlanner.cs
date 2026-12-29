@@ -105,7 +105,7 @@ public static class PrintedObjectExtentPlanner
                 continue;
 
             // Chart positions are sheet-absolute, in the anchor convention ChartAnchorGeometry
-            // documents (column width-in-characters * 8 per column; row heights in pixels).
+            // documents (Excel's width * 7 + 5 px per column; row heights in pixels).
             var (firstCol, colRemainder) = WalkColumns(sheet, 1, Math.Max(0, chart.Left), ChartColumnPixels);
             var (lastCol, _) = WalkColumns(sheet, firstCol, colRemainder + Math.Max(0, chart.Width), ChartColumnPixels);
             var (firstRow, rowRemainder) = WalkRows(sheet, 1, Math.Max(0, chart.Top));
@@ -181,7 +181,7 @@ public static class PrintedObjectExtentPlanner
         ColumnWidthPixelMapper.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth));
 
     private static double ChartColumnPixels(Sheet sheet, uint column) =>
-        sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8;
+        ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth));
 
     /// <summary>
     /// Starting at <paramref name="column"/>, finds the column a point <paramref name="distance"/>

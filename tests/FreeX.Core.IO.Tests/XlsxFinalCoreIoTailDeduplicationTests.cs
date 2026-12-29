@@ -35,7 +35,8 @@ public sealed class XlsxFinalCoreIoTailDeduplicationTests
         sheet.RowHeights[2] = 22;
         sheet.HiddenRows.Add(1);
 
-        WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, 3).Should().Be(320);
+        // Excel's column pixels: width * 7 + 5 (75 and 215 px); the hidden column counts 0.
+        WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, 3).Should().Be(290);
         WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, 2).Should().Be(22);
         WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, 0).Should().Be(0);
     }

@@ -19,7 +19,7 @@ public static class ShiftDragInsertPlanner
             : KeyboardInsertDeleteDialogChoice.ShiftDown;
     }
 
-    public static IWorkbookCommand? CreateCommand(Workbook workbook, SheetId sheetId, GridRange source, GridRange target)
+    public static IWorkbookCommand? CreateCommand(Workbook workbook, SheetId sheetId, GridRange source, GridRange target, bool copy = false)
     {
         if (source == target || workbook.GetSheet(sheetId) is not { } sheet)
             return null;
@@ -35,6 +35,6 @@ public static class ShiftDragInsertPlanner
         }
 
         return InsertCopiedCellsPlanner.CreateCommand(
-            workbook, sheetId, source, cells, target, ChooseShift(source, target), isCut: true);
+            workbook, sheetId, source, cells, target, ChooseShift(source, target), isCut: !copy);
     }
 }

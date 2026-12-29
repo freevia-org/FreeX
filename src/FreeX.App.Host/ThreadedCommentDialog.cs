@@ -76,6 +76,15 @@ public sealed class ThreadedCommentDialog : Window
         var inner = new StackPanel();
         inner.Children.Add(scroll);
         _rootBox.Text = existing?.Text ?? "";
+        // Excel posts a new comment with Ctrl+Enter. Plain Enter remains a newline.
+        _rootBox.PreviewKeyDown += (_, e) =>
+        {
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                SubmitThreadedCommentDialog(existing);
+            }
+        };
         AutomationProperties.SetName(_rootBox, existing is null ? UiText.Get("ThreadedComment_CommentAutomationName") : UiText.Get("ThreadedComment_EditCommentAutomationName"));
         AutomationProperties.SetAutomationId(_rootBox, "ThreadedCommentRootBox");
         AutomationProperties.SetHelpText(_rootBox, existing is null ? UiText.Get("ThreadedComment_CommentHelpText") : UiText.Get("ThreadedComment_EditCommentHelpText"));

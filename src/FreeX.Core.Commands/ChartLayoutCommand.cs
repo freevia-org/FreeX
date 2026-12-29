@@ -36,7 +36,7 @@ public sealed record ChartAxisPositionSettings(
 /// <summary>Optional trendline name, forecast periods and fixed intercept. Null members clear the corresponding setting.</summary>
 public sealed record ChartTrendlineLabelFormat(string? Code, bool? SourceLinked);
 public sealed record ChartDataLabelFormatEdit(string? Code, bool SourceLinked = false);
-public sealed record ChartAxisFormatEdit(bool UseXAxis, bool UseSecondaryAxis, string? Code);
+public sealed record ChartAxisFormatEdit(bool UseXAxis, bool UseSecondaryAxis, string? Code, bool SourceLinked = false);
 public sealed record ChartAxisTitleFormatEdit(bool UseXAxis, bool UseSecondaryAxis, double? FontSize = null, CellColor? TextColor = null, bool EditColor = false);
 public sealed record ChartAxisGridlineColors(CellColor? Major, CellColor? Minor);
 public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept)

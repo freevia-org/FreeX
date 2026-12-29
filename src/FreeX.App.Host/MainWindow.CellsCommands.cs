@@ -925,9 +925,8 @@ public partial class MainWindow
         if (sheet is null)
             return;
 
-        // Excel's Shift+drag inserts the moved cells at the destination (shifting what is there)
-        // instead of overwriting it, so no replace prompt applies.
-        var isShiftInsert = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) != 0 && !_selectionMoveCtrlHeld;
+        // Shift inserts the dragged cells. Ctrl+Shift inserts a copy, keeping the source.
+        var isShiftInsert = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) != 0;
         if (!isShiftInsert &&
             SelectionMoveOverwritePlanner.HasOverwriteTargets(sheet, sourceRange, targetRange) &&
             !_messageService.AskYesNo(UiText.Get("MainWindowMessage_TextToColumnsReplaceDataPrompt")))
@@ -937,12 +936,12 @@ public partial class MainWindow
 
         var isCtrlCopy = _selectionMoveCtrlHeld;
         IWorkbookCommand? command = isShiftInsert
-            ? ShiftDragInsertPlanner.CreateCommand(_workbook, _currentSheetId, sourceRange, targetRange)
+            ? ShiftDragInsertPlanner.CreateCommand(_workbook, _currentSheetId, sourceRange, targetRange, copy: isCtrlCopy)
             : isCtrlCopy
                 ? new CopyRangeCommand(_currentSheetId, sourceRange, targetRange.Start)
                 : new MoveRangeCommand(_currentSheetId, sourceRange, targetRange.Start);
         if (command is null ||
-            !TryExecuteCommand(command, isShiftInsert ? "Insert Moved Cells" : isCtrlCopy ? "Copy Cells" : "Move Cells", out var outcome))
+            !TryExecuteCommand(command, isShiftInsert ? (isCtrlCopy ? "Insert Copied Cells" : "Insert Moved Cells") : isCtrlCopy ? "Copy Cells" : "Move Cells", out var outcome))
             return;
 
         ClearClipboardVisualState();

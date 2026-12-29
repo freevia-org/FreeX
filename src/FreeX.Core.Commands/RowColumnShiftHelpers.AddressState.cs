@@ -1612,7 +1612,7 @@ internal static partial class RowColumnShiftHelpers
             var shiftLeft = CumulativeColumnLeft(sheet, shift.Start);
             if (shiftLeft >= anchorRight) return currentSize;
 
-            var delta = shift.Count * sheet.DefaultColumnWidth * 8;
+            var delta = shift.Count * ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth);
             return shift.Kind == AddressShiftKind.Insert
                 ? currentSize + delta
                 : Math.Max(1.0, currentSize - Math.Min(delta, anchorRight - shiftLeft));
@@ -1825,9 +1825,9 @@ internal static partial class RowColumnShiftHelpers
     private const double EmuPerPixel = 9525;
 
     // Pixels measured the way the drawing code measures cells (XlsxWorksheetChartWriter,
-    // WorksheetMetricSpanCalculator): a column is its width times 8, a row its height, hidden ones 0.
+    // WorksheetMetricSpanCalculator): a column is its width in Excel pixels (width * 7 + 5), a row its height, hidden ones 0.
     private static double ColumnPixels(Sheet sheet, uint column) =>
-        sheet.IsColEffectivelyHidden(column) ? 0 : sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8;
+        sheet.IsColEffectivelyHidden(column) ? 0 : ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth));
 
     private static double RowPixels(Sheet sheet, uint row) =>
         sheet.IsRowEffectivelyHidden(row) ? 0 : sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight);

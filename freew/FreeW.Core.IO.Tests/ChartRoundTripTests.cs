@@ -885,6 +885,40 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedChart_ShrinkPreservesWorkbookAndShortensReferences()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var package = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = package.Entries.Single(e => e.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = package.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        var xml = EntryXml(original, chartPath);
+        xml.Root!.AddFirst(new XComment("keep chart details"));
+        original = ReplaceEntryXml(original, chartPath, xml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Categories.RemoveAt(chart.Categories.Count - 1);
+        chart.Series[0].Values.RemoveAt(chart.Series[0].Values.Count - 1);
+        var saved = WriteBytes(document);
+        var savedXml = EntryXml(saved, chartPath);
+        savedXml.DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "keep chart details");
+        savedXml.Descendants(C + "val").Single().Descendants(C + "f").Single().Value.Should().Be("Sheet1!$B$2:$B$3");
+        using var savedPackage = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var before = package.GetEntry(workbookPath)!.Open();
+        using var after = savedPackage.GetEntry(workbookPath)!.Open();
+        using var beforeBytes = new MemoryStream();
+        using var afterBytes = new MemoryStream();
+        before.CopyTo(beforeBytes);
+        after.CopyTo(afterBytes);
+        afterBytes.ToArray().Should().Equal(beforeBytes.ToArray());
+        using var reopened = new MemoryStream(saved);
+        DocxReader.Read(reopened).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!
+            .Categories.Should().Equal("Q1", "Q2");
+    }
+
+    [Fact]
     public void ImportedChart_GrowthPreservesUnrelatedWorkbookCells()
     {
         var original = WriteBytes(SingleColumnChartDocument());

@@ -522,7 +522,7 @@ public static class MathLayoutEngine
         }
 
         if (source is MathNode.Run run)
-            return new MathNode.Run(text, run.IsItalic, run.IsBold, run.Alphabet, run.IsLiteral);
+            return new MathNode.Run(text, run.IsItalic, run.IsBold, run.Alphabet, run.IsLiteral, fontSizePt: run.FontSizePt);
 
         return new MathNode.Run(text, isItalic: false);
     }
@@ -551,7 +551,7 @@ public static class MathLayoutEngine
         return MakeGlyph(
             text,
             fontFamily,
-            fontSizePt,
+            run.FontSizePt ?? fontSizePt,
             alphabetOverridesStyle ? false : run.IsItalic,
             alphabetOverridesStyle ? false : run.IsBold);
     }

@@ -112,7 +112,7 @@ public sealed class R47_DrawingAnchorInvertedSpanTests
 
         var (width, height) = XlsxDrawingAnchorApplier.GetAnchorSize(anchor, sheet);
 
-        var expectedWidth = sheet.DefaultColumnWidth * 8 * 3; // columns 2,3,4 (zero-based 1,2,3) => 3 columns
+        var expectedWidth = ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth) * 3; // columns 2,3,4 (zero-based 1,2,3) => 3 columns
         var expectedHeight = sheet.DefaultRowHeight * 2; // rows 1,2 (zero-based 0,1) => 2 rows
 
         width.Should().Be(expectedWidth);

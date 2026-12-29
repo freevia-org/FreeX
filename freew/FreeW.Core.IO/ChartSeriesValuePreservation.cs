@@ -29,6 +29,12 @@ internal static partial class ChartSeriesValuePreservation
             var chart = group.Single();
             var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
             if (chartPart is not null && chart.Source!.DataIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutData(chart)
+                && TryShrinkImportedRanges(chart, chartPart, out var shortenedChart))
+            {
+                replacements[chartPart.PartName] = shortenedChart;
+                continue;
+            }
+            if (chartPart is not null && chart.Source!.DataIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutData(chart)
                 && TryUpdateSimpleResize(chart, chartPart, parts, out var resizedChart, out var resizedWorkbook)
                 && !replacements.ContainsKey(resizedWorkbook.PartName))
             {

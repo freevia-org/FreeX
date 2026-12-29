@@ -466,6 +466,18 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(customNumberFormat, "ChartAxisCustomNumberFormatBox");
         AutomationProperties.SetName(customNumberFormat, UiText.Get("ChartAxisFormat_CustomNumberFormat"));
         numberFormatCombo.SelectionChanged += (_, _) => customNumberFormat.Text = "";
+        var linkNumberFormat = new CheckBox
+        {
+            Content = UiText.Get("ChartAxisFormat_LinkedNumberFormat"),
+            IsChecked = state.NumberFormatSourceLinked == true,
+        };
+        AutomationProperties.SetAutomationId(linkNumberFormat, "ChartAxisLinkedNumberFormatCheck");
+        void UpdateNumberFormatEditors()
+        {
+            numberFormatCombo.IsEnabled = customNumberFormat.IsEnabled = linkNumberFormat.IsChecked != true;
+        }
+        linkNumberFormat.IsCheckedChanged += (_, _) => UpdateNumberFormatEditors();
+        UpdateNumberFormatEditors();
 
         var majorGridCheck = MakeAxisDescriptorCheck(ChartAxisDialogFieldId.MajorGridlines, state.ShowMajorGridlines);
         var minorGridCheck = MakeAxisDescriptorCheck(ChartAxisDialogFieldId.MinorGridlines, state.ShowMinorGridlines);
@@ -596,10 +608,14 @@ public sealed partial class MainWindow
                 UseSecondaryAxis = state.UseSecondaryAxis,
                 DisplayUnits = editedUnits,
                 Position = position,
-                FormatEdit = (string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim()) != state.NumberFormatCode ||
-                    (!Equals(initialNumberFormat, numberFormatCombo.SelectedItem) && state.NumberFormatCode is not null)
-                    ? new ChartDataLabelFormatEdit(string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim())
-                    : null,
+                FormatEdit = (linkNumberFormat.IsChecked == true) != (state.NumberFormatSourceLinked == true)
+                    ? new ChartDataLabelFormatEdit(linkNumberFormat.IsChecked == true ? null :
+                        (string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim()), linkNumberFormat.IsChecked == true)
+                    : linkNumberFormat.IsChecked != true &&
+                        ((string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim()) != state.NumberFormatCode ||
+                         (!Equals(initialNumberFormat, numberFormatCombo.SelectedItem) && state.NumberFormatCode is not null))
+                        ? new ChartDataLabelFormatEdit(string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim())
+                        : null,
             }));
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartAxisInput?)null);
@@ -620,6 +636,7 @@ public sealed partial class MainWindow
                 logCheck,
                 MakeAxisDescriptorLabel(ChartAxisDialogFieldId.NumberFormat),
                 numberFormatCombo,
+                linkNumberFormat,
                 new TextBlock { Text = UiText.Get("ChartAxisFormat_CustomNumberFormat"), FontSize = 12 },
                 customNumberFormat,
             },

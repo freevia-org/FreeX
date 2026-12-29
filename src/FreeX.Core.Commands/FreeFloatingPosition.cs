@@ -38,9 +38,9 @@ internal readonly record struct FreeFloatingPosition(double X, double Y, double 
     }
 
     // Measured the way the drawing code measures cells (XlsxWorksheetChartWriter,
-    // WorksheetMetricSpanCalculator): a column is its width times 8, a row its height, hidden ones 0.
+    // WorksheetMetricSpanCalculator): a column is its width in Excel pixels (width * 7 + 5), a row its height, hidden ones 0.
     private static double Size(Sheet sheet, uint index, bool columns) => columns
-        ? sheet.IsColEffectivelyHidden(index) ? 0 : sheet.ColumnWidths.GetValueOrDefault(index, sheet.DefaultColumnWidth) * 8
+        ? sheet.IsColEffectivelyHidden(index) ? 0 : ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(index, sheet.DefaultColumnWidth))
         : sheet.IsRowEffectivelyHidden(index) ? 0 : sheet.RowHeights.GetValueOrDefault(index, sheet.DefaultRowHeight);
 
     // Pixels from the sheet's edge to the start of 1-based cell `index`.

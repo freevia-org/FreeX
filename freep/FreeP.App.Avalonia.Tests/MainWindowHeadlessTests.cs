@@ -312,13 +312,42 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task Print_workflow_cancelled_selection_does_not_submit()
+    {
+        var printService = new RecordingPrintService();
+        PrintSubmissionResult? result = null;
+        var capabilities = new LinuxNativeOutputCapabilities(LinuxVideoEncoderCapability.Unavailable("no encoder"));
+        var ran = await OnUiThreadAsync(async () =>
+        {
+            var window = new MainWindow(
+                Array.Empty<string>(),
+                loadRecentFilesStore: null,
+                nativeOutputCapabilities: capabilities,
+                videoExportAdapter: new RecordingVideoAdapter(capabilities.Video),
+                printService: printService,
+                showPrintSelectionDialog: (_, _, _, _) => Task.FromResult<PrintSelection?>(null));
+            try
+            {
+                result = await window.ExecutePrintForTests();
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+        if (!ran) return;
+        result!.Status.Should().Be(PrintSubmissionStatus.Cancelled);
+        printService.SubmissionCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Print_workflow_rejects_an_invalid_pdf_before_shared_submission()
     {
         var printService = new RecordingPrintService();
         PrintSubmissionResult? result = null;
         var capabilities = new LinuxNativeOutputCapabilities(
             LinuxVideoEncoderCapability.Unavailable("no encoder"));
-        var ran = await OnUiThread(async () =>
+        var ran = await OnUiThreadAsync(async () =>
         {
             var window = new MainWindow(
                 Array.Empty<string>(),

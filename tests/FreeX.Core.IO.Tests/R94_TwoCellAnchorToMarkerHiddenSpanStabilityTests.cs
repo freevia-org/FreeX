@@ -52,8 +52,8 @@ public sealed class R94_TwoCellAnchorToMarkerHiddenSpanStabilityTests
     }
 
     // Picture spans columns B:D (0-based from.col=1, to.col=4) and rows 2:4 (0-based from.row=1,
-    // to.row=4), with every column explicitly set to 10 chars (80px) and every row explicitly set to
-    // 40px, so the anchor's implied pixel size is a clean, predictable 3*80=240 x 3*40=120.
+    // to.row=4), with every column explicitly set to 10 chars (75px, Excel's 10 * 7 + 5) and every row explicitly set to
+    // 40px, so the anchor's implied pixel size is a clean, predictable 3*75=225 x 3*40=120.
     [Fact]
     public void R94_HidingColumnInsideAnchorSpan_NeverTouchingThePicture_LeavesToMarkerByteStable()
     {
@@ -63,7 +63,7 @@ public sealed class R94_TwoCellAnchorToMarkerHiddenSpanStabilityTests
         var sheet = loaded.GetSheetAt(0);
 
         var picture = sheet.Pictures.Should().ContainSingle().Subject;
-        picture.Width.Should().BeApproximately(240, 0.5);
+        picture.Width.Should().BeApproximately(225, 0.5);
         picture.Height.Should().BeApproximately(120, 0.5);
 
         // The real product entry point for Format > Hide Column -- column C (1-based col 3) sits
@@ -154,7 +154,7 @@ public sealed class R94_TwoCellAnchorToMarkerHiddenSpanStabilityTests
         // Full round-trip: the resized width itself must also have persisted correctly.
         saved.Position = 0;
         var reloaded = adapter.Load(saved).GetSheetAt(0).Pictures.Single();
-        reloaded.Width.Should().BeApproximately(480, 1.0);
+        reloaded.Width.Should().BeApproximately(450, 1.0);
     }
 
     /// <summary>Baseline sanity: with no sheet changes at all, the to-marker is (and always was) byte stable.</summary>
@@ -184,7 +184,7 @@ public sealed class R94_TwoCellAnchorToMarkerHiddenSpanStabilityTests
         var sheet = workbook.AddSheet("Sheet1");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("x"));
         for (uint col = 1; col <= 8; col++)
-            sheet.ColumnWidths[col] = 10; // 10 chars * 8 = 80px, uniform and exact.
+            sheet.ColumnWidths[col] = 10; // 10 chars = 75px (10 * 7 + 5), uniform and exact.
         for (uint row = 1; row <= 8; row++)
             sheet.RowHeights[row] = 40; // already in px, uniform and exact.
 
@@ -200,7 +200,7 @@ public sealed class R94_TwoCellAnchorToMarkerHiddenSpanStabilityTests
                 mediaStream.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
 
             // from = col1(0-based, column B)/row1(0-based, row2); to = col4(0-based, column E)/row4
-            // (0-based, row5). Span = columns B:D (3 cols * 80px = 240px), rows 2:4 (3 rows * 40px =
+            // (0-based, row5). Span = columns B:D (3 cols * 75px = 225px), rows 2:4 (3 rows * 40px =
             // 120px), landing exactly on the to-marker below with zero sub-cell offset -- deliberately
             // chosen so the anchor's OWN encoded geometry is self-consistent with what
             // XlsxDrawingAnchorApplier.GetAnchorSize will derive from it at load time.
