@@ -216,7 +216,10 @@ public sealed partial class MainWindow : Window
 
         _optionsStore = optionsStore;
         if (OperatingSystem.IsMacOS())
+        {
             NativeMenu.SetMenu(this, CreateMacOsFileMenu());
+            (Application.Current as App)?.TrackMacOsDocumentWindow(this);
+        }
         _documentWindowPlanner = documentWindowPlanner ?? new FreeWDocumentWindowPlanner();
         _documentWindowNumber = documentWindowNumber;
         _documentPersistence = documentPersistence ?? new DocumentPersistenceWorkflow();
@@ -3878,17 +3881,18 @@ public sealed partial class MainWindow : Window
     internal static AvaloniaFilePickerOpenRequest CreateDocumentOpenRequest(IEnumerable<FilePickerFileType> fileTypes) =>
         AvaloniaFilePickerOpenRequest.FromFileTypes(FileText.OpenPickerTitle, fileTypes, allowMultiple: true);
 
-    private async Task OpenAsync()
+    private async Task<bool> OpenAsync()
     {
         var request = CreateDocumentOpenRequest(AvaloniaFilePickerTypeAdapter.ToFileTypes(
             DocumentFileDialogRequestPlanner.BuildOpenPickerPlan(_documentPersistence.Adapters).FileTypes));
         var files = await AvaloniaFilePickerService.PickOpenFilesAsync(StorageProvider, request);
-        if (files.Count == 0) return;
+        if (files.Count == 0) return false;
 
         if (Application.Current is App app)
             await app.OpenNativeFilesAsync(files, this);
         else
             foreach (var file in files) file.Dispose();
+        return true;
     }
 
     /// <summary>

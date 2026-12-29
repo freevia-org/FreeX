@@ -10,6 +10,7 @@ public sealed partial class App
 {
     internal NativeMenu CreateMacOsApplicationMenu()
     {
+        var files = CreateWindowlessFileItems();
         var about = new NativeMenuItem { Header = UiText.Get("MacMenu_About") };
         about.Click += (_, _) => ResolveApplicationMenuOwner()?.OpenAboutFromApplicationMenu();
         var settings = CreateSettingsMenuItem(() => ResolveApplicationMenuOwner()?.OpenSettingsFromApplicationMenu());
@@ -23,7 +24,8 @@ public sealed partial class App
                     desktop.TryShutdown();
             })
         };
-        return new NativeMenu { Items = { about, new NativeMenuItemSeparator(), settings,
+        return new NativeMenu { Items = { files.New, files.Open, _windowlessSeparator,
+            about, new NativeMenuItemSeparator(), settings,
             new NativeMenuItemSeparator(), quit } };
     }
 
