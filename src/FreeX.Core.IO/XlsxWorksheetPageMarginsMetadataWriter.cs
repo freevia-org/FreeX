@@ -32,7 +32,7 @@ internal static class XlsxWorksheetPageMarginsMetadataWriter
             if (pageMargins is null)
             {
                 pageMargins = new XElement(worksheetNs + "pageMargins");
-                InsertPageMargins(root, worksheetNs, pageMargins);
+                XlsxWorksheetElementOrder.Insert(root, pageMargins);
             }
 
             var (pmAttrs, pmChildren) = XmlNativeBagSerializer.Deserialize(metadata.Get("pageMargins"));
@@ -48,22 +48,4 @@ internal static class XlsxWorksheetPageMarginsMetadataWriter
         }
     }
 
-    private static void InsertPageMargins(XElement root, XNamespace worksheetNs, XElement pageMargins)
-    {
-        var pageSetup = root.Element(worksheetNs + "pageSetup");
-        if (pageSetup is not null)
-        {
-            pageSetup.AddBeforeSelf(pageMargins);
-            return;
-        }
-
-        var printOptions = root.Element(worksheetNs + "printOptions");
-        if (printOptions is not null)
-        {
-            printOptions.AddAfterSelf(pageMargins);
-            return;
-        }
-
-        root.Add(pageMargins);
-    }
 }
