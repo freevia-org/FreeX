@@ -849,6 +849,8 @@ public sealed partial class XlsxFileAdapter
                     continue;
 
                 cachesById.TryGetValue(pivot.CacheId, out var cache);
+                using var fileFieldIndexes = XlsxPreservedPivotFieldIndexTranslation.Apply(
+                    workbook, pivot, cache, ReadPreservedCacheDefinitionRoot(archive, cache, workbookNs));
                 var fieldMetadata = PreservedPivotFieldMetadata.Create(pivot);
 
                 var changed = cache is not null && regroupedCaches.TryGetValue(pivot.CacheId, out var regrouped) &&
@@ -872,6 +874,18 @@ public sealed partial class XlsxFileAdapter
                     XlsxPackageXmlEditor.ReplaceXml(archive, pivotPath, pivotXml);
             }
         }
+    }
+
+    private static XElement? ReadPreservedCacheDefinitionRoot(ZipArchive archive, PivotCacheModel? cache, XNamespace workbookNs)
+    {
+        if (cache is null || string.IsNullOrWhiteSpace(cache.PackagePart) ||
+            archive.GetEntry(XlsxPackagePath.NormalizePackagePath(cache.PackagePart)) is not { } entry)
+        {
+            return null;
+        }
+
+        var root = XlsxPackageXmlEditor.LoadXml(entry).Root;
+        return root?.Name == workbookNs + "pivotCacheDefinition" ? root : null;
     }
 
     /// <summary>
@@ -1172,6 +1186,30 @@ public sealed partial class XlsxFileAdapter
     /// preserved; a genuinely new value can make them slightly stale until the next full rebuild, a
     /// narrower and safer scope than also renormalizing header attributes on every incidental save.
     /// </summary>
+    /// <summary>
+    /// An insert or delete inside a pivot's source moves its range (RowColumnShiftHelpers shifts
+    /// <see cref="PivotCacheModel.SourceReference"/>); Excel writes the moved range into the cache's
+    /// worksheetSource even before the pivot is refreshed. Only a plain sheet range is rewritten: a
+    /// named source (a table or defined name) follows its name.
+    /// </summary>
+    private static bool RewritePreservedCacheSourceReference(XElement root, PivotCacheModel cache, XNamespace workbookNs)
+    {
+        var cacheSource = root.Element(workbookNs + "cacheSource");
+        if (cacheSource?.Element(workbookNs + "worksheetSource") is not { } worksheetSource ||
+            worksheetSource.Attribute("name") is not null ||
+            worksheetSource.Attribute("ref") is not { } reference ||
+            string.IsNullOrWhiteSpace(cache.SourceReference) ||
+            cache.SourceReference.Contains('!', StringComparison.Ordinal) ||
+            !string.Equals(worksheetSource.Attribute("sheet")?.Value, cache.SourceSheetName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(reference.Value, cache.SourceReference, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        reference.Value = cache.SourceReference;
+        return true;
+    }
+
     private static void RewritePivotCacheSharedItems(Stream packageStream, Workbook workbook)
     {
         if (workbook.PivotCaches.Count == 0)
@@ -1202,7 +1240,7 @@ public sealed partial class XlsxFileAdapter
             if (cacheFieldElements is null)
                 continue;
 
-            var changed = false;
+            var changed = RewritePreservedCacheSourceReference(root, cache, workbookNs);
             for (var index = 0; index < cacheFieldElements.Count && index < cache.Fields.Count; index++)
             {
                 var fieldElement = cacheFieldElements[index];
