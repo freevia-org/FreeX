@@ -9,7 +9,7 @@ namespace FreeX.Core.Commands;
 /// Rows whose filter-column value is not in <c>allowedValues</c> are hidden.
 /// Passing an empty/null <c>allowedValues</c> clears all hidden rows.
 /// </summary>
-public sealed class FilterCommand : IWorkbookCommand
+public sealed class FilterCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _range;
@@ -419,7 +419,7 @@ public sealed class FilterCommand : IWorkbookCommand
     }
 }
 
-public sealed class CellFillColorFilterCommand : IWorkbookCommand
+public sealed class CellFillColorFilterCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _range;
@@ -554,7 +554,7 @@ public sealed class CellFillColorFilterCommand : IWorkbookCommand
     }
 }
 
-public sealed class CellNoFillColorFilterCommand : IWorkbookCommand
+public sealed class CellNoFillColorFilterCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _range;
@@ -676,7 +676,7 @@ public sealed class CellNoFillColorFilterCommand : IWorkbookCommand
     }
 }
 
-public sealed class CellFontColorFilterCommand : IWorkbookCommand
+public sealed class CellFontColorFilterCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _range;

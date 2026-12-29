@@ -34,7 +34,7 @@ public sealed record SortOptions(bool CaseSensitive = false, bool LeftToRight = 
 /// Sorts the rows of a rectangular range by a specified column, ascending or descending.
 /// Stores a snapshot of the original arrangement for undo via Revert.
 /// </summary>
-public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEstimatesMemory
+public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEstimatesMemory, IRowColumnLayoutCommand
 {
     // R119-commands-undo-byte-budget-1: CapturePayloads snapshots a full SortCellPayload (Cell
     // clone + style + comment + author + threaded comment + hyperlink + rich text + phonetic
