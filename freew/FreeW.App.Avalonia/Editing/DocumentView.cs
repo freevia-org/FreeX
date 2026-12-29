@@ -7150,7 +7150,7 @@ public sealed partial class DocumentView : Control
         var ops = new List<PdfDrawOp>();
         var frame = PdfRect(sourceRect, 0, 0, sourceRect.Width, sourceRect.Height, pageTopDip, pageHeightPt);
         // The native colorful process uses the entire anchor, without diagnostic chrome.
-        if (smartArt.IsWordColorfulProcess)
+        if (smartArt.IsWordColorfulProcess && !smartArt.UsesImportedDrawing)
         {
             var sx = sourceRect.Width / WordColorfulProcessGeometry.Width;
             var sy = sourceRect.Height / WordColorfulProcessGeometry.Height;
@@ -7179,7 +7179,7 @@ public sealed partial class DocumentView : Control
             }
             return WrapPdfVisualOps(ops, plan, frame);
         }
-        var isNativePyramid = string.Equals(smartArt.LayoutId, "pyramid1", StringComparison.OrdinalIgnoreCase)
+        var isNativePyramid = !smartArt.UsesImportedDrawing && string.Equals(smartArt.LayoutId, "pyramid1", StringComparison.OrdinalIgnoreCase)
             && smartArt.LayoutGeometry is { Kind: SmartArtLayoutGeometryKind.Pyramid, Nodes.Count: > 0 };
         var viewport = new Rect(0, 0, sourceRect.Width, sourceRect.Height);
         var insetViewport = SmartArtContentTarget(viewport);
@@ -7215,7 +7215,7 @@ public sealed partial class DocumentView : Control
                     nodeRect.X,
                     nodeRect.Y,
                     nodeRect.Width,
-                    nodeRect.Height)];
+                    nodeRect.Height, smartArt.UsesImportedDrawing ? node.CornerRadius / PxPerPoint : null)];
             }
 
             if (node.ShadowOpacity > 0)
@@ -7277,7 +7277,12 @@ public sealed partial class DocumentView : Control
             }
         }
 
-        if (isNativePyramid)
+        if (smartArt.UsesImportedDrawing && smartArt.LayoutGeometry is { } imported)
+        {
+            AddPdfSmartArtLayoutGeometry(ops, smartArt, imported, sourceRect,
+                viewport, pageTopDip, pageHeightPt, AddNode, AddConnector);
+        }
+        else if (isNativePyramid)
         {
             var geometry = smartArt.LayoutGeometry!;
             AddPdfSmartArtLayoutGeometry(ops, smartArt, geometry, sourceRect,
@@ -37143,6 +37148,7 @@ public sealed partial class DocumentView : Control
         public List<SmartArtNodeVisualPlan> NodePlans = [];
         public SmartArtHierarchyGeometryPlan? HierarchyGeometry;
         public SmartArtLayoutGeometryPlan? LayoutGeometry;
+        public bool UsesImportedDrawing;
         public List<Color>      NodeFills = [];
         public Color            NodeTextColor = Colors.White;
     }
@@ -37316,6 +37322,7 @@ public sealed partial class DocumentView : Control
             NodePlans = plan.Nodes.ToList(),
             HierarchyGeometry = plan.HierarchyGeometry,
             LayoutGeometry = plan.LayoutGeometry,
+            UsesImportedDrawing = plan.UsesImportedDrawing,
             NodeFills = plan.Nodes.Select(n => ToAvaloniaChartColor(n.FillHex)).ToList(),
             NodeTextColor = plan.Nodes.Count > 0
                 ? ToAvaloniaChartColor(plan.Nodes[0].TextHex)
@@ -38011,6 +38018,12 @@ public sealed partial class DocumentView : Control
         using var transform = PushDrawingObjectTransform(context, sd.Rect,
             sd.Model?.RotationAngle ?? 0, sd.Model?.FlipH ?? false, sd.Model?.FlipV ?? false);
         var rect = sd.Rect;
+
+        if (sd.UsesImportedDrawing && sd.LayoutGeometry is { } imported)
+        {
+            DrawSmartArtLayoutGeometry(context, sd, imported, rect);
+            return;
+        }
 
         if (sd.Model is { } model && WordColorfulProcessGeometry.Matches(model, sd.LayoutId, sd.NodePlans.Count))
         {

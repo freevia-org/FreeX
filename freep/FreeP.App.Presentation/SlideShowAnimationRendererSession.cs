@@ -1629,10 +1629,18 @@ public static class SlideShowAnimationColorTrackPlanner
                 ]);
         }
 
-        var persistent = plan.EffectKind == SlideShowShapeAnimationEffectKind.ChangeColor;
+        // Change Color is a destination change, not a returning pulse. Keep the
+        // authored destination fully visible at the end of the behavior.
+        if (plan.EffectKind == SlideShowShapeAnimationEffectKind.ChangeColor)
+        {
+            return new SlideShowAnimationColorTrackPlan(
+                [new(from, 0), new(to, 1)],
+                [new(0, 0), new(1, 1)]);
+        }
+
         return new SlideShowAnimationColorTrackPlan(
-            [new(from, 0), new(to, 0.5), new(persistent ? to : from, 1)],
-            [new(0, 0), new(0.65, 0.5), new(persistent ? 0.65 : 0, 1)]);
+            [new(from, 0), new(to, 0.5), new(from, 1)],
+            [new(0, 0), new(0.65, 0.5), new(0, 1)]);
     }
 
     public static SlideShowAnimationColorTrackPlan? BuildFillColor(

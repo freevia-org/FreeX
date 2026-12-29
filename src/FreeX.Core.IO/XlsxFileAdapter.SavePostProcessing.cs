@@ -452,6 +452,8 @@ public sealed partial class XlsxFileAdapter
             }
             XlsxDefaultCellStyleWriter.Save(packageStream, workbook.GetStyle(StyleId.Default));
             XlsxNamedCellStyleCodec.Save(packageStream, workbook);
+            XlsxCellParentStyleRewriter.Save(packageStream, workbook, GetWorksheetPathMap);
+            XlsxDefaultCellFormatNormalizer.Normalize(packageStream);
             NormalizeStylesheetForSchema();
             // shared-document-properties F2: this brand-new workbook has no source package for
             // XlsxDocumentPropertiesPreserver.Preserve (inside PreserveSourcePackageParts,
@@ -687,6 +689,8 @@ public sealed partial class XlsxFileAdapter
         }
 
         XlsxNamedCellStyleCodec.Save(packageStream, workbook);
+        XlsxCellParentStyleRewriter.Save(packageStream, workbook, GetWorksheetPathMap);
+        XlsxDefaultCellFormatNormalizer.Normalize(packageStream);
         NormalizeStylesheetForSchema();
         XlsxCustomViewNativeMetadata? customViewMetadata = null;
         if (workbook.CustomViews.Count > 0 && sourcePackage?.SourceSheetIdsByLocalId is { } sourceSheetIds)

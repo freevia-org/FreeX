@@ -434,8 +434,24 @@ public static partial class DocxWriter
         {
             // F2: the data part carries a dgm:dataModelExt pointing at the rendered-geometry drawing part.
             // Word resolves that relationship against document.xml.rels, matching native Word packages.
-            WritePart(archive, "word/diagrams/" + smartArt.DataFileName, BuildDiagramData(smartArt.SmartArt, smartArt.DrawingRelationshipId));
             var diagram = smartArt.SmartArt;
+            XDocument? cachedData = null;
+            XDocument? cachedDrawing = null;
+            if (diagram.ImportedDrawing is { } cache && cache.Signature == diagram.DrawingSignature())
+            {
+                cachedData = ReadImportedDefinition(cache.DataXml, "dataModel");
+                cachedDrawing = ReadImportedDefinition(cache.DrawingXml, "drawing", Dsp);
+                var extensions = cachedData?.Descendants(Dsp + "dataModelExt").ToList();
+                if (cachedDrawing is null || extensions?.Count != 1)
+                {
+                    cachedData = null;
+                    cachedDrawing = null;
+                }
+                else
+                    extensions[0].SetAttributeValue("relId", smartArt.DrawingRelationshipId);
+            }
+            WritePart(archive, "word/diagrams/" + smartArt.DataFileName,
+                cachedData ?? BuildDiagramData(diagram, smartArt.DrawingRelationshipId));
             var imported = diagram.ImportedDefinitions;
             WritePart(archive, "word/diagrams/" + smartArt.LayoutFileName,
                 ReadImportedDefinition(imported?.Kind == diagram.Kind && imported.LayoutId == diagram.LayoutId
@@ -446,7 +462,7 @@ public static partial class DocxWriter
             WritePart(archive, "word/diagrams/" + smartArt.ColorsFileName,
                 ReadImportedDefinition(imported?.ColorSchemeId == diagram.ColorSchemeId ? imported?.ColorsXml : null, "colorsDef")
                     ?? BuildDiagramColors(diagram));
-            WritePart(archive, "word/diagrams/" + smartArt.DrawingFileName, BuildDiagramDrawing(smartArt.SmartArt));
+            WritePart(archive, "word/diagrams/" + smartArt.DrawingFileName, cachedDrawing ?? BuildDiagramDrawing(diagram));
         }
         // Unmodelled-but-preserved parts (customXml/*, word/webSettings.xml): re-emitted byte-for-byte. Their
         // content-type Overrides and document relationships are added by BuildContentTypes / BuildDocumentRels;
@@ -641,7 +657,7 @@ public static partial class DocxWriter
         string DrawingFileName,
         uint DrawingId);
 
-    private static XDocument? ReadImportedDefinition(string? xml, string rootName)
+    private static XDocument? ReadImportedDefinition(string? xml, string rootName, XNamespace? ns = null)
     {
         if (string.IsNullOrEmpty(xml))
             return null;
@@ -651,7 +667,7 @@ public static partial class DocxWriter
             using var input = new StringReader(xml);
             using var reader = XmlReader.Create(input, SecureXmlReaderSettings.Create());
             var document = XDocument.Load(reader);
-            return document.Root?.Name == Dgm + rootName
+            return document.Root?.Name == (ns ?? Dgm) + rootName
                 && !document.Descendants().Attributes().Any(attribute => attribute.Name.Namespace == R
                     && !string.IsNullOrEmpty(attribute.Value))
                 ? document : null;

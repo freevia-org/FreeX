@@ -420,10 +420,10 @@ internal static class XlsxClosedXmlCellMapper
             // matches CellStyle.Default so ApplyStyle emits neither attribute on save.
             Charset = (int)xlStyle.Font.FontCharSet,
             FontFamily = (int)xlStyle.Font.FontFamilyNumbering,
-            FillColor = xlStyle.Fill.PatternType != XLFillPatternValues.None
+            FillColor = HasFillBackground(xlStyle.Fill)
                 ? (CellColor?)MapColor(xlStyle.Fill.BackgroundColor, theme, indexedColors)
                 : null,
-            FillThemeColor = xlStyle.Fill.PatternType != XLFillPatternValues.None
+            FillThemeColor = HasFillBackground(xlStyle.Fill)
                 ? MapThemeColorReference(xlStyle.Fill.BackgroundColor)
                 : null,
             FillPatternStyle = MapFillPatternStyle(xlStyle.Fill.PatternType),
@@ -527,7 +527,11 @@ internal static class XlsxClosedXmlCellMapper
             font.FontSize = style.FontSize;
         if (!string.IsNullOrEmpty(style.FontName))
             font.FontName = style.FontName;
-        font.FontColor = XLColor.FromArgb(255, style.FontColor.R, style.FontColor.G, style.FontColor.B);
+        // A theme colour (Excel's Hyperlink style uses the theme's hyperlink colour) stays a theme
+        // reference, so the link follows the workbook theme as it does in Excel.
+        font.FontColor = style.FontThemeColor is { } themeColor
+            ? ToXLColor(themeColor)
+            : XLColor.FromArgb(255, style.FontColor.R, style.FontColor.G, style.FontColor.B);
     }
 
     internal static XLFontUnderlineValues MapUnderline(CellStyle style) =>
@@ -536,6 +540,19 @@ internal static class XlsxClosedXmlCellMapper
             : style.Underline || style.AccountingUnderline
                 ? style.AccountingUnderline ? XLFontUnderlineValues.SingleAccounting : XLFontUnderlineValues.Single
                 : XLFontUnderlineValues.None;
+
+    // A patterned fill Excel saves without a bgColor (a pattern style and colour picked with "No
+    // Color" as the background) has an automatic, white background. ClosedXML reports the missing
+    // colour as the automatic system colour, indexed 64, which the indexed palette cannot resolve
+    // and MapColor turns into black, so the cell came back -- and was saved -- as the pattern on
+    // solid black.
+    private const int AutomaticIndexedColor = 64;
+
+    private static bool HasFillBackground(IXLFill fill) =>
+        fill.PatternType != XLFillPatternValues.None &&
+        (fill.PatternType == XLFillPatternValues.Solid ||
+         fill.BackgroundColor is { HasValue: true } background &&
+         !(background.ColorType == XLColorType.Indexed && background.Indexed == AutomaticIndexedColor));
 
     public static void ApplyStyle(IXLStyle xlStyle, CellStyle style)
     {
@@ -560,7 +577,10 @@ internal static class XlsxClosedXmlCellMapper
             xlStyle.Font.FontColor = ToXLColor(fontThemeColor);
         else if (style.FontColor != def.FontColor)
             xlStyle.Font.FontColor = XLColor.FromArgb(255, style.FontColor.R, style.FontColor.G, style.FontColor.B);
-        if (style.FontScheme != def.FontScheme)
+        // Always written: the ClosedXML style this starts from can carry the workbook default
+        // font's scheme="minor", and a non-theme font such as Georgia that kept it would be shown
+        // in the theme's body font instead (Excel lets the scheme win over the font name).
+        if (style.FontScheme != def.FontScheme || xlStyle.Font.FontScheme != XLFontScheme.None)
             xlStyle.Font.FontScheme = style.FontScheme switch
             {
                 CellFontScheme.Minor => XLFontScheme.Minor,
@@ -591,6 +611,10 @@ internal static class XlsxClosedXmlCellMapper
                 xlStyle.Fill.BackgroundColor = ToXLColor(fillThemeColor);
             else if (style.FillColor.HasValue)
                 xlStyle.Fill.BackgroundColor = XLColor.FromArgb(255, style.FillColor.Value.R, style.FillColor.Value.G, style.FillColor.Value.B);
+            else if (style.FillPatternStyle != CellFillPatternStyle.Solid)
+                // No background colour: keep Excel's automatic (white) one. Left unset, ClosedXML
+                // writes its own default, bgColor theme="1", and the pattern shows on black.
+                xlStyle.Fill.BackgroundColor = XLColor.FromIndex(AutomaticIndexedColor);
             if (style.FillPatternThemeColor is { } fillPatternThemeColor)
                 xlStyle.Fill.PatternColor = ToXLColor(fillPatternThemeColor);
             else if (style.FillPatternColor.HasValue)

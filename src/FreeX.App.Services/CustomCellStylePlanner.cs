@@ -12,7 +12,8 @@ public static class CustomCellStylePlanner
 
         var full = StyleDiff.FromStyle(style.Style);
         var parts = style.Parts;
-        var diff = new StyleDiff();
+        // Excel makes the cell based on the applied style, whatever parts of it the style sets.
+        var diff = new StyleDiff(ParentStyleName: style.Name);
 
         if (parts.HasFlag(CustomCellStyleParts.NumberFormat))
             diff = diff with { NumberFormat = full.NumberFormat };

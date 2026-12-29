@@ -363,6 +363,13 @@ public sealed class CellStyle : IEquatable<CellStyle>
     public CellFontScheme FontScheme { get; set; } = CellFontScheme.None;
 
     /// <summary>
+    /// Name of the named cell style (Excel's Cell Styles: Hyperlink, Good, a custom style) the cell
+    /// is based on, or null for Normal. It carries no formatting of its own -- the cell's own
+    /// properties are what it shows -- but Excel keeps the link, so it is kept across a save.
+    /// </summary>
+    public string? ParentStyleName { get; set; }
+
+    /// <summary>
     /// Raw OOXML font charset code (<c>&lt;charset val="…"/&gt;</c>), e.g. 2 = Symbol, 128 = ShiftJIS.
     /// Defaults to 1 ("Default"/unset) — ClosedXML's own sentinel for "no charset specified", which
     /// keeps a plain font from emitting a spurious <c>charset</c> attribute on save.
@@ -459,6 +466,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
         Locked = Locked,
         Hidden = Hidden,
         FontScheme = FontScheme,
+        ParentStyleName = ParentStyleName,
         Charset = Charset,
         FontFamily = FontFamily,
         NativeDifferentialAttributes = NativeDifferentialAttributes,
@@ -514,6 +522,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
             && Locked == other.Locked
             && Hidden == other.Hidden
             && FontScheme == other.FontScheme
+            && string.Equals(ParentStyleName, other.ParentStyleName, StringComparison.Ordinal)
             && Charset == other.Charset
             && FontFamily == other.FontFamily
             && DictionaryEquals(NativeDifferentialAttributes, other.NativeDifferentialAttributes)
@@ -597,6 +606,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
         h.Add(Locked);
         h.Add(Hidden);
         h.Add(FontScheme);
+        h.Add(ParentStyleName, StringComparer.Ordinal);
         h.Add(Charset);
         h.Add(FontFamily);
         h.Add(GetDictionaryHashCode(NativeDifferentialAttributes));
@@ -704,7 +714,11 @@ public record StyleDiff(
     CellGradientFill? GradientFill = null,
     bool? AccountingUnderline = null,
     // Excel's Font Color "Automatic": drop any explicit or theme font color.
-    bool? ClearFontColor = null
+    bool? ClearFontColor = null,
+    // The named cell style the cell becomes based on (a Cell Styles gallery pick), or, with
+    // ClearParentStyle, back to Normal (Clear Formats, the Normal style). Null leaves it as it is.
+    string? ParentStyleName = null,
+    bool? ClearParentStyle = null
 )
 {
     /// <summary>Create a StyleDiff that captures all properties of <paramref name="style"/> as explicit overrides.</summary>
@@ -812,6 +826,10 @@ public record StyleDiff(
             s.FontColor = CellColor.Black;
             s.FontThemeColor = null;
         }
+        if (ClearParentStyle == true)
+            s.ParentStyleName = null;
+        if (ParentStyleName is not null)
+            s.ParentStyleName = string.Equals(ParentStyleName, "Normal", StringComparison.OrdinalIgnoreCase) ? null : ParentStyleName;
         if (FillColor      is not null)
         {
             s.FillColor = FillColor.Value;

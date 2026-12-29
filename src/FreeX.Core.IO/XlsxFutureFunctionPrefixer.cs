@@ -21,6 +21,10 @@ internal static class XlsxFutureFunctionPrefixer
     {
         "GROUPBY", "PIVOTBY", "PERCENTOF",
         "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT",
+        // Excel stores the implicit-intersection @ of a dynamic-array workbook as _xlfn.SINGLE(...)
+        // and a spill reference A1# as _xlfn.ANCHORARRAY(A1). ClosedXML does not prefix either, so a
+        // re-saved =@TaxRate*A10 came back as =@SINGLE(TaxRate)*A10, an unknown function (#NAME?).
+        "SINGLE", "ANCHORARRAY",
     };
 
     // Functions whose arguments may be eta-reduced lambdas.

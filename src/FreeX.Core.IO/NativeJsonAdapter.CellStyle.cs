@@ -106,6 +106,7 @@ public sealed partial class NativeJsonAdapter
             NativeDifferentialChildXmls = dto.NativeDifferentialChildXmls,
             NativeDifferentialElementXmls = dto.NativeDifferentialElementXmls,
             FontScheme = NativeJsonValueSanitizer.ValidEnumOrDefault(dto.FontScheme, CellFontScheme.None),
+            ParentStyleName = string.IsNullOrWhiteSpace(dto.ParentStyleName) ? null : dto.ParentStyleName,
         };
     }
 
@@ -169,6 +170,7 @@ public sealed partial class NativeJsonAdapter
             FontName = safeStyle.FontName,
             FontSize = safeStyle.FontSize,
             FontScheme = safeStyle.FontScheme,
+            ParentStyleName = style.ParentStyleName,
             Charset = safeStyle.Charset,
             FontFamily = safeStyle.FontFamily,
             Bold = safeStyle.Bold,
@@ -289,6 +291,7 @@ public sealed partial class NativeJsonAdapter
             return string.Equals(x.FontName, y.FontName, StringComparison.Ordinal)
                 && x.FontSize == y.FontSize
                 && x.FontScheme == y.FontScheme
+                && string.Equals(x.ParentStyleName, y.ParentStyleName, StringComparison.Ordinal)
                 && x.Charset == y.Charset
                 && x.FontFamily == y.FontFamily
                 && x.Bold == y.Bold
@@ -339,6 +342,7 @@ public sealed partial class NativeJsonAdapter
             hash.Add(obj.FontName, StringComparer.Ordinal);
             hash.Add(obj.FontSize);
             hash.Add(obj.FontScheme);
+            hash.Add(obj.ParentStyleName, StringComparer.Ordinal);
             hash.Add(obj.Charset);
             hash.Add(obj.FontFamily);
             hash.Add(obj.Bold);

@@ -85,7 +85,12 @@ internal static class HtmlTableWriter
                     // the cell has no value.
                     var styleId = cell?.StyleId ?? sheet.GetStyleOnly(r, c);
                     var style = styleId is { } sid ? workbook.GetStyle(sid) : null;
-                    var value = cell?.Value ?? BlankValue.Instance;
+                    var value = cell?.Value ?? sheet.GetValue(r, c);
+                    if (cell is null && value is not BlankValue)
+                    {
+                        styleId = sheet.GetEffectiveStyleId(r, c);
+                        style = workbook.GetStyle(styleId.Value);
+                    }
 
                     var spanAttrs = "";
                     if (mergeRegion is { } region)

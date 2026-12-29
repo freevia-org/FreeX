@@ -130,6 +130,13 @@ internal static class XlsxStylesheetSchemaNormalizer
                 changed = true;
         }
 
+        foreach (var patternFill in root.Element(workbookNs + "fills")?.Elements(workbookNs + "fill")
+                     .Elements(workbookNs + "patternFill") ?? [])
+        {
+            if (RemoveAutomaticPatternBackground(patternFill, workbookNs))
+                changed = true;
+        }
+
         if (root.Element(workbookNs + "dxfs") is { } differentialStyles &&
             NormalizeDifferentialStyles(differentialStyles, workbookNs))
         {
@@ -144,6 +151,25 @@ internal static class XlsxStylesheetSchemaNormalizer
 
         changed |= NormalizeStylesheetExtensionLists(root, workbookNs);
         return changed;
+    }
+
+    // A patterned fill with an automatic background has no bgColor in Excel's own files. ClosedXML
+    // always writes one, and the automatic colour it can be given, indexed 64, is the system
+    // foreground: Excel draws the pattern on black. (A solid fill's bgColor is never drawn, so
+    // Excel's own <bgColor indexed="64"/> there is left alone.)
+    private static bool RemoveAutomaticPatternBackground(XElement patternFill, XNamespace workbookNs)
+    {
+        var patternType = (string?)patternFill.Attribute("patternType");
+        if (patternType is null or "none" or "solid" ||
+            patternFill.Element(workbookNs + "bgColor") is not { } background ||
+            (string?)background.Attribute("indexed") != "64" ||
+            background.Attributes().Count() != 1)
+        {
+            return false;
+        }
+
+        background.Remove();
+        return true;
     }
 
     internal static bool NormalizeDifferentialStyles(XElement differentialStyles, XNamespace workbookNs)

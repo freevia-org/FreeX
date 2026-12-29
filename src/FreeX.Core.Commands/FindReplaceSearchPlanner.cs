@@ -101,6 +101,22 @@ internal static class FindReplaceSearchPlanner
 
         var value = number.Value;
         var hasTime = Math.Abs(value - Math.Floor(value)) > 1e-9;
+        // Excel's formula bar shows the system's short date and long time ("1/2/2024 2:30:00 PM"
+        // in the US, "02/01/2024 14:30:00" in the UK).
+        if (FreeX.Core.Formula.ExcelDateSystem.TrySerialToDate(value, workbook.Uses1904DateSystem, out var serialDate))
+        {
+            // Round to the second, as the formula bar does: 14:30 is stored as 0.6041666..., which
+            // converts to 14:29:59.999.
+            serialDate = new DateTime((serialDate.Ticks + TimeSpan.TicksPerSecond / 2) / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
+            var culture = CultureInfo.CurrentCulture;
+            var date = serialDate.ToString(culture.DateTimeFormat.ShortDatePattern, culture);
+            var time = serialDate.ToString(culture.DateTimeFormat.LongTimePattern, culture);
+            var text = value < 1 ? time : hasTime ? date + " " + time : date;
+            // ICU (Linux, macOS) puts a narrow no-break space before AM/PM in en-US; Excel shows a
+            // plain space, and replaced text must parse back as a date.
+            return text.Replace('\u202F', ' ').Replace('\u00A0', ' ');
+        }
+
         var pattern = value < 1 ? "h:mm:ss AM/PM" : hasTime ? "m/d/yyyy h:mm:ss AM/PM" : "m/d/yyyy";
         return FreeX.Core.Formula.NumberFormatter.Format(number, pattern);
     }

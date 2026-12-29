@@ -144,7 +144,7 @@ internal static class PrnWorkbookWriter
         var colHasLeftAlignContent = new bool[colCount];
         var colMaxWidth = new int[colCount];
 
-        foreach (var (address, cell) in sheet.EnumerateCells())
+        foreach (var (address, cell) in EnumerateCellsWithSpills(sheet))
         {
             var r = (int)(address.Row - minRow);
             var c = (int)(address.Col - minCol);
@@ -242,6 +242,27 @@ internal static class PrnWorkbookWriter
 
             writer.Write(sb.ToString(0, lineLength));
             writer.Write("\r\n");
+        }
+    }
+
+    private static IEnumerable<(CellAddress Address, Cell Cell)> EnumerateCellsWithSpills(Sheet sheet)
+    {
+        foreach (var pair in sheet.EnumerateCells())
+            yield return pair;
+
+        // Spill members live in the value overlay, outside EnumerateCells.
+        foreach (var (anchor, rows, cols) in sheet.GetLiveSpillAnchors())
+        for (uint rowOffset = 0; rowOffset < rows; rowOffset++)
+        for (uint colOffset = 0; colOffset < cols; colOffset++)
+        {
+            var address = new CellAddress(sheet.Id, anchor.Row + rowOffset, anchor.Col + colOffset);
+            if (address.Row < 1 || address.Row > CellAddress.MaxRow ||
+                address.Col < 1 || address.Col > CellAddress.MaxCol || sheet.GetCell(address) is not null)
+                continue;
+
+            var cell = Cell.FromValue(sheet.GetValue(address));
+            cell.StyleId = sheet.GetEffectiveStyleId(address.Row, address.Col);
+            yield return (address, cell);
         }
     }
 

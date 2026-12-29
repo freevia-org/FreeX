@@ -7862,6 +7862,30 @@ public static partial class DocxReader
             ApplyFloatingPlacement(anchor, smartArt.Placement);
         }
 
+        // Preserve the original point IDs and rendered geometry together. Parts with dependencies
+        // cannot be moved safely into our generated package, so use the normal renderer for those.
+        var drawingExtensions = dataModel.Descendants(Dsp + "dataModelExt").ToList();
+        if (drawingExtensions.Count == 1 && drawingExtensions[0].Attribute("relId")?.Value is { } drawingId
+            && !dataModel.DescendantsAndSelf().Attributes().Any(a => a.Name.Namespace == R))
+        {
+            var dataRelsPath = OpcPathHelper.GetRelationshipPartPath(dataPath);
+            var dataRels = OpcPathHelper.FindEntry(archive, dataRelsPath) is null
+                ? null : ReadPartRelationships(archive, dataPath);
+            var drawingRels = (IReadOnlyDictionary<string, string>?)dataRels ?? relationships;
+            if ((dataRels is null || dataRels.Count == 1)
+                && drawingRels.TryGetValue(drawingId, out var drawingPath)
+                && OpcPathHelper.FindEntry(archive, OpcPathHelper.GetRelationshipPartPath(drawingPath)) is null
+                && LoadPart(archive, drawingPath) is { } drawingXml
+                && drawingXml.Root?.Name == Dsp + "drawing"
+                && !drawingXml.Descendants().Attributes().Any(a => a.Name.Namespace == R)
+                && smartArt.DrawingSignature() is { } signature)
+            {
+                smartArt.ImportedDrawing = new SmartArtImportedDrawing(
+                    dataXml!.ToString(SaveOptions.DisableFormatting),
+                    drawingXml.ToString(SaveOptions.DisableFormatting), signature);
+            }
+        }
+
         return smartArt;
     }
 

@@ -257,7 +257,11 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 changed = true;
             if (MergeWorksheetColumnAttributes(sourceColumns, targetRoot, workbookNs))
                 changed = true;
-            if (MergeWorksheetRowAttributes(sourceSheetData, targetRoot, workbookNs))
+            if (MergeWorksheetRowAttributes(
+                    sourceSheetData,
+                    targetRoot,
+                    workbookNs,
+                    restoreAutoFitRowHeights: XlsxLoadedSheetLayout.AreInPlace(workbook.GetSheet(currentSheetName))))
                 changed = true;
             if (MergeWorksheetCellNativeMetadata(sourceSheetData, GetTargetCellsByAddress, targetArchive, workbookNs))
                 changed = true;

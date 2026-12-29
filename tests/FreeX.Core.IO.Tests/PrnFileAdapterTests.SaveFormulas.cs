@@ -15,6 +15,24 @@ namespace FreeX.Core.IO.Tests;
 public sealed class PrnFileAdapterTestsSaveFormulas
 {
     [Fact]
+    public void Save_WritesDynamicArrayMembersOutsideStoredCells()
+    {
+        var (workbook, sheet) = CreateWorkbookWithSheet();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetFormula(anchor, "SEQUENCE(2,2)");
+        sheet.GetCell(anchor)!.Value = new NumberValue(1);
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,]
+        {
+            { new NumberValue(1), new NumberValue(2) },
+            { new NumberValue(3), new NumberValue(4) }
+        }, 1, 1));
+
+        var text = SaveToUtf8Text(new PrnFileAdapter(), workbook);
+
+        text.Should().Be("1 2\r\n3 4\r\n");
+    }
+
+    [Fact]
     public void Save_WritesFormulaCellAsComputedValue_NotFormulaText()
     {
         var (workbook, sheet) = CreateWorkbookWithSheet();

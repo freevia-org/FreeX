@@ -133,7 +133,11 @@ internal static class XlsxWorksheetColumnWidthWriter
 
             // An outline or hidden column keeps the sheet's default width, without customWidth, as
             // Excel writes it (after Group, or for a column hidden at the default width).
-            if (double.IsFinite(sheet.DefaultColumnWidth) && sheet.DefaultColumnWidth > 0)
+            if (XlsxLoadedSheetLayout.TryGetDefaultColumnFileWidth(sheet, out var loadedFileWidth))
+            {
+                col.SetAttributeValue("width", loadedFileWidth.ToString("0.################", CultureInfo.InvariantCulture));
+            }
+            else if (double.IsFinite(sheet.DefaultColumnWidth) && sheet.DefaultColumnWidth > 0)
             {
                 col.SetAttributeValue("width", ExcelColumnWidthConverter.ColumnWidthToFileWidth(sheet.DefaultColumnWidth).ToString("0.################", CultureInfo.InvariantCulture));
             }

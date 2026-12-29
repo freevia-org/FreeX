@@ -369,7 +369,11 @@ internal static partial class XlsxWorksheetMetadataPreserver
         }
     }
 
-    internal static bool MergeWorksheetRowAttributes(XElement? sourceSheetData, XElement targetRoot, XNamespace workbookNs)
+    internal static bool MergeWorksheetRowAttributes(
+        XElement? sourceSheetData,
+        XElement targetRoot,
+        XNamespace workbookNs,
+        bool restoreAutoFitRowHeights = false)
     {
         if (sourceSheetData is null)
             return false;
@@ -395,6 +399,9 @@ internal static partial class XlsxWorksheetMetadataPreserver
             {
                 continue;
             }
+
+            if (restoreAutoFitRowHeights && RestoreUnchangedAutoFitRowHeight(sourceRow, targetRow))
+                changed = true;
 
             foreach (var attribute in sourceRow.Attributes())
             {
@@ -423,6 +430,33 @@ internal static partial class XlsxWorksheetMetadataPreserver
         }
 
         return changed;
+    }
+
+    // Excel stores the height it auto-fitted a row to (wrapped or rotated text, a larger font) as
+    // ht without customHeight, and re-fits the row when it opens the file. The loader turns that
+    // cached value into an ordinary model height, so the rebuilt row comes back as a fixed
+    // customHeight="1" row at FreeX's normalized height -- a row Excel fitted to 58pt reopened at a
+    // fixed 42pt and clipped its text. When the model still holds exactly the height the loader
+    // derived from the source (the row was not resized), the source's auto-fit state is restored.
+    // The caller only asks for this while the sheet's loaded heights are all still on their rows
+    // (XlsxLoadedSheetLayout), so a row moved by an insert, delete or sort is never matched up with
+    // the wrong source row.
+    private static bool RestoreUnchangedAutoFitRowHeight(XElement sourceRow, XElement targetRow)
+    {
+        var sourceHeight = sourceRow.Attribute("ht")?.Value;
+        if (sourceHeight is null ||
+            XlsxWorksheetXmlValueParser.IsTruthy(sourceRow.Attribute("customHeight")?.Value) ||
+            !XlsxWorksheetXmlValueParser.IsTruthy(targetRow.Attribute("customHeight")?.Value) ||
+            !XlsxWorksheetRowColumnLayoutReader.TryReadRowHeight(sourceHeight, null, out var loadedDips) ||
+            !double.TryParse(targetRow.Attribute("ht")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var targetPoints) ||
+            Math.Abs(targetPoints - loadedDips * (72.0 / 96.0)) > 0.01)
+        {
+            return false;
+        }
+
+        targetRow.SetAttributeValue("ht", sourceHeight);
+        targetRow.SetAttributeValue("customHeight", null);
+        return true;
     }
 
     private static bool IsOutlineStateAttribute(XAttribute attribute) =>
