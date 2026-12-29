@@ -352,7 +352,8 @@ public sealed partial class XlsxFileAdapter
                         }
                     }
                     else if (hasExtent || staleBlockedExtent ||
-                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.Value is ErrorValue { Code: "#SPILL!" }))
+                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.Value is ErrorValue { Code: "#SPILL!" }) ||
+                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0 && CallsAUserFunction(formula)))
                     {
                         // Either (a) a known 1x1 dynamic-array/CSE array result — hasExtent is true but
                         // the extent is exactly 1x1 (e.g. UNIQUE() collapsing to a single equal value),
@@ -875,6 +876,39 @@ public sealed partial class XlsxFileAdapter
     /// <paramref name="cellsBySheetName"/> is null/empty -- the overwhelming majority of saves.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// Checked in Excel: a formula that calls a LAMBDA name or another user function (<c>=Double(21)</c>)
+    /// is saved as a one-cell dynamic array (<c>t="array"</c> with the dynamic-array <c>cm</c> marker)
+    /// even when its result is a single value, because such a function can return an array. Saved as a
+    /// plain formula, Excel reads it as a pre-dynamic-array formula and shows it as <c>@Double(21)</c>.
+    /// </summary>
+    private static bool CallsAUserFunction(string formula)
+    {
+        try
+        {
+            FreeX.Core.Formula.Token? previous = null;
+            foreach (var token in new FreeX.Core.Formula.Lexer(formula).Tokenize())
+            {
+                // A call written with @ (=@Double(21)) asks for one value: Excel saves it as an
+                // ordinary formula.
+                if (token.Type == FreeX.Core.Formula.TokenType.FunctionName &&
+                    previous?.Type != FreeX.Core.Formula.TokenType.ImplicitIntersection &&
+                    !FreeX.Core.Formula.BuiltInFunctions.TryGet(token.Value, out _))
+                {
+                    return true;
+                }
+
+                previous = token;
+            }
+        }
+        catch (Exception)
+        {
+            // An unparsable formula is written as it is elsewhere.
+        }
+
+        return false;
+    }
+
     private const string UnparsedFormulaPlaceholder = "0";
 
     private static void AssignFormula(
