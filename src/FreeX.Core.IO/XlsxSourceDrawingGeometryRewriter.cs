@@ -1290,7 +1290,12 @@ internal static class XlsxSourceDrawingGeometryRewriter
             // hidden or resized between load and save, because the walk then skips that cell's pixel
             // contribution while the original file's marker (authored under the old layout) did not.
             // Real Excel never rewrites `to` for a twoCellAnchor absent an explicit user move/resize.
-            if (sourceLoadedWidthPixels is { } baselineWidth && ApproximatelyEqualsPixels(baselineWidth, widthPixels) &&
+            // Checked in Excel: a "don't move or size with cells" object (editAs="absolute") keeps
+            // its pixels when rows or columns of other sizes shift under it, so once its from-marker
+            // has moved, its to-marker is measured again rather than moved by the same cells.
+            var keepsItsPixels = changed && anchor.Attribute("editAs")?.Value == "absolute";
+            if (!keepsItsPixels &&
+                sourceLoadedWidthPixels is { } baselineWidth && ApproximatelyEqualsPixels(baselineWidth, widthPixels) &&
                 sourceLoadedHeightPixels is { } baselineHeight && ApproximatelyEqualsPixels(baselineHeight, heightPixels))
             {
                 // round-177-drawing-anchor-cell-persist: the object was MOVED but not resized, so the
