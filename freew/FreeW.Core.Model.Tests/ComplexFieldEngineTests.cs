@@ -119,6 +119,14 @@ public class ComplexFieldEngineTests
     [InlineData(4, " SECTION \\* roman ", "iv")]
     [InlineData(27, " SECTIONPAGES \\* ALPHABETIC ", "AA")]
     [InlineData(27, " SECTIONPAGES \\* alphabetic ", "aa")]
+    [InlineData(42, " PAGE \\# \"000000\" ", "000042")]
+    [InlineData(1234, " NUMPAGES \\# \"#,##0.00\" ", "1,234.00")]
+    [InlineData(7, " SECTION \\# \"0.0%\" ", "7.0%")]
+    [InlineData(7, " PAGE \\# \"00\" ", "07")]
+    [InlineData(42, " PAGE \\# \"0000\" ", "0042")]
+    [InlineData(1234, " NUMPAGES \\# \"#,##0.0\" ", "1,234.0")]
+    [InlineData(7, " SECTION \\# \"000.0##\" ", "007.0")]
+    [InlineData(7, " SECTION \\# \"0.#0\" ", "7")]
     public void FormatIntegerFieldValue_UsesSupportedWordNumericPictures(
         int value,
         string instruction,

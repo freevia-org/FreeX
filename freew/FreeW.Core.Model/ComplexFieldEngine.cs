@@ -1333,16 +1333,48 @@ public static class ComplexFieldEngine
     /// Formats an integer result using the supported Word general numeric field pictures. Page-context
     /// fields such as SECTION and SECTIONPAGES share Arabic, Roman, and alphabetic pictures with SEQ/REVNUM.
     /// </summary>
-    public static string FormatIntegerFieldValue(int value, string instruction) => SequencePicture(instruction) switch
+    public static string FormatIntegerFieldValue(int value, string instruction)
     {
-        "ROMAN" => ToRoman(value),
-        "roman" => ToRoman(value).ToLowerInvariant(),
-        "ALPHABETIC" => ToAlphabetic(value, lower: false),
-        "alphabetic" => ToAlphabetic(value, lower: true),
-        _ => value.ToString(CultureInfo.InvariantCulture)
-    };
+        if (NumericIntegerPicture(instruction) is { } numeric)
+            return TableFormulaEvaluator.Format(value, numeric.Replace("%", "\\%", StringComparison.Ordinal));
 
-    public static bool HasIntegerFieldPicture(string instruction) => SequencePicture(instruction) is not null;
+        return SequencePicture(instruction) switch
+        {
+            "ROMAN" => ToRoman(value),
+            "roman" => ToRoman(value).ToLowerInvariant(),
+            "ALPHABETIC" => ToAlphabetic(value, lower: false),
+            "alphabetic" => ToAlphabetic(value, lower: true),
+            _ => value.ToString(CultureInfo.InvariantCulture)
+        };
+    }
+
+    public static bool HasIntegerFieldPicture(string instruction) =>
+        NumericIntegerPicture(instruction) is not null || SequencePicture(instruction) is not null;
+
+    // Restrict to decimal placeholders whose Word and invariant .NET semantics agree.
+    // Word's percent suffix is literal, rather than a scale factor.
+    private static string? NumericIntegerPicture(string instruction)
+    {
+        var picture = SwitchValue(instruction, '#');
+        if (string.IsNullOrEmpty(picture) || picture.Length > 32)
+            return null;
+
+        var body = picture.EndsWith('%') ? picture[..^1] : picture;
+        var parts = body.Split('.');
+        if (parts.Length > 2 || parts[0].Length == 0)
+            return null;
+        var integer = parts[0];
+        if (integer != "#,##0" && (integer.Length > 15 || integer.Any(c => c != '0')))
+            return null;
+        if (parts.Length == 2)
+        {
+            var fraction = parts[1];
+            if (fraction.Length is 0 or > 12 || fraction.Any(c => c is not ('0' or '#'))
+                || fraction.Contains("#0", StringComparison.Ordinal))
+                return null;
+        }
+        return picture;
+    }
 
     private static string? SequencePicture(string instruction)
     {

@@ -10076,15 +10076,7 @@ public sealed partial class DocumentView : Control
         return index >= 0;
     }
 
-    private static bool HasNumericPagePicture(string instruction)
-    {
-        var tokens = instruction.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        for (var index = 0; index + 1 < tokens.Length; index++)
-            if (tokens[index] == @"\*" && tokens[index + 1] is
-                "ROMAN" or "roman" or "ALPHABETIC" or "alphabetic" or "Arabic" or "ARABIC")
-                return true;
-        return false;
-    }
+    private static bool HasNumericPagePicture(string instruction) => ComplexFieldEngine.HasIntegerFieldPicture(instruction);
 
     private static bool HasVisibleSectionPagesField(Paragraph paragraph) =>
         paragraph.Runs.Any(run =>

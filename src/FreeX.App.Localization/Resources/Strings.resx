@@ -22346,4 +22346,7 @@ and {0} more.</value>
   <data name="ChartFormatPane_TrendlinePeriod" xml:space="preserve"><value>Moving average period</value></data>
   <data name="ChartFormatPane_TrendlineOrder" xml:space="preserve"><value>Polynomial order</value></data>
   <data name="MainWindowMessage_CircleInvalidDataLimit" xml:space="preserve"><value>Your worksheet contains more than 255 invalid cells. Only the first 255 will be marked.</value></data>
+  <data name="LinuxShare_EmailAttachment" xml:space="preserve"><value>Email as Attachment</value></data>
+  <data name="LinuxShare_FileMissing" xml:space="preserve"><value>The workbook file no longer exists.</value></data>
+  <data name="LinuxShare_EmailUnavailable" xml:space="preserve"><value>The default email application could not be opened.</value></data>
 </root>
