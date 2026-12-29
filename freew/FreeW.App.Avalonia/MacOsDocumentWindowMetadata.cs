@@ -8,19 +8,21 @@ internal sealed class MacOsDocumentWindowMetadata(IMacOsDocumentWindowMetadataSi
     private (string Descriptor, nint Handle, string? Path, bool Edited)? _last;
     private bool _closed;
 
-    internal void Update(string? descriptor, nint handle, string? path, bool edited)
+    internal bool Update(string? descriptor, nint handle, string? path, bool edited)
     {
         if (_closed || handle == 0 || descriptor is not ("NSWindow" or "NSView"))
-            return;
+            return false;
 
         // AppKit takes a filesystem path and performs URL escaping itself.
         var representedPath = !string.IsNullOrEmpty(path) && !path.Contains('\0')
             && Path.IsPathFullyQualified(path) ? path : null;
         var state = (descriptor, handle, representedPath, edited);
         if (_last == state)
-            return;
-        if (sink.TryApply(descriptor, handle, representedPath, edited))
-            _last = state;
+            return true;
+        if (!sink.TryApply(descriptor, handle, representedPath, edited))
+            return false;
+        _last = state;
+        return true;
     }
 
     // The native handle is borrowed from Avalonia. It must not be used after Closed.
@@ -28,6 +30,69 @@ internal sealed class MacOsDocumentWindowMetadata(IMacOsDocumentWindowMetadataSi
     {
         _closed = true;
         _last = null;
+    }
+}
+
+
+/// <summary>Retries transient native-window creation failures on the UI thread, with a fixed bound.</summary>
+internal sealed class MacOsDocumentWindowMetadataRefresh(
+    MacOsDocumentWindowMetadata metadata,
+    Func<(string? Descriptor, nint Handle, string? Path, bool Edited)> snapshot,
+    Func<Action, IDisposable> schedule)
+{
+    internal const int MaximumRetries = 5;
+    private IDisposable? _pending;
+    private int _remaining;
+    private int _generation;
+    private bool _closed;
+
+    // Called on the UI thread. A new workflow change gets a new bounded retry opportunity.
+    internal void Refresh()
+    {
+        if (_closed)
+            return;
+        _remaining = MaximumRetries;
+        TryUpdate();
+    }
+
+    private void TryUpdate()
+    {
+        if (_closed)
+            return;
+        var state = snapshot();
+        if (metadata.Update(state.Descriptor, state.Handle, state.Path, state.Edited))
+        {
+            CancelPending();
+            return;
+        }
+
+        if (_pending is null && _remaining > 0)
+        {
+            var generation = ++_generation;
+            _pending = schedule(() =>
+            {
+                if (_closed || generation != _generation)
+                    return;
+                _pending?.Dispose();
+                _pending = null;
+                _remaining--;
+                TryUpdate();
+            });
+        }
+    }
+
+    private void CancelPending()
+    {
+        _generation++;
+        _pending?.Dispose();
+        _pending = null;
+    }
+
+    internal void Close()
+    {
+        _closed = true;
+        CancelPending();
+        metadata.Close();
     }
 }
 

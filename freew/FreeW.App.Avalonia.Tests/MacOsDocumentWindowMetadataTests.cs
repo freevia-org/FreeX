@@ -16,6 +16,80 @@ public sealed class MacOsDocumentWindowMetadataTests
         }
     }
 
+    private sealed class Scheduled(Action action) : IDisposable
+    {
+        public bool Disposed { get; private set; }
+        public void Fire() => action();
+        public void Dispose() => Disposed = true;
+    }
+
+    [Fact]
+    public void RetriesMissingHandleAndReadsLatestStateWhenNativeWindowBecomesAvailable()
+    {
+        var sink = new Sink();
+        var scheduled = new List<Scheduled>();
+        nint handle = 0;
+        string? path = null;
+        var refresh = new MacOsDocumentWindowMetadataRefresh(new(sink),
+            () => ("NSView", handle, path, true),
+            action => { var timer = new Scheduled(action); scheduled.Add(timer); return timer; });
+
+        refresh.Refresh();
+        scheduled.Should().HaveCount(1);
+        refresh.Refresh();
+        scheduled.Should().HaveCount(1);
+        handle = 42;
+        path = Path.Combine(Path.GetTempPath(), "new # file.docx");
+        scheduled[0].Fire();
+
+        scheduled[0].Disposed.Should().BeTrue();
+        sink.Calls.Should().Equal(("NSView", (nint)42, path, true));
+        scheduled.Should().HaveCount(1);
+        refresh.Close();
+    }
+
+    [Fact]
+    public void FailedNativeApplyStopsAtBoundAndCloseCancelsPendingCallbacks()
+    {
+        var sink = new Sink { Available = false };
+        var scheduled = new List<Scheduled>();
+        var refresh = new MacOsDocumentWindowMetadataRefresh(new(sink),
+            () => ("NSWindow", (nint)1, null, false),
+            action => { var timer = new Scheduled(action); scheduled.Add(timer); return timer; });
+
+        refresh.Refresh();
+        for (var i = 0; i < MacOsDocumentWindowMetadataRefresh.MaximumRetries; i++)
+            scheduled[i].Fire();
+        scheduled.Should().HaveCount(MacOsDocumentWindowMetadataRefresh.MaximumRetries);
+        sink.Calls.Should().HaveCount(MacOsDocumentWindowMetadataRefresh.MaximumRetries + 1);
+
+        refresh.Refresh();
+        var pending = scheduled.Last();
+        refresh.Close();
+        pending.Disposed.Should().BeTrue();
+        var count = sink.Calls.Count;
+        pending.Fire(); // A callback already queued before disposal must be harmless.
+        refresh.Refresh();
+        sink.Calls.Should().HaveCount(count);
+    }
+
+    [Fact]
+    public void SuccessfulRefreshCancelsOlderScheduledCallback()
+    {
+        var sink = new Sink { Available = false };
+        var scheduled = new List<Scheduled>();
+        var refresh = new MacOsDocumentWindowMetadataRefresh(new(sink),
+            () => ("NSWindow", (nint)1, null, true),
+            action => { var timer = new Scheduled(action); scheduled.Add(timer); return timer; });
+        refresh.Refresh();
+        sink.Available = true;
+        refresh.Refresh();
+        scheduled[0].Disposed.Should().BeTrue();
+        scheduled[0].Fire();
+        sink.Calls.Should().HaveCount(2);
+        refresh.Close();
+    }
+
     [Fact]
     public void UpdatesRepresentedFileAndEditedStateAcrossDocumentLifecycle()
     {
