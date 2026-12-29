@@ -60,7 +60,7 @@ public sealed class DocumentViewPictureRenderingTests
         authoredPen!.Thickness.Should().BeApproximately(3, 0.001, "2.25 points is 3 DIP at 96 DPI");
         authoredPen.Brush.Should().BeOfType<SolidColorBrush>()
             .Which.Color.Should().Be(Color.Parse("#C02040"));
-        authoredPen.DashStyle!.Dashes.Should().Equal(8, 2, 1, 2);
+        authoredPen.DashStyle!.Dashes.Should().Equal(8, 3, 1, 3);
 
         view.BuildPictureBorderPen(minimum)!.Thickness.Should().BeApproximately(1, 0.001,
             "an active Word picture border has a 0.75-point minimum");
@@ -68,14 +68,15 @@ public sealed class DocumentViewPictureRenderingTests
 
     [Theory]
     [InlineData("dash", new double[] { 4, 3 })]
-    [InlineData("sysDash", new double[] { 4, 3 })]
-    [InlineData("dot", new double[] { 1, 2 })]
-    [InlineData("sysDot", new double[] { 1, 2 })]
-    [InlineData("dashDot", new double[] { 4, 2, 1, 2 })]
-    [InlineData("sysDashDot", new double[] { 4, 2, 1, 2 })]
+    [InlineData("sysDash", new double[] { 3, 1 })]
+    [InlineData("dot", new double[] { 1, 3 })]
+    [InlineData("sysDot", new double[] { 1, 1 })]
+    [InlineData("dashDot", new double[] { 4, 3, 1, 3 })]
+    [InlineData("sysDashDot", new double[] { 3, 1, 1, 1 })]
+    [InlineData("sysDashDotDot", new double[] { 3, 1, 1, 1, 1, 1 })]
     [InlineData("lgDash", new double[] { 8, 3 })]
-    [InlineData("lgDashDot", new double[] { 8, 2, 1, 2 })]
-    [InlineData("lgDashDotDot", new double[] { 8, 2, 1, 2, 1, 2 })]
+    [InlineData("lgDashDot", new double[] { 8, 3, 1, 3 })]
+    [InlineData("lgDashDotDot", new double[] { 8, 3, 1, 3, 1, 3 })]
     public void Picture_dash_tokens_map_to_live_pen_contract(string token, double[] expected)
     {
         DocumentView.BuildPictureDashStyle(token)!.Dashes.Should().Equal(expected);

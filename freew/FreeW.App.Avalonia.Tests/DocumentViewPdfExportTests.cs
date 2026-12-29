@@ -3421,7 +3421,7 @@ public sealed class DocumentViewPdfExportTests
             var border = transform.Ops.OfType<PdfStrokeRect>().Should().ContainSingle().Which;
             border.Color.Should().Be(new PdfColor(0xC0, 0x00, 0x00));
             border.LineWidth.Should().BeApproximately(2.25, 0.001);
-            border.Dash!.Segments.Should().Equal(8, 2, 1, 2);
+            border.Dash!.Segments.Should().Equal(18, 6.75, 2.25, 6.75);
 
             PortablePdfWriter.WriteToBytes(pdf).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
             using var rendered = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(pdf, dpi: 96).Single());
@@ -3668,7 +3668,7 @@ public sealed class DocumentViewPdfExportTests
 
             var outline = group.Ops.OfType<PdfStrokeRect>().Single();
             outline.Dash.Should().NotBeNull();
-            outline.Dash!.Segments.Should().Equal(8, 4, 2, 4);
+            outline.Dash!.Segments.Should().Equal(8, 6, 2, 6);
         }, CancellationToken.None);
 
     [Fact]

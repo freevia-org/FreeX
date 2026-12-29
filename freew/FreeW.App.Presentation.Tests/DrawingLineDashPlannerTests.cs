@@ -6,15 +6,15 @@ public sealed class DrawingLineDashPlannerTests
 {
     [Theory]
     [InlineData("dash", new double[] { 4, 3 })]
-    [InlineData("sysDash", new double[] { 4, 3 })]
-    [InlineData("dot", new double[] { 1, 2 })]
-    [InlineData("sysDot", new double[] { 1, 2 })]
-    [InlineData("dashDot", new double[] { 4, 2, 1, 2 })]
-    [InlineData("sysDashDot", new double[] { 4, 2, 1, 2 })]
-    [InlineData("sysDashDotDot", new double[] { 4, 2, 1, 2, 1, 2 })]
+    [InlineData("sysDash", new double[] { 3, 1 })]
+    [InlineData("dot", new double[] { 1, 3 })]
+    [InlineData("sysDot", new double[] { 1, 1 })]
+    [InlineData("dashDot", new double[] { 4, 3, 1, 3 })]
+    [InlineData("sysDashDot", new double[] { 3, 1, 1, 1 })]
+    [InlineData("sysDashDotDot", new double[] { 3, 1, 1, 1, 1, 1 })]
     [InlineData("lgDash", new double[] { 8, 3 })]
-    [InlineData("lgDashDot", new double[] { 8, 2, 1, 2 })]
-    [InlineData(" lgDashDotDot ", new double[] { 8, 2, 1, 2, 1, 2 })]
+    [InlineData("lgDashDot", new double[] { 8, 3, 1, 3 })]
+    [InlineData(" lgDashDotDot ", new double[] { 8, 3, 1, 3, 1, 3 })]
     public void PresetsMapToStrokeRelativeSegments(string preset, double[] expected) =>
         DrawingLineDashPlanner.GetSegments(preset).Should().Equal(expected);
 

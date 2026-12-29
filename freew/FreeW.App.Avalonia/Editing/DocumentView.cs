@@ -6715,7 +6715,7 @@ public sealed partial class DocumentView : Control
                 pdfImage.Height,
                 ParseColor(image.BorderColorHex),
                 Math.Max(image.BorderWidthPt, 0.75),
-                BuildPdfPictureDash(image.BorderDash)));
+                BuildPdfPictureDash(image.BorderDash, Math.Max(image.BorderWidthPt, 0.75))));
         }
 
         return new PdfRotationGroup(
@@ -6727,17 +6727,10 @@ public sealed partial class DocumentView : Control
             image.FlipV);
     }
 
-    private static PdfDashPattern? BuildPdfPictureDash(string? dashStyle) =>
-        dashStyle?.Trim().ToLowerInvariant() switch
-        {
-            "dash" or "sysdash" => new PdfDashPattern([4, 3]),
-            "dot" or "sysdot" => new PdfDashPattern([1, 2]),
-            "dashdot" or "sysdashdot" => new PdfDashPattern([4, 2, 1, 2]),
-            "lgdash" => new PdfDashPattern([8, 3]),
-            "lgdashdot" => new PdfDashPattern([8, 2, 1, 2]),
-            "lgdashdotdot" => new PdfDashPattern([8, 2, 1, 2, 1, 2]),
-            _ => null,
-        };
+    private static PdfDashPattern? BuildPdfPictureDash(string? dashStyle, double strokeWidth) =>
+        DrawingLineDashPlanner.GetSegments(dashStyle) is { } segments
+            ? new PdfDashPattern(segments.Select(segment => segment * strokeWidth).ToArray())
+            : null;
 
     private IReadOnlyList<PdfDrawOp> BuildPdfGroupOps(
         FreeW.Core.Model.DrawingGroup group,
@@ -18943,16 +18936,7 @@ public sealed partial class DocumentView : Control
     }
 
     internal static DashStyle? BuildPictureDashStyle(string? dashStyle) =>
-        dashStyle?.Trim().ToLowerInvariant() switch
-        {
-            "dash" or "sysdash" => new DashStyle([4, 3], 0),
-            "dot" or "sysdot" => new DashStyle([1, 2], 0),
-            "dashdot" or "sysdashdot" => new DashStyle([4, 2, 1, 2], 0),
-            "lgdash" => new DashStyle([8, 3], 0),
-            "lgdashdot" => new DashStyle([8, 2, 1, 2], 0),
-            "lgdashdotdot" => new DashStyle([8, 2, 1, 2, 1, 2], 0),
-            _ => null,
-        };
+        DrawingLineDashPlanner.GetSegments(dashStyle) is { } segments ? new DashStyle(segments, 0) : null;
 
     private static void DrawFloatingImageReflection(
         DrawingContext context,

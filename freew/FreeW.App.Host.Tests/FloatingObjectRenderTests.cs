@@ -11,9 +11,9 @@ namespace FreeW.App.Host.Tests;
 public sealed class FloatingObjectRenderTests
 {
     [StaTheory]
-    [InlineData("lgDashDotDot", new double[] { 8, 2, 1, 2, 1, 2 })]
-    [InlineData("sysDash", new double[] { 4, 3 })]
-    [InlineData("dot", new double[] { 1, 2 })]
+    [InlineData("lgDashDotDot", new double[] { 8, 3, 1, 3, 1, 3 })]
+    [InlineData("sysDash", new double[] { 3, 1 })]
+    [InlineData("dot", new double[] { 1, 3 })]
     public void Drawing_outline_uses_shared_dash_presets(string preset, double[] expected)
     {
         var method = typeof(DocumentView).GetMethod("BuildDrawingStrokeDashArray",
@@ -37,7 +37,7 @@ public sealed class FloatingObjectRenderTests
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         var grid = (Grid)method!.Invoke(new DocumentView(), [plan])!;
         var stroke = grid.Children.OfType<System.Windows.Shapes.Rectangle>().Single();
-        stroke.StrokeDashArray.Should().Equal(8, 2, 1, 2, 1, 2);
+        stroke.StrokeDashArray.Should().Equal(8, 3, 1, 3, 1, 3);
         stroke.IsHitTestVisible.Should().BeFalse();
         grid.Children.OfType<Border>().Single().BorderThickness.Should().Be(new Thickness(0));
     }
