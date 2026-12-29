@@ -1,5 +1,7 @@
 using FluentAssertions;
+using ClosedXML.Excel;
 using FreeX.Core.IO;
+using FreeX.Core.Model;
 using Xunit;
 
 namespace FreeX.Core.IO.Tests;
@@ -12,6 +14,19 @@ namespace FreeX.Core.IO.Tests;
 /// </summary>
 public sealed class XlsxFormulaStringEmojiRoundTripTests
 {
+    [Theory]
+    [InlineData("_x0041_")]
+    [InlineData("_xD83C__xDF89_")]
+    public void EvaluatedFormulaText_IsNotDecodedAsAnOoxmlCache(string literal)
+    {
+        using var workbook = new XLWorkbook();
+        var cell = workbook.AddWorksheet("Sheet1").Cell("A1");
+        cell.FormulaA1 = $"\"{literal}\"";
+        cell.CachedValue.IsBlank.Should().BeTrue();
+
+        XlsxClosedXmlCellMapper.MapFormulaValue(cell).Should().Be(new TextValue(literal));
+    }
+
     [Theory]
     // Astral emoji emitted as a surrogate-pair escape must recombine to the original character.
     [InlineData("_xD83C__xDF89_Another Thing", "\U0001F389Another Thing")]   // party popper U+1F389
