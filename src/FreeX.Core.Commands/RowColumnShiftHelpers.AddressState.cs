@@ -1978,7 +1978,13 @@ internal static partial class RowColumnShiftHelpers
         // token, which always belongs to the control's own hosting sheet, not shift.SheetId.
         var shifted = ShiftReference(raw, shift, allowBareToken);
         if (shifted is null)
-            return null; // ref was entirely deleted
+        {
+            // Checked in Excel: a control whose linked cell (or list range) was deleted keeps the
+            // link as #REF! on the same sheet (fmlaLink="Controls!#REF!"), and keeps its value. FreeX
+            // cleared it, and the save then wrote the old cell back.
+            var bang = raw.LastIndexOf('!');
+            shifted = bang > 0 ? raw[..(bang + 1)] + "#REF!" : "#REF!";
+        }
 
         return hasEquals ? "=" + shifted : shifted;
     }

@@ -156,9 +156,10 @@ internal static partial class RowColumnShiftHelpers
         foreach (var chart in hostSheet.Charts)
         {
             var range = chart.DataRange;
+            // A chart loaded with each series' column (a combo chart, say) is handled too: its
+            // mappings name the series, and the deleted ones are kept the same way.
             if (range.Start.Sheet != dataSheet.Id || chart.SeriesInRows || chart.IsPivotChart ||
                 chart.Type is ChartType.Scatter or ChartType.Bubble or ChartType.Stock ||
-                chart.SeriesColumnMappings.Count > 0 ||
                 chart.VerbatimSeriesFormulas is { Count: > 0 } || chart.EmbeddedSeriesData is { Count: > 0 })
             {
                 continue;
@@ -181,9 +182,23 @@ internal static partial class RowColumnShiftHelpers
             }
 
             var dataStart = hasCategoryColumn ? range.Start.Col + 1 : range.Start.Col;
+            // Mappings that don't all lie in the series columns don't say which series a column
+            // holds, so those charts keep the older handling.
+            if (chart.SeriesColumnMappings.Any(mapping => mapping.ValueColumn < dataStart || mapping.ValueColumn > range.End.Col))
+                continue;
+
             var series = ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, dataStart, range.End.Col);
             var deleted = series.Where(item => item.Column >= start && item.Column <= end).ToList();
-            if (deleted.Count == 0 || deleted.Count == series.Count)
+            if (deleted.Count == 0)
+                continue;
+
+            // Every series deleted (a pie of one column, say): Excel still keeps them, with #REF!
+            // names and values over the categories that are left, so they name their categories too.
+            var firstDataRow = range.Start.Row + (chart.FirstRowIsHeader ? 1u : 0u);
+            var categories = deleted.Count == series.Count && hasCategoryColumn && firstDataRow <= range.End.Row
+                ? $"{sheetReference}!${CellAddress.NumberToColumnName(range.Start.Col)}${firstDataRow}:${CellAddress.NumberToColumnName(range.Start.Col)}${range.End.Row}"
+                : null;
+            if (deleted.Count == series.Count && categories is null)
                 continue;
 
             (previous ??= []).Add(new(chart, chart.SeriesColumnMappings, chart.VerbatimSeriesFormulas));
@@ -194,7 +209,7 @@ internal static partial class RowColumnShiftHelpers
                 .Select(item => new ChartSeriesVerbatimFormulas(
                     item.SeriesIndex,
                     ValFormula: sheetReference + "!#REF!",
-                    CatFormula: null,
+                    CatFormula: categories,
                     TxFormula: chart.FirstRowIsHeader ? sheetReference + "!#REF!" : null))
                 .ToList();
         }
@@ -219,7 +234,7 @@ internal static partial class RowColumnShiftHelpers
     /// with explicit references the delete's rewrite turns the deleted ones into #REF! instead.
     /// </para>
     /// </summary>
-    internal static List<Action>? GiveChartSeriesReferencesBeforeInteriorEdit(Workbook workbook, Sheet dataSheet, bool rows, uint start)
+    internal static List<Action>? GiveChartSeriesReferencesBeforeInteriorEdit(Workbook workbook, Sheet dataSheet, bool rows, uint start, bool deleting = false)
     {
         List<Action>? restores = null;
         foreach (var hostSheet in workbook.Sheets)
@@ -239,7 +254,9 @@ internal static partial class RowColumnShiftHelpers
             if (chart.SeriesInRows != rows)
                 continue;
             var (first, last) = rows ? (range.Start.Row, range.End.Row) : (range.Start.Col, range.End.Col);
-            if (start <= first || start > last)
+            // An insert at the first row or column only moves the series; deleting it (an XY chart's
+            // X values, say) turns that series reference into #REF!, as Excel does.
+            if ((deleting ? start < first : start <= first) || start > last)
                 continue;
 
             if (xy)
