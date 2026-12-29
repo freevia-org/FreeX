@@ -158,6 +158,49 @@ public class CompareRevisionRoundTripTests
     // -----------------------------------------------------------------------
 
     [Fact]
+    public void Compare_NestedTableCellReplacement_RoundTripsRevisionsAndReadingOrder()
+    {
+        static TextDocument WithNestedTable(string text)
+        {
+            var document = new TextDocument();
+            var outer = Table.Create(1, 1);
+            var cell = outer.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            cell.Paragraphs.Add(new Paragraph("Before table"));
+            cell.Paragraphs.Add(new Paragraph("After table"));
+            var nested = Table.Create(1, 1);
+            nested.Rows[0].Cells[0] = new TableCell(text);
+            cell.NestedTables.Add(nested);
+            cell.NestedTableParagraphOffsets.Add(1);
+            document.Blocks.Add(outer);
+            return document;
+        }
+
+        var compared = DocumentCompare.Compare(
+            WithNestedTable("Old amount"), WithNestedTable("New amount"), Author, DateXml);
+        var xml = DocumentXDoc(compared);
+        var nestedXml = xml.Descendants(W + "tbl").Single(table => table.Ancestors(W + "tbl").Any());
+        var deletion = nestedXml.Descendants(W + "del").Should().ContainSingle().Which;
+        var insertion = nestedXml.Descendants(W + "ins").Should().ContainSingle().Which;
+        deletion.Attribute(W + "author")!.Value.Should().Be(Author);
+        deletion.Attribute(W + "date")!.Value.Should().Be(DateXml);
+        deletion.Descendants(W + "delText").Select(e => e.Value).Should().ContainSingle().Which.Should().Contain("Old");
+        insertion.Attribute(W + "author")!.Value.Should().Be(Author);
+        insertion.Attribute(W + "date")!.Value.Should().Be(DateXml);
+        insertion.Descendants(W + "t").Select(e => e.Value).Should().ContainSingle().Which.Should().Contain("New");
+
+        var reloaded = RoundTrip(compared);
+        var cell = reloaded.Blocks.OfType<Table>().Single().Rows[0].Cells[0];
+        cell.Paragraphs.Select(p => p.PlainText).Should().Equal("Before table", "After table");
+        cell.NestedTableParagraphOffsets.Should().Equal(1);
+        var runs = cell.NestedTables.Single().Rows[0].Cells[0].Paragraphs.Single().Runs;
+        runs.Should().Contain(r => r.Revision == RevisionKind.Deleted && r.Text.Trim() == "Old"
+            && r.RevisionAuthor == Author && r.RevisionDateXml == DateXml);
+        runs.Should().Contain(r => r.Revision == RevisionKind.Inserted && r.Text.Trim() == "New"
+            && r.RevisionAuthor == Author && r.RevisionDateXml == DateXml);
+    }
+
+    [Fact]
     public void Compare_WordReplacement_RoundTrips_InsertionAndDeletion()
     {
         var original = DocWith("the quick brown fox");
