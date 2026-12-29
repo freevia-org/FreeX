@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -357,24 +359,66 @@ public static class AutoFilterDialogCriteriaPlanner
                 column => column.ColumnId == plan.FilterColumnOffset);
             return column is null
                 ? null
-                : filterKind == AutoFilterMenuFilterKind.Date &&
+                : ProjectTopBottom(column.Top10) ?? (filterKind == AutoFilterMenuFilterKind.Date &&
                     DynamicDateFilterCriterion.NormalizeType(column.DynamicFilter?.Type) is { } dynamicDateType
                     ? new AutoFilterSavedCriteria(null, "And", null, $"datepreset:{dynamicDateType}")
-                : ProjectSavedCriteria(column.CustomFilters, column.CustomFiltersAnd, filterKind);
+                : ProjectSavedCriteria(column.CustomFilters, column.CustomFiltersAnd, filterKind));
         }
 
         var table = sheet.StructuredTables.FirstOrDefault(table => table.HasAutoFilter && table.Range == plan.Range);
         var tableColumn = table?.FilterColumns.FirstOrDefault(column => column.ColumnId == plan.FilterColumnOffset);
         return tableColumn is null
             ? null
-            : filterKind == AutoFilterMenuFilterKind.Date &&
+            : ProjectTableTopBottom(tableColumn.NativeFilterXmls) ?? (filterKind == AutoFilterMenuFilterKind.Date &&
                 DynamicDateFilterCriterion.NormalizeType(tableColumn.DynamicFilter?.Type) is { } tableDateType
                 ? new AutoFilterSavedCriteria(null, "And", null, $"datepreset:{tableDateType}")
             : ProjectSavedCriteria(
                 tableColumn.CustomFilters.Select(filter =>
                     new WorksheetAutoFilterCustomFilterModel(filter.Operator, filter.Value)).ToArray(),
                 tableColumn.CustomFiltersAnd,
-                filterKind);
+                filterKind));
+    }
+
+    private static AutoFilterSavedCriteria? ProjectTopBottom(WorksheetAutoFilterTop10Model? top10)
+    {
+        if (top10?.Value is not double count || !double.IsFinite(count) ||
+            count < 1 || count > uint.MaxValue || count != Math.Truncate(count) ||
+            (top10.Percent && count > 100))
+            return null;
+
+        var prefix = (top10.Top ? "top" : "bottom") + (top10.Percent ? "percent:" : ":");
+        var value = ((uint)count).ToString(CultureInfo.InvariantCulture);
+        return new AutoFilterSavedCriteria(new AutoFilterSavedCondition(prefix, value), "And", null, prefix + value);
+    }
+
+    private static AutoFilterSavedCriteria? ProjectTableTopBottom(IReadOnlyList<string> xmls)
+    {
+        foreach (var xml in xmls)
+        {
+            try
+            {
+                var element = XElement.Parse(xml);
+                if (element.Name != XName.Get("top10", "http://schemas.openxmlformats.org/spreadsheetml/2006/main"))
+                    continue;
+
+                static bool ReadBoolean(XAttribute? attribute, bool fallback) => attribute?.Value switch
+                {
+                    "1" or "true" => true,
+                    "0" or "false" => false,
+                    _ => fallback
+                };
+                if (!double.TryParse((string?)element.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out var count))
+                    return null;
+                return ProjectTopBottom(new WorksheetAutoFilterTop10Model(
+                    ReadBoolean(element.Attribute("top"), true),
+                    ReadBoolean(element.Attribute("percent"), false), count));
+            }
+            catch (XmlException)
+            {
+                // Preserve unrecognized native metadata through the existing dialog path.
+            }
+        }
+        return null;
     }
 
     private static AutoFilterSavedCriteria? ProjectSavedCriteria(
