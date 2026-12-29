@@ -266,11 +266,12 @@ internal static class PivotCacheFieldFactory
         IEnumerable<PivotCacheFieldModel> existingFields,
         IReadOnlyList<string> liveHeaders,
         Sheet sourceSheet,
-        GridRange sourceRange)
+        GridRange sourceRange,
+        Dictionary<int, int>? newIndexByOldIndex = null)
     {
         var existingList = existingFields as IReadOnlyList<PivotCacheFieldModel> ?? existingFields.ToList();
         var consumed = new bool[existingList.Count];
-        var newIndexByOldIndex = new Dictionary<int, int>();
+        newIndexByOldIndex ??= new Dictionary<int, int>();
 
         var reconciled = new List<PivotCacheFieldModel>(liveHeaders.Count);
         for (var index = 0; index < liveHeaders.Count; index++)

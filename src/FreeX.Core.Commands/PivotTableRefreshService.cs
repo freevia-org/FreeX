@@ -154,9 +154,36 @@ public static partial class PivotTableRefreshService
         // click or a filter change on an already-refreshed pivot, so this only runs when the caller
         // affirmatively asks for it via rescanCacheSharedItems (see that parameter's doc comment for
         // exactly which callers do and don't).
-        if (cache is not null && rescanCacheSharedItems)
+        // After a column of the source range was inserted or deleted, the cache and its pivot tables
+        // keep their fields until a refresh, as in Excel (PivotCacheModel.PendingSourceFieldRemap); a
+        // file Excel saved in that state has a cache with more source fields than the range has
+        // columns. The first refresh or other change to one of the pivot tables moves every pivot
+        // table on the cache to the cache's fields for the source's columns now, and drops the fields
+        // of deleted columns.
+        if (cache is not null && (rescanCacheSharedItems || NeedsSourceFieldRemap(cache, sourceHeaders)))
         {
-            ReconcileCacheFields(cache, sourceHeaders, sourceSheet, pivotTable.SourceRange);
+            var needsRemap = NeedsSourceFieldRemap(cache, sourceHeaders);
+            var oldFields = cache.Fields.ToList();
+            var newIndexByOldIndex = new Dictionary<int, int>();
+            var reconciled = PivotCacheFieldFactory.ReconcileFields(cache.Fields, sourceHeaders, sourceSheet, pivotTable.SourceRange, newIndexByOldIndex);
+            cache.Fields.Clear();
+            cache.Fields.AddRange(reconciled);
+            if (needsRemap)
+            {
+                var pending = cache.PendingSourceFieldRemap;
+                int Remap(int index)
+                {
+                    if (index < 0 || index >= oldFields.Count)
+                        return index;
+                    if (pending is not null && oldFields[index].IsDatabaseField && index < pending.Length)
+                        return pending[index] < sourceHeaders.Count ? pending[index] : -1;
+                    return newIndexByOldIndex.TryGetValue(index, out var newIndex) ? newIndex : -1;
+                }
+
+                RowColumnShiftHelpers.RemapPivotTablesOnCache(workbook, cache, Remap);
+                cache.PendingSourceFieldRemap = null;
+            }
+
             cache.RefreshedSinceLoad = true;
         }
 
@@ -521,6 +548,10 @@ public static partial class PivotTableRefreshService
     /// exists to prevent. A field whose header has no existing same-named match (a truly new column)
     /// still gets a brand-new field built from scratch, same as before.
     /// </summary>
+    private static bool NeedsSourceFieldRemap(PivotCacheModel cache, IReadOnlyList<string> sourceHeaders) =>
+        cache.PendingSourceFieldRemap is not null ||
+        (cache.Fields.Count > 0 && cache.Fields.Count(field => field.IsDatabaseField) != sourceHeaders.Count);
+
     private static void ReconcileCacheFields(PivotCacheModel cache, IReadOnlyList<string> liveHeaders, Sheet sourceSheet, GridRange sourceRange)
     {
         // R116-commands-pivot-slicer-changesource: delegates to the shared choke point in
