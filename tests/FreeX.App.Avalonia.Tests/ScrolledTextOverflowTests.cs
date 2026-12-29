@@ -1,6 +1,9 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.VisualTree;
+using Avalonia.Threading;
 using FluentAssertions;
 using FreeX.Core.Model;
 
@@ -67,6 +70,121 @@ public sealed class ScrolledTextOverflowTests
                 window.Session.SetViewportOrigin(1, 3);
 
                 OverflowTexts((Grid)window.RebuildSheetGridForTest()).Contains(text).Should().Be(!blocked);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(HorizontalAlignment.General)]
+    [InlineData(HorizontalAlignment.Right)]
+    [InlineData(HorizontalAlignment.Center)]
+    public async Task RightToLeftTextFromAnEarlierColumnCanEnterTheViewport(HorizontalAlignment alignment)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("RtlOverflow");
+                sheet.IsRightToLeft = true;
+                var address = new CellAddress(sheet.Id, 1, 1);
+                const string text = "Long text extending into subsequent right-to-left worksheet columns";
+                sheet.SetCell(address, new TextValue(text));
+                sheet.GetCell(address)!.StyleId = window.Session.Workbook.RegisterStyle(
+                    new CellStyle { HorizontalAlignment = alignment });
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.UpdateViewportSize(120, 260);
+                window.Session.SetViewportOrigin(1, 3);
+
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Should().Contain(text);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(HorizontalAlignment.Left, true)]
+    [InlineData(HorizontalAlignment.Center, true)]
+    [InlineData(HorizontalAlignment.Right, false)]
+    public async Task RightToLeftTextFromALaterColumnCanOnlyOverflowTowardTheViewportWhenAligned(
+        HorizontalAlignment alignment, bool expected)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("RtlLaterOverflow");
+                sheet.IsRightToLeft = true;
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.UpdateViewportSize(120, 260);
+                var column = window.Session.Viewport.ColMetrics[^1].Col + 1;
+                var address = new CellAddress(sheet.Id, 1, column);
+                const string text = "Long text entering from a later right-to-left worksheet column";
+                sheet.SetCell(address, new TextValue(text));
+                sheet.GetCell(address)!.StyleId = window.Session.Workbook.RegisterStyle(
+                    new CellStyle { HorizontalAlignment = alignment });
+                window.Session.SetViewportOrigin(1, 2);
+                window.Session.SetViewportOrigin(1, 1);
+
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Contains(text).Should().Be(expected);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(HorizontalAlignment.General, true)]
+    [InlineData(HorizontalAlignment.Right, true)]
+    [InlineData(HorizontalAlignment.Left, false)]
+    public async Task RightToLeftVisibleTextOverflowsOnTheAlignedPhysicalSide(
+        HorizontalAlignment alignment, bool towardPhysicalLeft)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("RtlVisibleOverflow");
+                sheet.IsRightToLeft = true;
+                var address = new CellAddress(sheet.Id, 1, 3);
+                const string text = "Long text extending beyond the cell on a right-to-left worksheet";
+                sheet.SetCell(address, new TextValue(text));
+                sheet.GetCell(address)!.StyleId = window.Session.Workbook.RegisterStyle(
+                    new CellStyle { HorizontalAlignment = alignment });
+                window.Session.SelectSheet(sheet.Id);
+                window.Show();
+                window.Measure(new Size(1120, 720));
+                window.Arrange(new Rect(0, 0, 1120, 720));
+                window.RefreshShellForTest();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                var grid = window.SheetGridHostForTest.GetVisualDescendants().OfType<WorksheetGridSurface>().Single();
+                var source = grid.GetVisualDescendants().OfType<WorksheetCellBorder>()
+                    .Single(border => border.AutomationCoordinate == (1u, 3u));
+                var extension = grid.Children.OfType<Canvas>()
+                    .Where(canvas => AutomationProperties.GetAutomationId(canvas) == "WorksheetCellTextOverflowOverlay")
+                    .SelectMany(canvas => canvas.Children.OfType<Canvas>())
+                    .Single(canvas => canvas.Children.OfType<TextBlock>().Any(block => block.Text == text));
+                var sourceBounds = new Rect(source.Bounds.Size).TransformToAABB(source.TransformToVisual(window)!.Value);
+                var extensionBounds = new Rect(extension.Bounds.Size).TransformToAABB(extension.TransformToVisual(window)!.Value);
+                if (towardPhysicalLeft)
+                    extensionBounds.Right.Should().BeLessThanOrEqualTo(sourceBounds.Left + 1);
+                else
+                    extensionBounds.Left.Should().BeGreaterThanOrEqualTo(sourceBounds.Right - 1);
             }
             finally
             {

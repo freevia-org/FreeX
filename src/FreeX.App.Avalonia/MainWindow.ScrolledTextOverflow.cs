@@ -132,9 +132,11 @@ public sealed partial class MainWindow
             var style = cell.Style;
             var flow = MapCellFlowDirection(CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
                 style?.ReadingOrder ?? CellReadingOrder.Context, sheet.IsRightToLeft));
-            var alignment = CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
-                CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style?.HorizontalAlignment ?? CellHAlign.General, cell.RawValue),
-                isNumeric: false, flow == FlowDirection.RightToLeft);
+            var alignment = ToWorksheetCoordinateAlignment(
+                CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
+                    CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style?.HorizontalAlignment ?? CellHAlign.General, cell.RawValue),
+                    isNumeric: false, flow == FlowDirection.RightToLeft),
+                sheet.IsRightToLeft);
             if (fromLeft ? alignment is CellHAlign.Right : alignment is not (CellHAlign.Right or CellHAlign.Center))
                 return;
 
@@ -198,6 +200,16 @@ public sealed partial class MainWindow
             return Math.Max(MinimumDisplayedColumnWidth, Math.Max(1, width) * scale) * zoom;
         }
     }
+
+    // Grid and overlay coordinates increase with column index. On a right-to-left
+    // sheet that direction runs toward the physical left edge of the screen.
+    private static CellHAlign ToWorksheetCoordinateAlignment(CellHAlign alignment, bool rightToLeft) =>
+        rightToLeft ? alignment switch
+        {
+            CellHAlign.Left => CellHAlign.Right,
+            CellHAlign.Right => CellHAlign.Left,
+            _ => alignment
+        } : alignment;
 
     private void EnsureOverflowColumnIndex(Sheet sheet)
     {

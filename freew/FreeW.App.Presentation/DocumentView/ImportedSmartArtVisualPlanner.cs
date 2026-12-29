@@ -100,9 +100,42 @@ internal static class ImportedSmartArtVisualPlanner
                 || f?.Attribute("cap") is not null))
                 return false;
             var format = formats.FirstOrDefault();
-            if (formats.Skip(1).Any(f => !XNode.DeepEquals(f, format))) return false;
+            static XElement WithoutEmphasis(XElement? value)
+            {
+                var copy = value is null ? new XElement(A + "rPr") : new XElement(value);
+                copy.Attribute("b")?.Remove();
+                copy.Attribute("i")?.Remove();
+                copy.Element(A + "solidFill")?.Remove();
+                return copy;
+            }
+            if (formats.Skip(1).Any(f => !XNode.DeepEquals(WithoutEmphasis(f), WithoutEmphasis(format)))) return false;
             var text = string.Join("\n", paragraphs.Select(p => string.Concat(p.Elements(A + "r")
                 .Select(r => r.Element(A + "t")?.Value ?? string.Empty))));
+            var emphasis = new List<SmartArtLabelEmphasis>();
+            var defaultTextColor = "#000000";
+            if (shape.Element(Dsp + "style")?.Element(A + "fontRef") is { } defaultFont
+                && !Color(defaultFont, theme, out defaultTextColor)) return false;
+            var offset = 0;
+            foreach (var paragraph in paragraphs)
+            {
+                foreach (var run in paragraph.Elements(A + "r"))
+                {
+                    var length = (run.Element(A + "t")?.Value ?? string.Empty).Length;
+                    var propertiesForRun = run.Element(A + "rPr");
+                    var runColor = defaultTextColor;
+                    if (propertiesForRun?.Element(A + "solidFill") is { } runFill
+                        && !Color(runFill, theme, out runColor)) return false;
+                    if (length > 0) emphasis.Add(new(offset, length,
+                        propertiesForRun?.Attribute("b")?.Value is "1" or "true",
+                        propertiesForRun?.Attribute("i")?.Value is "1" or "true", runColor));
+                    offset += length;
+                }
+                offset++;
+            }
+            var mixedEmphasis = emphasis.Select(e => (e.Bold, e.Italic, e.ColorHex)).Distinct().Skip(1).Any();
+            // PDF currently emits logical text runs in order; mixed-direction labels need bidi-aware glyph emission.
+            if (mixedEmphasis && text.Any(c => c is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff'
+                or >= '\ufe70' and <= '\ufeff')) return false;
             var textColor = "#000000";
             var textFill = format?.Element(A + "solidFill");
             if (textFill is not null && !Color(textFill, theme, out textColor)) return false;
@@ -128,7 +161,8 @@ internal static class ImportedSmartArtVisualPlanner
             {
                 FillGradient = gradient,
                 Bold = format?.Attribute("b")?.Value is "1" or "true",
-                Italic = format?.Attribute("i")?.Value is "1" or "true"
+                Italic = format?.Attribute("i")?.Value is "1" or "true",
+                LabelEmphasis = mixedEmphasis ? emphasis : []
             });
             boxes.Add(new SmartArtLayoutNodeGeometry(index, left, top, boxWidth, boxHeight, polygon) { CustomPath = customPath });
         }
