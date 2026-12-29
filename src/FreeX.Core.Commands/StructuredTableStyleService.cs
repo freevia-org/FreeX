@@ -337,6 +337,7 @@ public static class StructuredTableStyleService
         var keepExistingFill = existing.FillColor is not null && (!forceFill || IsDirectFill(existing, banding));
 
         var merged = existing.Clone();
+        merged.TableStyleBase = OwnStyle(workbook, cell?.StyleId ?? sheet.GetStyleOnly(row, col) ?? StyleId.Default, existing);
         if (!keepExistingFill)
         {
             merged.FillColor = visual.FillColor;
@@ -378,7 +379,7 @@ public static class StructuredTableStyleService
                 merged.BorderRight = visual.BorderRight;
         }
 
-        if (merged.Equals(existing))
+        if (merged.Equals(existing) || (merged.TableStyleBase is { } own && LooksLike(merged, workbook.GetStyle(own))))
             return false;
 
         if (cell is null)
@@ -390,8 +391,30 @@ public static class StructuredTableStyleService
             sheet.SetCell(new CellAddress(sheet.Id, row, col), cell);
         }
 
-        cell.StyleId = workbook.RegisterStyle(merged);
+        cell.StyleId = RegisterOverlay(workbook, merged);
         return true;
+    }
+
+    /// <summary>
+    /// The cell's own style under a painted table style: the base of a style this service painted and
+    /// nobody changed since, otherwise the cell's current style (direct formatting, or a painted style
+    /// the user formatted further, which then counts as the cell's own).
+    /// </summary>
+    private static StyleId OwnStyle(Workbook workbook, StyleId current, CellStyle currentStyle) =>
+        workbook.TableStyleOverlays.Contains(current) && currentStyle.TableStyleBase is { } own ? own : current;
+
+    private static bool LooksLike(CellStyle painted, CellStyle own)
+    {
+        var withoutBase = painted.Clone();
+        withoutBase.TableStyleBase = own.TableStyleBase;
+        return withoutBase.Equals(own);
+    }
+
+    private static StyleId RegisterOverlay(Workbook workbook, CellStyle painted)
+    {
+        var id = workbook.RegisterStyle(painted);
+        workbook.TableStyleOverlays.Add(id);
+        return id;
     }
 
     /// <summary>
@@ -455,11 +478,12 @@ public static class StructuredTableStyleService
 
         var merged = existing.Clone();
         merged.Bold = true;
+        merged.TableStyleBase = OwnStyle(workbook, cell.StyleId, existing);
 
         if (merged.Equals(existing))
             return false;
 
-        cell.StyleId = workbook.RegisterStyle(merged);
+        cell.StyleId = RegisterOverlay(workbook, merged);
         return true;
     }
 }

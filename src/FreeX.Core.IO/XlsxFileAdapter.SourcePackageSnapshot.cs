@@ -25,6 +25,7 @@ public sealed partial class XlsxFileAdapter
         if (!SourcePackages.TryGetValue(workbook, out var sourcePackage))
             return false;
 
+        using var tableStylesUnpainted = XlsxTableStylePaintRemoval.Apply(workbook);
         SourcePackages.Remove(workbook);
         SourcePackages.Add(workbook, sourcePackage.Rebase(workbook));
         return true;
@@ -40,6 +41,7 @@ public sealed partial class XlsxFileAdapter
             return false;
         }
 
+        using var tableStylesUnpainted = XlsxTableStylePaintRemoval.Apply(workbook);
         if (!sourcePackage.TryEnsureCellPatchEligibility(workbook, out var preparedPackage, out blockReason))
         {
             if (!ReferenceEquals(preparedPackage, sourcePackage))

@@ -224,6 +224,13 @@ public sealed class Workbook
     /// <summary>Saved workbook view snapshots, similar to Excel Custom Views.</summary>
     public List<WorkbookCustomView> CustomViews { get; } = [];
 
+    /// <summary>
+    /// Styles FreeX registered to paint an Excel table's style onto its cells, each still exactly as
+    /// painted (its <see cref="CellStyle.TableStyleBase"/> is the cell's own style). A style changed
+    /// since, by formatting the cell, is a different style and is not in this set.
+    /// </summary>
+    public HashSet<StyleId> TableStyleOverlays { get; } = [];
+
     /// <summary>Saved What-If Analysis scenarios.</summary>
     public List<WorkbookScenario> Scenarios { get; } = [];
 
