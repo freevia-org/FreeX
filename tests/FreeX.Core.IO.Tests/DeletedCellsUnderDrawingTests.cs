@@ -193,6 +193,24 @@ public sealed class DeletedCellsUnderDrawingTests
     }
 
     [Fact]
+    public void UndoingTheDeleteAfterASave_BringsBothObjectsBack_WhereTheyWere()
+    {
+        var workbook = Load();
+        var sheet = workbook.GetSheetAt(0);
+        var context = new TestCommandContext(workbook);
+        var delete = new DeleteRowsCommand(sheet.Id, 2, 8);
+        delete.Apply(context).Success.Should().BeTrue();
+        SaveAndReopen(workbook);
+
+        // Before, the save that dropped "Sizes" became what it was kept from, so it was lost here.
+        delete.Revert(context);
+        var restored = SaveAndReopen(workbook).GetSheetAt(0);
+        restored.DrawingShapes.Select(shape => shape.Name).Should().BeEquivalentTo(["Sizes", "Moves"]);
+        foreach (var shape in restored.DrawingShapes)
+            (shape.Anchor.Row, shape.AnchorOffsetY).Should().Be((3u, sheet.DrawingShapes.Single(s => s.Name == shape.Name).AnchorOffsetY));
+    }
+
+    [Fact]
     public void WhenTheRemovedObjectSharesItsNameWithOneThatStays_TheOneThatStaysIsKept()
     {
         var workbook = Load(sameNames: true);

@@ -1941,8 +1941,10 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         DrawingShapeKindSupport.IsRenderable(shape.Kind) &&
         double.IsFinite(shape.Width) &&
         double.IsFinite(shape.Height) &&
-        shape.Width > 0 &&
-        shape.Height > 0;
+        // A straight line or connector drawn level or upright has no height or no width.
+        shape.Width >= 0 &&
+        shape.Height >= 0 &&
+        (shape.Width > 0 || shape.Height > 0);
 
     private static string DrawingName(string? name, string fallback) =>
         string.IsNullOrWhiteSpace(name) ? fallback : name;
