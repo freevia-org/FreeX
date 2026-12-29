@@ -244,7 +244,8 @@ internal static class SmartArtRenderer
                 text.Inlines.Add(new System.Windows.Documents.Run(node.Text.Substring(span.Start, span.Length))
                 {
                     FontWeight = span.Bold ? FontWeights.Bold : FontWeights.Normal,
-                    FontStyle = span.Italic ? FontStyles.Italic : FontStyles.Normal
+                    FontStyle = span.Italic ? FontStyles.Italic : FontStyles.Normal,
+                    Foreground = new SolidColorBrush(ParseHex(span.ColorHex ?? node.TextHex))
                 });
                 offset = span.Start + span.Length;
             }

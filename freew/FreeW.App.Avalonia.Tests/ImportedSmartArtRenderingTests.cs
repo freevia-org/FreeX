@@ -32,7 +32,7 @@ public sealed class ImportedSmartArtRenderingTests
                         <a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs>
                       </a:gsLst><a:lin ang="0"/></a:gradFill>
                     </d:spPr><d:txBody><a:p><a:r><a:rPr sz="1200" b="1" i="1"/><a:t>Cached</a:t></a:r>
-                      <a:r><a:rPr sz="1200"/><a:t> label</a:t></a:r></a:p></d:txBody></d:sp>
+                      <a:r><a:rPr sz="1200"><a:solidFill><a:srgbClr val="CC2200"/></a:solidFill></a:rPr><a:t> label</a:t></a:r></a:p></d:txBody></d:sp>
                   </d:spTree>
                 </d:drawing>
                 """;
@@ -63,6 +63,7 @@ public sealed class ImportedSmartArtRenderingTests
                 .Trim().Should().Be("label");
             labels.First(t => t.Face == PdfFontFace.Regular).X.Should()
                 .BeGreaterThan(labels.First(t => t.Face == PdfFontFace.BoldItalic).X);
+            labels.Where(t => t.Face == PdfFontFace.Regular).Should().OnlyContain(t => t.Color == new PdfColor(204, 34, 0));
         });
         ran.Should().BeTrue();
     }

@@ -8116,10 +8116,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var overflowExtentWidth = overflowExtent.Width;
             textHeight = overflowExtent.Height;
             var horizontalPadding = CellTextHorizontalPadding * zoomFactor;
-            var effectiveAlignment = CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
-                CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style?.HorizontalAlignment ?? CellHAlign.General, cell.RawValue),
-                isNumeric: false,
-                flowDirection == FlowDirection.RightToLeft);
+            var effectiveAlignment = ToWorksheetCoordinateAlignment(
+                CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
+                    CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style?.HorizontalAlignment ?? CellHAlign.General, cell.RawValue),
+                    isNumeric: false,
+                    flowDirection == FlowDirection.RightToLeft),
+                _session.ActiveSheet.IsRightToLeft);
             var indent = GetCellIndentPadding(style, effectiveAlignment) * zoomFactor;
             var textLeft = effectiveAlignment switch
             {
