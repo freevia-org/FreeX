@@ -1316,16 +1316,30 @@ public static class ComplexFieldEngine
     /// Formats an integer result using the supported Word general numeric field pictures. Page-context
     /// fields such as SECTION and SECTIONPAGES share Arabic, Roman, and alphabetic pictures with SEQ/REVNUM.
     /// </summary>
-    public static string FormatIntegerFieldValue(int value, string instruction) => SequencePicture(instruction) switch
+    public static string FormatIntegerFieldValue(int value, string instruction)
     {
-        "ROMAN" => ToRoman(value),
-        "roman" => ToRoman(value).ToLowerInvariant(),
-        "ALPHABETIC" => ToAlphabetic(value, lower: false),
-        "alphabetic" => ToAlphabetic(value, lower: true),
-        _ => value.ToString(CultureInfo.InvariantCulture)
-    };
+        if (NumericIntegerPicture(instruction) is { } numeric)
+            return TableFormulaEvaluator.Format(value, numeric.Replace("%", "\\%", StringComparison.Ordinal));
 
-    public static bool HasIntegerFieldPicture(string instruction) => SequencePicture(instruction) is not null;
+        return SequencePicture(instruction) switch
+        {
+            "ROMAN" => ToRoman(value),
+            "roman" => ToRoman(value).ToLowerInvariant(),
+            "ALPHABETIC" => ToAlphabetic(value, lower: false),
+            "alphabetic" => ToAlphabetic(value, lower: true),
+            _ => value.ToString(CultureInfo.InvariantCulture)
+        };
+    }
+
+    public static bool HasIntegerFieldPicture(string instruction) =>
+        NumericIntegerPicture(instruction) is not null || SequencePicture(instruction) is not null;
+
+    // Word and .NET picture languages differ; accept only the calibrated common pictures.
+    private static string? NumericIntegerPicture(string instruction)
+    {
+        var picture = SwitchValue(instruction, '#');
+        return picture is "0" or "0.00" or "#,##0" or "#,##0.00" or "000000" or "0.0%" ? picture : null;
+    }
 
     private static string? SequencePicture(string instruction)
     {
