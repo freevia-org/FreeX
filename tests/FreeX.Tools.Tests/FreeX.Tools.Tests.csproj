@@ -37,6 +37,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../tools/FreeX.ExcelE2E/WorkbookRuleSnapshot.cs" Link="ExcelE2E/WorkbookRuleSnapshot.cs" />
     <Using Include="Xunit" />
     <Using Include="FreeX.App.Services" />
     <Using Include="FreeX.Ribbon.Definitions" />
