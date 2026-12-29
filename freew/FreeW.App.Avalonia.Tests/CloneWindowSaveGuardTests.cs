@@ -13,14 +13,19 @@ public sealed class CloneWindowSaveGuardTests
         end.Should().BeGreaterThan(start);
         var method = source[start..end];
 
+        var loadShared = method.IndexOf(
+            "second._editor.LoadSharedDocumentFrom(_editor)", StringComparison.Ordinal);
         var applyIdentity = method.IndexOf(
-            "second._fileWorkflow.Workflow.ApplyDocumentState(plan.CurrentPath, plan.IsDirty);", StringComparison.Ordinal);
+            "second._fileWorkflow.ApplyDocumentState(_fileWorkflow.CurrentPath, _fileWorkflow.IsDirty);", StringComparison.Ordinal);
         var applyGuard = method.IndexOf(
-            "second._documentFileWorkflow.ApplyWindowState(plan.CurrentPath);", StringComparison.Ordinal);
+            "second._documentFileWorkflow.CopyWindowStateFrom(_documentFileWorkflow);", StringComparison.Ordinal);
+        var join = method.IndexOf("group.Add(second);", StringComparison.Ordinal);
         var show = method.IndexOf("second.Show();", StringComparison.Ordinal);
-        applyIdentity.Should().BeGreaterThanOrEqualTo(0);
+        loadShared.Should().BeGreaterThanOrEqualTo(0);
+        applyIdentity.Should().BeGreaterThan(loadShared);
         applyGuard.Should().BeGreaterThan(applyIdentity,
-            "the clone needs its own external-write baseline and read-only state");
-        show.Should().BeGreaterThan(applyGuard);
+            "the new view needs the current external-write baseline and read-only state");
+        join.Should().BeGreaterThan(applyGuard);
+        show.Should().BeGreaterThan(join);
     }
 }
