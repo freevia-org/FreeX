@@ -1,11 +1,34 @@
 using FluentAssertions;
 using FreeX.App.Presentation;
+using FreeX.App.Presentation.FormulaBar;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Tests;
 
 public sealed class ExcelWorksheetNavigationProtectedSheetTests
 {
+    [Theory]
+    [InlineData(FormulaEditorEnterDirection.Down, false, 5, 4)]
+    [InlineData(FormulaEditorEnterDirection.Down, true, 3, 4)]
+    [InlineData(FormulaEditorEnterDirection.Up, false, 3, 4)]
+    [InlineData(FormulaEditorEnterDirection.Up, true, 5, 4)]
+    [InlineData(FormulaEditorEnterDirection.Right, false, 4, 5)]
+    [InlineData(FormulaEditorEnterDirection.Right, true, 4, 3)]
+    [InlineData(FormulaEditorEnterDirection.Left, false, 4, 3)]
+    [InlineData(FormulaEditorEnterDirection.Left, true, 4, 5)]
+    public void ProtectedEnter_SkipsLockedCellsInConfiguredDirection(
+        FormulaEditorEnterDirection direction, bool reverse, uint expectedRow, uint expectedCol)
+    {
+        var (workbook, sheet, unlockedStyleId) = CreateProtectedWorkbook();
+        var lockedTarget = new CellAddress(sheet.Id, 4, 4);
+        var expected = new CellAddress(sheet.Id, expectedRow, expectedCol);
+        sheet.SetStyleOnly(expected.Row, expected.Col, unlockedStyleId);
+
+        ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
+                workbook, sheet, lockedTarget, ExcelWorksheetNavigationKey.Enter, reverse, direction)
+            .Should().Be(expected);
+    }
+
     [Theory]
     [InlineData(ExcelWorksheetNavigationKey.Right, false, 1, 2, 1, 3)]
     [InlineData(ExcelWorksheetNavigationKey.Left, false, 1, 2, 1, 1)]

@@ -25,6 +25,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     private IReadOnlyList<CellAddress> _affectedCells = [];
     private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
+    private List<Action>? _chartSeriesReferenceRestores;
     private List<KeyValuePair<uint, double>>? _columnWidthSnapshot;
     private List<uint>? _entryWidenedSnapshot;
     private List<KeyValuePair<uint, IReadOnlyList<string>>>? _activeValueFilterColumnsSnapshot;
@@ -165,8 +166,10 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.ShiftPrintAreaColumnsUp(sheet, _beforeCol, _count);
         _columnPageBreakSnapshot = RowColumnShiftHelpers.CaptureSortedSet(sheet.ColumnPageBreaks);
         RowColumnShiftHelpers.ShiftSortedSetUp(sheet.ColumnPageBreaks, _beforeCol, _count);
+        RowColumnShiftHelpers.PinChartSeriesColumnsBeforeInteriorInsert(ctx.Workbook, _sheetId, _beforeCol);
         // R102: must run BEFORE ShiftChartColumnsUp below — it needs each chart's PRE-insert
         // DataRange to tell whether _beforeCol lands strictly inside the plotted data-column span.
+        _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorInsert(ctx.Workbook, sheet, rows: false, _beforeCol);
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
         RowColumnShiftHelpers.ShiftChartColumnsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
         RowColumnShiftHelpers.ShiftChartSeriesColumnMappingsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
@@ -402,6 +405,8 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreSortedSet(sheet.ColumnPageBreaks, _columnPageBreakSnapshot);
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
+        RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);
+        _chartSeriesReferenceRestores = null;
         RowColumnShiftHelpers.RestoreAddressBearingState(ctx.Workbook, sheet, _addressStateSnapshot);
 
         // R96-commands-undo-affected-cells-1: recompute AffectedCells to reflect where every

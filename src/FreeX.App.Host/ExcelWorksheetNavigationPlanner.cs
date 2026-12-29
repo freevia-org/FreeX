@@ -114,13 +114,15 @@ public static class ExcelWorksheetNavigationPlanner
         Sheet sheet,
         CellAddress target,
         Key key,
-        bool shiftHeld) =>
+        bool shiftHeld,
+        FormulaEditorEnterDirection enterDirection = FormulaEditorEnterDirection.Down) =>
         FreeX.App.Presentation.ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
             workbook,
             sheet,
             target,
             MapKey(key),
-            shiftHeld);
+            shiftHeld,
+            enterDirection);
 
     internal static FreeKeyModifiers MapModifiers(ModifierKeys modifiers) =>
         Free.Shared.Shell.Wpf.WpfKeyModifiersMapper.FromWpf(modifiers);

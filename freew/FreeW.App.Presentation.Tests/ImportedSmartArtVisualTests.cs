@@ -94,6 +94,19 @@ public sealed class ImportedSmartArtVisualTests
         span.Strike.Should().BeTrue();
     }
 
+    [Fact]
+    public void ImportedMixedDirectionLabel_IsRetainedForShaping()
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("Original</a:t>", "Hello \u0627\u0644\u0639\u0631\u0628\u064a\u0629</a:t>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().LabelEmphasis.Should().ContainSingle();
+        SmartArtLabelDirection.RightToLeftBase(plan.Nodes.Single().Text).Should().BeFalse();
+        SmartArtLabelDirection.RightToLeftBase("\u0627\u0644\u0639\u0631\u0628\u064a\u0629 Hello").Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("b=\"1\" i=\"true\"", true, true)]
     [InlineData("b=\"true\" i=\"0\"", true, false)]

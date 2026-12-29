@@ -230,13 +230,64 @@ public static class FormulaRewriter
             var rewritten = op is RenameDefinedNameOp rename
                 ? RewriteDefinedNameReferences(ast, rename, hostSheetName, new HashSet<string>(StringComparer.OrdinalIgnoreCase), ref changed)
                 : RewriteNode(ast, op, hostSheetName, ref changed);
-            return changed ? FormulaSerializer.Serialize(rewritten) : null;
+            return changed
+                ? RestoreNameSpelling(tokens, formulaText, FormulaSerializer.Serialize(rewritten), (op as RenameDefinedNameOp)?.NewName)
+                : null;
         }
         catch
         {
             return null;   // malformed formula — leave untouched
         }
     }
+
+    /// <summary>
+    /// The lexer upper-cases every identifier, so a reserialized formula wrote <c>LET(x,A1,x*2)</c> as
+    /// <c>LET(X,A1,X*2)</c> and a defined name <c>Sales</c> as <c>SALES</c>. Excel keeps how names and
+    /// LET/LAMBDA parameters are spelled when it adjusts a formula's references (it only upper-cases
+    /// its own functions), so each such identifier gets the spelling it had in the original formula.
+    /// A renamed name keeps the spelling the rename gave it.
+    /// </summary>
+    private static string RestoreNameSpelling(List<Token> originalTokens, string original, string rewritten, string? renamedTo)
+    {
+        Dictionary<string, string>? spellings = null;
+        foreach (var token in originalTokens)
+        {
+            if (!IsUserIdentifier(token) ||
+                token.Position + token.Value.Length > original.Length ||
+                (renamedTo is not null && string.Equals(token.Value, renamedTo, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var spelled = original.Substring(token.Position, token.Value.Length);
+            if (!string.Equals(spelled, token.Value, StringComparison.Ordinal) &&
+                string.Equals(spelled, token.Value, StringComparison.OrdinalIgnoreCase))
+            {
+                (spellings ??= new(StringComparer.Ordinal)).TryAdd(token.Value, spelled);
+            }
+        }
+
+        if (spellings is null)
+            return rewritten;
+
+        var chars = rewritten.ToCharArray();
+        foreach (var token in new Lexer(rewritten).Tokenize())
+        {
+            if (IsUserIdentifier(token) &&
+                spellings.TryGetValue(token.Value, out var spelled) &&
+                token.Position + spelled.Length <= chars.Length &&
+                string.Equals(rewritten.Substring(token.Position, spelled.Length), spelled, StringComparison.OrdinalIgnoreCase))
+            {
+                spelled.CopyTo(0, chars, token.Position, spelled.Length);
+            }
+        }
+
+        return new string(chars);
+    }
+
+    private static bool IsUserIdentifier(Token token) =>
+        token.Type == TokenType.NamedRange ||
+        (token.Type == TokenType.FunctionName && !BuiltInFunctions.TryGet(token.Value, out _));
 
     private static FormulaNode RewriteDefinedNameReferences(
         FormulaNode node,

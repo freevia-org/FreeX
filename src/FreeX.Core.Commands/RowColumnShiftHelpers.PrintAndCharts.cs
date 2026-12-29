@@ -203,6 +203,62 @@ internal static partial class RowColumnShiftHelpers
     }
 
     /// <summary>
+    /// Checked in Excel: each chart series refers to its own cells, so a row inserted inside a chart
+    /// whose series run in rows, or a column inserted inside a scatter or bubble chart's data, moves
+    /// the series after it and adds none (a bubble chart's sizes move to the next column with it).
+    /// FreeX derives those charts' series from the data range, which widened over the inserted cells
+    /// and so plotted them as an extra, empty series (or read a bubble's sizes from them). Before such
+    /// an insert, the chart is stored as independently referenced series (as editing a single series
+    /// already does), whose references the insert's formula rewrite then moves. Charts that already
+    /// carry series references are left alone. Undo with <see cref="RestoreChartSeriesReferences"/>.
+    /// </summary>
+    internal static List<Action>? GiveChartSeriesReferencesBeforeInteriorInsert(Workbook workbook, Sheet dataSheet, bool rows, uint start)
+    {
+        List<Action>? restores = null;
+        foreach (var hostSheet in workbook.Sheets)
+        foreach (var chart in hostSheet.Charts)
+        {
+            var range = chart.DataRange;
+            var xy = chart.Type is ChartType.Scatter or ChartType.Bubble;
+            if (range.Start.Sheet != dataSheet.Id || chart.IsPivotChart || chart.Type == ChartType.Stock ||
+                (!xy && !chart.SeriesInRows) || chart.SeriesColumnMappings.Count > 0 ||
+                chart.VerbatimSeriesFormulas is { Count: > 0 } || chart.EmbeddedSeriesData is { Count: > 0 })
+            {
+                continue;
+            }
+
+            // The axis the series run along: an insert there splits the series apart; an insert
+            // across it only lengthens every series, which the widened range already describes.
+            if (chart.SeriesInRows != rows)
+                continue;
+            var (first, last) = rows ? (range.Start.Row, range.End.Row) : (range.Start.Col, range.End.Col);
+            if (start <= first || start > last)
+                continue;
+
+            if (xy)
+            {
+                var conversion = ChartXySeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
+                (restores ??= []).Add(() => conversion.Restore(chart));
+            }
+            else
+            {
+                var conversion = ChartRowSeriesReferenceConversion.Convert(chart, dataSheet, hostSheet);
+                (restores ??= []).Add(() => conversion.Restore(chart));
+            }
+        }
+
+        return restores;
+    }
+
+    internal static void RestoreChartSeriesReferences(List<Action>? restores)
+    {
+        if (restores is null)
+            return;
+        for (var i = restores.Count - 1; i >= 0; i--)
+            restores[i]();
+    }
+
+    /// <summary>
     /// Cutting and pasting a block that holds a whole series' values (or its categories, or its
     /// name cell) moves that series' reference with it in Excel, even when the chart's other data
     /// stays put: cutting D2:D4 to H2:H4 turns a pie's =SERIES(...,Data!$C$2:$C$4,Data!$D$2:$D$4,1)
@@ -486,6 +542,40 @@ internal static partial class RowColumnShiftHelpers
     // rendering a phantom/blank series in the inserted gap and dropping the real series that moved
     // into the mapped column's old slot (R14-chart-editing-1). Row insert/delete does not touch
     // this — the mapping is column-only — so there is no corresponding row-shift variant.
+
+    /// <summary>
+    /// Checked in Excel: each chart series refers to its own columns, so a column inserted inside a
+    /// chart's data (a pie on A:B with a column inserted at B) moves the series after it (values now
+    /// on C) and adds no series. FreeX derives series from the chart's DataRange, which widens over
+    /// the inserted column and so plotted it as an extra, empty series while the old series kept
+    /// pointing at the inserted column. Before such an insert, a chart without explicit series
+    /// columns is given one mapping per plotted column, which the insert then moves like any other.
+    /// Must run before the DataRange and formatting shifts, which read the pre-insert range.
+    /// </summary>
+    internal static void PinChartSeriesColumnsBeforeInteriorInsert(Workbook workbook, SheetId sheetId, uint start)
+    {
+        foreach (var s in workbook.Sheets)
+            foreach (var chart in s.Charts)
+            {
+                if (chart.DataRange.Start.Sheet != sheetId || chart.SeriesColumnMappings.Count > 0 ||
+                    chart.SeriesInRows || chart.Type is ChartType.Bubble or ChartType.Scatter ||
+                    chart.VerbatimSeriesFormulas is { Count: > 0 })
+                {
+                    continue;
+                }
+
+                var startCol = chart.DataRange.Start.Col;
+                var endCol = chart.DataRange.End.Col;
+                var dataStartCol = chart.FirstColIsCategories && endCol > startCol ? startCol + 1 : startCol;
+                if (dataStartCol > endCol || start <= startCol || start > endCol)
+                    continue;
+
+                var mappings = new List<ChartSeriesColumnMapping>();
+                for (var col = dataStartCol; col <= endCol; col++)
+                    mappings.Add(new ChartSeriesColumnMapping(checked((int)(col - dataStartCol)), col));
+                chart.SeriesColumnMappings = mappings;
+            }
+    }
 
     /// <summary>
     /// Shifts every mapped value column at or after <paramref name="start"/> up by
@@ -1557,15 +1647,19 @@ internal static partial class RowColumnShiftHelpers
                     var newVal = RewriteVerbatimFormula(entry.ValFormula, op, hostSheetName);
                     var newCat = RewriteVerbatimFormula(entry.CatFormula, op, hostSheetName);
                     var newTx  = RewriteVerbatimFormula(entry.TxFormula,  op, hostSheetName);
+                    // A bubble chart's sizes are a reference like its values: Excel moves them too.
+                    var newSize = RewriteVerbatimFormula(entry.BubbleSizeFormula, op, hostSheetName);
                     if (!ReferenceEquals(newVal, entry.ValFormula) ||
                         !ReferenceEquals(newCat, entry.CatFormula) ||
-                        !ReferenceEquals(newTx,  entry.TxFormula))
+                        !ReferenceEquals(newTx,  entry.TxFormula) ||
+                        !ReferenceEquals(newSize, entry.BubbleSizeFormula))
                     {
                         vf[i] = entry with
                         {
                             ValFormula = newVal,
                             CatFormula = newCat,
-                            TxFormula  = newTx
+                            TxFormula  = newTx,
+                            BubbleSizeFormula = newSize
                         };
                     }
                 }

@@ -231,6 +231,8 @@ internal static class SmartArtRenderer
             FontStyle = node.Italic ? FontStyles.Italic : FontStyles.Normal,
             TextAlignment = System.Windows.TextAlignment.Center
         };
+        if (SmartArtLabelDirection.RightToLeftBase(node.Text))
+            text.FlowDirection = System.Windows.FlowDirection.RightToLeft;
         if (!string.IsNullOrWhiteSpace(node.FontFamilyName))
             text.FontFamily = new FontFamily(node.FontFamilyName);
         if (node.LabelEmphasis.Count > 0)

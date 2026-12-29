@@ -430,13 +430,14 @@ public static class ExcelWorksheetNavigationPlanner
         Sheet sheet,
         CellAddress target,
         ExcelWorksheetNavigationKey key,
-        bool shiftHeld)
+        bool shiftHeld,
+        FormulaEditorEnterDirection enterDirection = FormulaEditorEnterDirection.Down)
     {
         ArgumentNullException.ThrowIfNull(workbook);
         ArgumentNullException.ThrowIfNull(sheet);
 
         if (!sheet.IsProtected ||
-            GetProtectedNavigationStep(ResolveSheetDirectionKey(sheet, key), shiftHeld) is not { } step ||
+            GetProtectedNavigationStep(ResolveSheetDirectionKey(sheet, key), shiftHeld, enterDirection) is not { } step ||
             CommandGuards.CanSelectCell(workbook, sheet, target))
         {
             return target;
@@ -482,14 +483,15 @@ public static class ExcelWorksheetNavigationPlanner
 
     private static (int RowStep, int ColStep)? GetProtectedNavigationStep(
         ExcelWorksheetNavigationKey key,
-        bool shiftHeld) =>
+        bool shiftHeld,
+        FormulaEditorEnterDirection enterDirection) =>
         key switch
         {
             ExcelWorksheetNavigationKey.Up => (-1, 0),
             ExcelWorksheetNavigationKey.Down => (1, 0),
             ExcelWorksheetNavigationKey.Left => (0, -1),
             ExcelWorksheetNavigationKey.Right => (0, 1),
-            ExcelWorksheetNavigationKey.Enter => shiftHeld ? (-1, 0) : (1, 0),
+            ExcelWorksheetNavigationKey.Enter => EnterStep(enterDirection, shiftHeld),
             ExcelWorksheetNavigationKey.Tab => shiftHeld ? (0, -1) : (0, 1),
             // Home/Ctrl+Home land at the leftmost (and, with Ctrl, topmost) reachable cell, so a
             // locked landing cell is skipped by continuing rightward -- away from the left edge
@@ -504,6 +506,18 @@ public static class ExcelWorksheetNavigationPlanner
             ExcelWorksheetNavigationKey.PageDown => (1, 0),
             _ => null
         };
+
+    private static (int RowStep, int ColStep) EnterStep(FormulaEditorEnterDirection direction, bool reverse)
+    {
+        var (row, col) = direction switch
+        {
+            FormulaEditorEnterDirection.Up => (-1, 0),
+            FormulaEditorEnterDirection.Right => (0, 1),
+            FormulaEditorEnterDirection.Left => (0, -1),
+            _ => (1, 0)
+        };
+        return reverse ? (-row, -col) : (row, col);
+    }
 
     private static CellAddress FindVerticalDataBoundaryFromBlank(Sheet? sheet, CellAddress current, int rowDirection)
     {
