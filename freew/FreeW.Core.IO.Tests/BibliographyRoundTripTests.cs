@@ -18,6 +18,58 @@ public class BibliographyRoundTripTests
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
     [Fact]
+    public void EditedMultiplePeople_PreservesMetadataByIdentityAcrossRolesAndReordering()
+    {
+        var doc = ReadDocxWithSourcesXml("""
+            <b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography" xmlns:e="urn:test:extension">
+              <b:Source><b:Tag>Example</b:Tag><b:SourceType>Book</b:SourceType><b:Author>
+                <b:Author><b:NameList>
+                  <b:Person e:id="a"><b:Last>Arden</b:Last><b:First>Ada</b:First><b:Suffix>Jr.</b:Suffix></b:Person>
+                  <b:Person e:id="b"><b:Last>Blair</b:Last><b:First>Bea</b:First><e:Field>keep</e:Field></b:Person>
+                </b:NameList></b:Author>
+                <b:Editor><b:NameList>
+                  <b:Person e:id="editor"><b:Last>Dean</b:Last><b:First>Dee</b:First></b:Person>
+                  <b:Person><b:Last>Ellis</b:Last><b:First>Em</b:First></b:Person>
+                </b:NameList></b:Editor>
+                <b:Translator><b:NameList>
+                  <b:Person e:id="translator"><b:Last>Fox</b:Last><b:First>Flo</b:First></b:Person>
+                  <b:Person><b:Last>Green</b:Last><b:First>Gus</b:First></b:Person>
+                </b:NameList></b:Translator>
+              </b:Author><b:Title>Guide</b:Title></b:Source>
+            </b:Sources>
+            """);
+        var original = doc.Sources.Single();
+        doc.Sources[0] = new Source
+        {
+            BibliographyXml = original.BibliographyXml,
+            Tag = original.Tag,
+            Type = original.Type,
+            Title = original.Title,
+            Author = "Bea Blair; Cam Cole; Ada Arden",
+            PersonalAuthors = [original.PersonalAuthors[1], SourceAuthorPerson.Create("Cam", "", "Cole"), original.PersonalAuthors[0]],
+            Editors = [original.Editors[1], original.Editors[0]],
+            Translators = [original.Translators[1], original.Translators[0]]
+        };
+
+        var saved = RoundTrip(doc);
+        var source = saved.Sources.Single();
+        source.PersonalAuthors.Should().Equal(doc.Sources[0].PersonalAuthors);
+        source.Editors.Should().Equal(doc.Sources[0].Editors);
+        source.Translators.Should().Equal(doc.Sources[0].Translators);
+        var xml = XElement.Parse(source.BibliographyXml!);
+        XNamespace ext = "urn:test:extension";
+        var roles = xml.Element(B + "Author")!;
+        var authors = roles.Element(B + "Author")!.Element(B + "NameList")!.Elements(B + "Person").ToArray();
+        authors.Select(p => (string?)p.Attribute(ext + "id")).Should().Equal("b", null, "a");
+        authors[0].Element(ext + "Field")!.Value.Should().Be("keep");
+        authors[2].Element(B + "Suffix")!.Value.Should().Be("Jr.");
+        ((string?)roles.Element(B + "Editor")!.Element(B + "NameList")!.Elements(B + "Person").Last().Attribute(ext + "id"))
+            .Should().Be("editor");
+        ((string?)roles.Element(B + "Translator")!.Element(B + "NameList")!.Elements(B + "Person").Last().Attribute(ext + "id"))
+            .Should().Be("translator");
+    }
+
+    [Fact]
     public void ImportedSource_PreservesWordMetadataAndUnmodeledRolesWhenEdited()
     {
         var doc = ReadDocxWithSourcesXml(

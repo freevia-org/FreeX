@@ -245,6 +245,9 @@ internal static class SmartArtRenderer
                 {
                     FontWeight = span.Bold ? FontWeights.Bold : FontWeights.Normal,
                     FontStyle = span.Italic ? FontStyles.Italic : FontStyles.Normal,
+                    FontSize = Math.Max(1, node.FontSizeDip * span.FontScale),
+                    FontFamily = span.FontFamilyName is { Length: > 0 } family
+                        ? new FontFamily(family) : SystemFonts.MessageFontFamily,
                     Foreground = new SolidColorBrush(ParseHex(span.ColorHex ?? node.TextHex))
                 });
                 offset = span.Start + span.Length;

@@ -674,7 +674,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         if (_footnoteBands.TryGetValue(pageIndex, out var band))
         {
             if (band.HasContent)
-                AddFootnoteBandVisual(container, band, box, marginLeft, marginTop + contentHeight, contentWidth);
+                AddFootnoteBandVisual(container, band, box, marginLeft, marginTop + contentHeight, contentWidth, pageIndex);
             return;
         }
 
@@ -708,6 +708,11 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             var y = wordStack
                 ? Math.Max(marginTop, contentBottom - plan.EstimatedHeightDip)
                 : contentBottom + PageLayout.PointsToDip(3);
+            if (footnoteIds.Count > 0
+                && WpfFootnotePlacement.Resolve(_model, box.PageGeometry) == FootnotePlacement.BeneathText
+                && _bodyPages[pageIndex] is { } body)
+                y = WpfFootnotePlacement.BandTop(_model, box.PageGeometry, body.Segment.Paginator,
+                    body.LocalPage, marginTop, contentBottom, plan.EstimatedHeightDip);
             var maxY = pageHeight - PageLayout.PointsToDip(4);
 
             if (plan.Kind == DocumentNoteRegionKind.Endnotes && box.IsEndnoteSyntheticPage
@@ -792,7 +797,8 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         PageBox box,
         double marginLeft,
         double bodyBottom,
-        double contentWidth)
+        double contentWidth,
+        int pageIndex)
     {
         var ids = box.FootnoteIds.Count > 0 ? box.FootnoteIds : band.Fragments.Select(f => f.NoteId).Distinct().ToList();
         var metricsPlan = DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, ids, box.PageNumber, contentWidth, WpfNoteTextMeasure.Measure);
@@ -802,9 +808,13 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         visual.Children.Add(rules);
         // Word sets the band flush against the body's bottom limit; the pagination reserve carries a sliver more
         // (the per-note line-growth charge), so anchor on the height the notes actually occupy.
-        var y = bodyBottom - (band.EstimatedHeightDip > 0
+        var bandHeight = band.EstimatedHeightDip > 0
             ? Math.Min(band.AvailableHeightDip, band.EstimatedHeightDip)
-            : band.AvailableHeightDip);
+            : band.AvailableHeightDip;
+        var y = _bodyPages[pageIndex] is { } body
+            ? WpfFootnotePlacement.BandTop(_model, box.PageGeometry, body.Segment.Paginator, body.LocalPage,
+                PageLayout.MarginsDip(box.PageGeometry).Top + body.Segment.TopInsetDip, bodyBottom, bandHeight)
+            : bodyBottom - bandHeight;
         using (var dc = rules.RenderOpen())
         {
             var pen = new Pen(Brushes.Black, 0.75);
@@ -867,7 +877,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             Math.Max(1, box.SectionOrdinal),
             Math.Max(1, box.SectionPageCount),
             box.PageNumber - 1,
-            box.BlockPageIndices);
+            box.BlockPageIndices, box.BlockPageSpans);
         HeaderFooterBandMetrics metrics;
         if (box.BlockPageIndices is not null && slot.Paragraphs.Any(p =>
                 p.Runs.Any(r => r.ComplexField?.Keyword == "STYLEREF")))

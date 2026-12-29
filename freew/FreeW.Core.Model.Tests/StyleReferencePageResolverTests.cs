@@ -40,6 +40,29 @@ public sealed class StyleReferencePageResolverTests
         Assert.Equal("cached", StyleReferencePageResolver.Resolve(document, field.WithLock(true), 1, [0, 0, 1, 2, 3], "cached"));
     }
 
+    [Theory]
+    [InlineData(1, false, "First")]
+    [InlineData(2, false, "First")]
+    [InlineData(2, true, "Second")]
+    [InlineData(3, false, "Second")]
+    [InlineData(4, false, "Second")]
+    [InlineData(5, false, "Third")]
+    public void HeaderStyleRef_SearchesEveryPageOfASpanningParagraph(int page, bool last, string expected)
+    {
+        var field = new ComplexField(last ? @" STYLEREF 1 \l " : " STYLEREF 1 ");
+        StyleReferencePageSpan[] spans = [new(0, 2), new(2, 3), new(3, 3), new(5, 5), new(5, 5)];
+
+        Assert.Equal(expected, StyleReferencePageResolver.Resolve(CreateDocument(), field, page, spans, "cached"));
+    }
+
+    [Fact]
+    public void InvalidSpanningLayout_PreservesCachedResult()
+    {
+        StyleReferencePageSpan[] spans = [new(2, 1), new(2, 3), new(3, 3), new(5, 5), new(5, 5)];
+        Assert.Equal("cached", StyleReferencePageResolver.Resolve(
+            CreateDocument(), new ComplexField(" STYLEREF 1 "), 2, spans, "cached"));
+    }
+
     private static TextDocument CreateDocument()
     {
         var document = TextDocument.CreateEmpty();
