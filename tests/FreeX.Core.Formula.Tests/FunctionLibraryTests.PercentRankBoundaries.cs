@@ -17,6 +17,20 @@ public partial class FunctionLibraryTests
     }
 
     [Theory]
+    [InlineData("=PERCENTRANK.EXC(A1,1,0)")]
+    [InlineData("=PERCENTRANK.EXC(A1:A1,1,-1)")]
+    [InlineData("=PERCENTRANK.EXC(1,1,B1)")]
+    public void PercentRankExc_MatchingSingletonIgnoresInvalidSignificance(string formula)
+    {
+        // Excel 16.0.20527.20088 returns 1 for a matching singleton before
+        // validating significance. A non-singleton still rejects zero.
+        var sheet = MakeSheet((1, 1, new NumberValue(1)), (2, 1, new NumberValue(2)));
+        _eval.Evaluate(formula, sheet).Should().Be(new NumberValue(1));
+        _eval.Evaluate("=PERCENTRANK.EXC(A1:A2,1,0)", sheet).Should().Be(ErrorValue.Num);
+        _eval.Evaluate("=PERCENTRANK.EXC(A1,2,0)", sheet).Should().Be(ErrorValue.Num);
+    }
+
+    [Theory]
     [InlineData("=PERCENTRANK.INC(A1:A3,2,309)")]
     [InlineData("=PERCENTRANK.EXC(A1:A3,2,309)")]
     [InlineData("=PERCENTRANK.INC(A1:A3,2,1E10)")]
