@@ -26,6 +26,7 @@ function Test-IsProductionProject {
     }
 
     return $RelativePath -notmatch '(?i)(^|/)(tests?|tools?|TestSupport)(/|$)' -and
+        $RelativePath -notmatch '(?i)(^|/)(bin|obj)(/|$)|_wpftmp\.csproj$' -and
         $RelativePath -notmatch '(?i)(^|/)[^/]*Tests?(/|$)' -and
         $RelativePath -notmatch '(?i)(Tests?|TestSupport|VisualEvidence|Validation)\.csproj$'
 }

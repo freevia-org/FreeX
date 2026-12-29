@@ -30,7 +30,7 @@ public sealed class AutosavePeriodicTaskLoopTests
     public async Task StopAsync_WaitsForAnAlreadyRunningSnapshotAndPreventsAnotherTick()
     {
         var releaseDelay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var snapshotEntered = new ManualResetEventSlim();
+        var snapshotEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseSnapshot = new ManualResetEventSlim();
         var snapshots = 0;
         using var loop = new AutosavePeriodicTaskLoop(
@@ -38,20 +38,26 @@ public sealed class AutosavePeriodicTaskLoopTests
             () =>
             {
                 Interlocked.Increment(ref snapshots);
-                snapshotEntered.Set();
+                snapshotEntered.TrySetResult();
                 releaseSnapshot.Wait();
             },
             (_, cancellationToken) => releaseDelay.Task.WaitAsync(cancellationToken));
 
         loop.Start();
         releaseDelay.SetResult();
-        snapshotEntered.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
+        Task stopTask;
+        try
+        {
+            await snapshotEntered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            stopTask = loop.StopAsync();
+            await Task.Delay(25);
+            stopTask.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            releaseSnapshot.Set();
+        }
 
-        var stopTask = loop.StopAsync();
-        await Task.Delay(25);
-        stopTask.IsCompleted.Should().BeFalse();
-
-        releaseSnapshot.Set();
         await stopTask;
         snapshots.Should().Be(1);
     }

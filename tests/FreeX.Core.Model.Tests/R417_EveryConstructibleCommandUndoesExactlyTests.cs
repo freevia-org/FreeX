@@ -77,6 +77,9 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
         if (type == typeof(string)) return "probe";
         if (type == typeof(Guid)) return Guid.NewGuid();
         if (type == typeof(CellColor)) return new CellColor(0x33, 0x66, 0x99);
+        if (type == typeof(WorksheetPageMargins)) return WorksheetPageMargins.Wide;
+        if (type == typeof(WorksheetScaleToFit)) return new WorksheetScaleToFit(80, null, null);
+        if (type == typeof(WorksheetRepeatRange)) return new WorksheetRepeatRange(1, 2);
         if (type == typeof(ConditionalFormat))
             return new ConditionalFormat { AppliesTo = GridRange.Parse("A1:A5", sheet.Id), RuleType = CfRuleType.Formula, FormulaText = "A1>0" };
         if (type == typeof(DataValidation))
@@ -263,6 +266,7 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
         var (_, probeSheet) = Setup();
         int notConstructible = 0, threw = 0, noChange = 0, exercised = 0;
         var failures = new List<string>();
+        var unconstructibleTypes = new List<string>();
         var redoFailures = new List<string>();
 
         foreach (var type in commandTypes)
@@ -275,6 +279,7 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
             if (constructor is null)
             {
                 notConstructible++;
+                unconstructibleTypes.Add(type.Name);
                 continue;
             }
 
@@ -330,7 +335,7 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
         var census =
             "types=" + commandTypes.Count + " notConstructible=" + notConstructible +
             " threw=" + threw + " noChange=" + noChange + " exercised=" + exercised +
-            " failed=" + failures.Count;
+            " failed=" + failures.Count + " unconstructible=" + string.Join(", ", unconstructibleTypes);
 
         failures.Should().BeEmpty(
             "a command that changes the workbook and cannot put it back loses the user's work on " +

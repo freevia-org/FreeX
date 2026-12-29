@@ -1,4 +1,5 @@
 using System.Text;
+using System.Runtime.InteropServices;
 using Free.Shared.Pdf;
 using HarfBuzzSharp;
 using SkiaSharp;
@@ -66,7 +67,7 @@ public static class SkiaTextClusterShaper
             chunk.AsSpan(0, count).CopyTo(bytes.AsSpan(read));
             read += count;
         }
-        using var blob = Blob.FromStream(new MemoryStream(bytes, writable: false));
+        using var blob = CreateOwnedBlob(bytes);
         using var face = new Face(blob, Math.Max(0, faceIndex));
         var units = face.UnitsPerEm;
         if (units <= 0) return [];
@@ -106,5 +107,20 @@ public static class SkiaTextClusterShaper
             start = end;
         }
         return clusters;
+    }
+
+    private static Blob CreateOwnedBlob(byte[] bytes)
+    {
+        // HarfBuzz must retain the font data for the lifetime of the face. Duplicate
+        // it while the managed array is pinned, then release the pin immediately.
+        var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+        try
+        {
+            return new Blob(pin.AddrOfPinnedObject(), bytes.Length, MemoryMode.Duplicate);
+        }
+        finally
+        {
+            pin.Free();
+        }
     }
 }
