@@ -43,14 +43,12 @@ public sealed partial class DocumentView
             }
         }
 
-        for (var index = 0; index + 1 < _nestedCaretStops.Count; index++)
+        foreach (var note in _nestedNoteReferences)
         {
-            var start = _nestedCaretStops[index];
-            var end = _nestedCaretStops[index + 1];
-            if (start.Bidi || end.Bidi || !ReferenceEquals(start.Paragraph, end.Paragraph) || start.Block != end.Block
-                || start.Caret.Y != end.Caret.Y || end.Caret.X <= start.Caret.X || !start.Cell.Contains(point)
-                || !new Rect(start.Caret.X, start.Caret.Y, end.Caret.X - start.Caret.X, start.Caret.Height).Contains(point)) continue;
-            if (NoteAtOffset(start.Paragraph, start.Offset, out footnote, out id)) return true;
+            if (!note.Bounds.Contains(point)) continue;
+            footnote = note.Footnote;
+            id = note.Id;
+            return true;
         }
         footnote = false;
         id = 0;
@@ -87,24 +85,4 @@ public sealed partial class DocumentView
         }
     }
 
-    private bool NoteAtOffset(Paragraph paragraph, int offset, out bool footnote, out int id)
-    {
-        var start = 0;
-        foreach (var run in paragraph.Runs)
-        {
-            var end = start + run.Text.Length;
-            if (offset >= start && (offset < end || start == end && offset == start)
-                && !IsTextHiddenInCurrentView(ResolveRunFmt(run, paragraph))
-                && CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible)
-            {
-                if (run.FootnoteId is { } footnoteId) { footnote = true; id = footnoteId; return true; }
-                if (run.EndnoteId is { } endnoteId) { footnote = false; id = endnoteId; return true; }
-                if (offset < end) break;
-            }
-            start = end;
-        }
-        footnote = false;
-        id = 0;
-        return false;
-    }
 }

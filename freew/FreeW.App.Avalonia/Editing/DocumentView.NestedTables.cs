@@ -19,6 +19,8 @@ public sealed partial class DocumentView
     private readonly List<NestedAutomationText> _nestedAutomationText = new();
     private sealed record NestedLink(Rect Bounds, LinkInfo Link);
     private readonly List<NestedLink> _nestedLinks = new();
+    private sealed record NestedNoteReference(Rect Bounds, bool Footnote, int Id);
+    private readonly List<NestedNoteReference> _nestedNoteReferences = new();
     private sealed record NestedEquationVisual(int Block, TableParagraphAddress Address, Paragraph Paragraph,
         int Offset, Rect Bounds, Rect Cell, Equation Equation, EquationVisualPlan Plan, RunFormatting Format);
     private readonly List<NestedEquationVisual> _nestedEquationVisuals = new();
@@ -372,6 +374,10 @@ public sealed partial class DocumentView
                     else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak
                         && !item.IsTextElementContinuation)
                     {
+                        if (address is not null && item.Width > 0 && visibleCaretHeight > 0
+                            && CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible
+                            && (run.FootnoteId ?? run.EndnoteId) is { } noteId)
+                            _nestedNoteReferences.Add(new(VisibleBounds(x, item.Width), run.FootnoteId is not null, noteId));
                         // Field display fragments share the authored run's range, even when
                         // their displayed characters have no interior editable boundary.
                         var textStart = editableForm ? caret.Start : owner >= 0 ? owner : item.SourceStart;
@@ -548,6 +554,12 @@ public sealed partial class DocumentView
             var link = _nestedLinks[index];
             var point = move(link.Bounds.X, link.Bounds.Y);
             _nestedLinks[index] = link with { Bounds = new Rect(point.X, point.Y, link.Bounds.Width, link.Bounds.Height) };
+        }
+        for (var index = 0; index < _nestedNoteReferences.Count; index++)
+        {
+            var note = _nestedNoteReferences[index];
+            var point = move(note.Bounds.X, note.Bounds.Y);
+            _nestedNoteReferences[index] = note with { Bounds = new Rect(point.X, point.Y, note.Bounds.Width, note.Bounds.Height) };
         }
         for (var index = 0; index < _nestedEquationVisuals.Count; index++)
         {
