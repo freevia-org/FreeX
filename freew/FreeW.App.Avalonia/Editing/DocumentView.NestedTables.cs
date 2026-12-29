@@ -80,7 +80,7 @@ public sealed partial class DocumentView
             NestedTableMutation.ColumnAfter => new InsertTableColumnCommand(caret.Block, column + span, caret.Address),
             _ => new DeleteTableColumnCommand(caret.Block, column, caret.Address),
         };
-        _bus.Execute(command);
+        MutationBus.Execute(command);
         if (mutation == NestedTableMutation.RowAfter) targetRow++;
         if (mutation == NestedTableMutation.ColumnAfter) targetColumn += span;
         targetRow = Math.Clamp(targetRow, 0, table.Rows.Count - 1);
@@ -776,7 +776,7 @@ public sealed partial class DocumentView
         var next = current + (forward ? 1 : -1);
         if (next == cells.Count && forward && IsEditableCellParagraph(paragraph))
         {
-            _bus.Execute(new AppendNestedTableRowCommand(caret.Block, caret.Address));
+            MutationBus.Execute(new AppendNestedTableRowCommand(caret.Block, caret.Address));
             cells = table.Rows.SelectMany((row, rowIndex) => TableGridProjection.ProjectRow(row)
                 .Where(item => item.Cell.VerticalMerge != VerticalMergeState.Continue && item.Cell.Paragraphs.Count > 0)
                 .Select(item => (Row: rowIndex, Cell: item.CellIndex))).ToList();
@@ -999,7 +999,7 @@ public sealed partial class DocumentView
             return true;
 
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             foreach (var target in targets)
@@ -1011,7 +1011,7 @@ public sealed partial class DocumentView
                         var index = i;
                         var paragraph = target.Cell.Paragraphs[index];
                         if (paragraph.PlainText.Length == 0) continue;
-                        _bus.Execute(new ReplaceTableCellParagraphRunsCommand(active.Block,
+                        MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(active.Block,
                             WithNestedParagraph(target.Address, index), p =>
                             {
                                 var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
@@ -1025,7 +1025,7 @@ public sealed partial class DocumentView
                 else
                 {
                     var source = target.Cell.Paragraphs[0];
-                    _bus.Execute(new ClearTableCellContentsCommand(active.Block, target.Address,
+                    MutationBus.Execute(new ClearTableCellContentsCommand(active.Block, target.Address,
                         new Paragraph { Formatting = source.Formatting, StyleId = source.StyleId }));
                 }
             }
@@ -1037,11 +1037,11 @@ public sealed partial class DocumentView
             _nestedPendingFormat = null;
             if (text.Length > 0)
                 EditNestedText(text);
-            if (ownsGroup) _bus.CommitUndoGroup("Replace table block");
+            if (ownsGroup) MutationBus.CommitUndoGroup("Replace table block");
         }
         catch
         {
-            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            if (ownsGroup && _bus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
             _nestedCaret = null;
             _nestedBlockAnchor = null;
             throw;
@@ -1145,7 +1145,7 @@ public sealed partial class DocumentView
 
         var next = start;
         var fmt = _nestedPendingFormat ?? ActiveFormatting(paragraph, start);
-        _bus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, caret.Address, p =>
+        MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, caret.Address, p =>
         {
             // The command retains the original runs for undo; edit a deep copy instead.
             var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
@@ -1210,13 +1210,13 @@ public sealed partial class DocumentView
         var cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
         var format = _nestedPendingFormat ?? ActiveFormatting(first.Paragraph, first.Start);
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             foreach (var range in ranges)
             {
                 if (range.End <= range.Start) continue;
-                _bus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, range.Address, p =>
+                MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, range.Address, p =>
                 {
                     var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
                     p.Runs.Clear();
@@ -1235,7 +1235,7 @@ public sealed partial class DocumentView
                     TrackChangesEnabled ? RevisionAuthor : null,
                     TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
                 var before = cell.Paragraphs.Count;
-                _bus.Execute(command);
+                MutationBus.Execute(command);
                 if (command.ResultParagraph is null)
                     throw new InvalidOperationException("Unable to remove the nested paragraph boundary.");
                 if (cell.Paragraphs.Count == before) mergeIndex++;
@@ -1247,11 +1247,11 @@ public sealed partial class DocumentView
             _nestedAnchorParagraph = null;
             _nestedPendingFormat = format;
             if (text.Length > 0) EditNestedText(text);
-            if (ownsGroup) _bus.CommitUndoGroup("Replace table selection");
+            if (ownsGroup) MutationBus.CommitUndoGroup("Replace table selection");
         }
         catch
         {
-            if (ownsGroup) _bus.RollbackUndoGroup();
+            if (ownsGroup) MutationBus.RollbackUndoGroup();
             _nestedCaret = null;
             _nestedAnchorParagraph = null;
             throw;
@@ -1272,11 +1272,11 @@ public sealed partial class DocumentView
         {
             if (ranges.Any(range => !IsEditableCellParagraph(range.Paragraph) || !IsNestedTextParagraph(range.Paragraph))) return true;
             var ownsGroup = !_bus.IsUndoGroupOpen;
-            if (ownsGroup) _bus.BeginUndoGroup();
+            if (ownsGroup) MutationBus.BeginUndoGroup();
             try
             {
                 foreach (var range in ranges.Where(range => range.End > range.Start))
-                    _bus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, range.Address, p =>
+                    MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, range.Address, p =>
                     {
                         var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
                         p.Runs.Clear();
@@ -1285,9 +1285,9 @@ public sealed partial class DocumentView
                             TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
                             TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
                     }));
-                if (ownsGroup) _bus.CommitUndoGroup("Format table selection");
+                if (ownsGroup) MutationBus.CommitUndoGroup("Format table selection");
             }
-            catch { if (ownsGroup) _bus.RollbackUndoGroup(); throw; }
+            catch { if (ownsGroup) MutationBus.RollbackUndoGroup(); throw; }
             InvalidateLayoutAndVisual();
             return true;
         }
@@ -1298,7 +1298,7 @@ public sealed partial class DocumentView
             _nestedPendingFormat = transform(_nestedPendingFormat ?? ActiveFormatting(paragraph, start));
             return true;
         }
-        _bus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, caret.Address, p =>
+        MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, caret.Address, p =>
         {
             var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
             p.Runs.Clear();
@@ -1339,7 +1339,7 @@ public sealed partial class DocumentView
         var command = new MergeTableCellParagraphsCommand(caret.Block, firstAddress,
             TrackChangesEnabled ? RevisionAuthor : null,
             TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
-        _bus.Execute(command);
+        MutationBus.Execute(command);
         if (command.ResultParagraph is not { } merged)
             return true;
         _nestedCaret = caret with { Address = firstAddress, Paragraph = merged, Offset = offset };
@@ -1357,16 +1357,16 @@ public sealed partial class DocumentView
         if (NestedSelectionRanges() is { Count: > 1 })
         {
             var ownsGroup = !_bus.IsUndoGroupOpen;
-            if (ownsGroup) _bus.BeginUndoGroup();
+            if (ownsGroup) MutationBus.BeginUndoGroup();
             try
             {
                 EditNestedText(string.Empty, delete: true);
                 var result = !HasNestedSelection() && _nestedCaret is { } current
                     && ResolveNestedParagraph(current) is { } p && SplitNestedParagraph(current, p);
-                if (ownsGroup) _bus.CommitUndoGroup("Insert paragraph");
+                if (ownsGroup) MutationBus.CommitUndoGroup("Insert paragraph");
                 return result;
             }
-            catch { if (ownsGroup) _bus.RollbackUndoGroup(); throw; }
+            catch { if (ownsGroup) MutationBus.RollbackUndoGroup(); throw; }
         }
         if (!IsEditableCellParagraph(paragraph) || !IsNestedTextParagraph(paragraph))
             return false;
@@ -1377,7 +1377,7 @@ public sealed partial class DocumentView
         var command = new SplitTableCellParagraphCommand(caret.Block, caret.Address, _nestedAnchor, caret.Offset,
             TrackChangesEnabled ? RevisionAuthor : null,
             TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
-        _bus.Execute(command);
+        MutationBus.Execute(command);
         if (command.SecondParagraph is not { } second)
             return false;
         _nestedCaret = caret with { Address = NextNestedParagraph(caret.Address), Paragraph = second, Offset = 0 };
@@ -1401,7 +1401,7 @@ public sealed partial class DocumentView
         var anchorParagraph = _nestedAnchorParagraph;
         var blockAnchor = _nestedBlockAnchor;
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             if (blockAnchor is not null)
@@ -1412,7 +1412,7 @@ public sealed partial class DocumentView
                 || _nestedCaret is not { } caret || ResolveNestedParagraph(caret) is not { } destination
                 || !IsEditableCellParagraph(destination) || !IsNestedTextParagraph(destination))
             {
-                if (ownsGroup) _bus.RollbackUndoGroup();
+                if (ownsGroup) MutationBus.RollbackUndoGroup();
                 _nestedCaret = original;
                 _nestedAnchor = anchor;
                 _nestedAnchorParagraph = anchorParagraph;
@@ -1426,7 +1426,7 @@ public sealed partial class DocumentView
             var command = new PasteTableCellBlocksCommand(caret.Block, caret.Address, caret.Offset, blocks,
                 TrackChangesEnabled ? RevisionAuthor : null,
                 TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
-            _bus.Execute(command);
+            MutationBus.Execute(command);
             var address = WithNestedParagraph(caret.Address, command.ResultParagraphIndex);
             if (!RecursiveTableCellAddress.TryGetCell(_doc, caret.Block, address, out _, out var cell, out var index))
                 throw new InvalidOperationException("The pasted cell paragraph could not be resolved.");
@@ -1434,11 +1434,11 @@ public sealed partial class DocumentView
             _nestedAnchor = command.ResultOffset;
             _nestedAnchorParagraph = null;
             _nestedPendingFormat = null;
-            if (ownsGroup) _bus.CommitUndoGroup("Paste");
+            if (ownsGroup) MutationBus.CommitUndoGroup("Paste");
         }
         catch
         {
-            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            if (ownsGroup && _bus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
             _nestedCaret = original;
             _nestedAnchor = anchor;
             _nestedAnchorParagraph = anchorParagraph;
@@ -1485,7 +1485,7 @@ public sealed partial class DocumentView
             return false;
         var format = _nestedPendingFormat ?? ActiveFormatting(paragraph, start);
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             EditNestedText(lines[0]);
@@ -1497,13 +1497,13 @@ public sealed partial class DocumentView
                 _nestedPendingFormat = format;
                 if (lines[index].Length > 0) EditNestedText(lines[index]);
             }
-            if (ownsGroup) _bus.CommitUndoGroup(undoLabel);
+            if (ownsGroup) MutationBus.CommitUndoGroup(undoLabel);
         }
         catch
         {
             if (ownsGroup)
             {
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
                 _nestedCaret = original;
                 _nestedAnchor = anchor;
                 _nestedAnchorParagraph = anchorParagraph;

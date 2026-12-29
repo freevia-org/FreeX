@@ -125,7 +125,7 @@ public sealed partial class DocumentView
         var (document, ranges) = GetSelectionRichSnapshot();
         var payload = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
         if (payload is null) return false;
-        _bus.BeginUndoGroup();
+        MutationBus.BeginUndoGroup();
         var completed = false;
         try
         {
@@ -150,10 +150,10 @@ public sealed partial class DocumentView
         }
         finally
         {
-            if (completed) _bus.CommitUndoGroup(copy ? "Copy Text" : "Move Text");
+            if (completed) MutationBus.CommitUndoGroup(copy ? "Copy Text" : "Move Text");
             else
             {
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
                 _nestedCaret = null;
                 _nestedBlockAnchor = null;
             }
@@ -231,7 +231,7 @@ public sealed partial class DocumentView
         var oldEndLength = last.Paragraph.PlainText.Length;
         var oldBodyCaret = _caret;
         var oldBodyAnchor = _selectionAnchor;
-        _bus.BeginUndoGroup();
+        MutationBus.BeginUndoGroup();
         var completed = false;
         try
         {

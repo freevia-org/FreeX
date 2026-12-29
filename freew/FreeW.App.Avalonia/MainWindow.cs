@@ -4973,9 +4973,16 @@ public sealed partial class MainWindow : Window
         var text = BackstageInfoSafetyPanePlanner.ResolveText(UiText.Get);
         var dialog = new EncryptDocumentDialog(text);
         await dialog.ShowDialog(this);
-        if (dialog.Result is { } decision &&
-            EncryptDocumentDialogPlanner.Apply(_mailMerge?.Session.Template ?? _editor.Document, decision))
-            _fileWorkflow.MarkDirty();
+        if (dialog.Result is { } decision)
+        {
+            var document = _mailMerge?.Session.Template ?? _editor.Document;
+            _editor.BeginExternalMutation(document);
+            if (EncryptDocumentDialogPlanner.Apply(document, decision))
+            {
+                _editor.InvalidateAfterExternalMutation(document);
+                _fileWorkflow.MarkDirty();
+            }
+        }
         _editor.Focus();
     }
 

@@ -34,6 +34,6 @@ public sealed partial class DocumentView
         var indices = SelectedParagraphIndices();
         if (indices.Count == 0) return;
         var add = indices.Any(index => Value(((Paragraph)_doc.Blocks[index]).Formatting, before) <= 0);
-        _editingSession.FormatParagraphs(indices, f => Set(f, add));
+        MutationSession.FormatParagraphs(indices, f => Set(f, add));
     }
 }

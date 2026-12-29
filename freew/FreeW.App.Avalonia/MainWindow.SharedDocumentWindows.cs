@@ -32,6 +32,12 @@ public sealed partial class MainWindow
                 window._notesPane.CommitPending();
         }
 
+        internal void CancelTransientPreviews()
+        {
+            foreach (var window in _windows.ToArray())
+                window._editor.CancelTransientPreviews();
+        }
+
         internal void Add(MainWindow window)
         {
             _windows.Add(window);
@@ -84,7 +90,7 @@ public sealed partial class MainWindow
             // A queued save must never target a document opened while it waited.
             if (!ReferenceEquals(group, _sharedDocumentWindows)) return false;
             if (!group.IsCurrent(this)) return false;
-            _editor.CancelTransientPreviews();
+            group.CancelTransientPreviews();
             group.CommitPendingNotes();
             return await save();
         }

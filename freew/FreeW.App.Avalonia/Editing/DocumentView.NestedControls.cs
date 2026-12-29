@@ -59,7 +59,7 @@ public sealed partial class DocumentView
             || hit.RunIndex >= paragraph.Runs.Count || !ReferenceEquals(paragraph.Runs[hit.RunIndex], hit.Source)
             || edit(hit.Source) is not { } updated)
             return false;
-        _bus.Execute(new ReplaceNestedContentControlRunSpanCommand(
+        MutationBus.Execute(new ReplaceNestedContentControlRunSpanCommand(
             hit.Caret.Block, hit.Caret.Address, hit.RunIndex, hit.RunCount, [updated]));
         _nestedCaret = hit.Caret with { Offset = hit.Start + updated.Text.Length };
         _nestedAnchor = _nestedCaret.Offset;

@@ -21,16 +21,16 @@ public sealed partial class DocumentView
             .Where(r => r.Format != r.Original).ToArray();
         if (commands.Length == 0) return;
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             foreach (var command in commands)
-                _bus.Execute(new SetTableParagraphFormattingCommand(caret.Block, command.Address, command.Format));
-            if (ownsGroup) _bus.CommitUndoGroup("Format nested table paragraphs");
+                MutationBus.Execute(new SetTableParagraphFormattingCommand(caret.Block, command.Address, command.Format));
+            if (ownsGroup) MutationBus.CommitUndoGroup("Format nested table paragraphs");
         }
         catch
         {
-            if (ownsGroup) _bus.RollbackUndoGroup();
+            if (ownsGroup) MutationBus.RollbackUndoGroup();
             throw;
         }
         InvalidateLayoutAndVisual();
@@ -68,16 +68,16 @@ public sealed partial class DocumentView
             .Where(x => x.Format != x.Target.Paragraph.Formatting).ToArray();
         if (commands.Length == 0) return;
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             foreach (var (target, format) in commands)
-                _bus.Execute(new SetCellParagraphFormattingCommand(target.Block, target.Row, target.Col, target.Index, format));
-            if (ownsGroup) _bus.CommitUndoGroup("Format table paragraphs");
+                MutationBus.Execute(new SetCellParagraphFormattingCommand(target.Block, target.Row, target.Col, target.Index, format));
+            if (ownsGroup) MutationBus.CommitUndoGroup("Format table paragraphs");
         }
         catch
         {
-            if (ownsGroup) _bus.RollbackUndoGroup();
+            if (ownsGroup) MutationBus.RollbackUndoGroup();
             throw;
         }
         InvalidateLayoutAndVisual();
@@ -198,11 +198,11 @@ public sealed partial class DocumentView
 
         if (ranges.Count == 0 || ranges.Any(r => !IsEditableCellParagraph(r.Paragraph))) return;
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             foreach (var r in ranges)
-                _bus.Execute(new ReplaceCellParagraphRunsCommand(r.Block, r.Row, r.Col, r.ParagraphIndex, p =>
+                MutationBus.Execute(new ReplaceCellParagraphRunsCommand(r.Block, r.Row, r.Col, r.ParagraphIndex, p =>
                 {
                     var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
                     p.Runs.Clear();
@@ -211,11 +211,11 @@ public sealed partial class DocumentView
                         TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
                         TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
                 }));
-            if (ownsGroup) _bus.CommitUndoGroup("Format table text");
+            if (ownsGroup) MutationBus.CommitUndoGroup("Format table text");
         }
         catch
         {
-            if (ownsGroup) _bus.RollbackUndoGroup();
+            if (ownsGroup) MutationBus.RollbackUndoGroup();
             throw;
         }
         InvalidateLayoutAndVisual();

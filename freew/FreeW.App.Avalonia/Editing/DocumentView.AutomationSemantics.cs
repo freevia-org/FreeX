@@ -366,7 +366,7 @@ public sealed partial class DocumentView
                 || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
                 || LegacyFormFieldInteractionPlanner.ToggleCheckBox(legacy) is not { } toggled)
                 return false;
-            _bus.Execute(new SetLegacyFormFieldCommand(field, toggled.Text, toggled.Field));
+            MutationBus.Execute(new SetLegacyFormFieldCommand(field, toggled.Text, toggled.Field));
             InvalidateLayoutAndVisual();
             return true;
         }
@@ -384,7 +384,7 @@ public sealed partial class DocumentView
             if (flatIndex < 0)
                 return false;
             var target = MakeHfTarget(story.Store, story.Slot, flatIndex);
-            _bus.Execute(new ReplaceHeaderFooterContentControlRunSpanCommand(
+            MutationBus.Execute(new ReplaceHeaderFooterContentControlRunSpanCommand(
                 target.SectionIndex, target.UseFinalSectionStore,
                 HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot), target.ParaIdx,
                 node.RunIndex, 1, [updated]));
@@ -425,7 +425,7 @@ public sealed partial class DocumentView
                 var step = path[index];
                 address = new TableParagraphAddress(step.RowIndex, step.CellIndex, -1, step.TableIndex, address);
             }
-            _bus.Execute(new ReplaceNestedContentControlRunSpanCommand(
+            MutationBus.Execute(new ReplaceNestedContentControlRunSpanCommand(
                 node.BlockIndex, address, node.RunIndex, 1, [updated]));
             InvalidateLayoutAndVisual();
             return true;

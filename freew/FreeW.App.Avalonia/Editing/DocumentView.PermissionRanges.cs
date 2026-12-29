@@ -34,7 +34,7 @@ public sealed partial class DocumentView
             && _bus.HistoryVersion != before)
         {
             if (adjacent)
-                _bus.TryJoinAppliedTyping(before, _bus.HistoryVersion, (first, last) =>
+                MutationBus.TryJoinAppliedTyping(before, _bus.HistoryVersion, (first, last) =>
                     first is PermissionRangeTextCommand a && last is PermissionRangeTextCommand b
                         ? PermissionRangeTextCommand.TryJoinInsert(a, b, _doc) : null);
             _permissionTypingVersion = _bus.HistoryVersion;
@@ -133,7 +133,7 @@ public sealed partial class DocumentView
                     return false;
                 var block = startPosition.Block;
                 _bus.EndTypingGroup();
-                _bus.Execute(new PermissionRangeTextCommand(_doc, block, index, localStart, localEnd - localStart, text));
+                MutationBus.Execute(new PermissionRangeTextCommand(_doc, block, index, localStart, localEnd - localStart, text));
                 _caret = new DocPosition(block, startPosition.Offset + text.Length);
                 _selectionAnchor = _caret;
                 return true;

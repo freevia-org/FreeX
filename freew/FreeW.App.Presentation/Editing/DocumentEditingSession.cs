@@ -111,20 +111,21 @@ public sealed class DocumentEditingSession
     public event Action? PreviewInvalidated;
     private object? _previewOwner;
     private object? _lastMutationOrigin;
+    public bool OwnsPreview(object owner) => ReferenceEquals(_previewOwner, owner);
 
     public void PreparePreview(object owner)
     {
+        ChangeOrigin = owner;
         if (ReferenceEquals(_previewOwner, owner)) return;
         CancelTransientPreviews();
         _previewOwner = owner;
     }
 
-    public void AccessFrom(object owner)
+    public void BeginMutation(object owner)
     {
-        // A preview mutates the live model temporarily. Restore it before another
-        // view accesses that model, including before a command or a save.
-        if (_previewOwner is not null && !ReferenceEquals(_previewOwner, owner))
-            CancelTransientPreviews();
+        // Preview changes are temporary model mutations. Restore them before an
+        // ordinary edit, even when it comes from the same view.
+        if (_previewOwner is not null) CancelTransientPreviews();
         if (NotifyingOrigin is null && _lastMutationOrigin is not null
             && !ReferenceEquals(_lastMutationOrigin, owner))
         {

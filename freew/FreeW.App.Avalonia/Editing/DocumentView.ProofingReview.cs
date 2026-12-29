@@ -185,7 +185,7 @@ public sealed partial class DocumentView
         var originalCaret = _caret;
         var originalSelectionAnchor = _selectionAnchor;
         var caret = originalCaret;
-        _bus.BeginUndoGroup();
+        MutationBus.BeginUndoGroup();
         try
         {
             foreach (var replacement in replacements)
@@ -195,7 +195,7 @@ public sealed partial class DocumentView
                     if (!TryResolveProofingParagraph(replacement.BlockIndex, address, out var cellParagraph))
                         throw new InvalidOperationException("The proofing paragraph is no longer available.");
                     var format = ActiveFormatting(cellParagraph, replacement.Offset);
-                    _bus.Execute(new ReplaceTableCellParagraphRunsCommand(replacement.BlockIndex, address, p =>
+                    MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(replacement.BlockIndex, address, p =>
                     {
                         var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
                         p.Runs.Clear();
@@ -218,12 +218,12 @@ public sealed partial class DocumentView
                     new DocumentTextPosition(replacement.BlockIndex, replacement.Offset + replacement.Length));
                 DocumentBodyEditorActionResult result;
                 var applied = replacement.Text.Length == 0
-                    ? _editingSession.Body.TryApplyDeletion(
+                    ? MutationSession.Body.TryApplyDeletion(
                         range,
                         DocumentBodyDeleteDirection.Forward,
                         TrackChangesEnabled,
                         out result)
-                    : _editingSession.Body.TryApplyTextInput(
+                    : MutationSession.Body.TryApplyTextInput(
                         range,
                         new DocumentBodyTextInput(
                             replacement.Text,
@@ -232,7 +232,7 @@ public sealed partial class DocumentView
                         out result);
                 if (!applied)
                 {
-                    _bus.RollbackUndoGroup();
+                    MutationBus.RollbackUndoGroup();
                     _caret = originalCaret;
                     _selectionAnchor = originalSelectionAnchor;
                     return false;
@@ -241,7 +241,7 @@ public sealed partial class DocumentView
                 caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
             }
 
-            _bus.CommitUndoGroup(replacements.Count > 1 ? "Change All" : "Spelling and Grammar");
+            MutationBus.CommitUndoGroup(replacements.Count > 1 ? "Change All" : "Spelling and Grammar");
             if (replacements[^1] is { TableParagraph: { } finalAddress } final)
             {
                 PlaceProofingTableSelection(final.BlockIndex, finalAddress, final.Offset, 0);
@@ -260,7 +260,7 @@ public sealed partial class DocumentView
         catch
         {
             if (_bus.IsUndoGroupOpen)
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
             _caret = originalCaret;
             _selectionAnchor = originalSelectionAnchor;
             throw;

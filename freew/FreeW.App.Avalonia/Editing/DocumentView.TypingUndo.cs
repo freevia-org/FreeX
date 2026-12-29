@@ -21,7 +21,7 @@ public sealed partial class DocumentView
             InsertText(text);
             if (_bus.HistoryVersion != version && _caret.Block == selection.Start.Block
                 && _caret.Offset == selection.Start.Offset + 1)
-                _bus.AdoptInitialTypingEdit(_caret.Block, _caret.Offset);
+                MutationBus.AdoptInitialTypingEdit(_caret.Block, _caret.Offset);
             return;
         }
 
@@ -37,22 +37,22 @@ public sealed partial class DocumentView
         }
 
         var start = _caret;
-        _bus.BeginUndoGroup();
+        MutationBus.BeginUndoGroup();
         try
         {
             InsertText(text);
             if (_caret.Block == start.Block && _caret.Offset == start.Offset + 1)
-                _bus.CommitTypingUndoGroup(start.Block, start.Offset, _caret.Offset);
+                MutationBus.CommitTypingUndoGroup(start.Block, start.Offset, _caret.Offset);
             else
             {
-                _bus.CommitUndoGroup("Insert text");
+                MutationBus.CommitUndoGroup("Insert text");
                 _bus.EndTypingGroup();
             }
         }
         catch
         {
             if (_bus.IsUndoGroupOpen)
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
             _bus.EndTypingGroup();
             throw;
         }

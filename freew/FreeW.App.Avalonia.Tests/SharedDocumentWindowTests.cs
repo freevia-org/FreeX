@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Input;
 using Free.Shared.AppServices;
 using FreeW.App.Avalonia;
@@ -9,6 +10,48 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class SharedDocumentWindowTests
 {
+    [Fact]
+    public Task PassivePeerLayout_DoesNotCancelPreviewOrSplitTypingUndo() =>
+        HeadlessUiThread.RunAsync(async () =>
+        {
+            using var temp = new TestTemporaryDirectory("FreeW.PassivePeer-");
+            var first = new MainWindow([], new FreeWOptions(),
+                ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
+            MainWindow? second = null;
+            first.Show();
+            try
+            {
+                second = first.OpenSharedDocumentWindow();
+                Assert.NotNull(second);
+                first.SharedWindowEditor.AutoCorrectEnabled = false;
+                void Type(string text) => first.SharedWindowEditor.RaiseEvent(new TextInputEventArgs
+                    { RoutedEvent = InputElement.TextInputEvent, Text = text });
+                Type("a");
+                second.SharedWindowEditor.Measure(new Size(816, 1056));
+                second.SharedWindowEditor.Arrange(new Rect(0, 0, 816, 1056));
+                _ = second.SharedWindowEditor.Document.PlainText;
+                _ = second.SharedWindowEditor.CanUndo;
+                Type("b");
+                first.SharedWindowEditor.Undo();
+                Assert.Equal("", first.SharedWindowEditor.Document.PlainText);
+
+                first.SharedWindowEditor.PreviewParagraphStyle("Heading1");
+                second.SharedWindowEditor.Measure(new Size(816, 1056));
+                second.SharedWindowEditor.Arrange(new Rect(0, 0, 816, 1056));
+                Assert.Equal("Heading1", ((Paragraph)second.SharedWindowEditor.Document.Blocks[0]).StyleId);
+                first.SharedWindowEditor.CancelParagraphStylePreview();
+                Assert.Null(((Paragraph)first.SharedWindowEditor.Document.Blocks[0]).StyleId);
+            }
+            finally
+            {
+                if (second is { IsVisible: true })
+                    await second.TryCloseForApplicationQuitAsync();
+                if (first.IsVisible)
+                    await first.TryCloseForApplicationQuitAsync();
+            }
+        });
+
     [Fact]
     public Task PeerChanges_ClearStaleSelectionsAndShareReviewAndPreviewState() =>
         HeadlessUiThread.RunAsync(async () =>
@@ -112,8 +155,12 @@ public sealed class SharedDocumentWindowTests
                 Assert.Contains("Alice", first.SharedWindowEditor.Document.PlainText);
                 Assert.Same(template, second.SharedWindowEditor.Document);
                 second.SharedWindowEditor.InsertText("Peer ");
+                second.SharedWindowEditor.PreviewParagraphStyle("Heading1");
+                Assert.Equal("Heading1", ((Paragraph)template.Blocks[0]).StyleId);
                 var path = Path.Combine(temp.Path, "template.docx");
                 Assert.True(await first.SaveSharedWindowToPathAsync(path));
+                Assert.Null(((Paragraph)template.Blocks[0]).StyleId);
+                Assert.Null(((Paragraph)DocxReader.Read(path).Blocks[0]).StyleId);
                 Assert.Contains("«Name»", DocxReader.Read(path).PlainText);
                 Assert.DoesNotContain("Alice", DocxReader.Read(path).PlainText);
                 Assert.Equal(path, second.SharedWindowPath);
