@@ -335,7 +335,7 @@ internal static class XlsxWorksheetFormControlPreserver
         var sourceOffsets = ReadSourceControlAnchorOffsets(context, sourceWorksheetPath);
         foreach (var shape in root.Descendants(VmlNs + "shape"))
         {
-            var id = shape.Attribute("id")?.Value;
+            var id = VmlShapeId(shape);
             if (!TryResolveVmlShapeControl(id, controlsByShapeId, out var control))
                 continue;
 
@@ -636,7 +636,7 @@ internal static class XlsxWorksheetFormControlPreserver
         var changed = false;
         foreach (var shape in root.Descendants(VmlNs + "shape"))
         {
-            var id = shape.Attribute("id")?.Value;
+            var id = VmlShapeId(shape);
             if (!TryResolveVmlShapeControl(id, controlsByShapeId, out var control))
                 continue;
 
@@ -656,6 +656,13 @@ internal static class XlsxWorksheetFormControlPreserver
     /// prefixes are allowed, while uppercase markers, signs, leading zeroes, non-ASCII digits, and
     /// values outside <see cref="uint"/> are rejected.
     /// </summary>
+    // A control Excel's user renamed keeps its name in the shape's id ("MyButton") and its
+    // _x0000_s1025 id in o:spid, so o:spid is the one that carries the shape number.
+    private static readonly XNamespace VmlOfficeNs = "urn:schemas-microsoft-com:office:office";
+
+    private static string? VmlShapeId(XElement shape) =>
+        shape.Attribute(VmlOfficeNs + "spid")?.Value ?? shape.Attribute("id")?.Value;
+
     internal static bool TryResolveVmlShapeControl(
         string? id,
         IReadOnlyDictionary<uint, FormControlModel> controlsByShapeId,
@@ -1256,7 +1263,7 @@ internal static class XlsxWorksheetFormControlPreserver
         var changed = false;
         foreach (var shape in root.Descendants(VmlNs + "shape").ToList())
         {
-            var id = shape.Attribute("id")?.Value;
+            var id = VmlShapeId(shape);
             if (string.IsNullOrEmpty(id))
                 continue;
 

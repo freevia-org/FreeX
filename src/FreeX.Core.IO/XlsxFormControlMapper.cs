@@ -85,6 +85,7 @@ internal static class XlsxFormControlMapper
             // position+size rather than snapping to a whole-cell span.
             model.AnchorOffsets = ReadAnchorOffsets(anchor);
             model.SizesWithCells = anchor.Attribute("sizeWithCells")?.Value is "1" or "true";
+            model.MovesWithCells = anchor.Attribute("moveWithCells")?.Value is "1" or "true";
         }
 
         // Resolve the control's VML shape once for both the anchor fallback and the caption text.
