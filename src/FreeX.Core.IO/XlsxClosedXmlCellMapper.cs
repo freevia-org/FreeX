@@ -290,7 +290,7 @@ internal static class XlsxClosedXmlCellMapper
     // run by escaping its leading underscore as _x005F_. So "_x0041_" is stored as "_x005F_x0041_" and
     // decodes back to "_x0041_" ("_" + the now-unmatched "x0041_") rather than collapsing to "A". Adjacent
     // decoded surrogate halves recombine naturally into their code point in the resulting UTF-16 string.
-    private static string DecodeXmlEscapedText(string text)
+    internal static string DecodeXmlEscapedText(string text)
     {
         if (text.IndexOf("_x", StringComparison.Ordinal) < 0)
             return text;
