@@ -1550,6 +1550,19 @@ internal static partial class RowColumnShiftHelpers
         sheet.FormControls.Clear();
         foreach (var entry in snapshot.FormControls)
         {
+            // Checked in Excel: a control set to "don't move or size with cells" stays where it is
+            // on an insert or delete anywhere, even one that removes the cells under it. Only the
+            // cells it refers to follow the shift.
+            if (!entry.Control.MovesWithCells)
+            {
+                entry.Control.Anchor        = entry.Anchor;
+                entry.Control.AnchorOffsets = entry.AnchorOffsets;
+                entry.Control.LinkedCell    = ShiftFormControlRef(entry.LinkedCell, shift);
+                entry.Control.ListFillRange = ShiftFormControlRef(entry.ListFillRange, shift);
+                sheet.FormControls.Add(entry.Control);
+                continue;
+            }
+
             // Shift the anchor GridRange.  When a control has an anchor and the entire anchor
             // falls within the deleted zone, ShiftRange returns null — drop the control (mirrors
             // how TextBoxes / DrawingShapes are handled).
