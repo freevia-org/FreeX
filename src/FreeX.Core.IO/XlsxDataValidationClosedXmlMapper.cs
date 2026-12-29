@@ -323,17 +323,20 @@ internal static class XlsxDataValidationClosedXmlMapper
             return value;
 
         var trimmed = value.Trim();
-        // XLSX date/time bounds are serial numbers or Excel expressions. A formula like
-        // 1/2 must not be interpreted by the UI's date parser as a calendar date.
-        return System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^\d+\s*/\s*\d+$")
+        // XLSX bounds are expressions, so even a date-looking 1/2/2024 is
+        // division on disk. Keep it away from the UI's calendar-date parser.
+        return IsImportedDivision(trimmed)
             ? "=" + trimmed
             : value;
     }
 
     private static string UnmarkImportedDivision(string value) =>
-        value.StartsWith('=') && System.Text.RegularExpressions.Regex.IsMatch(value[1..], @"^\d+\s*/\s*\d+$")
+        value.StartsWith('=') && IsImportedDivision(value[1..])
             ? value[1..]
             : value;
+
+    private static bool IsImportedDivision(string value) =>
+        System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d+(?:\s*/\s*\d+)+$");
 
     // This is a thin wrapper over DataValidationNumericBoundText.TryParse/ToInvariantString -- the
     // ONE shared parse also used by the dialog-entry gate
