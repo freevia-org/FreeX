@@ -167,7 +167,8 @@ public sealed record ChartSeriesVerbatimFormulas(
     string? BubbleSizeFormula = null,
     string? ValCacheXml = null,
     string? CatCacheXml = null,
-    string? BubbleSizeCacheXml = null);
+    string? BubbleSizeCacheXml = null,
+    string? TxCacheXml = null);
 
 /// <summary>
 /// Embedded data values for a single chart series, extracted from the

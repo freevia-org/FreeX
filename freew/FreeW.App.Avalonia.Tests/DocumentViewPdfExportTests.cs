@@ -3668,7 +3668,7 @@ public sealed class DocumentViewPdfExportTests
 
             var outline = group.Ops.OfType<PdfStrokeRect>().Single();
             outline.Dash.Should().NotBeNull();
-            outline.Dash!.Segments.Should().Equal(4, 2, 1, 2);
+            outline.Dash!.Segments.Should().Equal(8, 4, 2, 4);
         }, CancellationToken.None);
 
     [Fact]
@@ -3866,7 +3866,7 @@ public sealed class DocumentViewPdfExportTests
             fill.Pattern.Foreground.Should().Be(new PdfColor(0xC0, 0x00, 0x00));
             fill.Pattern.Background.Should().Be(new PdfColor(0xFF, 0xFF, 0xFF));
             fill.Pattern.TileWidth.Should().BeApproximately(8 / (96.0 / 72.0), 0.001);
-            outline.Dash!.Segments.Should().Equal(4, 3);
+            outline.Dash!.Segments.Should().Equal(6, 4.5);
             string.Concat(group.Ops.OfType<PdfText>().Select(op => op.Text)).Should().Contain("Pattern text");
 
             var pdfBytes = SkiaPdfWriter.WriteToBytes(view.BuildPdfContent());
@@ -3954,7 +3954,7 @@ public sealed class DocumentViewPdfExportTests
             innerClip.Width.Should().BeApproximately(84, 0.001);
             innerClip.Height.Should().BeApproximately(52, 0.001);
             innerClip.Ops.OfType<PdfFillEllipsePattern>().Should().ContainSingle();
-            innerClip.Ops.OfType<PdfStrokeEllipse>().Single().Dash!.Segments.Should().Equal(4, 3);
+            innerClip.Ops.OfType<PdfStrokeEllipse>().Single().Dash!.Segments.Should().Equal(5, 3.75);
             string.Concat(innerClip.Ops.OfType<PdfText>().Select(op => op.Text)).Should().Contain("Nested");
 
             var frontOps = outerClip.Ops.Skip(1).ToArray();

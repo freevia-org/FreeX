@@ -9,7 +9,7 @@ using FreeW.Core.Model;
 namespace FreeW.Core.IO;
 
 /// <summary>Updates simple chart data references without replacing the embedded workbook.</summary>
-internal static class ChartSeriesValuePreservation
+internal static partial class ChartSeriesValuePreservation
 {
     private static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
     private static readonly XNamespace A = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -28,6 +28,14 @@ internal static class ChartSeriesValuePreservation
                 continue;
             var chart = group.Single();
             var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
+            if (chartPart is not null && chart.Source!.DataIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutData(chart)
+                && TryUpdateSimpleResize(chart, chartPart, parts, out var resizedChart, out var resizedWorkbook)
+                && !replacements.ContainsKey(resizedWorkbook.PartName))
+            {
+                replacements[chartPart.PartName] = resizedChart;
+                replacements[resizedWorkbook.PartName] = resizedWorkbook;
+                continue;
+            }
             if (chartPart is not null && chart.Source!.DataIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutData(chart)
                 && chart.Source.DataAndTitleIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutDataAndTitle(chart)
                 && TryUpdateTitle(chart, chartPart, out var titledLiteral)
