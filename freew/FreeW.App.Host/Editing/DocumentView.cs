@@ -8125,7 +8125,7 @@ public sealed partial class DocumentView : RichTextBox
                 Height = heightPx,
                 Background = fill,
                 BorderBrush = stroke,
-                BorderThickness = new Thickness(strokeThickness),
+                BorderThickness = new Thickness(dashArray is null ? strokeThickness : 0),
                 CornerRadius = plan.GeometryKind == DrawingObjectGeometryKind.RoundedRectangle
                     ? new CornerRadius(6)
                     : new CornerRadius(0)
@@ -8144,7 +8144,28 @@ public sealed partial class DocumentView : RichTextBox
                 };
             }
 
-            element = border;
+            if (dashArray is null)
+            {
+                element = border;
+            }
+            else
+            {
+                // Border cannot draw a dashed stroke; keep its fill and text beneath a shape stroke.
+                var radius = plan.GeometryKind == DrawingObjectGeometryKind.RoundedRectangle ? 6 : 0;
+                var grid = new Grid { Width = widthPx, Height = heightPx };
+                grid.Children.Add(border);
+                grid.Children.Add(new System.Windows.Shapes.Rectangle
+                {
+                    Margin = new Thickness(strokeThickness / 2),
+                    RadiusX = radius,
+                    RadiusY = radius,
+                    Stroke = stroke,
+                    StrokeThickness = strokeThickness,
+                    StrokeDashArray = dashArray,
+                    IsHitTestVisible = false
+                });
+                element = grid;
+            }
         }
 
         ApplyDrawingObjectEffects(element, plan.Effects, DocumentEffectSet.FromTheme(_model.Theme));
@@ -8942,13 +8963,9 @@ public sealed partial class DocumentView : RichTextBox
 
     private static DoubleCollection? BuildDrawingStrokeDashArray(string? dashStyle)
     {
-        return dashStyle?.ToLowerInvariant() switch
-        {
-            "dash" => new DoubleCollection { 4, 3 },
-            "sysdot" => new DoubleCollection { 1, 2 },
-            "dashdot" => new DoubleCollection { 4, 2, 1, 2 },
-            _ => null
-        };
+        return DrawingLineDashPlanner.GetSegments(dashStyle) is { } segments
+            ? new DoubleCollection(segments)
+            : null;
     }
 
     private static void ApplyDrawingObjectEffects(
