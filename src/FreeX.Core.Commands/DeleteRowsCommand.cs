@@ -117,10 +117,15 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         _deletedSnapshot = deletedSnapshot;
         _shiftedSnapshot = shiftedSnapshot;
 
+        var provisionalMembers = sheet.CaptureProvisionalSpillMembers(shiftedSnapshot.Select(s => (s.Row, s.Col)));
         foreach (var snapshot in deletedSnapshot)
             sheet.ClearCell(snapshot.Row, snapshot.Col);
 
         MoveCellsForDelete(sheet, shiftedSnapshot, _count);
+        var startRow = _startRow;
+        var count = _count;
+        sheet.RestoreProvisionalSpillMembers(provisionalMembers,
+            (row, col) => row < startRow ? (row, col) : row >= startRow + count ? (row - count, col) : null);
 
         _hiddenRowsSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.HiddenRows);
         RowColumnShiftHelpers.DeleteSetRangeAndShiftDown(sheet.HiddenRows, _startRow, _count);
@@ -391,6 +396,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             shiftedSpillPayloads[i] = sheet.CaptureSpillForRelocate(new CellAddress(sheet.Id, s.Row - _count, s.Col));
         }
 
+        var provisionalMembers = sheet.CaptureProvisionalSpillMembers(_shiftedSnapshot.Select(s => (s.Row - _count, s.Col)));
         foreach (var snapshot in _shiftedSnapshot)
             sheet.ClearCell(snapshot.Row - _count, snapshot.Col);
 
@@ -402,6 +408,11 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             if (shiftedSpillPayloads[i] is { } payload)
                 sheet.SetSpillRange(addr, payload);
         }
+
+        var shiftedFrom = _startRow;
+        var shiftCount = _count;
+        sheet.RestoreProvisionalSpillMembers(provisionalMembers,
+            (row, col) => row >= shiftedFrom ? (row + shiftCount, col) : (row, col));
 
         foreach (var snapshot in _deletedSnapshot)
             sheet.SetCell(snapshot.ToAddress(sheet.Id), snapshot.ToCell());
