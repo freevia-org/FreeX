@@ -1161,7 +1161,8 @@ public partial class MainWindow
                 _workbook.GetSheet(_currentSheetId),
                 editNavigationCurrent,
                 enterAfterTab
-                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(editNavigationCurrent, tabRunStart!.Value, _options.MoveSelectionAfterEnter)
+                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(editNavigationCurrent, tabRunStart!.Value,
+                        _options.MoveSelectionAfterEnter, _workbook.GetSheet(_currentSheetId))
                     : rawNext);
             var text = _inlineEditor!.Text;
             FormulaBar.Text = text;

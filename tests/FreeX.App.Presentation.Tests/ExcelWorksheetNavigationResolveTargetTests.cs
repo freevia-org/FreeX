@@ -491,6 +491,25 @@ public sealed class ExcelWorksheetNavigationResolveTargetTests
     // ── paging (drift c: one clamping implementation) ───────────────────────
 
     [Fact]
+    public void PageMoves_CountVisibleRowsAndColumnsAcrossHiddenDimensions()
+    {
+        var (_, sheet) = NewSheet();
+        sheet.HiddenRows.Add(2);
+        sheet.FilterHiddenRows.Add(3);
+        sheet.HiddenCols.Add(2);
+        sheet.GroupHiddenCols.Add(3);
+
+        Target(sheet, At(sheet, 1, 1), ExcelWorksheetNavigationKey.PageDown, pageRows: 3)
+            .Should().Be(At(sheet, 6, 1));
+        Target(sheet, At(sheet, 6, 1), ExcelWorksheetNavigationKey.PageUp, pageRows: 3)
+            .Should().Be(At(sheet, 1, 1));
+        Target(sheet, At(sheet, 1, 1), ExcelWorksheetNavigationKey.PageDown, Alt, pageColumns: 3)
+            .Should().Be(At(sheet, 1, 6));
+        Target(sheet, At(sheet, 1, 6), ExcelWorksheetNavigationKey.PageUp, Alt | Shift, pageColumns: 3)
+            .Should().Be(At(sheet, 1, 1));
+    }
+
+    [Fact]
     public void PageDownAndUp_MoveByPageRows_AndClampAtSheetEdges()
     {
         var (_, sheet) = NewSheet();
