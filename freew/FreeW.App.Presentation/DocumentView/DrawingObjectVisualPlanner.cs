@@ -30,7 +30,10 @@ public enum DrawingObjectFillKind
     Pattern
 }
 
-public sealed record DrawingObjectGradientStopPlan(int Position, string ColorHex);
+public sealed record DrawingObjectGradientStopPlan(int Position, string ColorHex)
+{
+    public double Opacity { get; init; } = 1;
+}
 
 public sealed record DrawingObjectFillPlan(
     DrawingObjectFillKind Kind,
