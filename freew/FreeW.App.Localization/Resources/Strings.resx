@@ -1517,4 +1517,5 @@
   <data name="MacMenu_Find" xml:space="preserve"><value>Find</value></data>
   <data name="MacMenu_FindDialog" xml:space="preserve"><value>Find…</value></data>
   <data name="MacMenu_ReplaceDialog" xml:space="preserve"><value>Replace…</value></data>
+  <data name="MacMenu_OpenRecent" xml:space="preserve"><value>Open Recent</value></data>
 </root>

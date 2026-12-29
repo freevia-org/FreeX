@@ -890,4 +890,5 @@
   <data name="MacMenu_Find" xml:space="preserve"><value>Rechercher</value></data>
   <data name="MacMenu_FindDialog" xml:space="preserve"><value>Rechercher…</value></data>
   <data name="MacMenu_ReplaceDialog" xml:space="preserve"><value>Remplacer…</value></data>
+  <data name="MacMenu_OpenRecent" xml:space="preserve"><value>Ouvrir les documents récents</value></data>
 </root>
