@@ -819,7 +819,7 @@ public static class PortableXpsWriter
             new XAttribute("RadiusX", TransformNumber(gradient.RadiusX)),
             new XAttribute("RadiusY", TransformNumber(gradient.RadiusY)),
             new XElement(Xps + "RadialGradientBrush.GradientStops", stops.Select(stop =>
-                new XElement(Xps + "GradientStop", new XAttribute("Color", Color(stop.Color)),
+                new XElement(Xps + "GradientStop", new XAttribute("Color", StopColor(stop)),
                     new XAttribute("Offset", TransformNumber(stop.Position))))));
     }
 
@@ -838,7 +838,7 @@ public static class PortableXpsWriter
                 Xps + "LinearGradientBrush.GradientStops",
                 stops.Select(stop => new XElement(
                     Xps + "GradientStop",
-                    new XAttribute("Color", Color(stop.Color)),
+                    new XAttribute("Color", StopColor(stop)),
                     new XAttribute("Offset", TransformNumber(stop.Position))))));
 
     private static string RectPath(double x, double y, double width, double height, double pageHeight) =>
@@ -982,6 +982,9 @@ public static class PortableXpsWriter
     private static string NormalizePackagePath(string path) => path.TrimStart('/').Replace('\\', '/');
 
     private static string Color(PdfColor color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+
+    private static string StopColor(PdfGradientStop stop) => stop.Opacity >= 1 ? Color(stop.Color) :
+        $"#{(byte)Math.Round(PdfRenderGeometry.NormalizeOpacity(stop.Opacity) * 255):X2}{stop.Color.R:X2}{stop.Color.G:X2}{stop.Color.B:X2}";
 
     private static double FlipY(double y, double pageHeight) => pageHeight - y;
 

@@ -59,9 +59,10 @@ public sealed class ImportedSmartArtRenderingTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ScreenAndPdfUseImportedDrawingInsteadOfGalleryLayout(bool translucentGradient)
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ScreenAndPdfUseImportedDrawingInsteadOfGalleryLayout(int alphaMode)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -88,9 +89,9 @@ public sealed class ImportedSmartArtRenderingTests
                   </d:spTree>
                 </d:drawing>
                 """;
-            var source = translucentGradient ? drawing
+            var source = alphaMode != 0 ? drawing
                 .Replace("<a:srgbClr val=\"123456\"/>", "<a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr>")
-                .Replace("<a:srgbClr val=\"FFFFFF\"/>", "<a:srgbClr val=\"FFFFFF\"><a:alpha val=\"50000\"/></a:srgbClr>") : drawing;
+                .Replace("<a:srgbClr val=\"FFFFFF\"/>", $"<a:srgbClr val=\"FFFFFF\"><a:alpha val=\"{(alphaMode == 1 ? 50000 : 25000)}\"/></a:srgbClr>") : drawing;
             art.ImportedDrawing = new SmartArtImportedDrawing("", source, art.DrawingSignature()!);
             var paragraph = new Paragraph();
             paragraph.Runs.Add(Run.FromSmartArt(art));
@@ -107,9 +108,11 @@ public sealed class ImportedSmartArtRenderingTests
             screen.Children.Should().NotBeEmpty();
             var pages = view.BuildPdfContent().Pages;
             var ops = pages.SelectMany(page => page.Ops).ToList();
-            var gradient = translucentGradient
+            var gradient = alphaMode == 1
                 ? ops.OfType<PdfOpacityGroup>().Single(group => group.Opacity == 0.5).Ops.OfType<PdfPathLinearGradient>().Single()
                 : ops.OfType<PdfPathLinearGradient>().Single();
+            if (alphaMode == 2)
+                gradient.FillGradient!.Stops.Select(stop => stop.Opacity).Should().Equal(0.5, 0.25);
             gradient.Contours.Single().Segments.Should().Contain(segment => segment.Kind == PdfPathSegmentKind.CubicBezier);
             var text = pages.SelectMany(page => Text(page.Ops)).ToList();
             string.Concat(text).Should().Contain("Cached");
