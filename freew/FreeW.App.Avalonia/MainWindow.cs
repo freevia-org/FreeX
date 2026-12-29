@@ -545,6 +545,7 @@ public sealed partial class MainWindow : Window
         // candidates this window's call is already working through.
         Opened += async (_, _) =>
         {
+            OpenMacOsDocumentWindowMetadata();
             try
             {
                 _autosave.Start();
@@ -585,6 +586,7 @@ public sealed partial class MainWindow : Window
         Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
+            CloseMacOsDocumentWindowMetadata();
             LeaveSharedDocumentWindows();
             _editor.ReleaseDocumentSession();
             _splitEditor?.ReleaseDocumentSession();
@@ -4800,6 +4802,7 @@ public sealed partial class MainWindow : Window
     {
         _sharedDocumentWindows?.PublishFileState(this);
         RefreshDocumentWindowTitle();
+        RefreshMacOsDocumentWindowMetadata();
         _editor.CurrentFileName = _fileWorkflow.CurrentFileName;
         if (_splitEditor is { } split)
             split.CurrentFileName = _editor.CurrentFileName;
