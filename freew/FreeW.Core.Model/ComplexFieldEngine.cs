@@ -1351,11 +1351,29 @@ public static class ComplexFieldEngine
     public static bool HasIntegerFieldPicture(string instruction) =>
         NumericIntegerPicture(instruction) is not null || SequencePicture(instruction) is not null;
 
-    // Word and .NET picture languages differ; accept only the calibrated common pictures.
+    // Restrict to decimal placeholders whose Word and invariant .NET semantics agree.
+    // Word's percent suffix is literal, rather than a scale factor.
     private static string? NumericIntegerPicture(string instruction)
     {
         var picture = SwitchValue(instruction, '#');
-        return picture is "0" or "0.00" or "#,##0" or "#,##0.00" or "000000" or "0.0%" ? picture : null;
+        if (string.IsNullOrEmpty(picture) || picture.Length > 32)
+            return null;
+
+        var body = picture.EndsWith('%') ? picture[..^1] : picture;
+        var parts = body.Split('.');
+        if (parts.Length > 2 || parts[0].Length == 0)
+            return null;
+        var integer = parts[0];
+        if (integer != "#,##0" && (integer.Length > 15 || integer.Any(c => c != '0')))
+            return null;
+        if (parts.Length == 2)
+        {
+            var fraction = parts[1];
+            if (fraction.Length is 0 or > 12 || fraction.Any(c => c is not ('0' or '#'))
+                || fraction.Contains("#0", StringComparison.Ordinal))
+                return null;
+        }
+        return picture;
     }
 
     private static string? SequencePicture(string instruction)
