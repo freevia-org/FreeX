@@ -193,9 +193,26 @@ public static class ChartTypeSupport
             return Math.Max(0, (int)seriesSpan / 2);
 
         var skipped = SkippedLeadingSeriesStrips(chart);
-        return seriesSpan + 1 <= skipped
+        var positional = seriesSpan + 1 <= skipped
             ? 0
             : (int)(seriesSpan + 1 - skipped);
+
+        // A series whose column was deleted stays in Excel as #REF!, described only by its formulas
+        // (when every series' column went, a pie of one column say, the data range holds none). Count
+        // it, so the chart is still written and its other series keep their combo line or axis.
+        if (chart.VerbatimSeriesFormulas is { Count: > 0 } formulas &&
+            (positional == 0 || chart.SeriesColumnMappings.Count > 0))
+        {
+            var mapped = chart.SeriesColumnMappings.Select(mapping => mapping.SeriesXmlIndex).ToHashSet();
+            var formulaOnly = formulas
+                .Where(entry => entry.ValFormula is not null && !mapped.Contains(entry.SeriesIndex))
+                .Select(entry => entry.SeriesIndex)
+                .ToList();
+            if (formulaOnly.Count > 0)
+                return Math.Max(positional, mapped.Concat(formulaOnly).Max() + 1);
+        }
+
+        return positional;
     }
 
     public static int GetDataPointCount(ChartModel chart)

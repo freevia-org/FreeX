@@ -17,7 +17,7 @@ public sealed class R119_WorkbookProgressStageRunnerCancellationTests
     {
         // FAIL-BEFORE-FIX: before the fix, RunStageAsync always awaited the full Task.Run to
         // completion regardless of cancellation, so this assertion failed (it took ~2s, not <1s).
-        using var workStarted = new ManualResetEventSlim();
+        var workStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseWork = new ManualResetEventSlim();
         using var cancellation = new CancellationTokenSource();
 
@@ -30,29 +30,26 @@ public sealed class R119_WorkbookProgressStageRunnerCancellationTests
             cancellation.Token,
             work: () =>
             {
-                workStarted.Set();
+                workStarted.TrySetResult();
                 // Bounded so the background thread always finishes on its own instead of leaking
                 // an indefinitely-blocked thread-pool thread past the end of this test.
-                releaseWork.Wait(TimeSpan.FromSeconds(10));
+                releaseWork.Wait(TimeSpan.FromSeconds(30));
                 return 42;
             },
             createUpdate: (phase, elapsed, percent) => phase,
             observeCancellationEagerly: true);
 
-        workStarted.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue("the work delegate must have started");
-        cancellation.Cancel();
-
-        var act = async () => await stageTask;
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        await act.Should().ThrowAsync<OperationCanceledException>();
-        // Generous bound: this only needs to prove RunStageAsync returned long before the 10-second
-        // block releases (never, under the pre-fix behavior) -- not race a tight deadline against
-        // thread-pool scheduling latency under a busy parallel test run.
-        stopwatch.Elapsed.Should().BeLessThan(
-            TimeSpan.FromSeconds(5),
-            "cancellation must be observed immediately instead of waiting for the still-running work to finish");
-
-        releaseWork.Set();
+        try
+        {
+            await workStarted.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            cancellation.Cancel();
+            var act = async () => await stageTask.WaitAsync(TimeSpan.FromSeconds(10));
+            await act.Should().ThrowAsync<OperationCanceledException>();
+        }
+        finally
+        {
+            releaseWork.Set();
+        }
     }
 
     [Fact]

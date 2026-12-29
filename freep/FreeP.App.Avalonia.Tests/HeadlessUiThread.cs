@@ -38,7 +38,7 @@ internal static class HeadlessUiThread
         }
     });
 
-    private static async Task CloseWindowAsync(MainWindow window)
+    internal static async Task CloseWindowAsync(MainWindow window)
     {
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnClosed(object? sender, EventArgs args) => closed.TrySetResult();

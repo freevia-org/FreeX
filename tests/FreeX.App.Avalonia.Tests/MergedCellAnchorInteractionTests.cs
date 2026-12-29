@@ -86,6 +86,10 @@ public sealed class MergedCellAnchorInteractionTests
                 await RefreshAsync(window, scrollAnchorOut);
                 var point = FragmentPoint(window, FindFragment(window));
                 ClickPoint(window, point, RawInputModifiers.None);
+                // Rendering the selection can exceed the double-click interval on a loaded test host.
+                // Supply the first press time immediately before delivering the second pointer event.
+                typeof(MainWindow).GetField("_lastCellPointerPressTimestamp", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(window, System.Diagnostics.Stopwatch.GetTimestamp());
                 ClickPoint(window, point, RawInputModifiers.None);
                 await DrainAsync();
 

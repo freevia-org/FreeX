@@ -138,8 +138,12 @@ if (-not (Test-Path -LiteralPath $resultsFullPath)) {
     New-Item -ItemType Directory -Path $resultsFullPath -Force | Out-Null
 }
 
-$nugetVolume = "freex-linux-testgate-nuget"
-$repoVolume = "freex-linux-testgate-repo"
+# Keep build outputs isolated between worktrees. Different Git checkouts can
+# contain older source timestamps than the cached assemblies of another branch.
+$rootBytes = [System.Text.Encoding]::UTF8.GetBytes([System.IO.Path]::GetFullPath($repoRoot).ToLowerInvariant())
+$rootHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($rootBytes)).Substring(0, 12).ToLowerInvariant()
+$repoVolume = "freex-linux-testgate-repo-$rootHash"
+$nugetVolume = "freex-linux-testgate-nuget-$rootHash"
 foreach ($volumeName in @($nugetVolume, $repoVolume)) {
     & docker volume inspect $volumeName *> $null
     if ($LASTEXITCODE -ne 0) {
@@ -167,10 +171,18 @@ if ($NoRestore) { $extraArgLines += "    args+=(-NoRestore)`n" }
 $innerScriptTemplate = @'
 set -euo pipefail
 echo 'Syncing repository into container-local volume (bin/obj excluded and preserved across runs)...'
-rsync -a --delete \
+# Compare contents and assign fresh timestamps to changed files so MSBuild
+# invalidates cached outputs even after switching to an older checkout.
+# These local directories can contain SDK-discovered build integrations.
+rm -rf /repo/.agents /repo/.dependencies/nuget-packages
+rsync -a --checksum --no-times --delete \
     --exclude='.git/' \
+    --exclude='.agents/' \
+    --exclude='.dependencies/nuget-packages/' \
     --exclude='bin/' \
     --exclude='obj/' \
+    --exclude='*_wpftmp.csproj' \
+    --exclude='*_wpftmp.csproj.nuget.*' \
     --exclude='.worktrees/' \
     --exclude='artifacts/' \
     /repo-src/ /repo/
@@ -188,6 +200,9 @@ chown -R app:app /repo /nuget-cache
 
 cd /repo
 export NUGET_PACKAGES=/nuget-cache
+# Fluent Assertions can otherwise copy its optional agent skill into the repo
+# and assumes a Git root exists during MSBuild evaluation.
+export FluentAssertionsSkill=false
 status=0
 for gate in __GATE_IDS__; do
     echo ''

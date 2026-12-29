@@ -283,13 +283,6 @@ internal static partial class XlsxChartXmlWriter
 
         if (HasAuthoritativeSeriesColumnMappings(chart, layout))
         {
-            var mappedSeriesIndexes = new HashSet<int>();
-            foreach (var mapping in chart.SeriesColumnMappings.OrderBy(m => m.SeriesXmlIndex))
-            {
-                mappedSeriesIndexes.Add(mapping.SeriesXmlIndex);
-                yield return (mapping.ValueColumn, mapping.SeriesXmlIndex);
-            }
-
             // R106-io-chart-series-cross-sheet: a series whose <c:val> formula points at a
             // DIFFERENT sheet than the chart's own host sheet never gets a column mapping —
             // TryReadSeriesValueColumn only maps same-sheet single-column ranges — but it DOES get
@@ -298,17 +291,22 @@ internal static partial class XlsxChartXmlWriter
             // emitted here: BuildChartSeries already prefers `verbatim?.ValFormula` over the
             // recomputed strip range for any series returned from this sequence, so the strip
             // value below is never actually used for these entries — only the series index
-            // matters, to look up the verbatim formula/cache by. Without this fallback, the
-            // "authoritative mappings" fast path above silently drops the cross-sheet series from
-            // the saved file entirely (it is present in neither loop).
-            foreach (var verbatimSeriesIndex in (chart.VerbatimSeriesFormulas ?? [])
-                .Where(formulas => formulas.ValFormula is not null && !mappedSeriesIndexes.Contains(formulas.SeriesIndex))
-                .Select(formulas => formulas.SeriesIndex)
-                .Distinct()
-                .OrderBy(index => index))
-            {
-                yield return (layout.FirstValueStrip, verbatimSeriesIndex);
-            }
+            // matters, to look up the verbatim formula/cache by. Without that, this fast path
+            // silently dropped the cross-sheet series from the saved file.
+            //
+            // Mapped and formula-only series are written in series order: a series whose column was
+            // deleted keeps its place among the others (as #REF!), as Excel saves it.
+            var mappedSeriesIndexes = chart.SeriesColumnMappings.Select(m => m.SeriesXmlIndex).ToHashSet();
+            var sequence = chart.SeriesColumnMappings
+                .Select(mapping => (Strip: mapping.ValueColumn, SeriesIndex: mapping.SeriesXmlIndex))
+                .Concat((chart.VerbatimSeriesFormulas ?? [])
+                    .Where(formulas => formulas.ValFormula is not null && !mappedSeriesIndexes.Contains(formulas.SeriesIndex))
+                    .Select(formulas => formulas.SeriesIndex)
+                    .Distinct()
+                    .Select(index => (Strip: layout.FirstValueStrip, SeriesIndex: index)))
+                .OrderBy(item => item.SeriesIndex);
+            foreach (var item in sequence)
+                yield return item;
 
             yield break;
         }
@@ -1016,7 +1014,14 @@ internal static partial class XlsxChartXmlWriter
         XNamespace drawingNs)
     {
         var layout = GetSeriesStripLayout(chart);
-        if (chart.FirstColIsCategories && layout.LastStrip <= layout.CategoryStrip)
+        // A pie whose value column was deleted keeps its series as #REF! over the categories left
+        // (Excel saves it so); only the series' formulas describe it then.
+        var formulaOnlySeries = chart.SeriesColumnMappings.Count == 0 &&
+            chart.FirstColIsCategories && layout.LastStrip <= layout.CategoryStrip &&
+            chart.VerbatimSeriesFormulas is { Count: > 0 } formulas
+                ? formulas.Where(entry => entry.ValFormula is not null).Select(entry => entry.SeriesIndex).Distinct().Order().ToList()
+                : null;
+        if (chart.FirstColIsCategories && layout.LastStrip <= layout.CategoryStrip && formulaOnlySeries is not { Count: > 0 })
             yield break;
 
         var verbatimLookup = ChartSeriesVerbatimFormulaLookup.Create(chart);
@@ -1034,7 +1039,9 @@ internal static partial class XlsxChartXmlWriter
 
         // Explicit series columns (a column inserted inside the chart's data moved its series)
         // name exactly the columns to plot; otherwise every column of the data range is a series.
-        var strips = HasAuthoritativeSeriesColumnMappings(chart, layout)
+        var strips = formulaOnlySeries is not null
+            ? formulaOnlySeries.Select(index => (Strip: layout.FirstValueStrip, SeriesIndex: index)).ToList()
+            : HasAuthoritativeSeriesColumnMappings(chart, layout)
             ? chart.SeriesColumnMappings.OrderBy(m => m.SeriesXmlIndex).Select(m => (Strip: m.ValueColumn, SeriesIndex: m.SeriesXmlIndex)).ToList()
             : Enumerable.Range(0, layout.LastStrip >= layout.FirstValueStrip ? checked((int)(layout.LastStrip - layout.FirstValueStrip + 1)) : 0)
                 .Select(offset => (Strip: layout.FirstValueStrip + (uint)offset, SeriesIndex: offset)).ToList();

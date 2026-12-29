@@ -8352,7 +8352,7 @@ public static partial class DocxWriter
     /// aligned series values). A tiny hand-built package (scaffolding from the shared
     /// <see cref="EmbeddedChartWorkbookPackage"/>, one worksheet) with NO dependency on FreeX's xlsx writer.
     /// </summary>
-    private static byte[] BuildChartWorkbook(Chart chart)
+    internal static byte[] BuildChartWorkbook(Chart chart)
     {
         XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         XNamespace sr = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -8634,7 +8634,7 @@ public static partial class DocxWriter
     }
 
     /// <summary>Builds c:cat → c:strRef/c:strCache: the shared category labels as a literal string cache.</summary>
-    private static XElement BuildCategoryCache(Chart chart)
+    internal static XElement BuildCategoryCache(Chart chart)
     {
         var categories = chart.Categories;
         if (chart.CategoryParentLevels.Count > 0)
@@ -8665,7 +8665,7 @@ public static partial class DocxWriter
     }
 
     /// <summary>Builds c:val → c:numRef/c:numCache: the series values as a literal number cache for column B+index.</summary>
-    private static XElement BuildValueCache(Chart chart, IReadOnlyList<double> values, int index)
+    internal static XElement BuildValueCache(Chart chart, IReadOnlyList<double> values, int index)
     {
         var column = ChartSeriesColumn(chart, index);
         return new XElement(C + "val",

@@ -109,7 +109,7 @@ public sealed class PageLayoutSourceGuardTests
         var combinedSource = wpfSource + Environment.NewLine + avaloniaPageLayout + Environment.NewLine + avaloniaRibbon;
 
         wpfSource.Should().Contain("CreatePageLayoutCommandSession().TryPlanPageSetup(");
-        avaloniaPageLayout.Should().Contain("TryPlanPageSetup(");
+        avaloniaPageLayout.Should().Contain("CreatePageLayoutCommandSession().TryPlanPageSetup(");
         combinedSource.Should().NotContain("TryBuildCompositeCommandForTarget(");
         combinedSource.Should().NotContain("TryBuildCompositeCommandForTargets(");
 

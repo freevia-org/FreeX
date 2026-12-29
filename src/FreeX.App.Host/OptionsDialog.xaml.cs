@@ -76,6 +76,11 @@ public partial class OptionsDialog : Window
         _initialSection = initialSection;
         Result = opts;
         InitializeComponent();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (TryHandleCategoryShortcut(e.Key, Keyboard.Modifiers))
+                e.Handled = true;
+        };
         QuickAccessBelowRibbonCheckBox.Checked += (_, _) => UpdateQuickAccessLabelsEnabledState();
         QuickAccessBelowRibbonCheckBox.Unchecked += (_, _) => UpdateQuickAccessLabelsEnabledState();
         Width = OptionsDialogPlanner.WindowWidth;
@@ -242,6 +247,24 @@ public partial class OptionsDialog : Window
             OptAppLanguage.SelectedIndex = 0;
 
         PopulateQuickAccessToolbarOptions();
+    }
+
+    // Options uses a category list rather than a TabControl. Handle the dialog's
+    // Ctrl+Tab shortcuts before a focused field consumes them for focus traversal.
+    internal bool TryHandleCategoryShortcut(Key key, ModifierKeys modifiers)
+    {
+        if (key != Key.Tab ||
+            (modifiers != ModifierKeys.Control && modifiers != (ModifierKeys.Control | ModifierKeys.Shift)) ||
+            TabList.Items.Count == 0)
+            return false;
+
+        var count = TabList.Items.Count;
+        var step = (modifiers & ModifierKeys.Shift) != 0 ? -1 : 1;
+        var index = TabList.SelectedIndex;
+        TabList.SelectedIndex = index < 0 ? (step > 0 ? 0 : count - 1) : (index + step + count) % count;
+        TabList.ScrollIntoView(TabList.SelectedItem);
+        TabList.Focus();
+        return true;
     }
 
     private void TabList_SelectionChanged(object sender, SelectionChangedEventArgs e)

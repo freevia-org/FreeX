@@ -646,11 +646,28 @@ internal static class XlsxWorksheetFormControlPreserver
 
             sourceOffsets.TryGetValue(control!.ShapeId!.Value, out var loadedOffsets);
             ApplyAnchorToVmlShape(shape, control.Anchor!.Value, control.AnchorOffsets, loadedOffsets);
+            ApplyLinksToVmlShape(shape, control);
             changed = true;
         }
 
         if (changed)
             XlsxPackageXmlEditor.ReplaceXml(targetArchive, vmlPath, vmlXml);
+    }
+
+    /// <summary>
+    /// The VML copy of a control's linked cell and list range must follow the control's own, as
+    /// its ctrlProp part does: a row or column delete moves them (or makes them #REF!), and Excel
+    /// writes both copies so.
+    /// </summary>
+    private static void ApplyLinksToVmlShape(XElement shape, FormControlModel control)
+    {
+        if (shape.Element(ExcelVmlNs + "ClientData") is not { } clientData)
+            return;
+
+        if (!string.IsNullOrWhiteSpace(control.LinkedCell) && clientData.Element(ExcelVmlNs + "FmlaLink") is { } link)
+            link.Value = control.LinkedCell;
+        if (!string.IsNullOrWhiteSpace(control.ListFillRange) && clientData.Element(ExcelVmlNs + "FmlaRange") is { } range)
+            range.Value = control.ListFillRange;
     }
 
     /// <summary>
