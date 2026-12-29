@@ -622,8 +622,14 @@ public static partial class BuiltInFunctions
 
     private static bool TryGetBitInteger(ScalarValue arg, out long value)
     {
-        if (!TryGetEngineeringTruncatedInteger(arg, out value)) return false;
-        return value >= 0 && value <= MaxBitFunctionValue;
+        value = 0;
+        if (arg is ErrorValue) return false;
+        double number = ToNumber(arg);
+        // Excel requires integer bit operands; only the shift count is truncated.
+        if (!double.IsFinite(number) || number < 0 || number > MaxBitFunctionValue ||
+            number != Math.Truncate(number)) return false;
+        value = (long)number;
+        return true;
     }
 
     private static bool TryGetEngineeringTruncatedInteger(ScalarValue arg, out long value)
