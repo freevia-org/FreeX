@@ -97,13 +97,14 @@ internal static class XlsxDataValidationClosedXmlMapper
                         // resolution strictly on "Formula1 starts with '='" -- re-add it here so the
                         // source resolves to the referenced range/name instead of being treated as one
                         // literal list item equal to the raw reference text.
-                        dv.Formula1 = raw.StartsWith('=') ? raw : "=" + raw;
+                        dv.Formula1 = XlsxClosedXmlCellMapper.NormalizeRuleFormulaText(raw.StartsWith('=') ? raw : "=" + raw);
                     }
                 }
                 else
                 {
-                    dv.Formula1 = xlDv.MinValue;
-                    dv.Formula2 = xlDv.MaxValue;
+                    // As Excel shows them: no _xlfn. prefixes, a stored SINGLE as @.
+                    dv.Formula1 = XlsxClosedXmlCellMapper.NormalizeRuleFormulaText(xlDv.MinValue);
+                    dv.Formula2 = XlsxClosedXmlCellMapper.NormalizeRuleFormulaText(xlDv.MaxValue);
                     if (dv.Type is DvType.Date or DvType.Time)
                     {
                         dv.Formula1 = MarkImportedDateTimeExpression(dv.Formula1);
@@ -188,6 +189,16 @@ internal static class XlsxDataValidationClosedXmlMapper
                 var appliesNumericNormalization = dv.Type is DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time;
                 var f1 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula1, uses1904DateSystem) : dv.Formula1) ?? "");
                 var f2 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula2, uses1904DateSystem) : dv.Formula2) ?? "");
+                if (dv.Type != DvType.List || f1.StartsWith('='))
+                {
+                    // An @ and the newer functions are stored as Excel stores them (_xlfn.SINGLE,
+                    // _xlfn.XLOOKUP). That includes a list whose source is a formula (FreeX marks
+                    // one with a leading '='); typed list items are text, where an @ is just a
+                    // character.
+                    f1 = XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(f1);
+                    f2 = XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(f2);
+                }
+
                 if (dv.Type is DvType.Date or DvType.Time)
                 {
                     // The model's '=' marks an expression. OOXML formula1/formula2 omit it.

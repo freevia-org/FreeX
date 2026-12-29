@@ -118,6 +118,24 @@ internal static class XlsxClosedXmlCellMapper
         return normalized;
     }
 
+    /// <summary>
+    /// A conditional-format or data-validation formula as Excel shows it: without the file's
+    /// <c>_xlfn.</c>-style prefixes, with <c>SINGLE(...)</c> as @ and <c>ANCHORARRAY(F1)</c> as F1#.
+    /// A leading '=' (FreeX's marker on some validation formulas) is kept.
+    /// </summary>
+    public static string? NormalizeRuleFormulaText(string? formula)
+    {
+        if (string.IsNullOrEmpty(formula))
+            return formula;
+
+        var marker = formula.StartsWith('=') ? "=" : "";
+        var body = formula[marker.Length..];
+        body = RemoveFormulaPrefixes(body);
+        body = UnwrapSpillReferences(body);
+        body = XlsxFutureFunctionPrefixer.ShowImplicitIntersections(body);
+        return marker + body;
+    }
+
     // Excel stores the spill operator F1# as ANCHORARRAY(F1); show it the way Excel's formula bar does.
     private static readonly System.Text.RegularExpressions.Regex AnchorArrayPattern = new(
         @"(?<![\w.])ANCHORARRAY\(((?:'(?:[^']|'')+'!|[A-Za-z_][\w.]*!)?\$?[A-Za-z_][\w.]*\$?\d*)\)",
