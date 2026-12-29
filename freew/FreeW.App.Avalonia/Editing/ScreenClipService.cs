@@ -65,9 +65,17 @@ internal sealed class AvaloniaScreenClipService : IScreenClipService
                 return null;
 
             var png = await CaptureRegionPngAsync(selected, cancellationToken);
-            return png.Length == 0
-                ? null
-                : new ScreenClipCapture(png, selected.Width, selected.Height);
+            if (png.Length == 0)
+                return null;
+            if (OperatingSystem.IsMacOS())
+            {
+                if (!Free.Shared.Drawing.ImageHeader.TryReadPngSize(png, out var width, out var height))
+                    throw new InvalidDataException("The screen capture did not contain a valid PNG header.");
+                // screencapture may produce a backing-store raster larger than the selected
+                // screen-point rectangle. Preserve both dimensions for document insertion.
+                return new ScreenClipCapture(png, width, height, selected.Width, selected.Height);
+            }
+            return new ScreenClipCapture(png, selected.Width, selected.Height);
         }
         finally
         {

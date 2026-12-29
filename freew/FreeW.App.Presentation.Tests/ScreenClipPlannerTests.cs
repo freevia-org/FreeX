@@ -84,6 +84,13 @@ public sealed class ScreenClipPlannerTests
     }
 
     [Fact]
+    public void MappedEndpointsPreserveNegativeGlobalOriginsForReverseDrags()
+    {
+        ScreenClipPlanner.BuildPhysicalSelectionFromMappedEndpoints(-10, 80, -110, -20)
+            .Should().Be(new ScreenPixelRect(-110, -20, 100, 100));
+    }
+
+    [Fact]
     public void RoundedEmptyMappedSelectionIsRejected()
     {
         ScreenClipPlanner.BuildPhysicalSelectionFromMappedEndpoints(
