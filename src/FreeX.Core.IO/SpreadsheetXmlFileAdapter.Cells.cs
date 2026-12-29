@@ -21,7 +21,7 @@ public sealed partial class SpreadsheetXmlFileAdapter
         var emitted = new HashSet<(uint Row, uint Col)>(cellCapacity);
         var cells = new List<SpreadsheetXmlCell>(cellCapacity);
 
-        foreach (var ((row, col), cell) in sheet.GetOccupiedCellMap())
+        foreach (var ((row, col), cell) in TextExportCells.Enumerate(sheet))
         {
             if (!IsValidCellAddress(row, col))
                 continue;
@@ -157,6 +157,7 @@ public sealed partial class SpreadsheetXmlFileAdapter
         IsValidCellAddress(range.End.Row, range.End.Col);
 
     private static bool CanStreamValueCellRows(Sheet sheet) =>
+        !sheet.HasSpillValues &&
         sheet.MergedRegions.Count == 0 &&
         sheet.Hyperlinks.Count == 0 &&
         sheet.HyperlinkMetadata.Count == 0 &&

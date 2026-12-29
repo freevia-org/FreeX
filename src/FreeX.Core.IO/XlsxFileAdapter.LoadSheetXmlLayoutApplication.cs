@@ -48,6 +48,12 @@ public sealed partial class XlsxFileAdapter
         sheet.SheetPropertiesMetadata = layout.SheetPropertiesMetadata;
         foreach (var (rowNum, height) in layout.RowHeights)
             sheet.RowHeights[rowNum] = height;
+        if (layout.RowHeights.Count > 0)
+            XlsxLoadedSheetLayout.Capture(sheet);
+        if (layout.NaturalDefaultRowHeightPoints is { } naturalDefaultRowHeightPoints)
+            XlsxLoadedSheetLayout.CaptureNaturalDefaultRowHeight(sheet, naturalDefaultRowHeightPoints);
+        if (layout.DefaultWidthColumnFileWidth is { } defaultWidthColumnFileWidth)
+            XlsxLoadedSheetLayout.CaptureDefaultColumnFileWidth(sheet, defaultWidthColumnFileWidth);
         foreach (var (colNum, width) in layout.ColumnWidths)
             sheet.ColumnWidths[colNum] = width;
         foreach (var (row, col, text, author) in layout.Comments)

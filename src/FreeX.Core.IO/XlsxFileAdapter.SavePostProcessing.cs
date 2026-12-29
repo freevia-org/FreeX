@@ -452,6 +452,8 @@ public sealed partial class XlsxFileAdapter
             }
             XlsxDefaultCellStyleWriter.Save(packageStream, workbook.GetStyle(StyleId.Default));
             XlsxNamedCellStyleCodec.Save(packageStream, workbook);
+            XlsxCellParentStyleRewriter.Save(packageStream, workbook, GetWorksheetPathMap);
+            XlsxDefaultCellFormatNormalizer.Normalize(packageStream);
             NormalizeStylesheetForSchema();
             // shared-document-properties F2: this brand-new workbook has no source package for
             // XlsxDocumentPropertiesPreserver.Preserve (inside PreserveSourcePackageParts,
@@ -687,6 +689,8 @@ public sealed partial class XlsxFileAdapter
         }
 
         XlsxNamedCellStyleCodec.Save(packageStream, workbook);
+        XlsxCellParentStyleRewriter.Save(packageStream, workbook, GetWorksheetPathMap);
+        XlsxDefaultCellFormatNormalizer.Normalize(packageStream);
         NormalizeStylesheetForSchema();
         XlsxCustomViewNativeMetadata? customViewMetadata = null;
         if (workbook.CustomViews.Count > 0 && sourcePackage?.SourceSheetIdsByLocalId is { } sourceSheetIds)
@@ -792,6 +796,10 @@ public sealed partial class XlsxFileAdapter
 
         void NormalizeWorkbookForSchema()
         {
+            // Excel refuses a plain cached #SPILL!/#CALC! (and the other newer codes): store them as
+            // Excel does, #VALUE! bound to an _error rich value.
+            packageStream.Position = 0;
+            XlsxRichErrorValueWriter.Save(packageStream);
             packageStream.Position = 0;
             XlsxWorkbookSchemaNormalizer.Normalize(packageStream);
             packageStream.Position = 0;

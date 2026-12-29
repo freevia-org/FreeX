@@ -259,7 +259,10 @@ public sealed record SmartArtNodeVisualPlan(
     double ShadowDepth,
     string ConnectorHex,
     double FontSizeDip = 11 * 96.0 / 72.0,
-    string? FontFamilyName = null);
+    string? FontFamilyName = null)
+{
+    public DrawingObjectFillPlan? FillGradient { get; init; }
+}
 
 public sealed record SmartArtHierarchyNodeGeometry(
     int NodeIndex,
@@ -350,6 +353,7 @@ public sealed record SmartArtLayoutNodeGeometry
     public double Width { get; init; }
     public double Height { get; init; }
     public IReadOnlyList<SmartArtLayoutPoint> PolygonPoints { get; init; }
+    public CustomShapePathFigure? CustomPath { get; init; }
 
     public bool HasPolygon => PolygonPoints.Count > 0;
 }
@@ -416,6 +420,7 @@ public sealed record SmartArtVisualPlan(
     SmartArtLayoutGeometryPlan? LayoutGeometry = null)
 {
     public bool IsWordColorfulProcess { get; init; }
+    public bool UsesImportedDrawing { get; init; }
 }
 
 public static class WordColorfulProcessGeometry
@@ -1174,6 +1179,10 @@ public static partial class ChartSmartArtVisualPlanner
                 ? SmartArtStyle.FindById(smartArt.StyleId)
                 : null)
             ?? SmartArtStyle.Default;
+
+        if (ImportedSmartArtVisualPlanner.TryBuild(smartArt, documentTheme, out var importedNodes, out var importedGeometry))
+            return new SmartArtVisualPlan(layout.Kind, layoutId, layout, colorScheme, style, importedNodes,
+                LayoutGeometry: importedGeometry) { UsesImportedDrawing = true };
 
         var nodes = new List<SmartArtNodeVisualPlan>();
         var isBasicProcessLayout = string.Equals(layoutId, "process1", StringComparison.OrdinalIgnoreCase);
@@ -2121,7 +2130,8 @@ public static partial class ChartSmartArtVisualPlanner
             FormatSignatureDouble(node.ShadowOpacity),
             FormatSignatureDouble(node.ShadowBlur),
             FormatSignatureDouble(node.ShadowDepth),
-            node.ConnectorHex);
+            node.ConnectorHex,
+            node.FillGradient?.Summary ?? string.Empty);
 
     private static string BuildSmartArtHierarchyVisualSignature(SmartArtHierarchyGeometryPlan? geometry)
     {
@@ -2182,6 +2192,16 @@ public static partial class ChartSmartArtVisualPlanner
                 FormatSignatureDouble(node.Width),
                 FormatSignatureDouble(node.Height))));
 
+        static string PointSignature(CustomShapePathPoint p) =>
+            FormatSignatureDouble(p.X) + ":" + FormatSignatureDouble(p.Y);
+        var pathSignature = string.Join(",", geometry.Nodes.Where(node => node.CustomPath is not null)
+            .Select(node => node.NodeIndex.ToString(CultureInfo.InvariantCulture) + "="
+                + PointSignature(node.CustomPath!.Start) + ";"
+                + string.Join(";", node.CustomPath.Commands.Select(command =>
+                    command.Kind + ":" + PointSignature(command.Point)
+                    + (command.ControlPoint1 is { } c1 ? ":" + PointSignature(c1) : "")
+                    + (command.ControlPoint2 is { } c2 ? ":" + PointSignature(c2) : "")))));
+
         var polygonSignature = string.Join(
             ",",
             geometry.Nodes
@@ -2213,6 +2233,7 @@ public static partial class ChartSmartArtVisualPlanner
             "size=" + FormatSignatureDouble(geometry.NaturalWidth) + "x" + FormatSignatureDouble(geometry.NaturalHeight),
             "boxes=" + nodeSignature,
             "polygons=" + polygonSignature,
+            "paths=" + pathSignature,
             "lines=" + connectorSignature);
     }
 

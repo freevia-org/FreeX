@@ -13355,7 +13355,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         for (var i = 0; i < info.Arguments.Count; i++)
         {
             if (i > 0)
-                _signatureHelpTextBlock.Inlines?.Add(new Run(", "));
+                _signatureHelpTextBlock.Inlines?.Add(new Run(
+                    System.Globalization.CultureInfo.CurrentCulture.TextInfo.ListSeparator + " "));
 
             var argument = info.Arguments[i];
             var displayName = argument.Optional ? $"[{argument.Name}]" : argument.Name;

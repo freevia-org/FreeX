@@ -11,6 +11,14 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Formula pointing follows worksheet navigation across hidden and filtered dimensions, merged cells and right-to-left sheets. Focused planner and Avalonia keyboard checks cover reference selection. No WPF tests ran.
+
+- Formula signature help retains the enclosing function inside plain grouping parentheses, including nested groups and calls in comma and semicolon locales.
+
+- Regional formula pointing and signature help cover comma and semicolon locales, quoted text, nested calls, and array constants.
+
+- 2026-12-28: Text to Columns warns before overwriting a destination formula even when its cached value is blank. Focused planner checks cover the warning and empty destinations. No WPF tests ran.
+
 - 2026-12-28: Chart layout measures custom label runs with their authored font sizes and emphasis before positioning labels. Focused layout and Avalonia rendering checks cover mixed-size multiline labels. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-28: Custom chart data labels retain DrawingML run fonts, emphasis, colors and decorations in Avalonia and PDF. Focused rendering checks cover mixed styles and line breaks. Native Windows comparison remains open. No WPF tests ran.

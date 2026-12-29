@@ -143,9 +143,12 @@ internal static class XlsxWorksheetDimensionDefaultsWriter
         if (attributes.TryGetValue("customHeight", out var customHeight) && customHeight is "1" or "true")
             return null;
 
-        return Math.Abs(sheet.DefaultRowHeight - Math.Round(14.5 * (96.0 / 72.0), MidpointRounding.AwayFromZero)) < 0.01
-            ? 14.5
-            : null;
+        if (Math.Abs(sheet.DefaultRowHeight - Math.Round(14.5 * (96.0 / 72.0), MidpointRounding.AwayFromZero)) < 0.01)
+            return 14.5;
+
+        // Excel's natural height for another Normal style font (12.5pt for Arial 10 here):
+        // keep the value it wrote while the default is unchanged, not a custom whole-pixel height.
+        return XlsxLoadedSheetLayout.TryGetNaturalDefaultRowHeight(sheet);
     }
 
     private static bool IsNonDefaultColumnWidth(double value) =>

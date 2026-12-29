@@ -134,6 +134,19 @@ public sealed partial class XlsxFileAdapter
         public IReadOnlyList<XlsxDataTableFormula> DataTableFormulas { get; init; } = [];
 
         /// <summary>
+        /// The width Excel wrote on a column at the sheet's default width (a grouped or hidden
+        /// column: a width without customWidth). Excel derives it from the default font at the
+        /// display's scaling, so it is kept rather than recomputed.
+        /// </summary>
+        public double? DefaultWidthColumnFileWidth { get; init; }
+
+        /// <summary>
+        /// The sheet's natural (not custom) default row height in points, as Excel wrote it for
+        /// the Normal style's font. The model keeps whole pixels, which would not give it back.
+        /// </summary>
+        public double? NaturalDefaultRowHeightPoints { get; init; }
+
+        /// <summary>
         /// Each classic (cellIs/expression) rule's differential style, by its file priority, read
         /// straight from styles.xml: ClosedXML's object model drops a dxf's explicit
         /// <c>&lt;b val="0"/&gt;</c> / <c>&lt;i val="0"/&gt;</c>, which turn bold or italic off.
@@ -552,7 +565,28 @@ public sealed partial class XlsxFileAdapter
                 : XlsxDataTableFormula.Read(worksheetXml.Root, worksheetNs),
             ClassicConditionalFormatStylesByPriority = ReadClassicConditionalFormatStylesByPriority(
                 worksheetXml, worksheetNs, differentialStyles),
+            DefaultWidthColumnFileWidth = ReadDefaultWidthColumnFileWidth(worksheetXml, worksheetNs),
+            NaturalDefaultRowHeightPoints = IsTruthy(sheetFormatPr?.Attribute("customHeight")?.Value)
+                ? null
+                : XlsxWorksheetXmlValueParser.ParsePositiveFiniteDouble(sheetFormatPr?.Attribute("defaultRowHeight")?.Value),
         };
+    }
+
+    private static double? ReadDefaultWidthColumnFileWidth(XDocument worksheetXml, XNamespace worksheetNs)
+    {
+        foreach (var col in worksheetXml.Root?.Element(worksheetNs + "cols")?.Elements(worksheetNs + "col") ?? [])
+        {
+            if (XlsxWorksheetXmlValueParser.IsTruthy(col.Attribute("customWidth")?.Value) ||
+                XlsxWorksheetXmlValueParser.IsTruthy(col.Attribute("bestFit")?.Value))
+            {
+                continue;
+            }
+
+            if (XlsxWorksheetXmlValueParser.ParsePositiveFiniteDouble(col.Attribute("width")?.Value) is { } width)
+                return width;
+        }
+
+        return null;
     }
 
     private static IReadOnlyDictionary<int, CellStyle> ReadClassicConditionalFormatStylesByPriority(

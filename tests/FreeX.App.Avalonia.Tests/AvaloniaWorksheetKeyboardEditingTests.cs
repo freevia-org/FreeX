@@ -72,6 +72,33 @@ public sealed class AvaloniaWorksheetKeyboardEditingTests
     }
 
     [Fact]
+    public async Task FormulaBar_PointModeSkipsHiddenDimensions()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateWindowWithCleanSheet(out var sheet);
+            try
+            {
+                sheet.HiddenCols.Add(2);
+                sheet.FilterHiddenRows.Add(2);
+                var formulaCell = new CellAddress(sheet.Id, 1, 1);
+                window.Session.SelectCell(formulaCell);
+                window.BeginFormulaEditForTest(formulaCell, "=");
+                window.RaiseFormulaBoxKeyDownForTest(Press(Key.Right));
+                window.FormulaBoxTextForTest.Should().Be("=C1");
+                window.RaiseFormulaBoxKeyDownForTest(Press(Key.Down, KeyModifiers.Shift));
+                window.FormulaBoxTextForTest.Should().Be("=C1:C3");
+                window.RaiseFormulaBoxKeyDownForTest(Press(Key.Escape));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FormulaBar_PointModeReverseExtension_PreservesDirectionalAnchor()
     {
         await Session.Dispatch(() =>

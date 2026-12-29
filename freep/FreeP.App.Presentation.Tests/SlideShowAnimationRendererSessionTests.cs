@@ -878,8 +878,16 @@ public sealed class SlideShowAnimationRendererSessionTests
 
         var persistent = SlideShowAnimationColorTrackPlanner.BuildAuthoredColorOverlay(
             playback with { EffectKind = SlideShowShapeAnimationEffectKind.ChangeColor })!;
-        persistent.Colors[^1].Value.Should().Be(new SrgbColor(0xAA, 0xBB, 0xCC));
-        persistent.Opacities[^1].Value.Should().Be(0.65);
+        persistent.Colors.Select(frame => frame.Progress).Should().Equal(0, 1);
+        persistent.Colors.Select(frame => frame.Value).Should().Equal(
+            new SrgbColor(0x11, 0x22, 0x33), new SrgbColor(0xAA, 0xBB, 0xCC));
+        persistent.Opacities.Select(frame => frame.Value).Should().Equal(0, 1);
+        persistent.Opacities.Select(frame => frame.Progress).Should().Equal(0, 1);
+
+        var pulse = SlideShowAnimationColorTrackPlanner.BuildAuthoredColorOverlay(
+            playback with { EffectKind = SlideShowShapeAnimationEffectKind.ColorPulse })!;
+        pulse.Opacities.Select(frame => frame.Value).Should().Equal(0, 0.65, 0);
+        pulse.Colors[^1].Value.Should().Be(new SrgbColor(0x11, 0x22, 0x33));
 
         var fill = SlideShowAnimationColorTrackPlanner.BuildFillColor(playback)!;
         fill.Colors.Select(frame => frame.Progress).Should().Equal(0, 1);

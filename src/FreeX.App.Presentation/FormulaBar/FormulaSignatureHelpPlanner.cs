@@ -1,4 +1,5 @@
 using FreeX.App.Presentation.Dialogs;
+using System.Globalization;
 
 namespace FreeX.App.Presentation.FormulaBar;
 
@@ -33,16 +34,17 @@ public static class FormulaSignatureHelpPlanner
 {
     /// <summary>
     /// Resolves the signature-help info for the caret position, or null when the caret is not inside
-    /// any function call's argument list (e.g. before the first "=", inside a plain grouping
-    /// parenthesis with no preceding identifier, or past the call's closing parenthesis).
+    /// any function call's argument list (e.g. before the first "=" or past the call's closing
+    /// parenthesis). Plain grouping inside a function retains the enclosing function signature.
     /// </summary>
-    public static FormulaSignatureHelpInfo? Resolve(string? text, int caretIndex)
+    public static FormulaSignatureHelpInfo? Resolve(string? text, int caretIndex, CultureInfo? culture = null)
     {
         if (string.IsNullOrEmpty(text) || !text.StartsWith("=", StringComparison.Ordinal))
             return null;
 
         var clampedCaret = Math.Clamp(caretIndex, 0, text.Length);
-        if (!TryFindEnclosingCall(text, clampedCaret, out var openParenIndex, out var currentArgumentIndex))
+        var separator = (culture ?? CultureInfo.CurrentCulture).TextInfo.ListSeparator;
+        if (!TryFindEnclosingCall(text, clampedCaret, separator, out var openParenIndex, out var currentArgumentIndex))
             return null;
 
         if (!TryReadFunctionName(text, openParenIndex, out var nameStart, out var nameLength))
@@ -62,62 +64,71 @@ public static class FormulaSignatureHelpPlanner
     }
 
     /// <summary>
-    /// Scans backward from the caret tracking parenthesis depth (skipping over quoted string
-    /// literals) to find the nearest enclosing unmatched "(" and the number of depth-0 commas
-    /// between it and the caret (the current 0-based argument index).
+    /// Scans to the caret, ignoring separators inside strings, sheet names, arrays and structured
+    /// references. Each open parenthesis tracks its own argument index.
     /// </summary>
-    private static bool TryFindEnclosingCall(string text, int caretIndex, out int openParenIndex, out int argumentIndex)
+    private static bool TryFindEnclosingCall(string text, int caretIndex, string separator, out int openParenIndex, out int argumentIndex)
     {
         openParenIndex = -1;
         argumentIndex = 0;
-        var depth = 0;
-
-        var i = caretIndex - 1;
-        while (i >= 0)
+        var frames = new List<(int Open, int Argument, int ArrayDepth)>();
+        var arrayDepth = 0;
+        var bracketDepth = 0;
+        char quote = '\0';
+        for (var i = 0; i < caretIndex; i++)
         {
             var c = text[i];
-            if (c == '"')
+            if (quote != '\0')
             {
-                i = SkipStringLiteralBackward(text, i);
+                if (c == quote)
+                {
+                    if (i + 1 < caretIndex && text[i + 1] == quote)
+                        i++;
+                    else
+                        quote = '\0';
+                }
                 continue;
             }
-
-            if (c == ')')
+            if (bracketDepth > 0)
             {
-                depth++;
+                if (c == '[') bracketDepth++;
+                else if (c == ']') bracketDepth--;
+                continue;
             }
-            else if (c == '(')
+            if (c is '"' or '\'')
             {
-                if (depth == 0)
-                {
-                    openParenIndex = i;
-                    return true;
-                }
-
-                depth--;
+                quote = c;
+                continue;
             }
-            else if (c == ',' && depth == 0)
+            if (c == '[') { bracketDepth++; continue; }
+            if (c == '{') { arrayDepth++; continue; }
+            if (c == '}') { arrayDepth = Math.Max(0, arrayDepth - 1); continue; }
+            if (c == '(')
+                frames.Add((i, 0, arrayDepth));
+            else if (c == ')' && frames.Count > 0)
+                frames.RemoveAt(frames.Count - 1);
+            else if (frames.Count > 0 && frames[^1].ArrayDepth == arrayDepth &&
+                     !string.IsNullOrEmpty(separator) && i + separator.Length <= caretIndex &&
+                     text.AsSpan(i, separator.Length).SequenceEqual(separator.AsSpan()))
             {
-                argumentIndex++;
+                var frame = frames[^1];
+                frames[^1] = (frame.Open, frame.Argument + 1, frame.ArrayDepth);
+                i += separator.Length - 1;
             }
+        }
+        // A grouping parenthesis can be nested inside a function argument. Keep the
+        // enclosing function visible while the caret is in that grouping.
+        for (var index = frames.Count - 1; index >= 0; index--)
+        {
+            var frame = frames[index];
+            if (!TryReadFunctionName(text, frame.Open, out _, out _))
+                continue;
 
-            i--;
+            (openParenIndex, argumentIndex, _) = frame;
+            return true;
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// Given the index of a closing double-quote, returns the index of the matching opening quote
-    /// scanning backward (Excel formula strings escape an embedded quote as "" -- a run of an even
-    /// number of quotes just before this one is still inside the same literal).
-    /// </summary>
-    private static int SkipStringLiteralBackward(string text, int closingQuoteIndex)
-    {
-        var i = closingQuoteIndex - 1;
-        while (i >= 0 && text[i] != '"')
-            i--;
-        return i - 1;
     }
 
     private static bool TryReadFunctionName(string text, int openParenIndex, out int nameStart, out int nameLength)

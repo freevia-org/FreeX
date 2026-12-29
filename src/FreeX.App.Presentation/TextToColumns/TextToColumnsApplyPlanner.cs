@@ -233,7 +233,7 @@ public static class TextToColumnsApplyPlanner
         {
             if (!seen.Add(address) ||
                 (inPlace && IsOriginalSourceCell(address, sourceRange)) ||
-                sheet.GetValue(address) is BlankValue)
+                (sheet.GetCell(address)?.HasFormula != true && sheet.GetValue(address) is BlankValue))
             {
                 continue;
             }

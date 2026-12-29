@@ -7150,7 +7150,7 @@ public sealed partial class DocumentView : Control
         var ops = new List<PdfDrawOp>();
         var frame = PdfRect(sourceRect, 0, 0, sourceRect.Width, sourceRect.Height, pageTopDip, pageHeightPt);
         // The native colorful process uses the entire anchor, without diagnostic chrome.
-        if (smartArt.IsWordColorfulProcess)
+        if (smartArt.IsWordColorfulProcess && !smartArt.UsesImportedDrawing)
         {
             var sx = sourceRect.Width / WordColorfulProcessGeometry.Width;
             var sy = sourceRect.Height / WordColorfulProcessGeometry.Height;
@@ -7179,7 +7179,7 @@ public sealed partial class DocumentView : Control
             }
             return WrapPdfVisualOps(ops, plan, frame);
         }
-        var isNativePyramid = string.Equals(smartArt.LayoutId, "pyramid1", StringComparison.OrdinalIgnoreCase)
+        var isNativePyramid = !smartArt.UsesImportedDrawing && string.Equals(smartArt.LayoutId, "pyramid1", StringComparison.OrdinalIgnoreCase)
             && smartArt.LayoutGeometry is { Kind: SmartArtLayoutGeometryKind.Pyramid, Nodes.Count: > 0 };
         var viewport = new Rect(0, 0, sourceRect.Width, sourceRect.Height);
         var insetViewport = SmartArtContentTarget(viewport);
@@ -7202,7 +7202,18 @@ public sealed partial class DocumentView : Control
             var stroke = node.BorderThickness > 0 ? ParseColor(node.BorderHex) : (PdfColor?)null;
             var strokeWidth = Math.Max(0.1, node.BorderThickness / PxPerPoint);
             IReadOnlyList<PdfPathContour> contours;
-            if (polygon is { Count: >= 3 })
+            var geometry = smartArt.LayoutGeometry?.Nodes.FirstOrDefault(g => g.NodeIndex == nodeIndex);
+            if (geometry?.CustomPath is { } path && geometry.Width > 0 && geometry.Height > 0)
+            {
+                PdfPathPoint Map(CustomShapePathPoint p) => new(
+                    nodeRect.X + (p.X - geometry.X) / geometry.Width * nodeRect.Width,
+                    nodeRect.Y + nodeRect.Height - (p.Y - geometry.Y) / geometry.Height * nodeRect.Height);
+                var segments = path.Commands.Select(command => command.Kind == CustomShapePathCommandKind.LineTo
+                    ? PdfPathSegment.LineTo(Map(command.Point))
+                    : PdfPathSegment.BezierTo(Map(command.ControlPoint1!.Value), Map(command.ControlPoint2!.Value), Map(command.Point))).ToArray();
+                contours = [new PdfPathContour(Map(path.Start), segments, path.IsClosed)];
+            }
+            else if (polygon is { Count: >= 3 })
             {
                 var points = polygon.Select(point => new PdfPathPoint(
                     PdfPageX(sourceRect.Left + point.X),
@@ -7215,7 +7226,7 @@ public sealed partial class DocumentView : Control
                     nodeRect.X,
                     nodeRect.Y,
                     nodeRect.Width,
-                    nodeRect.Height)];
+                    nodeRect.Height, smartArt.UsesImportedDrawing ? node.CornerRadius / PxPerPoint : null)];
             }
 
             if (node.ShadowOpacity > 0)
@@ -7235,7 +7246,11 @@ public sealed partial class DocumentView : Control
                     [new PdfPath(shadowContours, PdfColor.Black, null, 0)]));
             }
 
-            ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
+            if (node.FillGradient is { } gradientPlan
+                && BuildPdfShapeGradient(gradientPlan, nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height) is { } gradient)
+                ops.Add(new PdfPathLinearGradient(contours, gradient, fill, null, stroke, strokeWidth));
+            else
+                ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
             AddPdfSmartArtNodeText(ops, node.Text, xDip, yDip, widthDip, heightDip,
                 node.FontSizeDip * textScale / PxPerPoint, node.TextHex,
                 sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName);
@@ -7277,7 +7292,12 @@ public sealed partial class DocumentView : Control
             }
         }
 
-        if (isNativePyramid)
+        if (smartArt.UsesImportedDrawing && smartArt.LayoutGeometry is { } imported)
+        {
+            AddPdfSmartArtLayoutGeometry(ops, smartArt, imported, sourceRect,
+                viewport, pageTopDip, pageHeightPt, AddNode, AddConnector);
+        }
+        else if (isNativePyramid)
         {
             var geometry = smartArt.LayoutGeometry!;
             AddPdfSmartArtLayoutGeometry(ops, smartArt, geometry, sourceRect,
@@ -23583,13 +23603,35 @@ public sealed partial class DocumentView : Control
         return true;
     }
 
-    private void PositionCaretForContextMenu(Point point)
+    private bool PositionCaretForContextMenu(Point point)
     {
+        // Resolve selected nested text before TryPlaceNestedCaret, which changes the active selection.
+        if (_nestedCaret is { } nested && HasNestedSelection()
+            && NestedTextHit(point) is { } nestedHit && nestedHit.Block == nested.Block
+            && SameNestedCell(nestedHit.Address, nested.Address)
+            && NestedSelectionRanges().Any(range => range.Address == nestedHit.Address
+                && nestedHit.Offset >= range.Start && nestedHit.Offset <= range.End))
+            return true;
+
+        // Cell hit testing normally places the caret. Use its read-only result first so a click
+        // inside the current cell's text selection leaves both endpoints and their witnesses intact.
+        if (_cellCaret is { } caret && _cellAnchor is { } anchor
+            && SelectedCellRange is null && HasCellTextSelection()
+            && anchor.TableBlock == caret.TableBlock && anchor.Row == caret.Row && anchor.Col == caret.Col
+            && NestedTextHit(point) is null
+            && TryHitTest(point, out _, out var cellHit, placeCell: false) && cellHit is { } hit
+            && hit.TableBlock == caret.TableBlock && hit.Row == caret.Row && hit.Col == caret.Col)
+        {
+            var (start, end) = CompareCellEndpoints(anchor, caret) <= 0 ? (anchor, caret) : (caret, anchor);
+            if (CompareCellEndpoints(start, hit) <= 0 && CompareCellEndpoints(hit, end) <= 0)
+                return true;
+        }
+
         var bodySelection = _cellCaret is null && _nestedCaret is null && _shapeCaret is null
             ? NormalizedSelection()
             : null;
         if (_hfCaret is not null || TryPlaceNestedCaret(point, extend: false) || !TryHitTest(point, out var position))
-            return;
+            return false;
 
         _nestedCaret = null;
         _nestedBlockAnchor = null;
@@ -23597,19 +23639,20 @@ public sealed partial class DocumentView : Control
         {
             _cellAnchor = _cellCaret;
             CaretMoved?.Invoke();
-            return;
+            return false;
         }
 
         // A right-click in selected body text should offer commands for that selection.
         // Hit testing returns insertion positions, including the trailing edge of the last glyph.
         if (bodySelection is { } selection
             && Compare(selection.Start, position) <= 0 && Compare(position, selection.End) <= 0)
-            return;
+            return false;
 
         _caret = position;
         _selectionAnchor = position;
         CaretMoved?.Invoke();
         InvalidateVisual();
+        return false;
     }
 
     private void OpenEditorContextMenu()
@@ -23984,12 +24027,13 @@ public sealed partial class DocumentView : Control
 
         if (updateKind == PointerUpdateKind.RightButtonPressed)
         {
-            PositionCaretForContextMenu(point);
+            var preservedCellSelection = PositionCaretForContextMenu(point);
             // AV-CCEDIT: with the caret in a header/footer, PositionCaretForContextMenu deliberately
             // leaves it there -- so the body hit test below would resolve the click against whatever body
             // position those coordinates clamp to and could offer a DIFFERENT field's menu. Ask the
             // header/footer story about its own field instead.
-            if (!(_hfCaret is not null ? TryOpenHfContentControlMenuAtCaret() : TryOpenContentControlMenu(point)))
+            if (preservedCellSelection
+                || !(_hfCaret is not null ? TryOpenHfContentControlMenuAtCaret() : TryOpenContentControlMenu(point)))
                 OpenEditorContextMenu();
             e.Handled = true;
             return;
@@ -34696,9 +34740,17 @@ public sealed partial class DocumentView : Control
 
     // ---- Hit testing / selection ----------------------------------------------------------------
 
-    private bool TryHitTest(Point point, out DocPosition pos)
+    private bool TryHitTest(Point point, out DocPosition pos) =>
+        TryHitTest(point, out pos, out _, placeCell: true);
+
+    private bool TryHitTest(
+        Point point,
+        out DocPosition pos,
+        out (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? cellHit,
+        bool placeCell)
     {
         pos = _caret;
+        cellHit = null;
         if (_placed.Count == 0)
             return false;
 
@@ -34773,8 +34825,12 @@ public sealed partial class DocumentView : Control
             // Find the PlacedChar that matches the target cell address+offset so we can use its
             // PlacedChar.Offset as _caret.Offset (needed for TryGetCaretRect lookup).
             var matchingGlyphOffset = FindCellGlyphOffset(b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset);
-            PrepareCellCaretPlacement();
-            StoreCellCaret((b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset));
+            cellHit = (b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset);
+            if (placeCell)
+            {
+                PrepareCellCaretPlacement();
+                StoreCellCaret(cellHit);
+            }
             pos = new DocPosition(b.Block, matchingGlyphOffset);
             return true;
         }
@@ -34782,11 +34838,11 @@ public sealed partial class DocumentView : Control
         // Body paragraph hit-test (original logic).
         if (_doc.Blocks[b.Block] is not Paragraph paragraph || !IsEditable(paragraph))
         {
-            _cellCaret = null;
+            if (placeCell) _cellCaret = null;
             return false;
         }
 
-        _cellCaret = null;
+        if (placeCell) _cellCaret = null;
         if (b.IsBidiGlyph)
         {
             var start = DocumentTextElements.Floor(paragraph.PlainText, b.Offset);
@@ -37123,6 +37179,7 @@ public sealed partial class DocumentView : Control
         public List<SmartArtNodeVisualPlan> NodePlans = [];
         public SmartArtHierarchyGeometryPlan? HierarchyGeometry;
         public SmartArtLayoutGeometryPlan? LayoutGeometry;
+        public bool UsesImportedDrawing;
         public List<Color>      NodeFills = [];
         public Color            NodeTextColor = Colors.White;
     }
@@ -37296,6 +37353,7 @@ public sealed partial class DocumentView : Control
             NodePlans = plan.Nodes.ToList(),
             HierarchyGeometry = plan.HierarchyGeometry,
             LayoutGeometry = plan.LayoutGeometry,
+            UsesImportedDrawing = plan.UsesImportedDrawing,
             NodeFills = plan.Nodes.Select(n => ToAvaloniaChartColor(n.FillHex)).ToList(),
             NodeTextColor = plan.Nodes.Count > 0
                 ? ToAvaloniaChartColor(plan.Nodes[0].TextHex)
@@ -37992,6 +38050,12 @@ public sealed partial class DocumentView : Control
             sd.Model?.RotationAngle ?? 0, sd.Model?.FlipH ?? false, sd.Model?.FlipV ?? false);
         var rect = sd.Rect;
 
+        if (sd.UsesImportedDrawing && sd.LayoutGeometry is { } imported)
+        {
+            DrawSmartArtLayoutGeometry(context, sd, imported, rect);
+            return;
+        }
+
         if (sd.Model is { } model && WordColorfulProcessGeometry.Matches(model, sd.LayoutId, sd.NodePlans.Count))
         {
             DrawWordColorfulProcess(context, sd, model, rect);
@@ -38149,7 +38213,18 @@ public sealed partial class DocumentView : Control
                 continue;
 
             var nodeRect = ScaleRect(node);
-            if (node.HasPolygon)
+            if (node.CustomPath is { } path)
+            {
+                var scaled = CustomShapePathPlanner.Transform(path, p => new(offsetX + p.X * scale, offsetY + p.Y * scale));
+                var geo = global::Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(
+                    CustomShapePathPlanner.ToShapeGeometry([scaled]));
+                var plan = SmartArtPlanAt(sd, node.NodeIndex);
+                var pen = plan is { BorderThickness: > 0 }
+                    ? new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness) : null;
+                if (geo is not null)
+                    context.DrawGeometry(SmartArtNodeFill(sd, node.NodeIndex, plan), pen, geo);
+            }
+            else if (node.HasPolygon)
                 DrawSmartArtNodePolygon(context, sd, node.NodeIndex, ScalePolygon(node));
             else
                 DrawSmartArtNodeBox(context, sd, node.NodeIndex, nodeRect);
@@ -38231,7 +38306,7 @@ public sealed partial class DocumentView : Control
     private static void DrawSmartArtNodeBox(DrawingContext context, FloatingSmartArtData smartArt, int nodeIndex, Rect nodeRect)
     {
         var plan = SmartArtPlanAt(smartArt, nodeIndex);
-        var fill = new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
+        var fill = SmartArtNodeFill(smartArt, nodeIndex, plan);
         var borderPen = plan is { BorderThickness: > 0 }
             ? new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness)
             : null;
@@ -38260,7 +38335,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var plan = SmartArtPlanAt(smartArt, nodeIndex);
-        var fill = new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
+        var fill = SmartArtNodeFill(smartArt, nodeIndex, plan);
         var borderPen = plan is { BorderThickness: > 0 }
             ? new Pen(new SolidColorBrush(ToAvaloniaChartColor(plan.BorderHex)), plan.BorderThickness)
             : null;
@@ -38279,6 +38354,11 @@ public sealed partial class DocumentView : Control
 
         context.DrawGeometry(fill, borderPen, BuildSmartArtPolygonGeometry(points));
     }
+
+    private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>
+        plan?.FillGradient is { } gradient
+            ? BuildWordArtGradientBrush(gradient)
+            : new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex));
 
     private static StreamGeometry BuildSmartArtPolygonGeometry(IReadOnlyList<Point> points)
     {

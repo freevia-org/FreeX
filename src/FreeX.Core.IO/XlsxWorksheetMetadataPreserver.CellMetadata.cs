@@ -369,7 +369,11 @@ internal static partial class XlsxWorksheetMetadataPreserver
         }
     }
 
-    internal static bool MergeWorksheetRowAttributes(XElement? sourceSheetData, XElement targetRoot, XNamespace workbookNs)
+    internal static bool MergeWorksheetRowAttributes(
+        XElement? sourceSheetData,
+        XElement targetRoot,
+        XNamespace workbookNs,
+        bool restoreAutoFitRowHeights = false)
     {
         if (sourceSheetData is null)
             return false;
@@ -396,7 +400,7 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 continue;
             }
 
-            if (RestoreUnchangedAutoFitRowHeight(sourceRow, targetRow))
+            if (restoreAutoFitRowHeights && RestoreUnchangedAutoFitRowHeight(sourceRow, targetRow))
                 changed = true;
 
             foreach (var attribute in sourceRow.Attributes())
@@ -434,6 +438,9 @@ internal static partial class XlsxWorksheetMetadataPreserver
     // customHeight="1" row at FreeX's normalized height -- a row Excel fitted to 58pt reopened at a
     // fixed 42pt and clipped its text. When the model still holds exactly the height the loader
     // derived from the source (the row was not resized), the source's auto-fit state is restored.
+    // The caller only asks for this while the sheet's loaded heights are all still on their rows
+    // (XlsxLoadedSheetLayout), so a row moved by an insert, delete or sort is never matched up with
+    // the wrong source row.
     private static bool RestoreUnchangedAutoFitRowHeight(XElement sourceRow, XElement targetRow)
     {
         var sourceHeight = sourceRow.Attribute("ht")?.Value;
@@ -871,7 +878,11 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 // if the cell's type, formula, or value changed since the source snapshot was taken,
                 // reattaching the stale vm/cm would point the edited cell at metadata describing its
                 // old value. Drop vm/cm on any mismatch; every other native attribute is unaffected.
+                // An array formula's cm is its dynamic-array marker, which describes the formula, not
+                // its cached value: keep it while the same array formula is still there, even when the
+                // value it was bound to (a #SPILL! or #CALC! rich value) changed.
                 if (IsRichValueMetadataAttribute(attribute) &&
+                    !(attribute.Name.LocalName == "cm" && SameArrayFormula(sourceCell, targetCell, workbookNs)) &&
                     !CellValueMatchesCapturedNativeMetadata(
                         sourceCell, targetCell, workbookNs, sourceRichValueSignatureCounts, targetSignatureCounts))
                 {
@@ -1061,6 +1072,19 @@ internal static partial class XlsxWorksheetMetadataPreserver
         }
 
         return true;
+    }
+
+    private static bool SameArrayFormula(XElement sourceCell, XElement targetCell, XNamespace workbookNs)
+    {
+        var sourceFormula = sourceCell.Element(workbookNs + "f");
+        var targetFormula = targetCell.Element(workbookNs + "f");
+        return sourceFormula is not null && targetFormula is not null &&
+            (string?)sourceFormula.Attribute("t") == "array" &&
+            (string?)targetFormula.Attribute("t") == "array" &&
+            string.Equals(
+                NormalizeFormulaXmlText(sourceFormula.Value),
+                NormalizeFormulaXmlText(targetFormula.Value),
+                StringComparison.Ordinal);
     }
 
     private static bool IsRichValueMetadataAttribute(XAttribute attribute) =>

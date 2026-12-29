@@ -325,8 +325,60 @@ public sealed class XlsxSparklineRoundTripTests
         grp.Attribute("manualMin").Should().BeNull();
         grp.Attribute("manualMax").Should().BeNull();
 
-        // Default empty-cell display (Gap) not written.
-        grp.Attribute("displayEmptyCellsAs").Should().BeNull();
+        // Gap is written: the schema default Excel applies when it is absent is "zero".
+        ((string?)grp.Attribute("displayEmptyCellsAs")).Should().Be("gap");
+    }
+
+    // Excel writes displayEmptyCellsAs="gap" on every sparkline group it makes with the default
+    // setting. FreeX left it out, and Excel read the missing attribute as the schema default,
+    // "zero", so the re-saved sparklines plotted every empty cell as zero.
+    [Theory]
+    [InlineData(SparklineEmptyCellDisplay.Gap, "gap")]
+    [InlineData(SparklineEmptyCellDisplay.Zero, "zero")]
+    [InlineData(SparklineEmptyCellDisplay.Span, "span")]
+    public void DisplayEmptyCellsAs_IsAlwaysWrittenAndRoundTrips(SparklineEmptyCellDisplay display, string expected)
+    {
+        var (reloaded, wsXml) = SaveAndReadXml(WorkbookWithSparkline(display));
+
+        ((string?)SparklineGroups(wsXml).Single().Attribute("displayEmptyCellsAs")).Should().Be(expected);
+        reloaded.GetSheetAt(0).Sparklines.Single().DisplayEmptyCellsAs.Should().Be(display);
+    }
+
+    [Fact]
+    public void DisplayEmptyCellsAs_Absent_ReadsAsZeroLikeExcel()
+    {
+        using var saved = SaveXlsx(WorkbookWithSparkline(SparklineEmptyCellDisplay.Gap));
+        using (var archive = new ZipArchive(saved, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = archive.GetEntry("xl/worksheets/sheet1.xml")!;
+            XDocument wsXml;
+            using (var read = entry.Open())
+                wsXml = XDocument.Load(read);
+            SparklineGroups(wsXml).Single().Attribute("displayEmptyCellsAs")!.Remove();
+            entry.Delete();
+            using var write = archive.CreateEntry("xl/worksheets/sheet1.xml").Open();
+            wsXml.Save(write);
+        }
+
+        saved.Position = 0;
+        new XlsxFileAdapter().Load(saved).GetSheetAt(0).Sparklines.Single()
+            .DisplayEmptyCellsAs.Should().Be(SparklineEmptyCellDisplay.Zero);
+    }
+
+    private static Workbook WorkbookWithSparkline(SparklineEmptyCellDisplay display)
+    {
+        var workbook = new Workbook("SparklineEmptyCells");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new NumberValue(3));
+        sheet.Sparklines.Add(new SparklineModel
+        {
+            DataRange = Range(sheet, 1, 1, 1, 3),
+            Location = new CellAddress(sheet.Id, 1, 4),
+            Kind = SparklineKind.Line,
+            DisplayEmptyCellsAs = display,
+        });
+        return workbook;
     }
 
     // ── Schema validity still passes ──────────────────────────────────────────

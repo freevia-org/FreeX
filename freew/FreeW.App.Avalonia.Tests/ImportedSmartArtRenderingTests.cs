@@ -1,0 +1,73 @@
+using Avalonia;
+using Avalonia.Media;
+using Free.Shared.Pdf;
+using FreeW.App.Avalonia.Editing;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Tests;
+
+public sealed class ImportedSmartArtRenderingTests
+{
+    [Fact]
+    public async Task ScreenAndPdfUseImportedDrawingInsteadOfGalleryLayout()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var art = SmartArt.Create(SmartArtKind.List, ["Semantic"]);
+            art.WidthPt = 150;
+            art.HeightPt = 75;
+            const string drawing = """
+                <d:drawing xmlns:d="http://schemas.microsoft.com/office/drawing/2008/diagram"
+                           xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <d:spTree>
+                    <d:grpSpPr><a:xfrm><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></d:grpSpPr>
+                    <d:sp><d:spPr><a:xfrm><a:off x="100" y="50"/><a:ext cx="400" cy="200"/></a:xfrm>
+                      <a:custGeom><a:pathLst><a:path w="100" h="100">
+                        <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+                        <a:lnTo><a:pt x="100" y="0"/></a:lnTo>
+                        <a:cubicBezTo><a:pt x="100" y="50"/><a:pt x="50" y="100"/><a:pt x="0" y="100"/></a:cubicBezTo>
+                        <a:close/>
+                      </a:path></a:pathLst></a:custGeom><a:gradFill><a:gsLst>
+                        <a:gs pos="0"><a:srgbClr val="123456"/></a:gs>
+                        <a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs>
+                      </a:gsLst><a:lin ang="0"/></a:gradFill>
+                    </d:spPr><d:txBody><a:p><a:r><a:rPr sz="1200"/><a:t>Cached</a:t></a:r></a:p></d:txBody></d:sp>
+                  </d:spTree>
+                </d:drawing>
+                """;
+            art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromSmartArt(art));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var screen = new global::Avalonia.Media.DrawingGroup();
+            using (var context = screen.Open())
+                view.Render(context);
+            screen.Children.Should().NotBeEmpty();
+            var pages = view.BuildPdfContent().Pages;
+            var gradient = pages.SelectMany(page => page.Ops).OfType<PdfPathLinearGradient>().Single();
+            gradient.Contours.Single().Segments.Should().Contain(segment => segment.Kind == PdfPathSegmentKind.CubicBezier);
+            var text = pages.SelectMany(page => Text(page.Ops)).ToList();
+            text.Should().Contain("Cached");
+            text.Should().NotContain("Semantic");
+        });
+        ran.Should().BeTrue();
+    }
+
+    private static IEnumerable<string> Text(IEnumerable<PdfDrawOp> operations)
+    {
+        foreach (var operation in operations)
+        {
+            if (operation is PdfText text) yield return text.Text;
+            if (operation is PdfClipGroup clip)
+                foreach (var nested in Text(clip.Ops)) yield return nested;
+            if (operation is PdfRotationGroup rotation)
+                foreach (var nested in Text(rotation.Ops)) yield return nested;
+        }
+    }
+}

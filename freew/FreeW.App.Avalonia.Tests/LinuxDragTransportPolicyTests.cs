@@ -18,5 +18,8 @@ public sealed class LinuxDragTransportPolicyTests
         LinuxDragTransportPolicy.CanUseNativeFallback("WL_SURFACE", 42, false).Should().BeTrue();
         LinuxDragTransportPolicy.CanUseNativeFallback("WL_SURFACE", 42, true).Should().BeTrue();
         LinuxDragTransportPolicy.CanUseNativeFallback("XID", 42, false).Should().BeFalse();
+        LinuxDragTransportPolicy.CanUseNativeFallback("XID", 42, true).Should().BeFalse();
+        LinuxDragTransportPolicy.CanUseNativeFallback("XID", 0, true).Should().BeFalse();
+        LinuxDragTransportPolicy.CanUseNativeFallback(null, 0, true).Should().BeTrue();
     }
 }

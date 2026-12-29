@@ -82,9 +82,12 @@ public sealed class PortableCoreDedupOwnershipSourceTests
             "FormulaBar",
             "FormulaRangeEntryPlanner.cs");
 
-        source.Should().Contain("ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary");
-        source.Should().Contain("ExcelWorksheetNavigationPlanner.FindHorizontalDataBoundary");
-        source.Should().Contain("ExcelWorksheetNavigationPlanner.GetCtrlEndCell");
+        var navigation = Read("src", "FreeX.App.Presentation", "ExcelWorksheetNavigationPlanner.cs");
+
+        source.Should().Contain("ExcelWorksheetNavigationPlanner.ResolveTarget");
+        navigation.Should().Contain("FindVerticalDataBoundary(sheet, current");
+        navigation.Should().Contain("FindHorizontalDataBoundary(sheet, current");
+        navigation.Should().Contain("GetCtrlEndCell(sheet, sheetId)");
         source.Should().NotContain("private static bool CellHasData");
     }
 
