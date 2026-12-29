@@ -62,6 +62,7 @@ public sealed partial class XlsxFileAdapter
         // negligible (saves are user-initiated and brief on the patch path).  See ClosedXmlGate.
         lock (ClosedXmlGate)
         {
+            using var tableStylesUnpainted = XlsxTableStylePaintRemoval.Apply(workbook);
             SaveCoreUnlocked(workbook, stream, warnings, preserveVbaProject);
         }
     }
