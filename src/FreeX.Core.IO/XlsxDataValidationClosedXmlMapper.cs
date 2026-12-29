@@ -100,7 +100,7 @@ internal static class XlsxDataValidationClosedXmlMapper
                         // resolution strictly on "Formula1 starts with '='" -- re-add it here so the
                         // source resolves to the referenced range/name instead of being treated as one
                         // literal list item equal to the raw reference text.
-                        dv.Formula1 = raw.StartsWith('=') ? raw : "=" + raw;
+                        dv.Formula1 = XlsxClosedXmlCellMapper.NormalizeRuleFormulaText(raw.StartsWith('=') ? raw : "=" + raw);
                     }
                 }
                 else
@@ -192,10 +192,12 @@ internal static class XlsxDataValidationClosedXmlMapper
                 var appliesNumericNormalization = dv.Type is DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time;
                 var f1 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula1, uses1904DateSystem) : dv.Formula1) ?? "");
                 var f2 = dv.IsX14 ? "" : ((appliesNumericNormalization ? NormalizeNumericFormulaForSave(dv.Type, dv.Formula2, uses1904DateSystem) : dv.Formula2) ?? "");
-                if (dv.Type != DvType.List)
+                if (dv.Type != DvType.List || f1.StartsWith('='))
                 {
                     // An @ and the newer functions are stored as Excel stores them (_xlfn.SINGLE,
-                    // _xlfn.XLOOKUP). A list's items are text, where an @ is just a character.
+                    // _xlfn.XLOOKUP). That includes a list whose source is a formula (FreeX marks
+                    // one with a leading '='); typed list items are text, where an @ is just a
+                    // character.
                     f1 = XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(f1);
                     f2 = XlsxFutureFunctionPrefixer.AddPrefixesForDirectWrite(f2);
                 }

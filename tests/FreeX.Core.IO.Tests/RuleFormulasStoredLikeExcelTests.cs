@@ -70,4 +70,47 @@ public sealed class RuleFormulasStoredLikeExcelTests
         saved.Position = 0;
         new XlsxFileAdapter().Load(saved).GetSheetAt(0).DataValidations.Single().Formula1.Should().Be("a@b,c");
     }
+
+    [Fact]
+    public void FormulaThresholds_AndAFormulaListSource_AreStoredAsExcelDoes()
+    {
+        var workbook = new Workbook("rules");
+        var sheet = workbook.AddSheet("Sheet1");
+        GridRange Range(uint col) => new(new CellAddress(sheet.Id, 1, col), new CellAddress(sheet.Id, 5, col));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = Range(1), Priority = 1, RuleType = CfRuleType.ColorScale,
+            MinThresholdType = CfThresholdType.Formula, MinThresholdValue = "@B1:B5",
+            MaxThresholdType = CfThresholdType.Formula, MaxThresholdValue = "XLOOKUP(1,B1:B5,B1:B5)",
+            MinColor = new RgbColor(255, 0, 0), MaxColor = new RgbColor(0, 255, 0)
+        });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = Range(2), Priority = 2, RuleType = CfRuleType.DataBar,
+            DataBarMinThresholdType = CfThresholdType.Formula, DataBarMinThresholdValue = "@B1:B5",
+            DataBarMaxThresholdType = CfThresholdType.Max
+        });
+        sheet.DataValidations.Add(new DataValidation
+        {
+            AppliesTo = Range(3), Type = DvType.List, Formula1 = "=XLOOKUP(1,B1:B5,B1:B5)"
+        });
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        saved.Position = 0;
+        using (var archive = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            using var reader = new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            var xml = reader.ReadToEnd();
+            xml.Should().NotContain("@B1").And.NotContain(">XLOOKUP").And.NotContain("\"XLOOKUP");
+            xml.Should().Contain("_xlfn.SINGLE(B1:B5)").And.Contain("_xlfn.XLOOKUP(1,B1:B5,B1:B5)");
+        }
+
+        saved.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(saved).GetSheetAt(0);
+        var scale = reloaded.ConditionalFormats.Single(f => f.RuleType == CfRuleType.ColorScale);
+        (scale.MinThresholdValue, scale.MaxThresholdValue).Should().Be(("@B1:B5", "XLOOKUP(1,B1:B5,B1:B5)"));
+        reloaded.ConditionalFormats.Single(f => f.RuleType == CfRuleType.DataBar).DataBarMinThresholdValue.Should().Be("@B1:B5");
+        reloaded.DataValidations.Single().Formula1.Should().Be("=XLOOKUP(1,B1:B5,B1:B5)");
+    }
 }
