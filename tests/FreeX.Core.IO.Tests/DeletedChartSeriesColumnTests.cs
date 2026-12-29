@@ -43,7 +43,7 @@ public sealed class DeletedChartSeriesColumnTests
         chart.SeriesColumnMappings.Should().Equal(new ChartSeriesColumnMapping(0, 2));
         chart.VerbatimSeriesFormulas.Should().ContainSingle()
             .Which.Should().BeEquivalentTo(new ChartSeriesVerbatimFormulas(1, "Sheet1!#REF!", null, "Sheet1!#REF!"),
-                options => options.Excluding(formula => formula.ValCacheXml));
+                options => options.Excluding(formula => formula.ValCacheXml).Excluding(formula => formula.TxCacheXml));
 
         using (var stream = new MemoryStream())
         {

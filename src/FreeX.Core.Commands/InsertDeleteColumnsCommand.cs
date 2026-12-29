@@ -663,11 +663,12 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // deleted series as a #REF! series the way Excel does. The mutation snapshot above already
         // holds the charts' previous mappings and verbatim formulas for undo. This reads the
         // cells before they move, so a series kept as #REF! caches the values it showed.
+        var cacheRestores = RowColumnShiftHelpers.CacheChartSeriesReferencesBeforeDelete(ctx.Workbook, sheet, rows: false, _startCol, _count);
         var wholeDataRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeWholeDataDelete(ctx.Workbook, sheet, rows: false, _startCol, _count);
         _chartSeriesBeforeRefErrors = RowColumnShiftHelpers.KeepDeletedChartSeriesAsReferenceErrors(ctx.Workbook, sheet, _startCol, _count);
         _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: false, _startCol, deleting: true);
-        if (wholeDataRestores is not null)
-            _chartSeriesReferenceRestores = [.. wholeDataRestores, .. _chartSeriesReferenceRestores ?? []];
+        if (cacheRestores is not null || wholeDataRestores is not null)
+            _chartSeriesReferenceRestores = [.. cacheRestores ?? [], .. wholeDataRestores ?? [], .. _chartSeriesReferenceRestores ?? []];
 
         var (deletedSnapshot, shiftedSnapshot) = CaptureDeletedAndShiftedCells(sheet, endCol);
         _deletedSnapshot = deletedSnapshot;

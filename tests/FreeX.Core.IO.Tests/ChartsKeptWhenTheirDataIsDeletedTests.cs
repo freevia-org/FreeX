@@ -21,13 +21,15 @@ public sealed class ChartsKeptWhenTheirDataIsDeletedTests
 
     public enum Place { OtherSheet, DataSheet }
 
-    public enum Delete { RowThreeThenColumnB, EveryDataColumn, EveryDataRow }
+    public enum Delete { RowThreeThenColumnB, ColumnBThenRowThree, EveryDataColumn, EveryDataRow }
 
     [Theory]
     [InlineData(Place.OtherSheet, Delete.RowThreeThenColumnB)]
+    [InlineData(Place.OtherSheet, Delete.ColumnBThenRowThree)]
     [InlineData(Place.OtherSheet, Delete.EveryDataColumn)]
     [InlineData(Place.OtherSheet, Delete.EveryDataRow)]
     [InlineData(Place.DataSheet, Delete.RowThreeThenColumnB)]
+    [InlineData(Place.DataSheet, Delete.ColumnBThenRowThree)]
     [InlineData(Place.DataSheet, Delete.EveryDataColumn)]
     [InlineData(Place.DataSheet, Delete.EveryDataRow)]
     public void EveryChartIsKept_WithExcelsSeries_AndUndoAfterASaveRestoresThem(Place place, Delete delete)
@@ -40,6 +42,7 @@ public sealed class ChartsKeptWhenTheirDataIsDeletedTests
         var commands = delete switch
         {
             Delete.RowThreeThenColumnB => new IWorkbookCommand[] { new DeleteRowsCommand(data.Id, 3), new DeleteColumnsCommand(data.Id, 2) },
+            Delete.ColumnBThenRowThree => [new DeleteColumnsCommand(data.Id, 2), new DeleteRowsCommand(data.Id, 3)],
             Delete.EveryDataColumn => [new DeleteColumnsCommand(data.Id, 1, 3)],
             _ => [new DeleteRowsCommand(data.Id, 2, 6)],
         };
@@ -54,6 +57,26 @@ public sealed class ChartsKeptWhenTheirDataIsDeletedTests
             "Excel reads a #REF! series saved without its last values as having no data, and drops it");
         foreach (var (name, expected) in Expected(delete, place))
             charts[name].Should().Be(expected, name);
+        foreach (var (chart, series) in Series(saved))
+        {
+            // A #REF! series keeps a value per point (one per category, or per X value), so a pie
+            // keeps a slice per label; and the name it showed, so the legend keeps it.
+            var points = series.Elements().Where(part => part.Name.LocalName is "cat" or "val" or "xVal" or "yVal")
+                .Select(part => (int?)part.Descendants(C + "ptCount").FirstOrDefault()?.Attribute("val"))
+                .Distinct()
+                .ToList();
+            points.Should().ContainSingle($"every part of a {chart} series has the same number of points");
+            if (series.Element(C + "tx")?.Descendants(C + "f").SingleOrDefault()?.Value.Contains("#REF!", StringComparison.Ordinal) == true)
+                series.Element(C + "tx")!.Descendants(C + "v").Should().ContainSingle($"a {chart} series keeps its name")
+                    .Which.Value.Should().BeOneOf("Sales", "Margin");
+        }
+
+        if (delete is Delete.RowThreeThenColumnB or Delete.ColumnBThenRowThree)
+        {
+            // The pie's slices after the delete are the sales that were left: row 3 (220) went.
+            Series(saved).Where(item => item.Chart == "pie").Should().OnlyContain(item =>
+                item.Series.Element(C + "val")!.Descendants(C + "v").Select(v => v.Value).SequenceEqual(new[] { "120", "320", "420", "520", "620" }));
+        }
 
         SaveAndLoad(loaded).Sheets.SelectMany(sheet => sheet.Charts).Should().HaveCount(original.Count, "the saved file reopens with every chart");
 
@@ -68,6 +91,7 @@ public sealed class ChartsKeptWhenTheirDataIsDeletedTests
         switch (delete)
         {
             case Delete.RowThreeThenColumnB:
+            case Delete.ColumnBThenRowThree:
                 yield return ("Combo", "bar[Data!#REF! Data!$A$2:$A$6 Data!#REF!] line[Data!$B$1 Data!$A$2:$A$6 Data!$B$2:$B$6]");
                 foreach (var name in pie)
                     yield return (name, "pie[Data!#REF! Data!$A$2:$A$6 Data!#REF!]");
@@ -159,6 +183,17 @@ public sealed class ChartsKeptWhenTheirDataIsDeletedTests
         }
 
         return result;
+    }
+
+    /// <summary>Each series of every chart part, with its plot type.</summary>
+    private static List<(string Chart, XElement Series)> Series(byte[] file)
+    {
+        using var archive = new ZipArchive(new MemoryStream(file), ZipArchiveMode.Read);
+        return archive.Entries
+            .Where(entry => Regex.IsMatch(entry.FullName, @"^xl/charts/chart\d+\.xml$"))
+            .SelectMany(entry => ReadXml(entry).Descendants(C + "ser")
+                .Select(series => (series.Parent!.Name.LocalName.Replace("Chart", "", StringComparison.Ordinal), series)))
+            .ToList();
     }
 
     private static int ReferenceErrorValuesWithoutCache(byte[] file)

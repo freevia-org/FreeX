@@ -115,10 +115,11 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         _addressStateSnapshot = RowColumnShiftHelpers.CaptureAddressBearingState(ctx.Workbook, sheet);
         // Charts whose series become their own references (or #REF!) keep the values they showed as
         // their cache, so this reads the cells before they move.
+        var cacheRestores = RowColumnShiftHelpers.CacheChartSeriesReferencesBeforeDelete(ctx.Workbook, sheet, rows: true, _startRow, _count);
         var wholeDataRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeWholeDataDelete(ctx.Workbook, sheet, rows: true, _startRow, _count);
         _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: true, _startRow, deleting: true);
-        if (wholeDataRestores is not null)
-            _chartSeriesReferenceRestores = [.. wholeDataRestores, .. _chartSeriesReferenceRestores ?? []];
+        if (cacheRestores is not null || wholeDataRestores is not null)
+            _chartSeriesReferenceRestores = [.. cacheRestores ?? [], .. wholeDataRestores ?? [], .. _chartSeriesReferenceRestores ?? []];
 
         var (deletedSnapshot, shiftedSnapshot) = CaptureDeletedAndShiftedCells(sheet, endRow);
         _deletedSnapshot = deletedSnapshot;

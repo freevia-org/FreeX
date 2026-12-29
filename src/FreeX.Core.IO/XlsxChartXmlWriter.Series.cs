@@ -199,7 +199,7 @@ internal static partial class XlsxChartXmlWriter
                         : BuildStrCacheXml(categoryStripValues, chartNs))
                     : null);
 
-            var txElement = ResolveSeriesTitleXml(metadataLookup, chart, sheet, layout, strip, seriesIndex, chartNs, verbatim?.TxFormula);
+            var txElement = ResolveSeriesTitleXml(metadataLookup, chart, sheet, layout, strip, seriesIndex, chartNs, verbatim?.TxFormula, workbook, verbatim?.TxCacheXml);
 
             yield return new XElement(chartNs + "ser",
                 new XElement(chartNs + "idx", new XAttribute("val", seriesIndex)),
@@ -660,7 +660,9 @@ internal static partial class XlsxChartXmlWriter
         uint seriesStrip,
         int seriesIndex,
         XNamespace chartNs,
-        string? verbatimTxFormula)
+        string? verbatimTxFormula,
+        Workbook workbook,
+        string? txCacheXml)
     {
         // Live stock strips are emitted in positional order. Imported price dimensions may
         // have nonconsecutive XML indexes, which are the keys of the name overrides.
@@ -676,6 +678,17 @@ internal static partial class XlsxChartXmlWriter
                 ? chart.EmbeddedSeriesData?.FirstOrDefault(entry => entry.SeriesIndex == nameIndex)?.SeriesName
                 : null;
             var cache = string.IsNullOrEmpty(cachedName) ? null : BuildStrCacheXml([new TextValue(cachedName)], chartNs);
+            // A name whose cell was deleted (#REF!) keeps the name it showed, as Excel keeps it in the
+            // legend: the cache taken before the delete, else the name the chart last showed.
+            if (cache is null && !TryReadVerbatimRangeCurrentValues(workbook, sheet.Id, formula, out _, out _, out _))
+            {
+                cache = TryParseChartXml(txCacheXml);
+                if (cache is null &&
+                    chart.EmbeddedSeriesData?.FirstOrDefault(entry => entry.SeriesIndex == nameIndex)?.SeriesName is { Length: > 0 } lastName)
+                {
+                    cache = BuildStrCacheXml([new TextValue(lastName)], chartNs);
+                }
+            }
             return new XElement(chartNs + "tx",
                 new XElement(chartNs + "strRef",
                     new XElement(chartNs + "f", formula), cache));
@@ -900,7 +913,7 @@ internal static partial class XlsxChartXmlWriter
                 ? BuildNumCacheXml(GetStripPointValues(sheet, layout, strip), GetStripNumberFormatCode(workbook, sheet, layout, strip), chartNs)
                 : ResolveVerbatimValueCacheXml(workbook, sheet.Id, verbatim.ValFormula, verbatim.ValCacheXml, chartNs);
 
-            var txElement = ResolveSeriesTitleXml(metadataLookup, chart, sheet, layout, strip, seriesIndex, chartNs, verbatim?.TxFormula);
+            var txElement = ResolveSeriesTitleXml(metadataLookup, chart, sheet, layout, strip, seriesIndex, chartNs, verbatim?.TxFormula, workbook, verbatim?.TxCacheXml);
 
             yield return new XElement(chartNs + "ser",
                 new XElement(chartNs + "idx", new XAttribute("val", seriesIndex)),
@@ -1021,7 +1034,7 @@ internal static partial class XlsxChartXmlWriter
                 ? BuildNumCacheXml(GetStripPointValues(sheet, layout, sizeStrip), GetStripNumberFormatCode(workbook, sheet, layout, sizeStrip), chartNs)
                 : ResolveVerbatimValueCacheXml(workbook, sheet.Id, verbatim.BubbleSizeFormula, verbatim.BubbleSizeCacheXml, chartNs);
 
-            var txElement = ResolveSeriesTitleXml(metadataLookup, chart, sheet, layout, yValueStrip, seriesIndex, chartNs, verbatim?.TxFormula);
+            var txElement = ResolveSeriesTitleXml(metadataLookup, chart, sheet, layout, yValueStrip, seriesIndex, chartNs, verbatim?.TxFormula, workbook, verbatim?.TxCacheXml);
 
             yield return new XElement(chartNs + "ser",
                 new XElement(chartNs + "idx", new XAttribute("val", seriesIndex)),
@@ -1116,7 +1129,7 @@ internal static partial class XlsxChartXmlWriter
                         : BuildStrCacheXml(categoryStripValues, chartNs))
                     : null);
 
-            var txElement = ResolveSeriesTitleXml(metadataLookup, chart, sheet, layout, valueStrip, seriesIndex, chartNs, verbatim?.TxFormula);
+            var txElement = ResolveSeriesTitleXml(metadataLookup, chart, sheet, layout, valueStrip, seriesIndex, chartNs, verbatim?.TxFormula, workbook, verbatim?.TxCacheXml);
 
             yield return new XElement(chartNs + "ser",
                 new XElement(chartNs + "idx", new XAttribute("val", seriesIndex)),

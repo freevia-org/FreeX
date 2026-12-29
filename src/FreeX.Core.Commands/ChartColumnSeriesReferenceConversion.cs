@@ -73,7 +73,7 @@ internal sealed class ChartColumnSeriesReferenceConversion
                     if (row == range.End.Row)
                         break;
                 }
-                embedded.Add(new(series.SeriesIndex, null, categoriesCache, values));
+                embedded.Add(new(series.SeriesIndex, chart.FirstRowIsHeader ? HeaderText(source, range.Start.Row, series.Column) : null, categoriesCache, values));
             }
         }
 
@@ -97,4 +97,13 @@ internal sealed class ChartColumnSeriesReferenceConversion
         chart.SeriesNameOverrides = _names;
         chart.EmbeddedSeriesData = _embedded;
     }
+
+    /// <summary>The name a header cell gives its series, kept as the name the chart last showed.</summary>
+    internal static string? HeaderText(Sheet sheet, uint row, uint col) =>
+        sheet.GetValue(new CellAddress(sheet.Id, row, col)) switch
+        {
+            TextValue text => text.Value,
+            NumberValue number => number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _ => null,
+        };
 }

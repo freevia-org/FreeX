@@ -127,7 +127,7 @@ public sealed class R102_InsertDeleteColumnsChartSeriesFormattingRemapTests
             new ChartSeriesColumnMapping(2, 3));
         chart.VerbatimSeriesFormulas.Should().ContainSingle()
             .Which.Should().BeEquivalentTo(new ChartSeriesVerbatimFormulas(1, "Sheet1!#REF!", null, "Sheet1!#REF!"),
-                options => options.Excluding(formula => formula.ValCacheXml));
+                options => options.Excluding(formula => formula.ValCacheXml).Excluding(formula => formula.TxCacheXml));
         chart.SeriesFormats.Should().BeEquivalentTo(
         [
             new ChartSeriesFormat(0, FillColor: CellColor.FromArgb(255, 0, 0)),
