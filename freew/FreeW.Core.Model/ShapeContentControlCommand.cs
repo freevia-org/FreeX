@@ -10,6 +10,13 @@ public sealed class ReplaceShapeContentControlRunSpanCommand(
     public string Label => "Edit Shape Form Field";
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.FormField;
 
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        if (!TryGet(context, out _, out var paragraph)
+            || !ContentControlRunSpan.IsReplaceable(paragraph, runIndex, runCount, replacement)) return false;
+        return runCount != replacement.Count || !paragraph.Runs.GetRange(runIndex, runCount).SequenceEqual(replacement);
+    }
+
     public void Apply(IDocumentCommandContext context)
     {
         if (!TryGet(context, out var shape, out var paragraph)
