@@ -132,7 +132,9 @@ public sealed partial class FindReplaceDialog : Window
     internal FindReplaceOpenMode OpenMode =>
         FindReplaceDialogPlanner.OpenModeFor(FindReplaceTabs.SelectedItem == ReplaceTab);
 
-    private void FindNext_Click(object sender, RoutedEventArgs e) => FindNext();
+    // Excel searches backward when Find Next is clicked with Shift held.
+    private void FindNext_Click(object sender, RoutedEventArgs e) =>
+        FindNext(previous: Keyboard.Modifiers == ModifierKeys.Shift);
     private void FindAll_Click(object sender, RoutedEventArgs e) => FindAll();
     private void Replace_Click(object sender, RoutedEventArgs e) => ReplaceOne();
     private static void MoveFocusOnTab(KeyEventArgs e, bool shift, TextBox target)
@@ -217,7 +219,7 @@ public sealed partial class FindReplaceDialog : Window
         // running a second search and skipping a match.
         if (e.Key != System.Windows.Input.Key.Enter) return;
         e.Handled = true;
-        FindNext();
+        FindNext(previous: Keyboard.Modifiers == ModifierKeys.Shift);
     }
 
     private void FindBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -244,7 +246,7 @@ public sealed partial class FindReplaceDialog : Window
         }
     }
 
-    private void FindNext()
+    private void FindNext(bool previous = false)
     {
         var search = SearchText;
         // Excel allows a blank "Find what" as long as a Format criterion is set (Find All by
@@ -256,7 +258,7 @@ public sealed partial class FindReplaceDialog : Window
         var matchCase = MatchCaseBox.IsChecked == true;
         var matchEntireCell = MatchEntireBox.IsChecked == true;
         var focused = System.Windows.Input.Keyboard.FocusedElement as IInputElement;
-        var result = _workflow.FindNext(search, options, matchCase, matchEntireCell);
+        var result = _workflow.FindNext(search, options, matchCase, matchEntireCell, previous);
         // Selecting the found cell can move focus to the main window; like Excel, the dialog
         // keeps it, so Esc still closes the dialog.
         if (!IsActive) Activate();
