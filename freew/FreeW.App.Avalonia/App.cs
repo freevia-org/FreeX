@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Free.Shared.AppServices;
 using Free.Shared.Theme;
 using Free.Shared.Theme.Avalonia;
@@ -76,6 +77,13 @@ public sealed partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        if (OperatingSystem.IsMacOS() &&
+            ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            desktop.ShutdownRequested += OnMacOsShutdownRequested;
+        }
+
         SisterAvaloniaStandardDesktopFactory.Initialize(this, DesktopProfile);
         if (this.TryGetFeature<global::Avalonia.Controls.ApplicationLifetimes.IActivatableLifetime>() is { } lifetime)
             lifetime.Activated += (_, args) => AvaloniaUiTaskGuard.Run(() => HandleNativeActivationAsync(args));
