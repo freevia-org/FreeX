@@ -50,6 +50,29 @@ public sealed class FindReplaceWorkflowSessionTests
     }
 
     [Fact]
+    public void FindPrevious_UsesActiveCellAndWrapsWhenChangingDirectionOrSelection()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = Address(sheet, 1, 1);
+        var b1 = Address(sheet, 1, 2);
+        var d1 = Address(sheet, 1, 4);
+        var a2 = Address(sheet, 2, 1);
+        foreach (var address in new[] { b1, d1, a2 })
+            sheet.SetCell(address, new TextValue("match"));
+        var activeCell = a1;
+        var workflow = CreateWorkflow(workbook, () => activeCell, address => activeCell = address);
+        var options = Options(sheet, FindSearchOrder.ByRows);
+
+        workflow.FindNext("match", options, previous: true).SelectedMatch!.Address.Should().Be(a2);
+        workflow.FindNext("match", options, previous: true).SelectedMatch!.Address.Should().Be(d1);
+        workflow.FindNext("match", options).SelectedMatch!.Address.Should().Be(a2);
+        activeCell = Address(sheet, 1, 3);
+        workflow.FindNext("match", options, previous: true).SelectedMatch!.Address.Should().Be(b1);
+        workflow.FindNext("match", options, previous: true).SelectedMatch!.Address.Should().Be(a2);
+    }
+
+    [Fact]
     public void FindNext_ChangedSearchOrder_RestartsFromActiveCellInTheNewOrder()
     {
         var workbook = CreateWorkbook();
