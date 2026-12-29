@@ -36,6 +36,14 @@ internal static partial class ChartSeriesValuePreservation
                 replacements[resizedWorkbook.PartName] = resizedWorkbook;
                 continue;
             }
+            if (chartPart is not null && chart.Source!.DataIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutData(chart)
+                && TryUpdateImportedGrowth(chart, chartPart, parts, out var grownChart, out var grownWorkbook)
+                && !replacements.ContainsKey(grownWorkbook.PartName))
+            {
+                replacements[chartPart.PartName] = grownChart;
+                replacements[grownWorkbook.PartName] = grownWorkbook;
+                continue;
+            }
             if (chartPart is not null && chart.Source!.DataIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutData(chart)
                 && chart.Source.DataAndTitleIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutDataAndTitle(chart)
                 && TryUpdateTitle(chart, chartPart, out var titledLiteral)
@@ -613,7 +621,8 @@ internal static partial class ChartSeriesValuePreservation
         return name;
     }
 
-    private static bool TryUpdateWorkbook(byte[] bytes, Dictionary<(string Sheet, string Cell), CellValue> edits, out byte[] result)
+    private static bool TryUpdateWorkbook(byte[] bytes, Dictionary<(string Sheet, string Cell), CellValue> edits, out byte[] result,
+        bool allowNewRows = false)
     {
         result = [];
         if (bytes.Length > 32 * 1024 * 1024)
@@ -647,6 +656,8 @@ internal static partial class ChartSeriesValuePreservation
                 .ToDictionary(e => (string)e.Attribute("r")!, StringComparer.OrdinalIgnoreCase);
             if (cells is null)
                 return false;
+            if (allowNewRows && sheetXml!.Root!.Element(S + "tableParts") is not null)
+                return false;
             // Changing a merged category region requires rewriting its merge geometry.
             foreach (var merge in sheetXml!.Root!.Element(S + "mergeCells")?.Elements(S + "mergeCell") ?? [])
             {
@@ -664,7 +675,15 @@ internal static partial class ChartSeriesValuePreservation
                     var row = sheetXml!.Root!.Element(S + "sheetData")!.Elements(S + "row")
                         .SingleOrDefault(r => (string?)r.Attribute("r") == address.Row.ToString(CultureInfo.InvariantCulture));
                     if (row is null)
-                        return false;
+                    {
+                        if (!allowNewRows) return false;
+                        row = new XElement(S + "row", new XAttribute("r", address.Row));
+                        var nextRow = sheetXml.Root.Element(S + "sheetData")!.Elements(S + "row")
+                            .FirstOrDefault(r => (int?)r.Attribute("r") > address.Row);
+                        if (nextRow is null) sheetXml.Root.Element(S + "sheetData")!.Add(row);
+                        else nextRow.AddBeforeSelf(row);
+                    }
+                    if (allowNewRows) row.SetAttributeValue("spans", null);
                     cell = new XElement(S + "c", new XAttribute("r", edit.Key.Cell));
                     var next = row.Elements(S + "c").FirstOrDefault(c =>
                         TryCell((string?)c.Attribute("r") ?? "", out var other) && other.Column > address.Column);
@@ -676,6 +695,11 @@ internal static partial class ChartSeriesValuePreservation
                     return false;
                 if (edit.Value.Number is { } number)
                 {
+                    if (allowNewRows && edit.Value.RequireMissing)
+                    {
+                        cell.Add(new XElement(S + "v", number.ToString("R", CultureInfo.InvariantCulture)));
+                        continue;
+                    }
                     if (cell.Element(S + "v") is not { } value || (string?)cell.Attribute("t") is not (null or "n"))
                         return false;
                     if (double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old) && old == number)
@@ -696,6 +720,20 @@ internal static partial class ChartSeriesValuePreservation
                 cell.SetAttributeValue("t", "inlineStr");
                 cell.Add(new XElement(S + "is", new XElement(S + "t",
                     new XAttribute(XNamespace.Xml + "space", "preserve"), edit.Value.Text ?? string.Empty)));
+            }
+            if (allowNewRows && sheetXml!.Root!.Element(S + "dimension")?.Attribute("ref") is { } dimension)
+            {
+                var ends = dimension.Value.Split(':');
+                if (ends.Length is < 1 or > 2 || !TryCell(ends[0], out var first) || !TryCell(ends[^1], out var last))
+                    return false;
+                foreach (var change in group)
+                {
+                    if (!TryCell(change.Key.Cell, out var address)) return false;
+                    first = (Math.Min(first.Column, address.Column), Math.Min(first.Row, address.Row));
+                    last = (Math.Max(last.Column, address.Column), Math.Max(last.Row, address.Row));
+                }
+                dimension.Value = ColumnName(first.Column) + first.Row.ToString(CultureInfo.InvariantCulture) + ":"
+                    + ColumnName(last.Column) + last.Row.ToString(CultureInfo.InvariantCulture);
             }
             changed[path] = Save(sheetXml!);
         }
