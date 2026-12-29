@@ -887,4 +887,5 @@
   <data name="PrintDialog_ListInvalid" xml:space="preserve"><value>Saisissez des pages et des plages, par exemple 1,3,5-8.</value></data>
   <data name="PrintDialog_CurrentFormat" xml:space="preserve"><value>Page actuelle ({0})</value></data>
   <data name="PrintDialog_Selection" xml:space="preserve"><value>S&#233;lection</value></data>
+  <data name="MacMenu_OpenRecent" xml:space="preserve"><value>Ouvrir les documents récents</value></data>
 </root>
