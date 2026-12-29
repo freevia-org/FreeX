@@ -104,6 +104,11 @@ public sealed partial class DocumentView
         if (_shapeCaret is not { } caret
             || !TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
             return;
+        if (RestrictEditingPolicy.IsFormFieldEditingOnly)
+        {
+            NavigateProtectedShapeControl(shape, reverse);
+            return;
+        }
         var selection = CurrentShapeTextSelection;
         var first = selection?.Start.TextParagraphIndex ?? caret.TextParagraphIndex;
         var last = selection?.End.TextParagraphIndex ?? caret.TextParagraphIndex;
