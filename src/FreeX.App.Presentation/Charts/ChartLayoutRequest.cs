@@ -202,6 +202,11 @@ public sealed class ChartLayoutRequest
         Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
             AxisTitleGutterBottom, AxisTitleGutterTop, series);
 
+    /// <summary>A rendering copy with resolved category labels.</summary>
+    public ChartLayoutRequest WithCategories(IReadOnlyList<string> categories) =>
+        Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
+            AxisTitleGutterBottom, AxisTitleGutterTop, categories: categories);
+
     public ChartLayoutRequest WithSourceDataLabelNumberFormats(IReadOnlyDictionary<(int Series, int Point), string> formats) =>
         Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
             AxisTitleGutterBottom, AxisTitleGutterTop, sourceDataLabelNumberFormats: formats);
@@ -217,11 +222,12 @@ public sealed class ChartLayoutRequest
         bool? suppressCategoryTickLabels = null,
         IReadOnlyList<IReadOnlyList<string>>? dataTableRows = null,
         WorkbookTheme? theme = null,
-        IReadOnlyDictionary<(int Series, int Point), string>? sourceDataLabelNumberFormats = null) =>
+        IReadOnlyDictionary<(int Series, int Point), string>? sourceDataLabelNumberFormats = null,
+        IReadOnlyList<string>? categories = null) =>
         new()
         {
             Chart = Chart,
-            Categories = Categories,
+            Categories = categories ?? Categories,
             CategoryDatePositions = CategoryDatePositions,
             Series = series ?? Series,
             SourcePointIndexes = SourcePointIndexes,
