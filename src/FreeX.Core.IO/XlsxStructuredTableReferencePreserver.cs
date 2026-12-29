@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Xml.Linq;
+using FreeX.Core.Model;
 
 namespace FreeX.Core.IO;
 
@@ -14,7 +15,7 @@ internal static class XlsxStructuredTableReferencePreserver
         Preserve(context);
     }
 
-    public static void Preserve(XlsxSourcePackagePreservationContext? context)
+    public static void Preserve(XlsxSourcePackagePreservationContext? context, IReadOnlySet<string>? removedTablePartPaths = null)
     {
         if (context is null)
             return;
@@ -57,7 +58,8 @@ internal static class XlsxStructuredTableReferencePreserver
             {
                 var sourceRelId = sourceTablePart.Attribute(context.RelNs + "id")?.Value;
                 if (string.IsNullOrWhiteSpace(sourceRelId) ||
-                    !sourceWorksheetRels.TryGetValue(sourceRelId, out var tablePath))
+                    !sourceWorksheetRels.TryGetValue(sourceRelId, out var tablePath) ||
+                    removedTablePartPaths?.Contains(XlsxPackagePath.NormalizePackagePath(tablePath)) == true)
                 {
                     continue;
                 }
@@ -106,6 +108,64 @@ internal static class XlsxStructuredTableReferencePreserver
             worksheetRoot.Add(tableParts);
         else
             extLst.AddBeforeSelf(tableParts);
+    }
+
+    /// <summary>
+    /// Source table parts of tables FreeX loaded and that are gone from the workbook now (Convert to
+    /// Range): they must be neither re-attached to their sheet nor copied as unknown parts, or the
+    /// table comes back on reopening. A source table FreeX could not load (its ref does not parse, so
+    /// the load dropped it with a warning) is not in the workbook either, and is still preserved.
+    /// </summary>
+    public static IReadOnlySet<string> GetRemovedTablePartPaths(
+        ZipArchive sourceArchive,
+        XlsxSourcePackagePreservationContext? context,
+        Workbook workbook)
+    {
+        var removed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (context is null)
+            return removed;
+
+        var currentTableParts = workbook.Sheets
+            .SelectMany(sheet => sheet.StructuredTables)
+            .Where(table => !string.IsNullOrWhiteSpace(table.PackagePart))
+            .Select(table => XlsxPackagePath.NormalizePackagePath(table.PackagePart))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var sourceWorksheetPath in GetWorksheetPathsWithTableRelationships(sourceArchive, context))
+        {
+            foreach (var (_, target) in context.GetSourceRelationshipTargets(sourceWorksheetPath))
+            {
+                var tablePath = XlsxPackagePath.NormalizePackagePath(target);
+                if (currentTableParts.Contains(tablePath) ||
+                    sourceArchive.GetEntry(tablePath) is not { } tableEntry ||
+                    XlsxPackageXmlEditor.LoadXml(tableEntry).Root is not { } tableRoot ||
+                    tableRoot.Name.LocalName != "table" ||
+                    !LoadsAsATable(tableRoot.Attribute("ref")?.Value))
+                {
+                    continue;
+                }
+
+                removed.Add(tablePath);
+                removed.Add(XlsxPackagePath.GetRelationshipPartPath(tablePath));
+            }
+        }
+
+        return removed;
+    }
+
+    private static bool LoadsAsATable(string? reference)
+    {
+        if (string.IsNullOrWhiteSpace(reference))
+            return false;
+        try
+        {
+            GridRange.Parse(reference, new SheetId(Guid.Empty));
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static HashSet<string> GetWorksheetPathsWithTableRelationships(

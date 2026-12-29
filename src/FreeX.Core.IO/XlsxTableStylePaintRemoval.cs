@@ -10,6 +10,12 @@ namespace FreeX.Core.IO;
 /// painted style shows its own style instead, so a sheet FreeX rewrites (after an insert, a sort, a
 /// table resize) keeps its table style dynamic, as Excel does, instead of fixing it as direct formatting.
 /// A cell the user formatted after the paint has a style of its own and is left as it is.
+/// <para>
+/// Only a cell inside a table is unpainted. Checked in Excel: Convert to Range, and copying part of a
+/// table elsewhere, turn the table's look into direct formatting on those cells, so a painted style
+/// on a cell outside every table is saved as it is. (Copying a whole table makes a new table, whose
+/// cells are inside it.)
+/// </para>
 /// </summary>
 internal static class XlsxTableStylePaintRemoval
 {
@@ -21,9 +27,13 @@ internal static class XlsxTableStylePaintRemoval
         List<(Cell Cell, StyleId Painted)>? painted = null;
         foreach (var sheet in workbook.Sheets)
         {
-            foreach (var (_, cell) in sheet.EnumerateCells())
+            if (sheet.StructuredTables.Count == 0)
+                continue;
+
+            foreach (var (address, cell) in sheet.EnumerateCells())
             {
-                if (!workbook.IsTableStyleOverlay(cell.StyleId) ||
+                if (!InsideATable(sheet, address.Row, address.Col) ||
+                    !workbook.IsTableStyleOverlay(cell.StyleId) ||
                     workbook.GetStyle(cell.StyleId).TableStyleBase is not { } own)
                 {
                     continue;
@@ -39,9 +49,13 @@ internal static class XlsxTableStylePaintRemoval
         List<(Sheet Sheet, uint Row, uint Col, StyleId Painted)>? paintedStyleOnly = null;
         foreach (var sheet in workbook.Sheets)
         {
+            if (sheet.StructuredTables.Count == 0)
+                continue;
+
             foreach (var ((row, col), styleId) in sheet.GetStyleOnlyEntries().ToList())
             {
-                if (!workbook.IsTableStyleOverlay(styleId) ||
+                if (!InsideATable(sheet, row, col) ||
+                    !workbook.IsTableStyleOverlay(styleId) ||
                     workbook.GetStyle(styleId).TableStyleBase is not { } own)
                 {
                     continue;
@@ -56,6 +70,22 @@ internal static class XlsxTableStylePaintRemoval
         }
 
         return painted is null && paintedStyleOnly is null ? null : new Restore(painted, paintedStyleOnly);
+    }
+
+    private static bool InsideATable(Sheet sheet, uint row, uint col)
+    {
+        foreach (var table in sheet.StructuredTables)
+        {
+            var range = table.Range;
+            if (range.Start.Sheet == sheet.Id &&
+                row >= range.Start.Row && row <= range.End.Row &&
+                col >= range.Start.Col && col <= range.End.Col)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private sealed class Restore(
