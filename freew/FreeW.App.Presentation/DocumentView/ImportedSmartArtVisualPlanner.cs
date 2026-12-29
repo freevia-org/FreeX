@@ -105,13 +105,16 @@ internal static class ImportedSmartArtVisualPlanner
                 var copy = value is null ? new XElement(A + "rPr") : new XElement(value);
                 copy.Attribute("b")?.Remove();
                 copy.Attribute("i")?.Remove();
+                copy.Attribute("sz")?.Remove();
                 copy.Element(A + "solidFill")?.Remove();
+                copy.Element(A + "latin")?.Remove();
                 return copy;
             }
             if (formats.Skip(1).Any(f => !XNode.DeepEquals(WithoutEmphasis(f), WithoutEmphasis(format)))) return false;
             var text = string.Join("\n", paragraphs.Select(p => string.Concat(p.Elements(A + "r")
                 .Select(r => r.Element(A + "t")?.Value ?? string.Empty))));
             var emphasis = new List<SmartArtLabelEmphasis>();
+            var baseFontSize = Number(format, "sz", out var baseSize) && baseSize > 0 ? baseSize : 1100;
             var defaultTextColor = "#000000";
             if (shape.Element(Dsp + "style")?.Element(A + "fontRef") is { } defaultFont
                 && !Color(defaultFont, theme, out defaultTextColor)) return false;
@@ -125,14 +128,16 @@ internal static class ImportedSmartArtVisualPlanner
                     var runColor = defaultTextColor;
                     if (propertiesForRun?.Element(A + "solidFill") is { } runFill
                         && !Color(runFill, theme, out runColor)) return false;
+                    var runSize = Number(propertiesForRun, "sz", out var runSizeValue) && runSizeValue > 0 ? runSizeValue : 1100;
                     if (length > 0) emphasis.Add(new(offset, length,
                         propertiesForRun?.Attribute("b")?.Value is "1" or "true",
-                        propertiesForRun?.Attribute("i")?.Value is "1" or "true", runColor));
+                        propertiesForRun?.Attribute("i")?.Value is "1" or "true", runColor,
+                        runSize / baseFontSize, propertiesForRun?.Element(A + "latin")?.Attribute("typeface")?.Value));
                     offset += length;
                 }
                 offset++;
             }
-            var mixedEmphasis = emphasis.Select(e => (e.Bold, e.Italic, e.ColorHex)).Distinct().Skip(1).Any();
+            var mixedEmphasis = emphasis.Select(e => (e.Bold, e.Italic, e.ColorHex, e.FontScale, e.FontFamilyName)).Distinct().Skip(1).Any();
             // PDF currently emits logical text runs in order; mixed-direction labels need bidi-aware glyph emission.
             if (mixedEmphasis && text.Any(c => c is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff'
                 or >= '\ufe70' and <= '\ufeff')) return false;
