@@ -1,4 +1,5 @@
 using Free.Shared.AppServices.Printing;
+using Free.Shared.Pdf;
 using FreeP.App.Compositor;
 using FreeP.Core.Model;
 
@@ -30,13 +31,62 @@ public sealed class PresentationPortablePrintPreparationTests
 
     [Theory]
     [InlineData(PresentationPrintLayoutKind.FullPageSlides, 5)]
-    [InlineData(PresentationPrintLayoutKind.Handouts, 1)]
-    [InlineData(PresentationPrintLayoutKind.NotesPages, 1)]
-    public void Unsupported_or_out_of_bounds_pages_are_rejected(PresentationPrintLayoutKind layout, int page)
+    [InlineData(PresentationPrintLayoutKind.Handouts, 5)]
+    [InlineData(PresentationPrintLayoutKind.NotesPages, 5)]
+    public void Out_of_bounds_pages_are_rejected(PresentationPrintLayoutKind layout, int page)
     {
         var act = () => PresentationPortablePrintPreparation.Prepare(Deck(), new(layout),
             new(PageRange: PrintPageRange.Single(page)));
-        act.Should().Throw<Exception>();
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(PresentationPrintLayoutKind.Handouts)]
+    [InlineData(PresentationPrintLayoutKind.NotesPages)]
+    public void Selected_output_pages_preserve_the_original_layout(PresentationPrintLayoutKind layout)
+    {
+        var deck = Deck();
+        for (var i = 0; i < 4; i++)
+            deck.Slides.Add(new Slide());
+        var notes = new TextBody();
+        foreach (var i in Enumerable.Range(1, 60))
+        {
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run { Text = $"Speaker note line number {i} with enough words to be realistic." });
+            notes.Paragraphs.Add(paragraph);
+        }
+        deck.Slides[0].Notes = notes;
+        var request = new PresentationPrintRequest(layout, HandoutSlidesPerPage: 2);
+        var original = layout == PresentationPrintLayoutKind.Handouts
+            ? PresentationHandoutPdfExporter.BuildDocument(deck, new(request))
+            : PresentationNotesPagePdfExporter.BuildDocument(deck, new(request));
+        PrintPageRange.TryParseList("2,4", out var range).Should().BeTrue();
+        var prepared = PresentationPortablePrintPreparation.Prepare(deck, request, new(PageRange: range));
+        PdfContentDocument? written = null;
+        PresentationPrintOutputPackageExecutor.BuildPackage(deck, prepared,
+            (_, _, _, _) => throw new InvalidOperationException(),
+            _ => throw new InvalidOperationException(),
+            document => { written = document; return []; });
+
+        written!.Pages.Should().HaveCount(2);
+        for (var i = 0; i < 2; i++)
+        {
+            var expected = original.Pages[(i + 1) * 2 - 1];
+            written.Pages[i].WidthPoints.Should().Be(expected.WidthPoints);
+            written.Pages[i].HeightPoints.Should().Be(expected.HeightPoints);
+            written.Pages[i].Ops.OfType<PdfText>().Select(t => t.Text)
+                .Should().Equal(expected.Ops.OfType<PdfText>().Select(t => t.Text));
+        }
+    }
+
+    [Fact]
+    public void Cancelled_preparation_does_not_render()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var act = () => PresentationPortablePrintPreparation.Prepare(Deck(),
+            new(PresentationPrintLayoutKind.NotesPages), new(PageRange: PrintPageRange.Single(1)), cancellation.Token);
+        act.Should().Throw<OperationCanceledException>();
     }
 
     [Fact]

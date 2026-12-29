@@ -3789,7 +3789,7 @@ public sealed partial class MainWindow : Window,
                     {
                         token.ThrowIfCancellationRequested();
                         var selection = selectedSelection ?? requestedSelection;
-                        var prepared = PresentationPortablePrintPreparation.Prepare(_presentation, request, pdfSelection);
+                        var prepared = PresentationPortablePrintPreparation.Prepare(_presentation, request, pdfSelection, token);
                         _selectedPrinterName = selection.PrinterName;
                         _lastPrintSelection = selection;
                         var package = buildPackage(prepared);

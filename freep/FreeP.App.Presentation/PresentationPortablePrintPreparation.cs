@@ -20,11 +20,13 @@ public static class PresentationPortablePrintPreparation
     public static PresentationPrintRequest Prepare(
         Presentation presentation,
         PresentationPrintRequest request,
-        PrintSelection selection)
+        PrintSelection selection,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(selection);
+        cancellationToken.ThrowIfCancellationRequested();
         selection.Validate();
         if (selection.SelectionOnly || selection.DestinationKind != PrintDestinationKind.Printer ||
             selection.Orientation != PrintOrientation.Document || selection.Sides != PrintSides.PrinterDefault ||
@@ -35,6 +37,7 @@ public static class PresentationPortablePrintPreparation
             throw new NotSupportedException("The selected color or frame setting is not supported by this PDF print layout.");
 
         var plan = PresentationPrintOutputPackageExecutor.BuildPackagePlan(request, presentation);
+        cancellationToken.ThrowIfCancellationRequested();
         if (!plan.CanBuildPackage || plan.PageCount < 1)
             throw new InvalidOperationException(plan.DisabledReason ?? "No printable pages are available.");
 
@@ -42,27 +45,16 @@ public static class PresentationPortablePrintPreparation
         if (selection.EffectivePageRange.Kind == PrintPageRangeKind.All)
             return prepared;
 
-        // Rebuilding a slide range cannot preserve handout slots or individual notes continuation pages.
-        if (request.Layout != PresentationPrintLayoutKind.FullPageSlides)
-            throw new NotSupportedException("Individual output pages are supported only for full-page slides.");
-
         var range = selection.EffectivePageRange;
         if (range.Kind is not (PrintPageRangeKind.Single or PrintPageRangeKind.Range or PrintPageRangeKind.List))
             throw new NotSupportedException("The selected page range is not supported.");
-        // ResolvePages clamps out-of-range values; reject them instead of printing a different page.
-        if (range.Kind == PrintPageRangeKind.List)
-        {
-            foreach (var part in range.PageList!.Split(','))
-            {
-                var ends = part.Split('-');
-                if (int.Parse(ends[^1], System.Globalization.CultureInfo.InvariantCulture) > plan.PageCount)
-                    throw new ArgumentOutOfRangeException(nameof(selection), "A requested page is outside the printable document.");
-            }
-        }
-        else if (range.LastPage > plan.PageCount)
-            throw new ArgumentOutOfRangeException(nameof(selection), "A requested page is outside the printable document.");
+        var pages = PresentationPrintOutputPages.Resolve(range, plan.PageCount);
 
-        var slides = range.ResolvePages(plan.PageCount)
+        // Select after layout: notes can overflow and handout slots must not be regrouped.
+        if (request.Layout != PresentationPrintLayoutKind.FullPageSlides)
+            return prepared with { OutputPageRange = range };
+
+        var slides = pages
             .Select(page => plan.PreviewPlan.Pages[page - 1].SlideNumbers.Single())
             .ToArray();
         return prepared with
