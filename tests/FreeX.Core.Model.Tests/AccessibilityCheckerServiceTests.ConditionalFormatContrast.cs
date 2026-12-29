@@ -4086,8 +4086,9 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaArithmeticContrastLocations("GESTEP($A1,1E308*1E308)>0");
         AssertFormulaArithmeticContrastLocations("BITAND($A1)>0");
         AssertFormulaArithmeticContrastLocations("BITAND($A1,1,2)>0");
-        AssertFormulaArithmeticContrastLocations("BITAND(1.5,1)>0", "B1", "B2", "B3", "B4");
-        AssertFormulaArithmeticContrastLocations("BITAND($A1,1.5)>0", "B1", "B3", "B4");
+        // Fractional bit operands return #NUM!, so these rules do not flag cells.
+        AssertFormulaArithmeticContrastLocations("BITAND(1.5,1)>0");
+        AssertFormulaArithmeticContrastLocations("BITAND($A1,1.5)>0");
         AssertFormulaArithmeticContrastLocations("BITAND(1E308*1E308,1)>0");
         AssertFormulaArithmeticContrastLocations("BITOR(-1,1)>0");
         AssertFormulaArithmeticContrastLocations("BITOR(281474976710656,1)>0");

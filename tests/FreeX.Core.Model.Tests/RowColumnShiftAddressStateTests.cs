@@ -418,7 +418,7 @@ public sealed class RowColumnShiftAddressStateTests
         sheet.TextBoxes.Should().ContainSingle().Which.Anchor.Should().Be(Addr(sheet, 2, 4));
         // Checked in Excel: a "move and size with cells" shape that only starts in the deleted column is
         // kept, from where the column was, and loses that column's width.
-        sheet.DrawingShapes.Should().ContainSingle().Which.Width.Should().BeApproximately(120 - sheet.DefaultColumnWidth * 8, 0.01);
+        sheet.DrawingShapes.Should().ContainSingle().Which.Width.Should().BeApproximately(120 - ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth), 0.01);
         sheet.DrawingShapes[0].Anchor.Should().Be(Addr(sheet, 2, 3));
         sheet.Pictures.Should().ContainSingle().Which.LinkedSourceRange.Should().Be(Range(sheet, 2, 4, 3, 5));
         sheet.Sparklines.Should().ContainSingle().Which.DataRange.Should().Be(Range(sheet, 2, 4, 4, 4));

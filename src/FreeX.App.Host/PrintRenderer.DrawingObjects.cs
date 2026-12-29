@@ -193,13 +193,11 @@ public static partial class PrintRenderer
             measurement.RowOffset(rowPlanTitleCount + bodyRows.Count) - measurement.RowOffset(rowPlanTitleCount));
 
         // chart.Left/chart.Top/chart.Width/chart.Height are absolute pixel offsets/extents from the
-        // sheet's real (non-uniform, hidden-row/column-skipping) origin in XlsxDrawingAnchorApplier's
-        // width-in-chars*8 convention — see ChartAnchorGeometry. That is a DIFFERENT pixel-per-character
-        // convention than the print grid's own column/row measurement (measurement.ColumnOffset, built from
-        // ColumnWidthPixelMapper's width*7+5 convention), so chart.Left/pageGridLeft (both *8-space) must
-        // never be summed directly with bodyGridLeft/measurement (7x+5-space), and chart.Width/chart.Height
-        // must never be used unconverted alongside a grid-space position either. ShouldPrintChart's
-        // intersection test stays in the anchor's own *8 space (pageGridRect below), but the chart's final
+        // sheet's real (non-uniform, hidden-row/column-skipping) origin in Excel's width*7+5 column
+        // pixels — see ChartAnchorGeometry. The print grid's own measurement (measurement.ColumnOffset)
+        // uses the same rule but applies its own minimum widths, so anchor-space positions are still
+        // converted before they are combined with bodyGridLeft/measurement. ShouldPrintChart's
+        // intersection test stays in the anchor's own space (pageGridRect below), but the chart's final
         // on-page rect is computed by first converting its anchor position AND extent into the grid's own
         // pixel space via ChartAnchorGeometry.ConvertColumnOffsetToGridSpace/ConvertRowOffsetToGridSpace and
         // ConvertColumnExtentToGridSpace/ConvertRowExtentToGridSpace, then translating within that single,
