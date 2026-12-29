@@ -194,6 +194,7 @@ internal static class SmartArtRenderer
         var dy = Math.Sin(angle) / 2;
         var brush = new LinearGradientBrush
         {
+            Opacity = node.FillOpacity,
             StartPoint = new Point(0.5 - dx, 0.5 - dy),
             EndPoint = new Point(0.5 + dx, 0.5 + dy)
         };

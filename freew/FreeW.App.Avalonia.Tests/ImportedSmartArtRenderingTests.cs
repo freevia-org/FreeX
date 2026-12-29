@@ -58,8 +58,10 @@ public sealed class ImportedSmartArtRenderingTests
         ran.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task ScreenAndPdfUseImportedDrawingInsteadOfGalleryLayout()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScreenAndPdfUseImportedDrawingInsteadOfGalleryLayout(bool translucentGradient)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -86,7 +88,10 @@ public sealed class ImportedSmartArtRenderingTests
                   </d:spTree>
                 </d:drawing>
                 """;
-            art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+            var source = translucentGradient ? drawing
+                .Replace("<a:srgbClr val=\"123456\"/>", "<a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr>")
+                .Replace("<a:srgbClr val=\"FFFFFF\"/>", "<a:srgbClr val=\"FFFFFF\"><a:alpha val=\"50000\"/></a:srgbClr>") : drawing;
+            art.ImportedDrawing = new SmartArtImportedDrawing("", source, art.DrawingSignature()!);
             var paragraph = new Paragraph();
             paragraph.Runs.Add(Run.FromSmartArt(art));
             var document = TextDocument.CreateEmpty();
@@ -101,7 +106,10 @@ public sealed class ImportedSmartArtRenderingTests
                 view.Render(context);
             screen.Children.Should().NotBeEmpty();
             var pages = view.BuildPdfContent().Pages;
-            var gradient = pages.SelectMany(page => page.Ops).OfType<PdfPathLinearGradient>().Single();
+            var ops = pages.SelectMany(page => page.Ops).ToList();
+            var gradient = translucentGradient
+                ? ops.OfType<PdfOpacityGroup>().Single(group => group.Opacity == 0.5).Ops.OfType<PdfPathLinearGradient>().Single()
+                : ops.OfType<PdfPathLinearGradient>().Single();
             gradient.Contours.Single().Segments.Should().Contain(segment => segment.Kind == PdfPathSegmentKind.CubicBezier);
             var text = pages.SelectMany(page => Text(page.Ops)).ToList();
             string.Concat(text).Should().Contain("Cached");

@@ -41,6 +41,25 @@ public sealed class ImportedSmartArtVisualTests
         edited.Nodes.Single().Text.Should().Be("Edited");
     }
 
+    [Theory]
+    [InlineData(50000, true)]
+    [InlineData(25000, false)]
+    public void ImportedGradient_PreservesOnlyUniformStopOpacity(int secondAlpha, bool supported)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var gradient = $"<a:gradFill><a:gsLst><a:gs pos=\"0\"><a:srgbClr val=\"123456\"><a:alpha val=\"50000\"/></a:srgbClr></a:gs>"
+            + $"<a:gs pos=\"100000\"><a:srgbClr val=\"FFFFFF\"><a:alpha val=\"{secondAlpha}\"/></a:srgbClr></a:gs></a:gsLst><a:lin ang=\"0\"/></a:gradFill>";
+        var drawing = Drawing.Replace("<a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill>", gradient);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().Be(supported);
+        if (supported)
+        {
+            plan.Nodes.Single().FillGradient.Should().NotBeNull();
+            plan.Nodes.Single().FillOpacity.Should().Be(0.5);
+        }
+    }
+
     [Fact]
     public void ImportedOutline_ResolvesAlphaIndependentlyOfFill()
     {
