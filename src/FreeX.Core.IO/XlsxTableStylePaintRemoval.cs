@@ -34,15 +34,40 @@ internal static class XlsxTableStylePaintRemoval
             }
         }
 
-        return painted is null ? null : new Restore(painted);
+        // An empty cell can carry a painted style as a style-only entry, such as the format a row
+        // inserted in a table takes from the row above.
+        List<(Sheet Sheet, uint Row, uint Col, StyleId Painted)>? paintedStyleOnly = null;
+        foreach (var sheet in workbook.Sheets)
+        {
+            foreach (var ((row, col), styleId) in sheet.GetStyleOnlyEntries().ToList())
+            {
+                if (!workbook.IsTableStyleOverlay(styleId) ||
+                    workbook.GetStyle(styleId).TableStyleBase is not { } own)
+                {
+                    continue;
+                }
+
+                (paintedStyleOnly ??= []).Add((sheet, row, col, styleId));
+                if (own == StyleId.Default)
+                    sheet.ClearStyleOnly(row, col);
+                else
+                    sheet.SetStyleOnly(row, col, own);
+            }
+        }
+
+        return painted is null && paintedStyleOnly is null ? null : new Restore(painted, paintedStyleOnly);
     }
 
-    private sealed class Restore(List<(Cell Cell, StyleId Painted)> painted) : IDisposable
+    private sealed class Restore(
+        List<(Cell Cell, StyleId Painted)>? painted,
+        List<(Sheet Sheet, uint Row, uint Col, StyleId Painted)>? paintedStyleOnly) : IDisposable
     {
         public void Dispose()
         {
-            foreach (var (cell, style) in painted)
+            foreach (var (cell, style) in painted ?? [])
                 cell.StyleId = style;
+            foreach (var (sheet, row, col, style) in paintedStyleOnly ?? [])
+                sheet.SetStyleOnly(row, col, style);
         }
     }
 }
