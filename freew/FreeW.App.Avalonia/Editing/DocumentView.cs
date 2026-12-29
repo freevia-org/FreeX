@@ -38154,7 +38154,7 @@ public sealed partial class DocumentView : Control
         };
     }
 
-    private static IBrush BuildWordArtGradientBrush(DrawingObjectFillPlan fill)
+    private static IBrush BuildWordArtGradientBrush(DrawingObjectFillPlan fill, double opacity = 1)
     {
         // DrawingML stores the linear gradient direction in 60k-degree units.
         // WordArt must consume the serialized angle just like ordinary shapes do.
@@ -38163,6 +38163,7 @@ public sealed partial class DocumentView : Control
         var sin = Math.Sin(angleRadians);
         var brush = new LinearGradientBrush
         {
+            Opacity = opacity,
             StartPoint = new RelativePoint(0.5 - cos * 0.5, 0.5 - sin * 0.5, RelativeUnit.Relative),
             EndPoint = new RelativePoint(0.5 + cos * 0.5, 0.5 + sin * 0.5, RelativeUnit.Relative),
         };
@@ -38593,7 +38594,7 @@ public sealed partial class DocumentView : Control
 
     private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>
         plan?.NoFill == true ? global::Avalonia.Media.Brushes.Transparent : plan?.FillGradient is { } gradient
-            ? BuildWordArtGradientBrush(gradient)
+            ? BuildWordArtGradientBrush(gradient, plan.FillOpacity)
             : new SolidColorBrush(plan is null ? SmartArtFillAt(smartArt, nodeIndex) : ToAvaloniaChartColor(plan.FillHex), plan?.FillOpacity ?? 1);
 
     private static StreamGeometry BuildSmartArtPolygonGeometry(IReadOnlyList<Point> points)
