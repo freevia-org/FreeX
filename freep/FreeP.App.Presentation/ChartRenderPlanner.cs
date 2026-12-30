@@ -7673,7 +7673,7 @@ public static partial class ChartRenderPlanner
             BuildAxisLabelFormatPlan(chart.CategoryAxis),
             BuildAxisLabelFormatPlan(chart.ValueAxis),
             UsesImportedSmoothScatterDefaults(chart),
-            chart.ValueAxis.HasMajorGridlines,
+            chart.CategoryAxis.HasMajorGridlines,
             chart.ValueAxis.ReverseOrder,
             chart.CategoryAxis.ReverseOrder);
 
@@ -7892,7 +7892,7 @@ public static partial class ChartRenderPlanner
             BuildAxisLabelFormatPlan(chart.CategoryAxis),
             BuildAxisLabelFormatPlan(chart.ValueAxis),
             importedMinorValueGridlines: false,
-            includeXGridlines: chart.ValueAxis.HasMajorGridlines,
+            includeXGridlines: chart.CategoryAxis.HasMajorGridlines,
             reverseValueAxis: chart.ValueAxis.ReverseOrder,
             reverseXAxis: chart.CategoryAxis.ReverseOrder);
 
@@ -9894,9 +9894,12 @@ public static partial class ChartRenderPlanner
                 tickIndex / (double)yGridTickCount,
                 plot,
                 reverseValueAxis);
-            gridLines.Add(new ChartGridLinePlan(
-                new ChartPlanPoint(plot.X, y),
-                new ChartPlanPoint(plot.Right, y)));
+            if (chart.ValueAxis.HasMajorGridlines)
+            {
+                gridLines.Add(new ChartGridLinePlan(
+                    new ChartPlanPoint(plot.X, y),
+                    new ChartPlanPoint(plot.Right, y)));
+            }
 
             if (!importedMinorValueGridlines || tickIndex % 2 == 0)
             {

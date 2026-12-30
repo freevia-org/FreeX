@@ -8,6 +8,30 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartRenderPlannerTests
 {
     [Theory]
+    [InlineData(ChartType.Scatter, false, false)]
+    [InlineData(ChartType.Scatter, true, false)]
+    [InlineData(ChartType.Scatter, false, true)]
+    [InlineData(ChartType.Scatter, true, true)]
+    [InlineData(ChartType.Bubble, false, false)]
+    [InlineData(ChartType.Bubble, true, false)]
+    [InlineData(ChartType.Bubble, false, true)]
+    [InlineData(ChartType.Bubble, true, true)]
+    public void BuildXyPrimitives_RespectIndependentMajorGridlineFlags(ChartType type, bool xGrid, bool yGrid)
+    {
+        var chart = new ChartShape { ChartType = type };
+        chart.CategoryAxis.HasMajorGridlines = xGrid;
+        chart.ValueAxis.HasMajorGridlines = yGrid;
+        chart.Series.Add(new ChartSeries { XValues = { 0, 10 }, Values = { 0, 10 }, BubbleSizes = { 1, 2 } });
+        var plot = new ChartPlanRect(10, 20, 400, 300);
+        var lines = type == ChartType.Scatter
+            ? ChartRenderPlanner.BuildScatterPrimitivePlan(chart, plot).GridLines
+            : ChartRenderPlanner.BuildBubblePrimitivePlan(chart, plot).GridLines;
+
+        Assert.Equal(xGrid, lines.Any(line => line.Start.X == line.End.X));
+        Assert.Equal(yGrid, lines.Any(line => line.Start.Y == line.End.Y));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ComboLabels_CenterOnRenderedColumnsAndLinePoints(bool reversed)
