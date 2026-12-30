@@ -2344,7 +2344,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             if (TryLoadPrintDefinedName(workbook, definedName))
                 continue;
 
-            if (TryLoadAutoFilterDefinedName(workbook, definedName))
+            if (TryLoadAutoFilterDefinedName(sourceWorkbook, workbook, definedName))
                 continue;
 
             if (IsExcelReservedDefinedName(definedName.NameName) ||
@@ -2376,7 +2376,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
     }
 
-    private static bool TryLoadAutoFilterDefinedName(Workbook workbook, IName definedName)
+    private static bool TryLoadAutoFilterDefinedName(NPOIWorkbook sourceWorkbook, Workbook workbook, IName definedName)
     {
         if (!IsAutoFilterDefinedName(definedName.NameName))
             return false;
@@ -2389,6 +2389,27 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
 
         sheet.AutoFilter = new WorksheetAutoFilterModel(range.ToString(), null);
+        var sheetIndex = workbook.Sheets.ToList().IndexOf(sheet);
+        if (sourceWorkbook is HSSFWorkbook hssf && sheetIndex >= 0 && sheetIndex < hssf.NumberOfSheets)
+        {
+            // The criteria, so that the filter can be changed or cleared in FreeX; the rows they hide
+            // move from the hidden rows to the filter's, as for .xlsx.
+            var records = LegacyXlsAutoFilters.FindSheetFilterRecords((HSSFSheet)hssf.GetSheetAt(sheetIndex));
+            sheet.AutoFilter.FilterColumns.AddRange(LegacyXlsAutoFilters.ReadColumns(records));
+            XlsxWorksheetAutoFilterMaterializer.MaterializeFilters(sheet, workbook);
+
+            // Excel shows every row of a filtered range again when the filter is cleared or removed,
+            // also a row hidden by hand, so while a filter is applied its rows belong to the filter.
+            if (records.ByEntry.Count > 0)
+            {
+                for (var row = range.Start.Row + 1; row <= range.End.Row; row++)
+                {
+                    if (sheet.HiddenRows.Remove(row))
+                        sheet.FilterHiddenRows.Add(row);
+                }
+            }
+        }
+
         return true;
     }
 
