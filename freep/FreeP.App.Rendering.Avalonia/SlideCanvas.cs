@@ -1428,14 +1428,12 @@ public sealed partial class SlideCanvas : Control
         {
             using (dc.PushTransform(ToAvaloniaMatrix(transform)))
             {
-                foreach (var cell in tableOp.Cells)
-                    RenderTableCellGeometry(dc, cell);
+                RenderTableGeometry(dc, tableOp.Cells);
             }
         }
         else
         {
-            foreach (var cell in tableOp.Cells)
-                RenderTableCellGeometry(dc, cell);
+            RenderTableGeometry(dc, tableOp.Cells);
         }
 
         // Text overlay. Text gets its own transform (rotation only, never flipH/flipV) so
@@ -1469,16 +1467,27 @@ public sealed partial class SlideCanvas : Control
         textTransformScope?.Dispose();
     }
 
-    private static void RenderTableCellGeometry(DrawingContext dc, TableCellOp cell)
+    private static void RenderTableGeometry(DrawingContext dc, IReadOnlyList<TableCellOp> cells)
     {
-        var rect = new Rect(cell.BoundsDip.X, cell.BoundsDip.Y, cell.BoundsDip.Width, cell.BoundsDip.Height);
+        var sink = new TableGeometrySink(dc);
+        TableGeometryRenderSequence.Dispatch(cells, ref sink);
+    }
 
-        var fillBrush = MakeBrush(cell.Fill, cell.BoundsDip);
-        if (fillBrush is not null)
-            dc.FillRectangle(fillBrush, rect);
+    private readonly struct TableGeometrySink(DrawingContext dc) : ITableGeometryRenderSink
+    {
+        public void Fill(TableCellOp cell)
+        {
+            var rect = new Rect(cell.BoundsDip.X, cell.BoundsDip.Y, cell.BoundsDip.Width, cell.BoundsDip.Height);
+            var fillBrush = MakeBrush(cell.Fill, cell.BoundsDip);
+            if (fillBrush is not null)
+                dc.FillRectangle(fillBrush, rect);
+        }
 
-        var borderSink = new TableCellBorderRenderSink(dc);
-        TableCellBorderRenderSequence.Dispatch(cell, ref borderSink);
+        public void Borders(TableCellOp cell)
+        {
+            var borderSink = new TableCellBorderRenderSink(dc);
+            TableCellBorderRenderSequence.Dispatch(cell, ref borderSink);
+        }
     }
 
     private readonly struct TableCellBorderRenderSink(DrawingContext drawingContext) :

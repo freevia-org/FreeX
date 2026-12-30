@@ -118,7 +118,10 @@ public class R89_AutoFilterColorDxfTests
         var stylesXml = XlsxPackageTestFixtures.LoadPackageXml(archive, "xl/styles.xml", "xl/styles.xml");
         var dxfs = stylesXml.Root!.Element(WorksheetNs + "dxfs")!.Elements(WorksheetNs + "dxf").ToArray();
         var dxfIndex = int.Parse(dxfIdText!);
-        var fontColorXml = dxfs[dxfIndex].Element(WorksheetNs + "font")!.Element(WorksheetNs + "color")!;
+        // Excel keeps a font-color filter's color in the dxf's fill and reads a font-only dxf as
+        // the automatic font color.
+        dxfs[dxfIndex].Element(WorksheetNs + "font").Should().BeNull();
+        var fontColorXml = dxfs[dxfIndex].Element(WorksheetNs + "fill")!.Element(WorksheetNs + "patternFill")!.Element(WorksheetNs + "fgColor")!;
         fontColorXml.Attribute("rgb")!.Value.Should().Be("FF008000");
 
         var loadedFilterColumn = loaded.GetSheetAt(0).AutoFilter!.FilterColumns.Should().ContainSingle().Subject;

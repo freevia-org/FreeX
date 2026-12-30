@@ -51,6 +51,7 @@ public sealed partial class DocumentView
         SetPageSettingsCommand.CopyTo(PageSettingsSectionResolver.Resolve(source, sectionIndex), selected.Page);
         selected.UseWordApplicationDefaultLineSpacing = source.UseWordApplicationDefaultLineSpacing;
         selected.UseWordApplicationDefaultRunFormatting = source.UseWordApplicationDefaultRunFormatting;
+        selected.IsWordPackageImport = source.IsWordPackageImport;
         // Selection output has no document headers or footers.
         return selected;
     }

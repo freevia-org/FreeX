@@ -127,6 +127,13 @@ internal static class XlsxStructuredTableModelMapper
                     // FilterCommand's clearing paths only ever mutate FilterHiddenRows-adjacent sets.
                     sheet.HiddenRows.Remove(row);
                 }
+                else if (sheet.HiddenRows.Contains(row))
+                {
+                    // A row hidden by hand inside a filtered table belongs to the filter in Excel:
+                    // Clear Filter shows it again, as it shows every row of the table.
+                    sheet.FilterHiddenRows.Add(row);
+                    sheet.HiddenRows.Remove(row);
+                }
             }
 
             return;
