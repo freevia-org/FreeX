@@ -947,6 +947,10 @@ static int RenderMode(
         ? ResolveInputDocxSectionPageSurfacePlan(sourceDocument, pageNumber, pageCount)
         : ResolveSectionPageSurfacePlan(scenarioId, sourceDocument, pageNumber, pageCount);
     var sectionGeometryPage = sectionPageSurface?.PagePlan
+        ?? (useInputDocxSectionPageSurface
+            ? FreeWVisualEvidencePlanner.BuildSectionGeometryPagePlans(sourceDocument, pageCount)
+                .FirstOrDefault(page => page.PageNumber == pageNumber)
+            : null)
         ?? ResolveSectionGeometryPage(scenarioId, sourceDocument, pageNumber, pageCount);
     var doc = sectionPageSurface?.Document ?? sourceDocument;
     var evidencePage = sectionGeometryPage?.Page ?? doc.Page;
@@ -955,6 +959,15 @@ static int RenderMode(
         width = (int)Math.Max(1, Math.Ceiling(sectionPageSurface.CaptureWidthDip));
         height = (int)Math.Max(1, Math.Ceiling(sectionPageSurface.CaptureHeightDip));
         viewportOffsetY = 0;
+    }
+    else if (useInputDocxSectionPageSurface && sectionGeometryPage is not null)
+    {
+        // Keep the full document for note ownership, but size the viewport for this
+        // section rather than the final section's default page settings.
+        var (pageWidth, pageHeight) = PageLayout.PageSizeDip(sectionGeometryPage.Page);
+        var padding = DocumentViewLayoutOptions.AvaloniaDefault.DeskPaddingDip * 2;
+        width = Math.Max(width, (int)Math.Ceiling(pageWidth + padding));
+        height = Math.Max(height, (int)Math.Ceiling(pageHeight + padding));
     }
 
     var view = new DocumentView();
