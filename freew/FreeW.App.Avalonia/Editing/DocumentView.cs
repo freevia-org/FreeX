@@ -82,7 +82,7 @@ public sealed partial class DocumentView : Control
     private const double SuperSubScale = 0.583;
     // Avalonia's application-default Word line box is about 6% taller than Word's natural
     // single-line box. Shared provenance policy decides when this native font-metric calibration applies.
-    private const double ImportedWordApplicationLineHeightScale = 0.94;
+    private const double ImportedWordApplicationLineHeightScale = 1.03;
     // SuperYRaiseFraction: superscript baseline sits at ~33% from the top of the line box.
     private const double SuperYRaiseFraction = 0.15;
     // SubYLowerFraction: subscript top sits at ~33% from the top of the line box so the shrunk
