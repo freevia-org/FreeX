@@ -35,6 +35,12 @@ internal static class XlsxDefaultCellFormatNormalizer
             .Where(sheet => sheet.Xml.Root is not null)
             .ToList();
 
+        foreach (var (path, xml) in worksheets)
+        {
+            if (RemoveColumnFormatEchoCells(xml.Root!))
+                XlsxPackageXmlEditor.ReplaceXml(archive, path, xml);
+        }
+
         string? carrierStyle = null;
         foreach (var (_, xml) in worksheets)
         {
@@ -151,6 +157,64 @@ internal static class XlsxDefaultCellFormatNormalizer
         }
     }
 
+    // ClosedXML writes an empty cell where a row it sized or hid crosses a formatted column (an
+    // empty <c r="XFD3" s="2"/> in a hidden row 3 under a bold column XFD). Excel writes no cell
+    // there: the column's format already shows. An empty cell with its column's format, in a row
+    // with no format of its own, is dropped.
+    private static bool RemoveColumnFormatEchoCells(XElement root)
+    {
+        if (root.Element(Ns + "sheetData") is not { } sheetData)
+            return false;
+
+        var columns = Columns(root)
+            .Select(col => (Min: ParseColumn(col.Attribute("min")), Max: ParseColumn(col.Attribute("max")), Style: (string?)col.Attribute("style") ?? "0"))
+            .ToList();
+        if (columns.Count == 0)
+            return false;
+
+        var removed = false;
+        foreach (var row in sheetData.Elements(Ns + "row"))
+        {
+            if (IsTrue(row.Attribute("customFormat")))
+                continue;
+
+            foreach (var cell in row.Elements(Ns + "c").ToList())
+            {
+                if (cell.HasElements || cell.Attributes().Any(attribute => attribute.Name.LocalName is not ("r" or "s")) ||
+                    ColumnIndex((string?)cell.Attribute("r")) is not { } column)
+                {
+                    continue;
+                }
+
+                var columnStyle = columns.FirstOrDefault(col => col.Min <= column && column <= col.Max).Style ?? "0";
+                if (((string?)cell.Attribute("s") ?? "0") != columnStyle)
+                    continue;
+
+                cell.Remove();
+                removed = true;
+            }
+        }
+
+        return removed;
+    }
+
+    private static long? ColumnIndex(string? reference)
+    {
+        if (string.IsNullOrEmpty(reference))
+            return null;
+
+        long column = 0;
+        foreach (var character in reference)
+        {
+            if (character is >= 'A' and <= 'Z')
+                column = column * 26 + (character - 'A' + 1);
+            else
+                break;
+        }
+
+        return column > 0 ? column : null;
+    }
+
     private static IEnumerable<XElement> Columns(XElement root) =>
         root.Element(Ns + "cols")?.Elements(Ns + "col") ?? [];
 
@@ -175,17 +239,15 @@ internal static class XlsxDefaultCellFormatNormalizer
         if (next != 16385)
             return [];
 
-        foreach (var group in styled.GroupBy(col => (string?)col.Attribute("style")))
-        {
-            if (!group.Any(col => ParseColumn(col.Attribute("max")) == 16384))
-                continue;
-
-            return group.Where(col => IsPlain(col) &&
+        // The carrier is the format on most of the sheet's columns: a formatted column can be the
+        // last one (XFD), so the carrier need not reach it.
+        var carrier = styled.GroupBy(col => (string?)col.Attribute("style"))
+            .MaxBy(group => group.Sum(col => ParseColumn(col.Attribute("max")) - ParseColumn(col.Attribute("min")) + 1));
+        return carrier is null
+            ? []
+            : carrier.Where(col => IsPlain(col) &&
                     (!IsTrue(col.Attribute("customWidth")) || (string?)col.Attribute("width") == ClosedXmlCarrierWidth))
                 .ToList();
-        }
-
-        return [];
     }
 
     private static long ParseColumn(XAttribute? attribute) =>
