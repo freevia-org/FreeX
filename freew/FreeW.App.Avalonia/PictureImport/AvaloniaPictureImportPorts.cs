@@ -70,7 +70,7 @@ internal sealed class AvaloniaPictureDecoderPort : IFreeWPictureDecoderPort
             var format = InlineImage.FormatForExtension(Path.GetExtension(selection.Name));
             if (format is ImageFormat.Wmf or ImageFormat.Emf)
                 return MetafilePictureSizeReader.TryRead(format.Value, bytes, out var facts)
-                    ? facts : FreeWPictureDecoderFacts.Unavailable;
+                    ? facts : throw new InvalidDataException("Invalid metafile sizing header.");
 
             using var source = new MemoryStream(bytes, writable: false);
             using var bitmap = new Bitmap(source);
