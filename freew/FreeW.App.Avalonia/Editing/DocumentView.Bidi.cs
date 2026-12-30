@@ -95,7 +95,7 @@ public sealed partial class DocumentView
         // The layout's default baseline must remain normal even when the first run is a script.
         var fmt = FormatAt(offsets[0]) with { VerticalAlign = VerticalAlign.Baseline };
         static Typeface Face(RunFormatting f) => new(
-            f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+            DocumentFontFamily.Resolve(f.FontFamily),
             f.Italic ? FontStyle.Italic : FontStyle.Normal, f.Bold ? FontWeight.Bold : FontWeight.Normal);
         var typeface = Face(fmt);
         var formats = new Dictionary<IBrush, RunFormatting>(ReferenceEqualityComparer.Instance);

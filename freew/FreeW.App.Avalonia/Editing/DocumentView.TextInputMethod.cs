@@ -576,7 +576,7 @@ public sealed partial class DocumentView
         var text = _imePreedit!;
         var (run, paragraph) = GetCaretFormatting();
         var format = LayoutMetricFormatting(run);
-        var face = new Typeface(format.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+        var face = new Typeface(DocumentFontFamily.Resolve(format.FontFamily),
             format.Italic ? FontStyle.Italic : FontStyle.Normal, format.Bold ? FontWeight.Bold : FontWeight.Normal);
         var layout = new TextLayout(text, face, FontSizePx(format), BrushFor(format.ColorHex),
             global::Avalonia.Media.TextAlignment.Left, TextWrapping.NoWrap, TextTrimming.None, null,

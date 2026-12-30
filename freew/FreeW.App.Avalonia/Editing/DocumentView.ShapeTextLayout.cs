@@ -87,7 +87,7 @@ public sealed partial class DocumentView
             var mixedTracking = trackingValues.Length > 1;
 
             static Typeface Face(RunFormatting f) => new(
-                f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+                DocumentFontFamily.Resolve(f.FontFamily),
                 f.Italic ? FontStyle.Italic : FontStyle.Normal,
                 f.Bold ? FontWeight.Bold : FontWeight.Normal);
             var format = paragraph.Runs[0].Formatting;
