@@ -350,7 +350,8 @@ public sealed class DocumentRunFormattingResolverTests
                 .And.NotContain("private static RunFormatting StyleRun(");
         }
         peer.Should().Contain("DocumentAccessibilityNodeKind.TextRun => AutomationControlType.Text")
-            .And.Contain("DocumentAccessibilityNodeKind.TextRun =>\n                new DocumentValueAutomationPeer");
+            .And.Contain("DocumentAccessibilityNodeKind.TextRun =>\n                CreateTextPeer(node)")
+            .And.Contain("new DocumentTextSelectionAutomationPeer(this, node.Id)");
         semantics.Should().Contain("case DocumentAccessibilityNodeKind.TextRun:")
             .And.Contain("IsAutomationTextRangeNode(")
             .And.Contain("AutomationTextLayoutRange(")

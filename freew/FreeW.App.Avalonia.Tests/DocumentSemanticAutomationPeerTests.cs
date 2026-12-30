@@ -17,6 +17,53 @@ public sealed class DocumentSemanticAutomationPeerTests
     private static Task Dispatch(Action action) => Session.Dispatch(action, CancellationToken.None);
 
     [Fact]
+    public async Task Body_text_selection_pattern_selects_real_text_and_rejects_disjoint_ranges()
+    {
+        await Dispatch(() =>
+        {
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Alpha "));
+            paragraph.Runs.Add(new Run("beta", new RunFormatting { Bold = true }));
+            paragraph.Runs.Add(new Run(" gap"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            document.Blocks.Add(new Paragraph("Other"));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var root = ControlAutomationPeer.CreatePeerForElement(view);
+            var paragraphs = root.GetChildren();
+            var runs = paragraphs[0].GetChildren();
+            var first = runs[0].GetProvider<ISelectionItemProvider>()!;
+            var second = runs[1].GetProvider<ISelectionItemProvider>()!;
+            var other = paragraphs[1].GetProvider<ISelectionItemProvider>()!;
+            var selection = root.GetProvider<ISelectionProvider>()!;
+
+            second.Select();
+            second.IsSelected.Should().BeTrue();
+            view.AutomationSnapshot().GetText(view.AutomationSnapshot().Selection!).Should().Be("beta");
+            selection.GetSelection().Should().ContainSingle().Which.Should().BeSameAs(runs[1]);
+            first.AddToSelection();
+            view.AutomationSnapshot().GetText(view.AutomationSnapshot().Selection!).Should().Be("Alpha beta");
+            var extended = selection.GetSelection().Should().ContainSingle().Which;
+            extended.GetProvider<IValueProvider>()!.Value.Should().Be("Alpha beta");
+            extended.GetProvider<ISelectionItemProvider>()!.RemoveFromSelection();
+            view.AutomationSnapshot().Selection.Should().BeNull();
+            Action addOther = other.AddToSelection;
+            first.Select();
+            addOther.Should().Throw<InvalidOperationException>();
+            first.RemoveFromSelection();
+            view.AutomationSnapshot().Selection.Should().BeNull();
+            selection.GetSelection().Should().BeEmpty();
+            view.SetSelectionRangePublic(0, 6, 1, 3);
+            var across = selection.GetSelection().Should().ContainSingle().Which;
+            across.GetProvider<IValueProvider>()!.Value.Should().Be("beta gap\nOth");
+            across.GetProvider<ISelectionItemProvider>()!.RemoveFromSelection();
+            view.AutomationSnapshot().Selection.Should().BeNull();
+        });
+    }
+
+    [Fact]
     public async Task Root_exposes_stable_ordered_paragraph_and_table_peers()
     {
         await Dispatch(() =>
