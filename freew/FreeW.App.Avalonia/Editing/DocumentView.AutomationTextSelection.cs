@@ -100,24 +100,28 @@ public sealed partial class DocumentView
         ScrollToCaretRequested?.Invoke();
     }
 
-    private sealed record StoryAutomationRange(HfTarget Target, FreeW.Core.Model.HeaderFooter Story, int Start, int End);
+    private sealed record StoryAutomationRange(HfTarget Target, FreeW.Core.Model.HeaderFooter Story,
+        FreeW.Core.Model.TableCell? Cell, int Start, int End);
 
     private StoryAutomationRange? StoryAutomationTarget(DocumentAccessibilityNode node)
     {
-        if (node.StoryKind == DocumentAccessibilityStoryKind.Body || node.RowIndex >= 0 || node.IsFloatingObject
+        if (node.StoryKind == DocumentAccessibilityStoryKind.Body || node.IsFloatingObject || node.TablePath is { Count: > 0 }
             || node.Kind is not (DocumentAccessibilityNodeKind.Paragraph or DocumentAccessibilityNodeKind.Heading
                 or DocumentAccessibilityNodeKind.TextRun)
             || AutomationHeaderFooterContext(node) is not { Paragraph: { } paragraph } context)
             return null;
         var index = context.Story.Paragraphs.IndexOf(paragraph);
         if (index < 0) return null;
+        var cell = node.RowIndex >= 0 && context.Story.Table is { } table
+            ? GetCellModelGridCol(table, node.RowIndex, node.ColumnIndex) : null;
+        if (node.RowIndex >= 0 && cell is null) return null;
         var text = paragraph.PlainText;
         var start = node.Kind == DocumentAccessibilityNodeKind.TextRun ? node.TextStart : 0;
         var length = node.Kind == DocumentAccessibilityNodeKind.TextRun ? node.TextLength : text.Length;
         if (start < 0 || length <= 0 || start > text.Length - length
             || node.Kind == DocumentAccessibilityNodeKind.TextRun && !text.AsSpan(start, length).SequenceEqual(node.Value.AsSpan()))
             return null;
-        return new(MakeHfTarget(context.Store, context.Slot, index), context.Story, start, start + length);
+        return new(MakeHfTarget(context.Store, context.Slot, index), context.Story, cell, start, start + length);
     }
 
     internal bool HasAutomationStoryTextSelection => _hfCaret is { } caret && _hfSelectionAnchor is { } anchor
@@ -142,13 +146,18 @@ public sealed partial class DocumentView
         }
         else if (add)
         {
-            if (HasAutomationCellTextSelection || HasAutomationNestedTextSelection
+            if (HasAutomationCellTextSelection || HasAutomationNestedTextSelection || HasAutomationShapeTextSelection
                 || _selectionAnchor is { } body && body != _caret
                 || _selectedFloating is not null || _selectedInlineObject is not null || _selectedFloatingObjects.Count > 0)
                 throw new InvalidOperationException("A discontiguous text selection is not supported.");
             if (HasAutomationStoryTextSelection && _hfCaret is { } caret && _hfSelectionAnchor is { } anchor)
             {
                 if (!SameHfStory(caret.Target, target.Target))
+                    throw new InvalidOperationException("A discontiguous text selection is not supported.");
+                bool InTargetCell(int index) => index >= 0 && index < target.Story.Paragraphs.Count
+                    && (target.Cell is null ? target.Story.Table is null
+                        : target.Cell.Paragraphs.Contains(target.Story.Paragraphs[index]));
+                if (!InTargetCell(anchor.Target.ParaIdx) || !InTargetCell(caret.Target.ParaIdx))
                     throw new InvalidOperationException("A discontiguous text selection is not supported.");
                 var storyDocument = new FreeW.Core.Model.TextDocument();
                 foreach (var paragraph in target.Story.Paragraphs) storyDocument.Blocks.Add(paragraph);
