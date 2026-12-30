@@ -6238,6 +6238,8 @@ public sealed partial class DocumentView : RichTextBox
         Render();
     }
 
+    private bool _tableFormulaReadbackPending;
+
     protected override void OnTextChanged(System.Windows.Controls.TextChangedEventArgs e)
     {
         // Any change that did not come from a render makes the recorded units stale.
@@ -6247,6 +6249,20 @@ public sealed partial class DocumentView : RichTextBox
             _unsignedBodyUnits = null;
         }
         base.OnTextChanged(e);
+
+        if (!_bodyRenderInProgress && !_tableFormulaReadbackPending && IsLoaded
+            && ExternalEditingSurface is null && CaretPosition?.Paragraph?.Parent is System.Windows.Documents.TableCell
+            && TableFormulaStories.Enumerate(_model).Any())
+        {
+            _tableFormulaReadbackPending = true;
+            var document = Document;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+            {
+                _tableFormulaReadbackPending = false;
+                if (IsLoaded && ReferenceEquals(Document, document) && ExternalEditingSurface is null)
+                    CommitToModel();
+            }));
+        }
     }
 
     private List<RenderedBodyUnit>? SignBodyUnits(List<RenderedBodyUnit> units)
@@ -10194,10 +10210,10 @@ public sealed partial class DocumentView : RichTextBox
 
         var refreshed = TableFormulaRefresh.Refresh(_model, formulaSnapshot);
         if (refreshed.Count > 0)
-            UpdateRenderedTableFormulaResults(refreshed);
+            UpdateTableFormulaReadbackCache(refreshed);
     }
 
-    private void UpdateRenderedTableFormulaResults(IReadOnlyList<(ModelRun Run, string Previous)> refreshed)
+    private void UpdateTableFormulaReadbackCache(IReadOnlyList<(ModelRun Run, string Previous)> refreshed)
     {
         var results = new Dictionary<TableFormulaField, string>(ReferenceEqualityComparer.Instance);
         foreach (var (run, _) in refreshed)
@@ -10210,9 +10226,9 @@ public sealed partial class DocumentView : RichTextBox
                 { Tag: TableFormulaMarker marker } field
                 && results.TryGetValue(marker.Formula, out var result))
             {
+                // Changing a native Run here creates a separate WPF undo unit. Keep the
+                // result in the marker until the next render instead.
                 field.Tag = marker with { Cached = result };
-                if (!marker.ShowCode && field.Text != result)
-                    field.Text = result;
                 pointer = field.ElementEnd;
             }
             else
@@ -10610,7 +10626,7 @@ public sealed partial class DocumentView : RichTextBox
             case WpfRun { Tag: TableFormulaMarker formulaMarker } formulaRun:
                 // A table-cell formula field round-trips its formula (expression + number format); the run's
                 // visible text is the last-computed result, kept as the cached fallback.
-                modelParagraph.Runs.Add(new ModelRun(formulaMarker.ShowCode || formulaMarker.Locked ? formulaMarker.Cached : formulaRun.Text, ReadRunFormatting(formulaRun))
+                modelParagraph.Runs.Add(new ModelRun(formulaMarker.Cached, ReadRunFormatting(formulaRun))
                 {
                     TableFormula = formulaMarker.Formula,
                     FieldLocked = formulaMarker.Locked,

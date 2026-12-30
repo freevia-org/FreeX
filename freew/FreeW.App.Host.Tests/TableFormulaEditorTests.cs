@@ -18,7 +18,7 @@ namespace FreeW.App.Host.Tests;
 public sealed class TableFormulaEditorTests
 {
     [StaFact]
-    public void CommitToModel_RefreshesDependentTableFormulaWithoutChangingUnrelatedFields()
+    public void CommitToModel_RefreshesDependentFormulaAcrossNativeUndoRedo()
     {
         var document = TableModel();
         var table = (Table)document.Blocks[0];
@@ -27,15 +27,31 @@ public sealed class TableFormulaEditorTests
         table.Rows[2].Cells[0].Paragraphs[0].Runs.Add(formula);
         var view = new DocumentView();
         view.LoadModel(document);
-        var nativeTable = view.Document.Blocks.OfType<WpfTable>().First();
-        var paragraph = nativeTable.RowGroups[0].Rows[0].Cells[0].Blocks
-            .OfType<System.Windows.Documents.Paragraph>().Single();
-        paragraph.Inlines.OfType<System.Windows.Documents.Run>().Single().Text = "15";
+        var window = new System.Windows.Window { Content = view, Width = 600, Height = 400, ShowInTaskbar = false };
+        window.Show();
+        try
+        {
+            view.Focus();
+            var nativeTable = view.Document.Blocks.OfType<WpfTable>().First();
+            var paragraph = nativeTable.RowGroups[0].Rows[0].Cells[0].Blocks
+                .OfType<System.Windows.Documents.Paragraph>().Single();
+            var source = paragraph.Inlines.OfType<System.Windows.Documents.Run>().Single();
+            view.Selection.Select(source.ContentStart, source.ContentEnd);
+            System.Windows.Documents.EditingCommands.Delete.Execute(null, view);
 
-        view.CommitToModel();
-        FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("35");
-        view.CommitToModel();
-        FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("35");
+            view.CommitToModel();
+            FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("20");
+            view.CanUndo.Should().BeTrue();
+            view.Undo();
+            view.CommitToModel();
+            FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("30");
+            view.Redo();
+            view.CommitToModel();
+            FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("20");
+            view.CommitToModel();
+            FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("20");
+        }
+        finally { window.Close(); }
     }
 
     [StaFact]

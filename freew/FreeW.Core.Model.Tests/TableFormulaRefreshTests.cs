@@ -3,6 +3,35 @@ namespace FreeW.Core.Model.Tests;
 public sealed class TableFormulaRefreshTests
 {
     [Fact]
+    public void CellParagraphSplice_RefreshesAndRestoresDependentFormula()
+    {
+        var table = Table.Create(2, 1);
+        SetText(table, 0, 0, "4");
+        var formula = SetFormula(table, 1, 0, "=A1*2", "8");
+        var bus = new DocumentCommandBus(new Context(new TextDocument { Blocks = { table } }));
+
+        bus.Execute(new SpliceCellParagraphsCommand(0, 0, 0, 0, 1, [new Paragraph("6")]));
+        formula.Text.Should().Be("12");
+        bus.Undo().Should().BeTrue();
+        formula.Text.Should().Be("8");
+        bus.Redo().Should().BeTrue();
+        formula.Text.Should().Be("12");
+    }
+
+    [Fact]
+    public void SplitWithDeletedSelection_RefreshesDependentFormula()
+    {
+        var table = Table.Create(2, 1);
+        SetText(table, 0, 0, "123");
+        var formula = SetFormula(table, 1, 0, "=A1*2", "246");
+        var bus = new DocumentCommandBus(new Context(new TextDocument { Blocks = { table } }));
+        bus.Execute(new SplitTableCellParagraphCommand(0, new TableParagraphAddress(0, 0, 0), 1, 2));
+        formula.Text.Should().Be("26");
+        bus.Undo().Should().BeTrue();
+        formula.Text.Should().Be("246");
+    }
+
+    [Fact]
     public void CellEdit_RefreshesDependentResultsOnly_AndRestoresThemWithHistory()
     {
         var table = Table.Create(4, 2);
