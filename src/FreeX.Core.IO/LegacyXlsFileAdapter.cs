@@ -223,6 +223,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             LoadSheetLayout(sourceSheet, sheet, palette);
             LoadMergedRegions(sourceSheet, sheet);
             LoadCells(hssf, sourceSheet, workbook, sheet, styleCache);
+            if (sourceSheet is HSSFSheet hssfSheet)
+                LoadHyperlinks(hssfSheet, sheet);
             if (sourceSheet is HSSFSheet tableSheet)
                 LegacyXlsStructuredTables.LoadCalculatedColumns(tableSheet, sheet);
             LoadDrawingObjects(hssf, workbook, sourceSheet, sheet);
@@ -2634,20 +2636,6 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
     private static void LoadCellAnnotations(NPOICell sourceCell, ModelCellAddress address, Sheet sheet)
     {
-        var hyperlink = sourceCell.Hyperlink;
-        if (hyperlink is not null)
-        {
-            var target = GetHyperlinkTarget(hyperlink);
-            if (!string.IsNullOrWhiteSpace(target))
-            {
-                sheet.Hyperlinks[address] = target;
-                sheet.HyperlinkMetadata[address] = new HyperlinkMetadata(
-                    MapHyperlinkTargetKind(hyperlink.Type),
-                    "",
-                    hyperlink.Type == HyperlinkType.Document ? target : "");
-            }
-        }
-
         var comment = sourceCell.CellComment;
         var commentText = comment?.String?.String;
         if (!string.IsNullOrWhiteSpace(commentText))
@@ -2692,27 +2680,6 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         var text = NormalizeFormula(refersTo).Trim();
         return WorkbookNamedRangeReferenceParser.TryParse(workbook, text, out range);
     }
-
-    private static string GetHyperlinkTarget(IHyperlink hyperlink)
-    {
-        var address = hyperlink.Address ?? "";
-        if (hyperlink is HSSFHyperlink hssfHyperlink &&
-            hyperlink.Type == HyperlinkType.Document &&
-            !string.IsNullOrWhiteSpace(hssfHyperlink.TextMark))
-        {
-            return string.IsNullOrWhiteSpace(address) ? hssfHyperlink.TextMark : $"{address}#{hssfHyperlink.TextMark}";
-        }
-
-        return address;
-    }
-
-    private static HyperlinkTargetKind MapHyperlinkTargetKind(HyperlinkType type) =>
-        type switch
-        {
-            HyperlinkType.Document => HyperlinkTargetKind.PlaceInThisDocument,
-            HyperlinkType.Email => HyperlinkTargetKind.EmailAddress,
-            _ => HyperlinkTargetKind.ExistingFileOrWebPage
-        };
 
     private static bool IsExcelReservedDefinedName(string? name)
     {
