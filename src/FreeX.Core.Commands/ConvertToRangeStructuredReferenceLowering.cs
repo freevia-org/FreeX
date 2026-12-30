@@ -46,6 +46,57 @@ internal static class ConvertToRangeStructuredReferenceLowering
     // conditional-format / chart / data-validation formula paths keep the unqualified same-sheet form.
     [ThreadStatic] private static bool s_qualifyOwnSheet;
 
+    // Saving to the Excel 97-2003 format (see StructuredReferenceSaveScope): Excel writes a this-row
+    // reference that has no row to name, such as =Sales[@Qty] below the table, as #REF! (it shows
+    // #VALUE! for it before the save). Convert to Range leaves such a reference as it is.
+    [ThreadStatic] private static bool s_unresolvedThisRowAsRefError;
+
+    /// <summary>Runs <paramref name="lower"/> lowering as Excel does when it saves an .xls file.</summary>
+    internal static void LowerForLegacyFormat(Action lower)
+    {
+        s_unresolvedThisRowAsRefError = true;
+        try { lower(); }
+        finally { s_unresolvedThisRowAsRefError = false; }
+    }
+
+    /// <summary>
+    /// Lowers the structured references of <paramref name="table"/> in defined names whose refers-to
+    /// is a formula. Measured in Excel's .xls save: =SUM(Sales[Qty]) becomes =SUM(Sheet1!$B$2:$B$3),
+    /// and =Sales[Qty] becomes =Sheet1!$B$2:$B$3, qualified and absolute.
+    /// </summary>
+    internal static void LowerNamedFormulas(
+        Workbook workbook,
+        Sheet tableSheet,
+        StructuredTableModel table,
+        Dictionary<string, string> snapshot,
+        Dictionary<(string Name, SheetId Sheet), string> scopedSnapshot)
+    {
+        var host = table.Range.Start;
+        s_qualifyOwnSheet = true;
+        try
+        {
+            foreach (var (name, formula) in workbook.NamedFormulas.ToList())
+            {
+                if (LowerFormula(formula, workbook, tableSheet, table, host) is not { } lowered)
+                    continue;
+                snapshot.TryAdd(name, formula);
+                workbook.NamedFormulas[name] = lowered;
+            }
+
+            foreach (var ((name, sheetId), formula) in workbook.ScopedNamedFormulas.ToList())
+            {
+                if (LowerFormula(formula, workbook, tableSheet, table, host) is not { } lowered)
+                    continue;
+                scopedSnapshot.TryAdd((name, sheetId), formula);
+                workbook.DefineNamedFormula(name, lowered, sheetId);
+            }
+        }
+        finally
+        {
+            s_qualifyOwnSheet = false;
+        }
+    }
+
     internal static void LowerAllFormulas(
         Workbook workbook,
         Sheet tableSheet,
@@ -336,7 +387,15 @@ internal static class ConvertToRangeStructuredReferenceLowering
 
         var range = StructuredReferenceResolver.Resolve(workbook, tableSheet, sr.TableName, sr.ColumnName, hostAddress);
         if (range is null)
+        {
+            if (s_unresolvedThisRowAsRefError && sr.ColumnName.Contains("#This Row", StringComparison.OrdinalIgnoreCase))
+            {
+                changed = true;
+                return new ErrorNode(ErrorValue.Ref);
+            }
+
             return sr; // couldn't resolve (e.g. already-invalid selector) — leave the text as-is.
+        }
 
         changed = true;
         return BuildReferenceNode(range.Value, tableSheet, hostAddress,
@@ -357,7 +416,12 @@ internal static class ConvertToRangeStructuredReferenceLowering
         var address = StructuredReferenceResolver.ResolveCurrentRowColumn(
             workbook, tableSheet, hostAddress, scr.TableName, scr.ColumnName);
         if (address is null)
-            return scr;
+        {
+            if (!s_unresolvedThisRowAsRefError)
+                return scr;
+            changed = true;
+            return new ErrorNode(ErrorValue.Ref);
+        }
 
         changed = true;
         return BuildReferenceNode(new GridRange(address.Value, address.Value), tableSheet, hostAddress, rowRelative: true);

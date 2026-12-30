@@ -204,6 +204,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _textTruncated;
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
+        private int _tablesNotSaved;
+        private int _tableFiltersDropped;
+        private int _sheetFiltersDropped;
 
         // Rich text (formatting runs inside one cell) of the sheet being written, captured before
         // its cells are cleared. FreeX does not model runs, so a cell whose text is unchanged gets
@@ -665,6 +668,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, out var filtersDropped);
+            _tableFiltersDropped += filtersDropped;
+            if (HasUnsavedSheetFilter(modelSheet, target))
+                _sheetFiltersDropped++;
         }
 
         private static Dictionary<(int Row, int Col), HSSFRichTextString> CaptureRichText(HSSFSheet target)
@@ -868,9 +875,23 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     target.SetColumnWidth(columnIndex, defaultWidth);
                 }
 
-                var hidden = modelSheet.HiddenCols.Contains(columnNumber);
+                // A column hidden by a collapsed outline group is a hidden column in the file, as for rows.
+                var hidden = modelSheet.HiddenCols.Contains(columnNumber) || modelSheet.GroupHiddenCols.Contains(columnNumber);
                 if (target.IsColumnHidden(columnIndex) != hidden)
                     target.SetColumnHidden(columnIndex, hidden);
+
+                // Outline levels and the collapsed mark on a group's summary column, so that Excel shows
+                // the group with its + button. A column the model has no level for is ungrouped.
+                var columnLevel = modelSheet.ColOutlineLevels.TryGetValue(columnNumber, out var colLevel)
+                    ? Math.Clamp(colLevel, 0, 7)
+                    : 0;
+                var columnCollapsed = modelSheet.CollapsedAnchorCols.Contains(columnNumber);
+                if (target.Sheet.ColumnInfos.FindColumnInfo(columnIndex) is { } columnInfo
+                        ? columnInfo.OutlineLevel != columnLevel || columnInfo.IsCollapsed != columnCollapsed
+                        : columnLevel > 0 || columnCollapsed)
+                {
+                    target.Sheet.ColumnInfos.SetColumn(columnIndex, null, null, columnLevel, null, columnCollapsed);
+                }
 
                 if (modelSheet.ColumnStyles.TryGetValue(columnNumber, out var columnStyleId) &&
                     columnStyleId != StyleId.Default &&
@@ -881,11 +902,38 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
         }
 
+        // A sheet filter (not a table's: LegacyXlsStructuredTables saves or warns about those) that hid
+        // rows. Its rows are saved hidden, but the filter is not written unless the opened file already
+        // had one.
+        private static bool HasUnsavedSheetFilter(Sheet modelSheet, HSSFSheet target)
+        {
+            if (target.Sheet.FindFirstRecordBySid(NPOI.HSSF.Record.AutoFilter.AutoFilterInfoRecord.sid) is not null)
+                return false;
+            return modelSheet.FilterHiddenRows.Any(row => row is > 0 and <= BiffMaxRows &&
+                !modelSheet.StructuredTables.Any(table =>
+                    row >= table.Range.Start.Row && row <= table.Range.End.Row));
+        }
+
         private void WriteRows(Sheet modelSheet, HSSFSheet target)
         {
+            // Where a group's summary row and column sit. The model keeps no value when they are
+            // Excel's defaults (below and right); NPOI's new sheet has them above and left.
+            var summaryBelow = modelSheet.OutlineSummaryBelow ?? true;
+            if (target.RowSumsBelow != summaryBelow)
+                target.RowSumsBelow = summaryBelow;
+            var summaryRight = modelSheet.OutlineSummaryRight ?? true;
+            if (target.RowSumsRight != summaryRight)
+                target.RowSumsRight = summaryRight;
+            var showOutlineSymbols = modelSheet.ShowOutlineSymbols ?? true;
+            if (target.DisplayGuts != showOutlineSymbols)
+                target.DisplayGuts = showOutlineSymbols;
+
             var rowNumbers = new SortedSet<uint>(modelSheet.RowHeights.Keys);
             rowNumbers.UnionWith(modelSheet.HiddenRows);
+            rowNumbers.UnionWith(modelSheet.FilterHiddenRows);
+            rowNumbers.UnionWith(modelSheet.GroupHiddenRows);
             rowNumbers.UnionWith(modelSheet.RowOutlineLevels.Keys);
+            rowNumbers.UnionWith(modelSheet.CollapsedAnchorRows);
             rowNumbers.UnionWith(modelSheet.RowStyles.Keys);
 
             foreach (var rowNumber in rowNumbers)
@@ -901,9 +949,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             if (modelSheet.RowHeights.TryGetValue(rowNumber, out var heightPixels) && heightPixels > 0)
                 row.HeightInPoints = (float)PixelsToPoints(heightPixels);
-            row.ZeroHeight = modelSheet.HiddenRows.Contains(rowNumber);
+            // A row hidden by a filter or by a collapsed outline group is a hidden row in the file, as
+            // the .xlsx and .xlsb writers save it and as Excel writes it.
+            row.ZeroHeight = modelSheet.HiddenRows.Contains(rowNumber) ||
+                modelSheet.FilterHiddenRows.Contains(rowNumber) ||
+                modelSheet.GroupHiddenRows.Contains(rowNumber);
             if (modelSheet.RowOutlineLevels.TryGetValue(rowNumber, out var level) && row is HSSFRow hssfRow)
                 hssfRow.RowRecord.OutlineLevel = (short)Math.Clamp(level, 0, 7);
+            // The summary row of a collapsed group carries the collapsed mark, so Excel shows its +
+            // button.
+            if (row is HSSFRow anchorRow)
+                anchorRow.RowRecord.Colapsed = modelSheet.CollapsedAnchorRows.Contains(rowNumber);
             if (modelSheet.RowStyles.TryGetValue(rowNumber, out var styleId) &&
                 styleId != StyleId.Default &&
                 ResolveStyle(styleId) is { } rowStyle)
@@ -1479,6 +1535,27 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
                     $"[xls-limits]: {_textTruncated:N0} cell{(_textTruncated == 1 ? "" : "s")} had text longer than 32,767 characters and {(_textTruncated == 1 ? "was" : "were")} shortened."));
+            }
+
+            if (_tablesNotSaved > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_tablesNotSaved:N0} table{(_tablesNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_tablesNotSaved == 1 ? "has" : "have")} column names the Excel 97-2003 format cannot hold; the cells were saved without the table."));
+            }
+
+            if (_tableFiltersDropped > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_tableFiltersDropped:N0} filtered table{(_tableFiltersDropped == 1 ? " was" : "s were")} changed, and FreeX cannot save the filter settings of a changed table in the Excel 97-2003 format. The rows it hid stay hidden, with no filter showing why."));
+            }
+
+            if (_sheetFiltersDropped > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: FreeX cannot yet save a sheet filter in the Excel 97-2003 format; the filter on {_sheetFiltersDropped:N0} sheet{(_sheetFiltersDropped == 1 ? " was" : "s were")} not saved. The rows it hid stay hidden, with no filter showing why."));
             }
 
             if (_runFontsOverLimit > 0)
