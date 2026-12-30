@@ -17,6 +17,41 @@ public sealed class DocumentSemanticAutomationPeerTests
     private static Task Dispatch(Action action) => Session.Dispatch(action, CancellationToken.None);
 
     [Fact]
+    public async Task Header_table_selection_stays_within_its_cell()
+    {
+        await Dispatch(() =>
+        {
+            var cell = new TableCell("first");
+            cell.Paragraphs.Add(new Paragraph("second"));
+            var other = new TableCell("other");
+            var row = new TableRow();
+            row.Cells.Add(cell);
+            row.Cells.Add(other);
+            var table = new Table();
+            table.Rows.Add(row);
+            var header = new HeaderFooter { Table = table };
+            foreach (var paragraph in cell.Paragraphs.Concat(other.Paragraphs)) header.Paragraphs.Add(paragraph);
+            var document = TextDocument.CreateEmpty();
+            document.Header = header;
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var root = ControlAutomationPeer.CreatePeerForElement(view);
+            var story = root.GetChildren().Single(peer => peer.GetAutomationId()?.Contains(":story:", StringComparison.Ordinal) == true);
+            var cells = story.GetChildren()[0].GetChildren()[0].GetChildren();
+            var first = cells[0].GetChildren()[0].GetProvider<ISelectionItemProvider>()!;
+            var second = cells[0].GetChildren()[1].GetProvider<ISelectionItemProvider>()!;
+            var third = cells[1].GetChildren()[0].GetProvider<ISelectionItemProvider>()!;
+            second.Select();
+            first.AddToSelection();
+            var snapshot = view.AutomationSnapshot();
+            snapshot.GetText(snapshot.Selection!).Should().Be("first\nsecond");
+            Action addOther = third.AddToSelection;
+            addOther.Should().Throw<InvalidOperationException>();
+            root.GetProvider<ISelectionProvider>()!.GetSelection().Should().ContainSingle();
+        });
+    }
+
+    [Fact]
     public async Task Shape_text_children_select_real_shape_text_without_selecting_the_object()
     {
         await Dispatch(() =>
