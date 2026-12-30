@@ -1560,11 +1560,19 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         // A link target as the encoded path a SUPBOOK record keeps (MS-XLS VirtualPath): 0x01 marks
         // an encoded path, 0x01 plus a drive letter (or @ and a server) a volume, 0x03 a folder
-        // separator and 0x04 a parent folder. A path Excel cannot hold this way is left out.
+        // separator and 0x04 a parent folder. A web address is 0x05, its length and the address,
+        // as Excel writes it. A path Excel cannot hold this way is left out.
         private static string? EncodedBookPath(string? targetUri)
         {
             if (string.IsNullOrWhiteSpace(targetUri))
                 return null;
+
+            if (Uri.TryCreate(targetUri, UriKind.Absolute, out var web) &&
+                (web.Scheme == Uri.UriSchemeHttp || web.Scheme == Uri.UriSchemeHttps || web.Scheme == Uri.UriSchemeFtp))
+            {
+                var address = Uri.UnescapeDataString(targetUri);
+                return address.Length is > 0 and <= 255 ? "\u0001\u0005" + (char)address.Length + address : null;
+            }
 
             var path = Uri.TryCreate(targetUri, UriKind.Absolute, out var uri)
                 ? uri.IsFile ? uri.LocalPath : null

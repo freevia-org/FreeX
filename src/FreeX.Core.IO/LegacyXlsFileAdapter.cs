@@ -2959,8 +2959,39 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var code => new ErrorValue(code)
         };
 
-    private static string NormalizeFormula(string formula) =>
-        formula.StartsWith('=') ? formula[1..] : formula;
+    private static string NormalizeFormula(string formula)
+    {
+        formula = formula.StartsWith('=') ? formula[1..] : formula;
+        return formula.Contains("://", StringComparison.Ordinal) ? WithoutWebAddressLength(formula) : formula;
+    }
+
+    // An .xls keeps a linked workbook's web address as 0x05, the address's length and the address.
+    // NPOI shows the length as a character in front of the address ("[&https://...]"); it is dropped.
+    private static string WithoutWebAddressLength(string formula)
+    {
+        var result = new StringBuilder(formula.Length);
+        for (var index = 0; index < formula.Length; index++)
+        {
+            result.Append(formula[index]);
+            if (formula[index] != '[' || index + 2 >= formula.Length)
+                continue;
+
+            var end = formula.IndexOf(']', index + 2);
+            if (end < 0)
+                continue;
+
+            var address = formula.AsSpan(index + 2, end - index - 2);
+            if (formula[index + 1] == address.ToString().Replace("''", "'").Length &&
+                (address.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                 address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                 address.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)))
+            {
+                index++;
+            }
+        }
+
+        return result.ToString();
+    }
 
     private static uint ToModelIndex(int zeroBasedIndex) => (uint)zeroBasedIndex + 1;
 
