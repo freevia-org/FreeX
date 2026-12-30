@@ -1276,6 +1276,30 @@ public class ComplexFieldEngineTests
         ComplexFieldEngine.Recompute(doc, 2, 0).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("n", "III")]
+    [InlineData("w", "4.III")]
+    public void StyleRef_NumberSwitch_UsesAuthoredListFormatsAndRestarts(string numberSwitch, string expected)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.MultiLevelList.SetNumberFormat(1, ListNumberFormat.UpperRoman);
+        doc.MultiLevelList.SetLevelText(1, "%2.");
+        doc.Blocks.Add(new Paragraph("Chapter")
+        {
+            StyleId = "Heading1",
+            Formatting = ParagraphFormatting.Default with { ListKind = ListKind.MultiLevel, ListLevel = 0, ListStartOverride = 4 }
+        });
+        doc.Blocks.Add(new Paragraph("Section")
+        {
+            StyleId = "Heading2",
+            Formatting = ParagraphFormatting.Default with { ListKind = ListKind.MultiLevel, ListLevel = 1, ListStartOverride = 3 }
+        });
+        AddField(doc, $" STYLEREF 2 \\{numberSwitch} ", cached: "stale");
+
+        ComplexFieldEngine.Recompute(doc, 2, 0).Should().Be(expected);
+    }
+
     // Sibling: without the \n switch, STYLEREF must still resolve the matched paragraph's TEXT (the
     // pre-existing, unaffected behavior) rather than accidentally switching to a number.
     [Fact]
