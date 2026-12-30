@@ -7,9 +7,11 @@ namespace FreeX.Core.Commands;
 /// <c>=SUM(Sales[Qty])</c> or <c>=[@Qty]*2</c> as the cells it names (<c>=SUM(Sheet1!$B$2:$B$4)</c>,
 /// <c>=Sheet1!$B3*2</c>), as Convert to Range does; FreeX's .xls writer could not parse them and
 /// saved the cached value instead of the formula. For the length of a save this scope lowers every
-/// structured reference in cell, conditional format and data validation formulas to A1 references,
-/// the same way <see cref="ConvertStructuredTableToRangeCommand"/> does, and disposing it puts the
-/// formulas back.
+/// structured reference in cell, conditional format, data validation and defined-name formulas to
+/// A1 references, the same way <see cref="ConvertStructuredTableToRangeCommand"/> does, and disposing
+/// it puts the formulas back. As in Excel, a this-row reference with no row to name (=Sales[@Qty]
+/// below the table) is saved as #REF!, and a defined name as qualified absolute cells
+/// (=SUM(Sheet1!$B$2:$B$3)).
 /// </summary>
 public sealed class StructuredReferenceSaveScope : IDisposable
 {
@@ -18,6 +20,8 @@ public sealed class StructuredReferenceSaveScope : IDisposable
     private readonly Dictionary<Guid, string?> _conditionalFormats = [];
     private readonly Dictionary<(Guid Id, int Slot), string?> _conditionalFormatThresholds = [];
     private readonly Dictionary<(Guid Id, int Slot), string?> _dataValidations = [];
+    private readonly Dictionary<string, string> _namedFormulas = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string Name, SheetId Sheet), string> _scopedNamedFormulas = [];
 
     private StructuredReferenceSaveScope(Workbook workbook) => _workbook = workbook;
 
@@ -27,7 +31,7 @@ public sealed class StructuredReferenceSaveScope : IDisposable
         var scope = new StructuredReferenceSaveScope(workbook);
         try
         {
-            scope.LowerAll();
+            ConvertToRangeStructuredReferenceLowering.LowerForLegacyFormat(scope.LowerAll);
         }
         catch
         {
@@ -75,6 +79,10 @@ public sealed class StructuredReferenceSaveScope : IDisposable
                     Merge(scope._conditionalFormatThresholds, thresholds);
                     Merge(scope._dataValidations, validations);
                 }
+
+                // Named formulas are recorded as they are lowered, so a failure here restores too.
+                ConvertToRangeStructuredReferenceLowering.LowerNamedFormulas(
+                    workbook, sheet, table, scope._namedFormulas, scope._scopedNamedFormulas);
             }
         }
     }
@@ -83,6 +91,12 @@ public sealed class StructuredReferenceSaveScope : IDisposable
     {
         RowColumnShiftHelpers.RestoreFormulas(_workbook, _formulas);
         RowColumnShiftHelpers.RestoreRuleFormulas(_workbook, _conditionalFormats, _conditionalFormatThresholds, _dataValidations);
+        foreach (var (name, formula) in _namedFormulas)
+            _workbook.NamedFormulas[name] = formula;
+        foreach (var ((name, sheetId), formula) in _scopedNamedFormulas)
+            _workbook.DefineNamedFormula(name, formula, sheetId);
+        _namedFormulas.Clear();
+        _scopedNamedFormulas.Clear();
         _formulas.Clear();
         _conditionalFormats.Clear();
         _conditionalFormatThresholds.Clear();
