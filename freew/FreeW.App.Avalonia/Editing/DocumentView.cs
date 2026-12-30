@@ -21003,6 +21003,16 @@ public sealed partial class DocumentView : Control
         return SelectedFloatingShapeLocation()?.Shape;
     }
 
+    private (int BlockIndex, int RunIndex)? _linkTextBoxSource;
+
+    public void BeginLinkTextBoxes()
+    {
+        if (IsEditingLocked || SelectedFloatingShapeLocation() is not { Shape.Kind: ShapeKind.TextBox } selected)
+            return;
+        _linkTextBoxSource = (selected.BlockIndex, selected.RunIndex);
+        Cursor = new Cursor(StandardCursorType.Cross);
+    }
+
     /// <summary>The currently selected floating WordArt, or null for another selection kind.</summary>
     public WordArt? SelectedFloatingWordArt()
     {
@@ -24416,6 +24426,20 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (_linkTextBoxSource is { } linkSource)
+        {
+            _linkTextBoxSource = null;
+            Cursor = Cursor.Default;
+            if (!IsEditingLocked && TryHitTestFloat(point, out var linkTarget) && linkTarget.Kind == "Shape")
+            {
+                MutationBus.Execute(new LinkTextBoxesCommand(linkSource.BlockIndex, linkSource.RunIndex,
+                    linkTarget.BlockIndex, linkTarget.RunIndex));
+                InvalidateLayoutAndVisual();
+            }
+            e.Handled = true;
+            return;
+        }
+
         // AV-HANDLES: when a float is already selected, a press on one of its 8 resize handles starts a
         // resize drag (checked BEFORE the float hit-test so the handle squares, which sit on/outside the
         // object's edge, win over whatever object lies under them).
@@ -25271,6 +25295,13 @@ public sealed partial class DocumentView : Control
                 or Key.PageUp or Key.PageDown or Key.Tab or Key.Enter or Key.Back or Key.Delete or Key.Escape)
             EndTypingUndoGroup();
         base.OnKeyDown(e);
+        if (e.Key == Key.Escape && _linkTextBoxSource is not null)
+        {
+            _linkTextBoxSource = null;
+            Cursor = Cursor.Default;
+            e.Handled = true;
+            return;
+        }
         if (TryHandleMacBodyNavigation(e))
         {
             e.Handled = true;
@@ -29386,7 +29417,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Moves the caret to the top-level block owning a tracked change without mutating the document.</summary>
     public void NavigateToRevision(RevisionEntry entry)
     {
-        if (_editingSession.Review.ResolveRevisionTarget(entry) is not { } target)
+        if (_editingSession.Review.ResolveRevisionTarget(entry) is not { TopLevelBlockIndex: >= 0 } target)
             return;
 
         _hfCaret = null;

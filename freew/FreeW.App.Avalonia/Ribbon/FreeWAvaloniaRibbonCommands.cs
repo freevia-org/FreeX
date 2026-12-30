@@ -1263,7 +1263,8 @@ internal static class FreeWAvaloniaRibbonCommands
                 position.VerticalOffsetPt,
                 position.HorizontalAnchor,
                 position.VerticalAnchor),
-            ToggleSelectionPane: toggleSelectionPane);
+            ToggleSelectionPane: toggleSelectionPane,
+            BeginLinkTextBoxes: editor.BeginLinkTextBoxes);
 
     private static void RegisterShapeTextDirectionSelectionGuards(
         FreeWRibbonCommandBindingPorts bindings,
