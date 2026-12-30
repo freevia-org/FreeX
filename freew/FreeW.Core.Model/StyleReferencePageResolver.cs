@@ -40,7 +40,7 @@ public static class StyleReferencePageResolver
             string? firstOnPage = null, lastOnPageText = null, previous = null, next = null;
             foreach (var location in DocumentBodyParagraphs.Enumerate(document))
             {
-                foreach (var match in CharacterStyleReferences.Matches(location.Paragraph, characterStyle))
+                foreach (var characterMatch in CharacterStyleReferences.Matches(location.Paragraph, characterStyle))
                 {
                     var span = blockPageSpans[location.BlockIndex];
                     // A block spanning pages does not identify which page owns a character range.
@@ -50,13 +50,13 @@ public static class StyleReferencePageResolver
                         return cached;
                     if (span.FirstPage == physicalPageIndex)
                     {
-                        firstOnPage ??= match.Text;
-                        lastOnPageText = match.Text;
+                        firstOnPage ??= characterMatch.Text;
+                        lastOnPageText = characterMatch.Text;
                     }
                     else if (span.LastPage < physicalPageIndex)
-                        previous = match.Text;
+                        previous = characterMatch.Text;
                     else
-                        next ??= match.Text;
+                        next ??= characterMatch.Text;
                 }
             }
             return (lastOnPage ? lastOnPageText : firstOnPage) ?? previous ?? next ?? cached;
