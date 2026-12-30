@@ -5743,6 +5743,9 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        // A page can contain only a paragraph mark or an explicit page break. Such pages have
+        // no draw operations, but must still be present in print and PDF output.
+        EnsurePage(Math.Max(0, _pageCount - 1));
         var pages = pagesOps
             .Select((ops, pageIndex) =>
             {
