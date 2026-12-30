@@ -267,6 +267,7 @@ public static class DocumentModelCloner
                 ? CloneSection(section, preserveRevisions)
                 : null,
             PreservedNumbering = source.PreservedNumbering,
+            InheritedNumbering = source.InheritedNumbering,
             ParagraphFormatRevision = preserveRevisions ? source.ParagraphFormatRevision : null,
             MarkRevision = preserveRevisions ? source.MarkRevision : RevisionKind.None,
             MarkRevisionAuthor = preserveRevisions ? source.MarkRevisionAuthor : null,
