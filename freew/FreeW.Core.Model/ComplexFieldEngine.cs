@@ -50,8 +50,8 @@ public static class ComplexFieldEngine
     public static bool CanRecompute(ComplexField field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        return CanRecomputeKeyword(field.Keyword)
-            || field.NestedFields?.Any(nested => !nested.Field.IsLocked && CanRecompute(nested.Field)) == true;
+        return !field.IsLocked && (CanRecomputeKeyword(field.Keyword)
+            || field.NestedFields?.Any(nested => CanRecompute(nested.Field)) == true);
     }
 
     private static bool CanRecomputeKeyword(string keyword) =>
@@ -167,8 +167,8 @@ public static class ComplexFieldEngine
         if (run.ComplexField is not { } field)
             return run.Text;
 
-        // A locked sequence retains its cached display, including any nested field metadata.
-        if (field.Keyword is "SEQ" or "=" && field.IsLocked)
+        // A locked field retains its cached display and nested metadata, regardless of keyword.
+        if (field.IsLocked)
             return run.Text;
 
         var refreshed = RefreshNestedFields(document, blockIndex, run, nestedOwner ?? run, field, run.Text, pageOf, pageTextOf);
