@@ -53,7 +53,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         byte[] Bytes,
         IReadOnlyList<SheetId> SheetIdsBySourceIndex,
         IReadOnlyDictionary<StyleId, short> SourceXfIndexByStyleId,
-        string UnmodeledFeatureFingerprint,
+        IReadOnlyDictionary<SheetId, string> UnmodeledFeatureFingerprint,
         string? ModelFingerprint);
 
     // Same bound the .xlsx no-edit fast path uses: fingerprinting serializes the whole model.
@@ -96,7 +96,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         warnings.AddRange(writer.Warnings);
 
         if (source is not null &&
-            !string.Equals(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook), StringComparison.Ordinal))
+            UnmodeledFeaturesChanged(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook)))
         {
             warnings.Add(UnmodeledFeatureEditsWarning);
         }
@@ -186,8 +186,18 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     // These records are preserved from the source, not written from the model. Compare their
     // contents so edits to an existing rule or drawing also produce the warning.
-    private static string ComputeUnmodeledFeatureFingerprint(Workbook workbook) =>
+    private static IReadOnlyDictionary<SheetId, string> ComputeUnmodeledFeatureFingerprint(Workbook workbook) =>
         NativeJsonAdapter.CreateLegacyUnmodeledFeatureFingerprint(workbook);
+
+    // Compared sheet by sheet: a deleted sheet takes its conditional formats, charts and pictures
+    // with it, as in Excel, so only a sheet that is still there (or a new sheet that has any) can
+    // have changes the file does not hold.
+    private static bool UnmodeledFeaturesChanged(
+        IReadOnlyDictionary<SheetId, string> loaded,
+        IReadOnlyDictionary<SheetId, string> current) =>
+        current.Any(pair => loaded.TryGetValue(pair.Key, out var before)
+            ? !string.Equals(before, pair.Value, StringComparison.Ordinal)
+            : !string.Equals(pair.Value, NativeJsonAdapter.EmptyLegacyUnmodeledFeatureFingerprint, StringComparison.Ordinal));
 
     private sealed class BiffWorkbookWriter
     {
@@ -266,7 +276,18 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = _hssf.NumberOfSheets - 1; index >= 0; index--)
             {
                 if (!keptSourceIndexes.Contains(index))
+                {
+                    // Excel deletes the names local to a deleted sheet (its filter range, print area
+                    // and titles, and the user's names of that sheet); left in place they would lose
+                    // their sheet and stay in the file at #REF!.
+                    for (var nameIndex = _hssf.NumberOfNames - 1; nameIndex >= 0; nameIndex--)
+                    {
+                        if (_hssf.GetNameAt(nameIndex).SheetIndex == index)
+                            _hssf.RemoveName(nameIndex);
+                    }
+
                     _hssf.RemoveSheetAt(index);
+                }
             }
 
             // Give every remaining sheet a temporary unique name so renames that swap names, and
@@ -1648,15 +1669,20 @@ public sealed partial class NativeJsonAdapter
 {
     // Use the native model projections rather than serializing the entire workbook. Cell edits
     // must not trigger the warning, and drawing payloads must be compared by content.
-    internal static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook)
+    internal static IReadOnlyDictionary<SheetId, string> CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook) =>
+        workbook.Sheets.ToDictionary(sheet => sheet.Id, sheet => CreateLegacyUnmodeledFeatureFingerprint(workbook, sheet));
+
+    // The fingerprint of a sheet with none of these features.
+    internal static string EmptyLegacyUnmodeledFeatureFingerprint { get; } =
+        CreateLegacyUnmodeledFeatureFingerprint(new Workbook("empty"), new Workbook("empty").AddSheet("Sheet1"));
+
+    private static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook, Sheet sheet)
     {
         using var sha = SHA256.Create();
         using var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);
-        foreach (var sheet in workbook.Sheets.OrderBy(sheet => sheet.Id.ToString(), StringComparer.Ordinal))
         {
             JsonSerializer.Serialize(stream, new
             {
-                sheet.Id,
                 ConditionalFormats = sheet.ConditionalFormats.Select(FromConditionalFormat),
                 DataValidations = sheet.DataValidations.Select(validation => ToDataValidationDto(validation, sheet.Id)),
                 Pictures = sheet.Pictures.Select(NativeJsonVisualDtoMapper.FromPicture),
