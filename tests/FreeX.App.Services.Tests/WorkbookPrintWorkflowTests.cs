@@ -9,6 +9,36 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookPrintWorkflowTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ExecutePortableAsync_UsesRenderedPaperForSelectedPages(bool mixed, bool secondPageOnly)
+    {
+        var workbook = PrintableWorkbook();
+        var first = workbook.Sheets[0];
+        first.PaperSize = WorksheetPaperSize.Letter;
+        var second = workbook.AddSheet("Second");
+        second.PrintArea = GridRange.Parse("A1:C4", second.Id);
+        second.PaperSize = mixed ? WorksheetPaperSize.Legal : WorksheetPaperSize.Letter;
+        second.PageOrientation = WorksheetPageOrientation.Landscape;
+        var request = new PrintJobRequest(WorkbookExportPrintScope.VisibleWorkbook);
+        if (secondPageOnly)
+            request = request with { PageRangeKind = PrintJobPageRangeKind.PageRange, FromPage = 2, ToPage = 2 };
+        var plan = WorkbookPrintWorkflow.CreatePlan(workbook, false, request,
+            PrintExportHostCapabilities.AvaloniaPortable(true, true));
+        var service = new RecordingPrintService([]) { Handling = PrintRangeAndOrientationHandling.PrinterSubmission };
+
+        var result = await WorkbookPrintWorkflow.ExecutePortableAsync(plan, "office", "Budget",
+            (_, _) => Task.FromResult(new WorkbookPrintRenderResult([1, 2, 3], [])),
+            service, (_, _) => throw new InvalidOperationException("Unexpected fallback."));
+
+        result.Succeeded.Should().BeTrue();
+        service.SubmittedSelection!.Scaling.Should().Be(PrintPageScaling.ActualSize);
+        var expected = mixed && !secondPageOnly ? null : new PrintPaperSize(612, mixed ? 1008 : 792);
+        service.SubmittedSelection.Paper.Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(PrintRangeAndOrientationHandling.PreparedPdf)]
     [InlineData(PrintRangeAndOrientationHandling.PrinterSubmission)]
     public async Task ExecutePortableAsync_HandsSelectedPagesToTheBackendThatCanApplyThem(
