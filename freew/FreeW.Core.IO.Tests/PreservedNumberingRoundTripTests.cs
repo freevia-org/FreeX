@@ -210,6 +210,7 @@ public class PreservedNumberingRoundTripTests
                   <w:body>
                     <w:p><w:pPr><w:pStyle w:val="ListNum"/></w:pPr><w:r><w:t>Numbered via style</w:t></w:r></w:p>
                     <w:p><w:pPr><w:pStyle w:val="DerivedList"/></w:pPr><w:r><w:t>Inherited number</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:pStyle w:val="DerivedList"/><w:numPr><w:numId w:val="0"/></w:numPr></w:pPr><w:r><w:t>Suppressed</w:t></w:r></w:p>
                     <w:sectPr/>
                   </w:body>
                 </w:document>
@@ -267,14 +268,20 @@ public class PreservedNumberingRoundTripTests
         var bodyPara = read.Blocks.OfType<Paragraph>().First();
         bodyPara.Formatting.ListKind.Should().Be(ListKind.MultiLevel);
         bodyPara.InheritedNumbering.Should().NotBeNull();
-        read.Blocks.OfType<Paragraph>().Last().Formatting.ListKind.Should().Be(ListKind.MultiLevel);
+        read.Blocks.OfType<Paragraph>().ElementAt(1).Formatting.ListKind.Should().Be(ListKind.MultiLevel);
+        read.Blocks.OfType<Paragraph>().Last().Formatting.ListKind.Should().Be(ListKind.None);
         bodyPara.PreservedNumbering.Should().BeNull();
 
         var rewritten = WriteBytes(read);
         EntryXml(rewritten, "word/document.xml").Descendants(W + "pPr")
-            .Where(p => p.Element(W + "pStyle")?.Attribute(W + "val")?.Value is "ListNum" or "DerivedList")
+            .Where(p => p.Element(W + "pStyle")?.Attribute(W + "val")?.Value == "ListNum"
+                || (p.Element(W + "pStyle")?.Attribute(W + "val")?.Value == "DerivedList" && p.Element(W + "numPr") is null))
             .Should().OnlyContain(p => p.Element(W + "numPr") == null);
-        ReadDoc(rewritten).Blocks.OfType<Paragraph>().Last().Formatting.ListKind.Should().Be(ListKind.MultiLevel);
+        var reread = ReadDoc(rewritten).Blocks.OfType<Paragraph>().ToArray();
+        reread[1].Formatting.ListKind.Should().Be(ListKind.MultiLevel);
+        reread[2].Formatting.ListKind.Should().Be(ListKind.None);
+        EntryXml(rewritten, "word/document.xml").Descendants(W + "numId").Attributes(W + "val")
+            .Select(a => a.Value).Should().Contain("0");
 
         // numbering.xml survives, carrying the rich formatting (upperRoman, custom level text).
         HasEntry(rewritten, "word/numbering.xml").Should().BeTrue();

@@ -4108,6 +4108,11 @@ public static partial class DocxWriter
         {
             pPr.Add(new XElement(W + "numPr", new XElement(W + "numId", new XAttribute(W + "val", 0))));
         }
+        else if (f.ListKind == ListKind.None && paragraph.PreservedNumbering is { NumId: 0 })
+        {
+            // numId=0 explicitly cancels numbering inherited from a paragraph style.
+            pPr.Add(new XElement(W + "numPr", new XElement(W + "numId", new XAttribute(W + "val", 0))));
+        }
         else if (preservedNumbering is not null
             && paragraph.PreservedNumbering is { } pn
             && preservedNumbering.NumIdRemap.TryGetValue(pn.NumId, out var mappedNumId))
