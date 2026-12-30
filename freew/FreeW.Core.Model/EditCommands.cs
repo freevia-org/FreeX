@@ -3883,6 +3883,7 @@ public sealed class GroupFloatingObjectsCommand : IDocumentCommand
                 Wrapping = img.Wrapping,
                 WrapTextSide = img.WrapTextSide,
                 WrapPolygon = img.WrapPolygon,
+                WrapSpacing = img.WrapSpacing,
                 HorizontalOffsetPt = img.HorizontalOffsetPt,
                 VerticalOffsetPt = img.VerticalOffsetPt,
                 HorizontalAnchor = img.HorizontalAnchor,
@@ -3985,6 +3986,7 @@ public sealed class UngroupFloatingObjectsCommand(int paragraphIndex, int runInd
     {
         img.Wrapping = gp.Wrapping; img.HorizontalOffsetPt = h; img.VerticalOffsetPt = v;
         img.WrapTextSide = gp.WrapTextSide; img.WrapPolygon = gp.WrapPolygon;
+        img.WrapSpacing = gp.WrapSpacing;
         img.HorizontalAnchor = gp.HorizontalAnchor; img.VerticalAnchor = gp.VerticalAnchor; img.ZOrderIndex = z;
         return Run.FromImage(img);
     }
@@ -5996,6 +5998,7 @@ internal static class SmartArtCommandCopy
                 Wrapping = source.Placement.Wrapping,
                 WrapTextSide = source.Placement.WrapTextSide,
                 WrapPolygon = source.Placement.WrapPolygon,
+                WrapSpacing = source.Placement.WrapSpacing,
                 HorizontalOffsetPt = source.Placement.HorizontalOffsetPt,
                 VerticalOffsetPt = source.Placement.VerticalOffsetPt,
                 HorizontalAnchor = source.Placement.HorizontalAnchor,

@@ -90,6 +90,35 @@ public sealed class DocumentViewWrapExclusionTests
     // ── Test 1: No-float regression — layout unchanged ────────────────────────────────────────────
 
     [Theory]
+    [InlineData(ImageWrapping.Tight)]
+    [InlineData(ImageWrapping.Through)]
+    public async Task PolygonWrap_UsesAuthoredRightDistanceInTextLayout(ImageWrapping wrapping)
+    {
+        double without = 0, withDistance = 0;
+        var ran = await OnUiThread(() =>
+        {
+            double FirstLineStart(uint right)
+            {
+                var image = MakeFloat(wrapping, widthPt: 75, heightPt: 75);
+                image.WrapTextSide = FloatingWrapTextSide.Right;
+                image.WrapPolygon = new FloatingWrapPolygon(
+                    [new(0, 0), new(21600, 0), new(0, 21600)], true);
+                image.WrapSpacing = new(new FloatingWrapDistances(Right: right));
+                var view = new DocumentView();
+                view.LoadDocument(DocWithText(string.Join(" ", Enumerable.Repeat("one two six ten", 30)), image));
+                view.Measure(new Size(816, 4000));
+                var placed = view.GetPlacedForBlock(0).Where(p => !char.IsWhiteSpace(p.Ch) && p.Ch != '\0').ToList();
+                var firstY = placed.Min(p => p.Y);
+                return placed.Where(p => Math.Abs(p.Y - firstY) < 0.1).Min(p => p.X);
+            }
+            without = FirstLineStart(0);
+            withDistance = FirstLineStart(20 * 9525);
+        });
+        ran.Should().BeTrue();
+        (withDistance - without).Should().BeApproximately(20, 1);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(24)]
     public async Task ThroughWrap_PlacesTextInsideConcaveOpening(double indent)
