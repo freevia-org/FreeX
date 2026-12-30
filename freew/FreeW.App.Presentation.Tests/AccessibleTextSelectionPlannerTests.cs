@@ -5,6 +5,24 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class AccessibleTextSelectionPlannerTests
 {
     [Fact]
+    public void AddSpan_ExtendsAcrossParagraphSeparatorsWithoutCrossingTablesOrGaps()
+    {
+        var document = new TextDocument();
+        document.Blocks.Add(new Paragraph("first"));
+        document.Blocks.Add(new Paragraph("second"));
+        document.Blocks.Add(new Paragraph("third"));
+        document.Blocks.Add(new Table());
+        document.Blocks.Add(new Paragraph("last"));
+        var current = new AccessibleBodyTextSpan(new(0, 5), new(0, 2));
+        var extended = AccessibleTextSelectionPlanner.AddSpan(document, current, new(1, 0, 6));
+        extended.Should().Be(new AccessibleBodyTextSpan(new(1, 6), new(0, 2)));
+        AccessibleTextSelectionPlanner.AddSpan(document, extended!, new(2, 0, 5))
+            .Should().Be(new AccessibleBodyTextSpan(new(2, 5), new(0, 2)));
+        AccessibleTextSelectionPlanner.AddSpan(document, current, new(1, 1, 6)).Should().BeNull();
+        AccessibleTextSelectionPlanner.AddSpan(document, current, new(4, 0, 4)).Should().BeNull();
+    }
+
+    [Fact]
     public void Body_elements_map_to_authored_offsets_without_list_labels()
     {
         var paragraph = new Paragraph();

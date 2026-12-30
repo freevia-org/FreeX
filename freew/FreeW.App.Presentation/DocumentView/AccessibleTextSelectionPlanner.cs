@@ -10,6 +10,10 @@ public sealed record AccessibleBodyTextSelection(int BlockIndex, int Anchor, int
     public int Length => End - Start;
 }
 
+public readonly record struct AccessibleBodyTextPosition(int BlockIndex, int Offset);
+
+public sealed record AccessibleBodyTextSpan(AccessibleBodyTextPosition Anchor, AccessibleBodyTextPosition Focus);
+
 /// <summary>
 /// Maps semantic text elements to real editor selections. SelectionItem providers may select
 /// paragraphs or runs, but cannot create discontiguous text selections in the editor.
@@ -60,4 +64,35 @@ public static class AccessibleTextSelectionPlanner
             ? new AccessibleBodyTextSelection(current.BlockIndex, end, start)
             : new AccessibleBodyTextSelection(current.BlockIndex, start, end);
     }
+
+    /// <summary>Union touching body ranges, including the paragraph separator between adjacent paragraphs.</summary>
+    public static AccessibleBodyTextSpan? AddSpan(TextDocument document, AccessibleBodyTextSpan current,
+        AccessibleBodyTextSelection target)
+    {
+        var a = current.Anchor;
+        var f = current.Focus;
+        var start = Compare(a, f) <= 0 ? a : f;
+        var end = Compare(a, f) <= 0 ? f : a;
+        var targetStart = new AccessibleBodyTextPosition(target.BlockIndex, target.Start);
+        var targetEnd = new AccessibleBodyTextPosition(target.BlockIndex, target.End);
+        var first = Compare(start, targetStart) <= 0 ? start : targetStart;
+        var last = Compare(end, targetEnd) >= 0 ? end : targetEnd;
+        if (first.BlockIndex < 0 || last.BlockIndex >= document.Blocks.Count) return null;
+        for (var i = first.BlockIndex; i <= last.BlockIndex; i++)
+            if (document.Blocks[i] is not Paragraph) return null;
+        if (!Valid(start) || !Valid(end) || !Valid(targetStart) || !Valid(targetEnd)) return null;
+
+        if (!Touches(end, targetStart) && !Touches(targetEnd, start)
+            && (Compare(end, targetStart) < 0 || Compare(targetEnd, start) < 0)) return null;
+        return Compare(a, f) > 0 ? new(last, first) : new(first, last);
+
+        bool Valid(AccessibleBodyTextPosition p) => p.Offset >= 0
+            && p.Offset <= ((Paragraph)document.Blocks[p.BlockIndex]).PlainText.Length;
+        bool Touches(AccessibleBodyTextPosition left, AccessibleBodyTextPosition right) => left == right
+            || right.BlockIndex == left.BlockIndex + 1 && right.Offset == 0
+            && left.Offset == ((Paragraph)document.Blocks[left.BlockIndex]).PlainText.Length;
+    }
+
+    private static int Compare(AccessibleBodyTextPosition a, AccessibleBodyTextPosition b) =>
+        a.BlockIndex == b.BlockIndex ? a.Offset.CompareTo(b.Offset) : a.BlockIndex.CompareTo(b.BlockIndex);
 }
