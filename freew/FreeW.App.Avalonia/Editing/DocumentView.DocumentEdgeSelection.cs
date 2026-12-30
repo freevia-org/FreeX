@@ -15,7 +15,7 @@ public sealed partial class DocumentView
     private sealed record TableDocumentEdgeSelection(
         int Block, Paragraph Paragraph, int Offset, bool ToEnd, DocPosition Anchor,
         string Text, IReadOnlyDictionary<Paragraph, int> ParagraphStarts, int Start, int End,
-        int? FocusIndex = null, double? PreferredX = null, Rect? VisualCaret = null);
+        int? FocusIndex = null, double? PreferredX = null, Rect? VisualCaret = null, bool PageSelection = false);
 
     private TableDocumentEdgeSelection? _tableDocumentEdgeSelection;
 
@@ -242,7 +242,7 @@ public sealed partial class DocumentView
         return false;
     }
 
-    private bool SelectTableCaretToDocumentEdge(bool toEnd)
+    private bool SelectTableCaretToDocumentEdge(bool toEnd, bool notify = true)
     {
         var prior = ActiveTableDocumentEdgeSelection;
         int? block = prior?.Block;
@@ -302,10 +302,13 @@ public sealed partial class DocumentView
         _caret = toEnd
             ? new DocPosition(last, _doc.Blocks[last] is Table ? 1 : BlockLength(last))
             : new DocPosition(0, 0);
-        Focus();
-        InvalidateVisual();
-        CaretMoved?.Invoke();
-        ScrollToCaretRequested?.Invoke();
+        if (notify)
+        {
+            Focus();
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+            ScrollToCaretRequested?.Invoke();
+        }
         return true;
     }
 
@@ -502,8 +505,136 @@ public sealed partial class DocumentView
         }
     }
 
+    // A projected page selection may end inside any paragraph, including another
+    // table. Clone the affected blocks first and apply all changes in one command.
+    // Preserve the boundary tables and their cell geometry; fully intervening
+    // blocks can be removed after the same protection checks.
+    private bool ReplaceProjectedPageSelection(TableDocumentEdgeSelection selection, string replacement)
+    {
+        if (IsEditingLocked || TrackChangesEnabled || selection.Start >= selection.End)
+            return false;
+
+        static Paragraph[] Paragraphs(Block block) => block switch
+        {
+            Paragraph p => [p],
+            Table table => TableContentProjection.Paragraphs(table).ToArray(),
+            _ => []
+        };
+
+        var blocks = new List<(int Index, Block Block, Paragraph[] Paragraphs, int Start, int End)>();
+        for (var index = 0; index < _doc.Blocks.Count; index++)
+        {
+            var block = _doc.Blocks[index];
+            var paragraphs = Paragraphs(block);
+            if (paragraphs.Length == 0) continue;
+            if (paragraphs.Any(p => !selection.ParagraphStarts.ContainsKey(p))) return false;
+            var start = paragraphs.Min(p => selection.ParagraphStarts[p]);
+            var end = paragraphs.Max(p => selection.ParagraphStarts[p] + p.PlainText.Length);
+            if (end >= selection.Start && start <= selection.End)
+                blocks.Add((index, block, paragraphs, start, end));
+        }
+        if (blocks.Count == 0 || blocks.Where((item, index) => item.Index != blocks[0].Index + index).Any())
+            return false;
+
+        var result = new List<Block>();
+        Paragraph? insertion = null;
+        var insertionBlock = -1;
+        var insertionOffset = 0;
+        foreach (var item in blocks)
+        {
+            if (!CanDeleteEdgeBlock(item.Block, 0)
+                || item.Block is Paragraph { SectionBreak: not null })
+                return false;
+
+            var interior = selection.Start < item.Start && selection.End > item.End;
+            if (interior && item.Paragraphs.Any(p => p.SectionBreak is not null
+                || p.MarkRevision != RevisionKind.None || p.BookmarkBoundaries.Count != 0
+                || p.PermissionBoundaries.Count != 0 || p.Runs.Any(r =>
+                    RevisionEditPlanner.RunCarriesNonTextContent(r) || r.Revision != RevisionKind.None
+                    || r.IsPageBreak || r.IsColumnBreak || r.FootnoteId is not null || r.EndnoteId is not null)))
+                return false;
+            var clone = DocumentModelCloner.CloneBlock(item.Block, RevisionClonePolicy.Preserve);
+            var copies = Paragraphs(clone);
+            if (copies.Length != item.Paragraphs.Length) return false;
+            for (var i = 0; i < copies.Length; i++)
+            {
+                var source = item.Paragraphs[i];
+                var copy = copies[i];
+                var start = selection.ParagraphStarts[source];
+                var length = source.PlainText.Length;
+                var lo = Math.Clamp(selection.Start - start, 0, length);
+                var hi = Math.Clamp(selection.End - start, 0, length);
+                var ownsStart = selection.Start >= start && selection.Start <= start + length;
+                if (ownsStart && insertion is null)
+                {
+                    if (interior) return false;
+                    insertion = copy;
+                    insertionBlock = item.Index;
+                    insertionOffset = lo;
+                }
+                if (hi <= lo) continue;
+
+                // Boundaries, revisions, fields and other non-text runs require
+                // specialized edit policies. Leave the live document untouched.
+                if (source.SectionBreak is not null || source.MarkRevision != RevisionKind.None
+                    || source.BookmarkBoundaries.Count != 0 || source.PermissionBoundaries.Count != 0
+                    || source.Runs.Any(r => r.Revision != RevisionKind.None || r.IsPageBreak || r.IsColumnBreak
+                        || r.FootnoteId is not null || r.EndnoteId is not null)
+                    || !RevisionEditPlanner.TryReplacePlainTextRange(copy, lo, hi - lo, string.Empty))
+                    return false;
+            }
+            if (!interior) result.Add(clone);
+        }
+        if (insertion is null || insertionBlock < 0 || result.Count == 0)
+            return false;
+        if (insertion.Runs.Any(RevisionEditPlanner.RunCarriesNonTextContent)
+            || insertion.BookmarkBoundaries.Count != 0 || insertion.PermissionBoundaries.Count != 0)
+            return false;
+
+        var first = blocks[0].Index;
+        var last = blocks[^1].Index;
+        var resultIndex = result.FindIndex(block => Paragraphs(block).Any(p => ReferenceEquals(p, insertion)));
+        if (resultIndex < 0) return false;
+        var format = RevisionEditPlanner.FormattingAtOffset(insertion, insertionOffset);
+        var link = RevisionEditPlanner.LinkAtOffset(insertion, insertionOffset);
+        var caretOffset = RevisionEditPlanner.InsertText(insertion, insertionOffset, replacement, format, link);
+
+        MutationBus.Execute(new ReplaceBlocksCommand(first, last - first + 1, result));
+        _tableDocumentEdgeSelection = null;
+        var newBlock = first + resultIndex;
+        PlacePageNavigationBodyCaret(new DocPosition(newBlock, 0));
+        if (_doc.Blocks[newBlock] is Paragraph)
+            MoveCaretToBlock(newBlock, caretOffset);
+        else if (FindNestedParagraph(insertion, caretOffset) is { } nested)
+        {
+            _nestedCaret = nested;
+            _nestedAnchor = caretOffset;
+            _nestedAnchorParagraph = null;
+            _nestedBlockAnchor = null;
+        }
+        else if (_doc.Blocks[newBlock] is Table table)
+        {
+            for (var row = 0; row < table.Rows.Count; row++)
+            foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
+            {
+                var index = cell.Cell.Paragraphs.FindIndex(p => ReferenceEquals(p, insertion));
+                if (index >= 0)
+                {
+                    PlaceCaretInCell(newBlock, row, cell.StartColumn, index, caretOffset);
+                    InvalidateLayoutAndVisual();
+                    return true;
+                }
+            }
+        }
+        InvalidateLayoutAndVisual();
+        return true;
+    }
+
     private bool DeleteTableDocumentEdgeSelection(TableDocumentEdgeSelection selection)
     {
+        if (selection.PageSelection)
+            return ReplaceProjectedPageSelection(selection, string.Empty);
+
         // A structural replacement cannot represent a tracked deletion. Keep the selection intact
         // when the edit cannot be made without losing revision or protection information.
         // A selection whose active end has moved away from the document edge

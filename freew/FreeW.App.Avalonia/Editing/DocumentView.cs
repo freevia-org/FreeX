@@ -25805,6 +25805,15 @@ public sealed partial class DocumentView : Control
     public void InsertText(string text)
     {
         _session.BeginMutation(this);
+        // The body caret for a projected table selection is a boundary witness,
+        // not its actual text range. Never send that synthetic range to the body
+        // text-input fast path.
+        if (ActiveTableDocumentEdgeSelection is { PageSelection: true } projected)
+        {
+            ReplaceProjectedPageSelection(projected, text);
+            return;
+        }
+
         if (IsEditingLocked && _shapeCaret is not null)
         {
             EditProtectedShapeControl(text);
