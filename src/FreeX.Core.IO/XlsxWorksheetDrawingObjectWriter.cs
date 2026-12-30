@@ -739,6 +739,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                 ? rebuiltEndId
                 : shape.EndConnectedShapeId;
             anchors.Add(ToOneCellDrawingShapeAnchor(
+                sheet,
                 shape,
                 shapeIndex++,
                 BuildObjectHyperlinkElement(shape.Hyperlink, shape.Name, shape.IsSourceLoaded),
@@ -1424,6 +1425,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
     }
 
     private static XElement ToOneCellDrawingShapeAnchor(
+        Sheet sheet,
         DrawingShapeModel shape,
         int shapeIndex,
         XElement? hlinkClick,
@@ -1506,11 +1508,16 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                 ToThemeEffectStyleReference(shape, drawingNs, spreadsheetDrawingNs),
                 shape.HasShapeText || shape.ShapeTextInsets is not null || shape.ShapeTextDocument is not null ? ToShapeTxBody(shape, drawingNs, spreadsheetDrawingNs, bindTextRelationship) : null);
 
+        // A shape turned 45 to 135 degrees is anchored by its box turned a quarter, as Excel reads it.
+        var (anchorCell, anchorOffsetX, anchorOffsetY, anchorWidth, anchorHeight) =
+            DrawingQuarterTurn.Applies(shape.RotationDegrees) && shape.Width > 0 && shape.Height > 0
+                ? DrawingQuarterTurn.Turn(sheet, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Width, shape.Height)
+                : (shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Width, shape.Height);
         return new(spreadsheetDrawingNs + "oneCellAnchor",
-            ToDrawingAnchorFrom(shape.Anchor, spreadsheetDrawingNs, shape.AnchorOffsetX, shape.AnchorOffsetY),
+            ToDrawingAnchorFrom(anchorCell, spreadsheetDrawingNs, anchorOffsetX, anchorOffsetY),
             new XElement(spreadsheetDrawingNs + "ext",
-                new XAttribute("cx", DrawingMlCoordinateUnits.PixelsToEmu(shape.Width)),
-                new XAttribute("cy", DrawingMlCoordinateUnits.PixelsToEmu(shape.Height))),
+                new XAttribute("cx", DrawingMlCoordinateUnits.PixelsToEmu(anchorWidth)),
+                new XAttribute("cy", DrawingMlCoordinateUnits.PixelsToEmu(anchorHeight))),
             shapeOrConnectorElement,
             ToDrawingClientData(spreadsheetDrawingNs, shape.Locked, shape.PrintObject));
     }

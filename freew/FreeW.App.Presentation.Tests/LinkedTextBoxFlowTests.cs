@@ -58,9 +58,45 @@ public sealed class LinkedTextBoxFlowTests
             var continuation = Layout(next);
             string.Concat(continuation.Glyphs.Select(g => g.Text)).Should().Be("two three four");
             continuation.CaretStops.First().Offset.Should().Be(4);
-            next.TextDirection = ShapeTextDirection.Horizontal;
+            next.TextDirection = (ShapeTextDirection)99;
             LinkedTextBoxStory.Resolve(doc, next).Should().BeNull();
         }
+    }
+
+    [Fact]
+    public void MixedDirections_UseEachFramesOwnLogicalSizeAndRenderingDirection()
+    {
+        var (doc, owner, next) = Chain();
+        owner.WidthPt = 30;
+        owner.HeightPt = 18;
+        next.WidthPt = 18;
+        next.HeightPt = 50;
+        next.TextDirection = ShapeTextDirection.Rotate90;
+        var last = new Shape(ShapeKind.TextBox, 18, 80)
+        {
+            LinkedTextBox = new(7, 2), TextDirection = ShapeTextDirection.Rotate270,
+            Placement = new() { Wrapping = ImageWrapping.Square }
+        };
+        doc.Paragraphs.Single().Runs.Add(Run.FromShape(last));
+
+        DrawingObjectTextLayoutPlan Layout(Shape shape)
+        {
+            var plan = LinkedTextBoxFlowPlanner.BuildTextPlan(shape, doc)!;
+            plan.Direction.Should().Be(shape.TextDirection);
+            var rotated = shape.TextDirection != ShapeTextDirection.Horizontal;
+            return DrawingObjectTextLayoutPlanner.LayoutPlan(plan,
+                (rotated ? shape.HeightPt : shape.WidthPt) * 96 / 72,
+                (rotated ? shape.WidthPt : shape.HeightPt) * 96 / 72,
+                (s, _) => s.Length * 5, _ => 12);
+        }
+
+        string.Concat(Layout(owner).Glyphs.Select(g => g.Text)).Should().Be("one");
+        var middle = Layout(next);
+        string.Concat(middle.Glyphs.Select(g => g.Text)).Should().Be("two");
+        middle.CaretStops.First().Offset.Should().Be(4);
+        var end = Layout(last);
+        string.Concat(end.Glyphs.Select(g => g.Text)).Should().Be("three");
+        end.CaretStops.First().Offset.Should().Be(8);
     }
 
     [Fact]

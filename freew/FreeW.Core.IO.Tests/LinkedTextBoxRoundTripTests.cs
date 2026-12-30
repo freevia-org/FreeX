@@ -6,10 +6,12 @@ namespace FreeW.Core.IO.Tests;
 public sealed class LinkedTextBoxRoundTripTests
 {
     [Theory]
-    [InlineData(ShapeTextDirection.Horizontal)]
-    [InlineData(ShapeTextDirection.Rotate90)]
-    [InlineData(ShapeTextDirection.Rotate270)]
-    public void LinkedFrames_RetainOneEditableStoryAndAuthoredSequence(ShapeTextDirection direction)
+    [InlineData(ShapeTextDirection.Horizontal, ShapeTextDirection.Horizontal)]
+    [InlineData(ShapeTextDirection.Rotate90, ShapeTextDirection.Rotate90)]
+    [InlineData(ShapeTextDirection.Rotate270, ShapeTextDirection.Rotate270)]
+    [InlineData(ShapeTextDirection.Horizontal, ShapeTextDirection.Rotate90)]
+    [InlineData(ShapeTextDirection.Rotate90, ShapeTextDirection.Rotate270)]
+    public void LinkedFrames_RetainOneEditableStoryAndAuthoredSequence(ShapeTextDirection direction, ShapeTextDirection continuationDirection)
     {
         var owner = Shape.TextBoxWith("First", 100, 30);
         owner.TextBoxStoryId = 42;
@@ -17,7 +19,7 @@ public sealed class LinkedTextBoxRoundTripTests
         owner.Placement = new() { Wrapping = ImageWrapping.Square };
         var continuation = new Shape(ShapeKind.TextBox, 65, 30)
         {
-            LinkedTextBox = new(42, 1), TextDirection = direction, Placement = new() { Wrapping = ImageWrapping.Square }
+            LinkedTextBox = new(42, 1), TextDirection = continuationDirection, Placement = new() { Wrapping = ImageWrapping.Square }
         };
         var doc = new TextDocument();
         var paragraph = new Paragraph();
@@ -45,7 +47,7 @@ public sealed class LinkedTextBoxRoundTripTests
         shapes[1].LinkedTextBox.Should().Be(new LinkedTextBoxReference(42, 1));
         shapes[1].WidthPt.Should().BeApproximately(65, 0.01);
         shapes[0].TextDirection.Should().Be(direction);
-        shapes[1].TextDirection.Should().Be(direction);
+        shapes[1].TextDirection.Should().Be(continuationDirection);
         shapes[1].TextParagraphs.Should().BeEmpty();
         LinkedTextBoxStory.Resolve(read, shapes[1])!.Select(f => f.Shape).Should().Equal(shapes);
         var bus = new DocumentCommandBus(new Context(read));
