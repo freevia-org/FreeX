@@ -328,6 +328,7 @@ internal static partial class FreeWCanonicalRibbonTabs
                     "drawing.text",
                     tab => tab.Group("drawing-text", "Text", "X", 90, group =>
                         {
+                            group.Medium("freew.link-text-boxes", "Link Text Boxes", RibbonCommandIconKind.TextBox);
                             group.Medium("freew.shape-text-direction", "Text Direction", RibbonCommandIconKind.TextBox, menu: menu =>
                             {
                                 menu.Item("freew.shape-text-horizontal", "Horizontal", "H");
@@ -337,6 +338,7 @@ internal static partial class FreeWCanonicalRibbonTabs
                         }),
                     tab => tab.Group("drawing-text", "Text", null, 90, group =>
                         {
+                            group.Medium("freew.link-text-boxes", "Link Text Boxes", RibbonCommandIconKind.TextBox);
                             group.Dropdown("freew.shape-text-direction", "Text Direction", BuildShapeTextDirectionMenu());
                         }));
 

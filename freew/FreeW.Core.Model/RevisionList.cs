@@ -129,9 +129,13 @@ public static class RevisionList
     private static bool Resolve(TextDocument document, RevisionEntry entry, bool accept)
     {
         var paragraph = entry.Paragraph;
+        if (!EnumerateParagraphs(document).Any(candidate => ReferenceEquals(candidate, paragraph)))
+            return false;
         var run = entry.Run;
         if (run is null)
-            return ResolveMarkRevision(document, paragraph, accept);
+            return (entry.Kind == RevisionEntryKind.Insertion && paragraph.MarkRevision == RevisionKind.Inserted
+                || entry.Kind == RevisionEntryKind.Deletion && paragraph.MarkRevision == RevisionKind.Deleted)
+                && ResolveMarkRevision(document, paragraph, accept);
 
         var index = paragraph.Runs.IndexOf(run);
         if (index < 0)
@@ -146,6 +150,10 @@ public static class RevisionList
             run.FormatRevision = null;
             return true;
         }
+
+        if (!(entry.Kind == RevisionEntryKind.Insertion && run.Revision == RevisionKind.Inserted
+            || entry.Kind == RevisionEntryKind.Deletion && run.Revision == RevisionKind.Deleted))
+            return false;
 
         // Capture the paired move run (if any) before mutating -- removing entry's run must not disturb
         // the search, and the pair must be resolved even though it lives in a different Run instance (and
@@ -260,8 +268,20 @@ public static class RevisionList
         return false;
     }
 
-    private static bool TryResolveMarkInHeaderFooter(HeaderFooter? headerFooter, Paragraph target, bool accept) =>
-        headerFooter is not null && TryResolveMarkInParagraphList(headerFooter.Paragraphs, target, accept);
+    private static bool TryResolveMarkInHeaderFooter(HeaderFooter? headerFooter, Paragraph target, bool accept)
+    {
+        if (headerFooter is null)
+            return false;
+        if (headerFooter.Table is not { } table)
+            return TryResolveMarkInParagraphList(headerFooter.Paragraphs, target, accept);
+        if (!TryResolveMarkInTable(table, target, accept))
+            return false;
+        headerFooter.Paragraphs.Clear();
+        foreach (var row in table.Rows)
+            foreach (var cell in row.Cells)
+                headerFooter.Paragraphs.AddRange(cell.Paragraphs);
+        return true;
+    }
 
     // Top-level body block list: a paragraph may merge into a following paragraph in the SAME list, but
     // only when that next block is itself a paragraph (a pilcrow cannot merge text into a table). Tables
@@ -390,6 +410,10 @@ public static class RevisionList
         {
             if (run.Shape is { } shape && TryResolveMarkInParagraphList(shape.TextParagraphs, target, accept))
                 return true;
+            if (run.DrawingGroup is { } group)
+                foreach (var child in group.Children.OfType<Shape>())
+                    if (TryResolveMarkInParagraphList(child.TextParagraphs, target, accept))
+                        return true;
         }
 
         return false;
