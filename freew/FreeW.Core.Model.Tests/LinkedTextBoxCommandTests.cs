@@ -8,6 +8,41 @@ public sealed class LinkedTextBoxCommandTests
     }
 
     [Fact]
+    public void BreakLink_SplitsAndRenumbersSuffixWithoutDuplicatingStory_AndUndoRestores()
+    {
+        var doc = new TextDocument();
+        var paragraph = new Paragraph();
+        var frames = Enumerable.Range(0, 4).Select(_ => Shape.TextBoxWith("", 100, 40)).ToArray();
+        frames[0] = Shape.TextBoxWith("A complete story", 100, 40);
+        foreach (var frame in frames)
+        {
+            frame.Placement = new() { Wrapping = ImageWrapping.Square };
+            paragraph.Runs.Add(Run.FromShape(frame));
+        }
+        doc.Blocks.Add(paragraph);
+        var context = new Context(doc);
+        var bus = new DocumentCommandBus(context);
+        for (var i = 1; i < frames.Length; i++)
+            bus.Execute(new LinkTextBoxesCommand(0, i - 1, 0, i));
+        BreakTextBoxLinkCommand.CanBreakAfter(doc, frames[1]).Should().BeTrue();
+        new BreakTextBoxLinkCommand(0, 3).HasEffect(context).Should().BeFalse();
+        bus.Execute(new BreakTextBoxLinkCommand(0, 1));
+        LinkedTextBoxStory.Resolve(doc, frames[0])!.Select(f => f.Shape).Should().Equal(frames[0], frames[1]);
+        LinkedTextBoxStory.Resolve(doc, frames[2])!.Select(f => f.Shape).Should().Equal(frames[2], frames[3]);
+        frames[0].TextParagraphs.Single().PlainText.Should().Be("A complete story");
+        frames[2].TextParagraphs.Single().PlainText.Should().BeEmpty();
+        frames[3].LinkedTextBox!.Sequence.Should().Be(1);
+        bus.Undo().Should().BeTrue();
+        LinkedTextBoxStory.Resolve(doc, frames[3])!.Select(f => f.Shape).Should().Equal(frames);
+        bus.Redo().Should().BeTrue();
+        bus.Execute(new BreakTextBoxLinkCommand(0, 0));
+        frames[1].LinkedTextBox.Should().BeNull();
+        frames[1].TextParagraphs.Single().PlainText.Should().BeEmpty();
+        bus.Undo().Should().BeTrue();
+        LinkedTextBoxStory.Resolve(doc, frames[1])!.Count.Should().Be(2);
+    }
+
+    [Fact]
     public void ExplicitZeroId_ResolvesAndAppendsAlongsideUnnumberedTextBoxes()
     {
         var doc = new TextDocument();
