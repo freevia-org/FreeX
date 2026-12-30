@@ -1467,6 +1467,9 @@ public static class ComplexFieldEngine
         if (argument.Length == 0)
             return cached;
 
+        if (HasSwitch(field.Instruction, 'p'))
+            return ResolveStyleRefPosition(document, argument, owner, cached);
+
         if (CharacterStyleReferences.StyleId(document, argument) is { } characterStyle)
         {
             string? preceding = null;
@@ -1515,6 +1518,42 @@ public static class ComplexFieldEngine
         }
 
         return cached;
+    }
+
+    private static string ResolveStyleRefPosition(TextDocument document, string argument, Run owner, string cached)
+    {
+        var characterStyle = CharacterStyleReferences.StyleId(document, argument);
+        var headingStyleId = argument.Length == 1 && argument[0] is >= '1' and <= '9'
+            ? "Heading" + argument : null;
+        var foundOwner = false;
+        var preceding = false;
+        var following = false;
+        foreach (var location in DocumentBodyParagraphs.Enumerate(document))
+        {
+            var paragraph = location.Paragraph;
+            var ownerIndex = paragraph.Runs.FindIndex(run => ReferenceEquals(run, owner));
+            if (ownerIndex >= 0)
+                foundOwner = true;
+            if (characterStyle is not null)
+            {
+                foreach (var match in CharacterStyleReferences.Matches(paragraph, characterStyle))
+                {
+                    if (ownerIndex >= match.FirstRun && ownerIndex <= match.LastRun)
+                        continue;
+                    if (!foundOwner || (ownerIndex >= 0 && match.LastRun < ownerIndex))
+                        preceding = true;
+                    else
+                        following = true;
+                }
+            }
+            else if (ownerIndex < 0 && StyleRefMatches(document, paragraph, argument, headingStyleId))
+            {
+                if (foundOwner) following = true;
+                else preceding = true;
+            }
+        }
+        // STYLEREF searches backward first, then forward. Do not guess for detached fields.
+        return !foundOwner ? cached : preceding ? "above" : following ? "below" : cached;
     }
 
     // The STYLEREF result for a matched paragraph: its outline number when \n was requested and the
