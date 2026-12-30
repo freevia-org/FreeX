@@ -707,6 +707,12 @@ public sealed partial class DocumentView
                 break;
         }
 
+        // Drawing bounds describe the object frame, not overflowing text or descendants.
+        if (rectangles.Count > 0 && node.Kind is DocumentAccessibilityNodeKind.Shape
+            or DocumentAccessibilityNodeKind.DrawingGroup or DocumentAccessibilityNodeKind.Image
+            or DocumentAccessibilityNodeKind.Chart or DocumentAccessibilityNodeKind.WordArt or DocumentAccessibilityNodeKind.SmartArt)
+            return UnionRectangles(rectangles);
+
         foreach (var child in node.SemanticChildren)
         {
             var childBounds = AutomationNodeBoundsLocal(child);
