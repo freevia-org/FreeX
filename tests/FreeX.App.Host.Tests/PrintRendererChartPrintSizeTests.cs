@@ -33,9 +33,9 @@ public sealed class PrintRendererChartPrintSizeTests
                 new CellAddress(sheet.Id, 1, 1),
                 new CellAddress(sheet.Id, 20, 12));
 
-            // 8 uniform default-width (8.43 char) columns: anchor-space per-column = 8.43*8 = 67.44px;
-            // grid-space per-column = round(8.43*7+5) = 64px. A chart spanning all 8 columns gets
-            // Width = 539.52 (anchor-space) but must render at 512px (grid-space) wide.
+            // 8 uniform default-width (8.43 char) columns. Anchors and the print grid both use Excel's
+            // round(8.43*7+5) = 64px per column (anchors used width*8 = 67.44px before #1775), so a chart
+            // spanning all 8 columns has Width = 512 and must render 512px wide.
             for (uint col = 1; col <= 8; col++)
                 sheet.ColumnWidths[col] = 8.43;
 
@@ -68,8 +68,8 @@ public sealed class PrintRendererChartPrintSizeTests
             // width the pre-fix code would have stretched the chart image to.
             runWidth.Should().BeInRange(expectedGridWidth - 6, expectedGridWidth + 6,
                 "the printed chart width must be converted into the grid's pixel space");
-            runWidth.Should().BeLessThan(anchorWidth - 6,
-                "the pre-fix bug would render the chart at the wider, unconverted anchor-space width");
+            anchorWidth.Should().Be(512,
+                "chart anchors measure columns with Excel's width*7+5 pixels, the same as the print grid");
         });
     }
 
