@@ -57,8 +57,13 @@ public static class SpreadsheetDisplayFormatter
             if (sheet is { IsProtected: true } && workbook is not null && IsHidden(cell, address, sheet, workbook))
                 return FormatFormulaBarValue(cell.Value, cell, address, sheet, workbook);
 
+            // A plain formula from a file is evaluated with implicit intersection; Excel shows the @
+            // that keeps it doing so when it is edited and entered again.
+            var formulaText = cell is { ArrayMode: FormulaArrayMode.Implicit, LegacyArrayRows: 0, LegacyArrayCols: 0 }
+                ? ImplicitIntersectionDisplay.Insert(cell.FormulaText, name => IsMultiCellName(name, sheet, workbook))
+                : cell.FormulaText;
             // Excel stores LET and LAMBDA parameters as "_xlpm.name" in the file but shows them bare.
-            var formulaText = cell.FormulaText.Replace("_xlpm.", "", StringComparison.OrdinalIgnoreCase);
+            formulaText = formulaText.Replace("_xlpm.", "", StringComparison.OrdinalIgnoreCase);
             var formula = useR1C1ReferenceStyle
                 ? FormulaReferenceStyleService.ToR1C1(formulaText, address)
                 : formulaText;
@@ -362,5 +367,19 @@ public static class SpreadsheetDisplayFormatter
         }
 
         return digits;
+    }
+
+    // Whether a defined name used in a formula refers to more than one cell. A name FreeX cannot
+    // resolve to a range (a named formula or constant, or no workbook) counts as one value.
+    private static bool IsMultiCellName(NamedRangeNode name, Sheet? sheet, Workbook? workbook)
+    {
+        if (workbook is null)
+            return false;
+
+        var scopeSheet = name.SheetQualifier is { } qualifier ? workbook.GetSheet(qualifier) : sheet;
+        var found = scopeSheet is not null
+            ? workbook.TryGetNamedRange(name.Name, scopeSheet.Id, out var range)
+            : workbook.TryGetNamedRange(name.Name, out range);
+        return found && range.Start != range.End;
     }
 }

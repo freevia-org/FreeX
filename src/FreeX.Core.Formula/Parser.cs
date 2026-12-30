@@ -20,6 +20,9 @@ public sealed class Parser
     private int _chainedCallCounter;
     private FormulaNode? _lastParenthesizedExpression;
 
+    // Where each operand starts in the formula text, recorded only for ParseRecordingOperandStarts.
+    private Dictionary<FormulaNode, int>? _operandStarts;
+
     // Root +/- nodes whose whole formula is wrapped in parentheses, e.g. =(A1+A2-A3). Excel only snaps the
     // result of an unparenthesized outermost +/- to zero, so the evaluator needs to know. Identity-keyed
     // so the shared (cached) AST nodes carry the flag without changing record equality.
@@ -39,10 +42,25 @@ public sealed class Parser
         _pos = 0;
     }
 
+    /// <summary>
+    /// Parses <paramref name="formulaText"/> (without its leading '=') and records where each operand
+    /// (a reference, constant, function call or intersection) starts in that text, keyed by node identity.
+    /// </summary>
+    internal static FormulaNode ParseRecordingOperandStarts(string formulaText, out IReadOnlyDictionary<FormulaNode, int> operandStarts)
+    {
+        var parser = new Parser(new Lexer(formulaText).Tokenize())
+        {
+            _operandStarts = new Dictionary<FormulaNode, int>(ReferenceEqualityComparer.Instance),
+        };
+        var node = parser.Parse();
+        operandStarts = parser._operandStarts;
+        return node;
+    }
+
     /// <summary>Parse the token stream into an AST.</summary>
     public FormulaNode Parse()
     {
-        var canUseCache = _pos == 0;
+        var canUseCache = _pos == 0 && _operandStarts is null;
         var tokenHash = 0;
         if (canUseCache && TryGetCachedParse(_tokens, out var cachedNode, out tokenHash))
         {
@@ -340,6 +358,15 @@ public sealed class Parser
         return left;
     }
 
+    // '@' binds tighter than a trailing '%': =@A1:A3% intersects A1:A3 and then takes the percent,
+    // as Excel does for the legacy =A1:A3% it shows that way (and as the file writer saves it,
+    // SINGLE(A1:A3)%). Taking the percent first would turn the range into an array whose first
+    // value @ then picks, whatever the formula's row.
+    private static FormulaNode ApplyImplicitIntersectionUnderPercent(FormulaNode operand) =>
+        operand is UnaryOpNode { Operator: UnaryOperator.Percent } percent
+            ? new UnaryOpNode(UnaryOperator.Percent, ApplyImplicitIntersectionUnderPercent(percent.Operand))
+            : new UnaryOpNode(UnaryOperator.ImplicitIntersection, operand);
+
     // Unary -> ('-' | '+' | '@') Unary | Postfix
     private FormulaNode ParseUnary()
     {
@@ -348,7 +375,7 @@ public sealed class Parser
         {
             Advance();
             var operand = ParseUnary();
-            return new UnaryOpNode(UnaryOperator.ImplicitIntersection, operand);
+            return ApplyImplicitIntersectionUnderPercent(operand);
         }
 
         if (Current.Type == TokenType.Minus)
@@ -379,22 +406,32 @@ public sealed class Parser
     // matching Excel's reference-operator-precedence table.
     private FormulaNode ParseIntersection()
     {
-        var left = ParsePostfix();
+        var start = Current.Position;
+        var left = RecordOperandStart(ParsePostfix(), start);
 
         while (Current.Type == TokenType.Intersection)
         {
             Advance();
-            var right = ParsePostfix();
-            left = new IntersectionNode(left, right);
+            var rightStart = Current.Position;
+            var right = RecordOperandStart(ParsePostfix(), rightStart);
+            left = RecordOperandStart(new IntersectionNode(left, right), start);
         }
 
         return left;
     }
 
+    private FormulaNode RecordOperandStart(FormulaNode node, int start)
+    {
+        _operandStarts?.TryAdd(node, start);
+        return node;
+    }
+
     // Postfix → Primary ( '%' | '#' )*
     private FormulaNode ParsePostfix()
     {
-        var node = ParsePrimary();
+        // The operand under a '%' (=A1:A3%) starts where the whole postfix expression does.
+        var primaryStart = Current.Position;
+        var node = RecordOperandStart(ParsePrimary(), primaryStart);
 
         // INDEX(...)/CHOOSE(...) used as one side of ':' -- real Excel's "reference form" of these
         // functions, e.g. the classic SUM(INDEX(A1:C3,1,1):INDEX(A1:C3,3,3)) technique, or
