@@ -1382,6 +1382,138 @@ public class ChartRoundTripTests
         charts[1].Kind.Should().Be(ChartKind.Bar);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ImportedCharts_SharedWorkbookSeriesEditsPreserveReferencesAndCaches(bool separateColumns, bool editSecond)
+    {
+        var source = SingleColumnChartDocument();
+        var second = new Paragraph();
+        second.Runs.Add(Run.FromChart(Chart.Create(ChartKind.Bar, ["Q1", "Q2", "Q3"],
+            [10, 25.5, 17], seriesName: "Revenue", title: "Second")));
+        source.Blocks.Add(second);
+        var original = WriteBytes(source);
+        const string chart1 = "word/charts/chart1.xml";
+        const string chart2 = "word/charts/chart2.xml";
+        const string rel1 = "word/charts/_rels/chart1.xml.rels";
+        const string rel2 = "word/charts/_rels/chart2.xml.rels";
+        const string book = "word/embeddings/Microsoft_Excel_Worksheet1.xlsx";
+        var firstTarget = EntryXml(original, rel1).Root!.Elements(Rel + "Relationship").Single().Attribute("Target")!.Value;
+        var secondRels = EntryXml(original, rel2);
+        secondRels.Root!.Elements(Rel + "Relationship").Single().SetAttributeValue("Target", firstTarget);
+        original = ReplaceEntryXml(original, rel2, secondRels);
+        var secondXml = EntryXml(original, chart2);
+        secondXml.Root!.AddFirst(new XComment("retain second chart detail"));
+        var workbook = EntryBytes(original, book);
+        const string sheetPath = "xl/worksheets/sheet1.xml";
+        var sheet = EntryXml(workbook, sheetPath);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        if (separateColumns)
+        {
+            secondXml.Descendants(C + "val").Single().Descendants(C + "f").Single().Value = "Sheet1!$C$2:$C$4";
+            foreach (var cell in sheet.Descendants(s + "c").Where(c => (string?)c.Attribute("r") is "B2" or "B3" or "B4").ToArray())
+            {
+                var copy = new XElement(cell);
+                copy.SetAttributeValue("r", "C" + ((string)cell.Attribute("r")!)[1..]);
+                cell.AddAfterSelf(copy);
+            }
+        }
+        var row = sheet.Descendants(s + "row").First();
+        row.Add(new XElement(s + "c", new XAttribute("r", "Z1"), new XAttribute("t", "inlineStr"),
+            new XElement(s + "is", new XElement(s + "t", "Unrelated workbook content"))));
+        workbook = ReplaceEntryXml(workbook, sheetPath, sheet);
+        original = ReplaceEntryBytes(ReplaceEntryXml(original, chart2, secondXml), book, workbook);
+
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var charts = document.Paragraphs.SelectMany(p => p.Runs).Where(r => r.Chart is not null).Select(r => r.Chart!).ToArray();
+        charts.Should().HaveCount(2);
+        charts[0].Series[0].Values[0] = 42;
+        if (editSecond)
+            charts[1].Series[0].Values[1] = 77;
+        var saved = WriteBytes(document);
+
+        EntryXml(saved, rel1).ToString().Should().Be(EntryXml(saved, rel2).ToString());
+        EntryXml(saved, chart2).DescendantNodes().OfType<XComment>().Should().ContainSingle(c => c.Value == "retain second chart detail");
+        var savedSheet = EntryXml(EntryBytes(saved, book), sheetPath);
+        string Cell(string address) => savedSheet.Descendants(s + "c").Single(c => (string?)c.Attribute("r") == address)
+            .Descendants().Last().Value;
+        Cell("B2").Should().Be("42");
+        Cell(separateColumns ? "C3" : "B3").Should().Be(editSecond ? "77" : "25.5");
+        Cell("Z1").Should().Be("Unrelated workbook content");
+        using var reopened = new MemoryStream(saved);
+        var roundTrip = DocxReader.Read(reopened).Paragraphs.SelectMany(p => p.Runs)
+            .Where(r => r.Chart is not null).Select(r => r.Chart!).ToArray();
+        roundTrip[0].Series.Single().Values.Should().Equal(42, !separateColumns && editSecond ? 77 : 25.5, 17);
+        roundTrip[1].Series.Single().Values.Should().Equal(separateColumns ? 10 : 42, editSecond ? 77 : 25.5, 17);
+        EntryXml(saved, chart1).Descendants(C + "val").Single().Descendants(C + "f").Single().Value.Should().Be("Sheet1!$B$2:$B$4");
+        EntryXml(saved, chart2).Descendants(C + "val").Single().Descendants(C + "f").Single().Value
+            .Should().Be(separateColumns ? "Sheet1!$C$2:$C$4" : "Sheet1!$B$2:$B$4");
+    }
+
+    private static byte[] EntryBytes(byte[] package, string path)
+    {
+        using var zip = new ZipArchive(new MemoryStream(package), ZipArchiveMode.Read);
+        using var entry = zip.GetEntry(path)!.Open();
+        using var buffer = new MemoryStream();
+        entry.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    [Fact]
+    public void ImportedCharts_SharedWorkbookConflictingCellEditsAreRejected()
+    {
+        var source = SingleColumnChartDocument();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromChart(Chart.Create(ChartKind.Column, ["Q1", "Q2", "Q3"],
+            [10, 25.5, 17], seriesName: "Revenue")));
+        source.Blocks.Add(paragraph);
+        var original = WriteBytes(source);
+        const string firstRel = "word/charts/_rels/chart1.xml.rels";
+        const string secondRel = "word/charts/_rels/chart2.xml.rels";
+        var target = EntryXml(original, firstRel).Root!.Elements(Rel + "Relationship").Single().Attribute("Target")!.Value;
+        var rel = EntryXml(original, secondRel);
+        rel.Root!.Elements(Rel + "Relationship").Single().SetAttributeValue("Target", target);
+        using var input = new MemoryStream(ReplaceEntryXml(original, secondRel, rel));
+        var document = DocxReader.Read(input);
+        var charts = document.Paragraphs.SelectMany(p => p.Runs).Where(r => r.Chart is not null).Select(r => r.Chart!).ToArray();
+        charts[0].Series[0].Values[0] = 42;
+        charts[1].Series[0].Values[0] = 99;
+        Action save = () => WriteBytes(document);
+        save.Should().Throw<InvalidOperationException>().WithMessage("*conflicting edits*same cell*");
+    }
+
+    [Fact]
+    public void ImportedCharts_SharedWorkbookShrinkDoesNotDeleteOtherChartData()
+    {
+        var source = SingleColumnChartDocument();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromChart(Chart.Create(ChartKind.Column, ["Q1", "Q2", "Q3"],
+            [10, 25.5, 17], seriesName: "Revenue")));
+        source.Blocks.Add(paragraph);
+        var original = WriteBytes(source);
+        const string firstRel = "word/charts/_rels/chart1.xml.rels";
+        const string secondRel = "word/charts/_rels/chart2.xml.rels";
+        const string book = "word/embeddings/Microsoft_Excel_Worksheet1.xlsx";
+        var rel = EntryXml(original, secondRel);
+        rel.Root!.Elements(Rel + "Relationship").Single().SetAttributeValue("Target",
+            EntryXml(original, firstRel).Root!.Elements(Rel + "Relationship").Single().Attribute("Target")!.Value);
+        original = ReplaceEntryXml(original, secondRel, rel);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.SelectMany(p => p.Runs).First(r => r.Chart is not null).Chart!;
+        chart.Categories.RemoveAt(2);
+        chart.Series[0].Values.RemoveAt(2);
+        var saved = WriteBytes(document);
+        EntryBytes(saved, book).Should().Equal(EntryBytes(original, book));
+        EntryXml(saved, "word/charts/chart2.xml").ToString().Should().Be(EntryXml(original, "word/charts/chart2.xml").ToString());
+        using var reopened = new MemoryStream(saved);
+        var charts = DocxReader.Read(reopened).Paragraphs.SelectMany(p => p.Runs).Where(r => r.Chart is not null).Select(r => r.Chart!).ToArray();
+        charts[0].Series.Single().Values.Should().Equal(10, 25.5);
+        charts[1].Series.Single().Values.Should().Equal(10, 25.5, 17);
+    }
+
     // ── Chart Design galleries round-trip (StyleId / ColorSchemeId / QuickLayoutId) ──
 
     [Fact]
