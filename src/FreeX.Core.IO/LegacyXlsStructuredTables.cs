@@ -60,20 +60,53 @@ internal static class LegacyXlsStructuredTables
     }
 
     /// <summary>
+    /// Gives each calculated column of the sheet's tables its formula, once the cells are loaded. The
+    /// file marks a calculated column (fAutoCreateCalcCol) but keeps no formula for it, as Excel
+    /// reads the formula from the column's cells; FreeX keeps the formula of the first data row, as
+    /// when a formula is typed into the column, so that the mark is written again on a later save and
+    /// new rows get the formula.
+    /// </summary>
+    public static void LoadCalculatedColumns(HSSFSheet source, Sheet sheet)
+    {
+        foreach (var parsed in ReadTables(source.Sheet.Records))
+        {
+            if (parsed.CalculatedColumns is not { Count: > 0 } calculated ||
+                sheet.StructuredTables.FirstOrDefault(table => table.Id == parsed.IdList) is not { } table)
+            {
+                continue;
+            }
+
+            var firstRow = table.Range.Start.Row + (table.HeaderRowCount is 0 ? 0u : 1u);
+            for (var index = 0; index < table.Columns.Count; index++)
+            {
+                var column = table.Columns[index];
+                if (!calculated.Contains(column.Id) || !string.IsNullOrEmpty(column.CalculatedColumnFormula))
+                    continue;
+                var cell = sheet.GetCell(new CellAddress(sheet.Id, firstRow, table.Range.Start.Col + (uint)index));
+                if (cell is { HasFormula: true, FormulaText: { Length: > 0 } formula })
+                    table.Columns[index] = column with { CalculatedColumnFormula = formula };
+            }
+        }
+    }
+
+    /// <summary>
     /// Replaces the tables a sheet's records hold with the model's tables. A table the model still
     /// has as it was loaded keeps its records exactly (with its filter criteria); records of tables
     /// this reader does not understand stay as they are, so a SharePoint or XML table is never lost.
     /// Returns the number of tables that could not be written.
     /// </summary>
     public static int Write(Workbook workbook, Sheet modelSheet, HSSFSheet target) =>
-        Write(workbook, modelSheet, target, out _);
+        Write(workbook, modelSheet, target, [], out _);
 
     /// <summary>
     /// As <see cref="Write(Workbook, Sheet, HSSFSheet)"/>; <paramref name="filtersDropped"/> counts the
     /// table columns whose filter criteria the format cannot hold (date groups, icons): in Excel their
     /// rows stay hidden with no filter showing why.
+    /// <paramref name="workbookIds"/> holds the table ids the sheets written before this one use, and
+    /// gets this sheet's: a table id is unique in the workbook, as Excel keeps it, so a table whose id
+    /// an earlier sheet uses (a copied sheet's, or one made in FreeX) gets a new one.
     /// </summary>
-    public static int Write(Workbook workbook, Sheet modelSheet, HSSFSheet target, out int filtersDropped)
+    public static int Write(Workbook workbook, Sheet modelSheet, HSSFSheet target, HashSet<uint> workbookIds, out int filtersDropped)
     {
         filtersDropped = 0;
         var records = target.Sheet.Records;
@@ -83,7 +116,8 @@ internal static class LegacyXlsStructuredTables
         foreach (var table in existing.Where(table => table.Model is not null))
         {
             var loaded = Fingerprint(table.Model!(modelSheet.Id));
-            if (modelSheet.StructuredTables.Any(model => model.Id == table.IdList && Fingerprint(model) == loaded) &&
+            if (!workbookIds.Contains(table.IdList) &&
+                modelSheet.StructuredTables.Any(model => model.Id == table.IdList && Fingerprint(model) == loaded) &&
                 unchanged.Add(table.IdList))
             {
                 usedIds.Add(table.IdList);
@@ -113,15 +147,16 @@ internal static class LegacyXlsStructuredTables
 
         var skipped = 0;
         var written = new List<Record>();
+        var modelIds = workbook.Sheets.SelectMany(sheet => sheet.StructuredTables).Select(table => table.Id).DefaultIfEmpty(0).Max();
         var nextId = Math.Max(
-            usedIds.Count == 0 ? 1u : usedIds.Max() + 1,
-            modelSheet.StructuredTables.Count == 0 ? 1u : (uint)Math.Max(1, modelSheet.StructuredTables.Max(table => table.Id) + 1));
+            Math.Max(usedIds.Count == 0 ? 1u : usedIds.Max() + 1, workbookIds.Count == 0 ? 1u : workbookIds.Max() + 1),
+            (uint)Math.Max(1, modelIds + 1));
         foreach (var table in modelSheet.StructuredTables)
         {
             if (table.Id > 0 && unchanged.Remove((uint)table.Id))
                 continue;
 
-            var id = table.Id > 0 && !usedIds.Contains((uint)table.Id) ? (uint)table.Id : nextId++;
+            var id = table.Id > 0 && !usedIds.Contains((uint)table.Id) && !workbookIds.Contains((uint)table.Id) ? (uint)table.Id : nextId++;
             var kept = table.Id > 0 ? keptFilters.GetValueOrDefault((uint)table.Id) : null;
             if (BuildTableRecords(workbook, table, id, kept, ref filtersDropped) is not { } tableRecords)
             {
@@ -133,6 +168,7 @@ internal static class LegacyXlsStructuredTables
             written.AddRange(tableRecords);
         }
 
+        workbookIds.UnionWith(usedIds);
         var header = records.FindIndex(record => record is UnknownRecord { Sid: FeatHdr11Sid });
         if (usedIds.Count == 0)
         {
@@ -205,7 +241,11 @@ internal static class LegacyXlsStructuredTables
     private static bool IsFeat11BlockRecord(RecordBase record) =>
         record is UnknownRecord { Sid: Feature11Sid or Feature12Sid or ContinueFrt11Sid or List12Sid or AutoFilter12Sid or ContinueFrt12Sid or SortData12Sid };
 
-    private sealed record ParsedTable(uint IdList, Func<SheetId, StructuredTableModel>? Model, List<RecordBase> Records);
+    private sealed record ParsedTable(
+        uint IdList,
+        Func<SheetId, StructuredTableModel>? Model,
+        List<RecordBase> Records,
+        IReadOnlySet<int>? CalculatedColumns = null);
 
     private static List<ParsedTable> ReadTables(List<RecordBase> records)
     {
@@ -266,7 +306,7 @@ internal static class LegacyXlsStructuredTables
             // List12 records name their table by idList, wherever they are.
             foreach (var list in lists.Where(list => list.IdList == parsed.Value.IdList && !groupRecords.Contains(list.Record)))
                 groupRecords.Add(list.Record);
-            tables.Add(new ParsedTable(parsed.Value.IdList, parsed.Value.Model, groupRecords));
+            tables.Add(new ParsedTable(parsed.Value.IdList, parsed.Value.Model, groupRecords, parsed.Value.CalculatedColumns));
         }
 
         return tables;
@@ -275,7 +315,7 @@ internal static class LegacyXlsStructuredTables
     private static byte[]? Data(UnknownRecord record) =>
         LegacyXlsFileAdapter.UnknownRecordRawDataField?.GetValue(record) as byte[];
 
-    private static (uint IdList, Func<SheetId, StructuredTableModel> Model)? TryParse(
+    private static (uint IdList, Func<SheetId, StructuredTableModel> Model, IReadOnlySet<int> CalculatedColumns)? TryParse(
         byte[] data,
         List<(uint IdList, ushort Lsd, byte[] Data, RecordBase Record)> lists,
         List<RecordBase> groupRecords)
@@ -321,6 +361,7 @@ internal static class LegacyXlsStructuredTables
 
             var columns = new List<StructuredTableColumnModel>();
             var fieldAutoFilters = new Dictionary<int, byte[]>();
+            var calculatedColumns = new HashSet<int>();
             for (var index = 0; index < fieldCount; index++)
             {
                 var fieldId = reader.U32();
@@ -329,6 +370,8 @@ internal static class LegacyXlsStructuredTables
                 var aggregateFormatSize = reader.U32();
                 reader.Skip(4);
                 var fieldFlags = reader.U32();
+                if ((fieldFlags & 0x0800) != 0)
+                    calculatedColumns.Add(checked((int)fieldId));
                 var insertRowFormatSize = reader.U32();
                 reader.Skip(4);
                 reader.String();
@@ -430,7 +473,7 @@ internal static class LegacyXlsStructuredTables
                 model.Columns.AddRange(columns);
                 model.FilterColumns.AddRange(filterColumns);
                 return model;
-            });
+            }, calculatedColumns);
         }
         catch (Exception exception) when (exception is ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException or DecoderFallbackException)
         {
@@ -720,6 +763,25 @@ internal static class LegacyXlsStructuredTables
         writer.U16(lsd);
         writer.U32(id);
         return writer;
+    }
+
+    /// <summary>
+    /// Sets the next table id (idListNext) of the sheet's FeatHdr11 record, as Excel keeps it: one
+    /// more than the largest table id in the workbook, on every sheet with tables.
+    /// </summary>
+    public static void SetNextId(HSSFSheet target, uint nextId)
+    {
+        var records = target.Sheet.Records;
+        var header = records.FindIndex(record => record is UnknownRecord { Sid: FeatHdr11Sid });
+        if (header < 0 || Data((UnknownRecord)records[header]) is not { Length: >= 27 } data ||
+            BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(23)) == nextId)
+        {
+            return;
+        }
+
+        var updated = (byte[])data.Clone();
+        BinaryPrimitives.WriteUInt32LittleEndian(updated.AsSpan(23), nextId);
+        records[header] = new UnknownRecord(FeatHdr11Sid, updated);
     }
 
     private static byte[] FeatHdr11(uint nextId)
