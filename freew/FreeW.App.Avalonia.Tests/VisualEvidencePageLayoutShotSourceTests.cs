@@ -181,7 +181,7 @@ public sealed class VisualEvidencePageLayoutShotSourceTests
         source.Should().MatchRegex("ShouldCaptureWordComparablePageSurface\\([\\s\\S]*?string.Equals\\(scenarioId, \"f2-hf-images\", StringComparison.OrdinalIgnoreCase\\)");
         source.Should().Contain("pageChromeMask");
         source.Should().Contain("DocumentViewLayoutPlanner.BuildSurfacePlan(");
-        source.Should().Contain("pageTopInViewport = surfacePlan.PageTopDip(pageIndex) - viewportOffsetY");
+        source.Should().Contain("pageTopInViewport = (renderedPageBounds?.Y ?? surfacePlan.PageTopDip(pageIndex)) - viewportOffsetY");
         source.Should().Contain("noteRegionOverlayApplied: false");
         source.Should().Contain("noteRegionOverlayApplied: true");
         source.Should().Contain("DocumentNoteRegionPlanner.BuildFootnoteRegion");
