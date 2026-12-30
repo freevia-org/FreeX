@@ -13,6 +13,8 @@ param(
         "shared/Free.Shared.Drawing",
         "shared/Free.Shared.Drawing.Avalonia",
         "shared/Free.Shared.IO",
+        "shared/Free.Shared.Metafiles",
+        "shared/Free.Shared.Metafiles.Avalonia",
         "shared/Free.Shared.Pdf",
         "shared/Free.Shared.Pdf.Skia",
         "shared/Free.Shared.Ribbon",
@@ -437,6 +439,7 @@ function Test-AvaloniaProject {
     $allowedProjectReferences = @(
         "Free.Shared.Drawing",
         "Free.Shared.Drawing.Avalonia",
+        "Free.Shared.Metafiles.Avalonia",
         "Free.Shared.Localization",
         "Free.Shared.AppServices.Windows",
         "Free.Shared.Pdf",

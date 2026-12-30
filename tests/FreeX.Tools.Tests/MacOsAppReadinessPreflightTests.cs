@@ -5313,6 +5313,8 @@ public sealed class MacOsAppReadinessPreflightTests
             "shared/Free.Shared.Drawing",
             "shared/Free.Shared.Drawing.Avalonia",
             "shared/Free.Shared.IO",
+            "shared/Free.Shared.Metafiles",
+            "shared/Free.Shared.Metafiles.Avalonia",
             "shared/Free.Shared.Pdf",
             "shared/Free.Shared.Pdf.Skia",
             "shared/Free.Shared.Ribbon",

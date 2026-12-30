@@ -42,6 +42,36 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         "or charts were changed in FreeX. Saving to the Excel 97-2003 format does not write those " +
         "changes yet, so the file keeps the versions it was opened with. Save as .xlsx or .xlsm to keep them.";
 
+    // The password Excel encrypts a file with when only its workbook structure has a password.
+    private const string ExcelDefaultPassword = "VelvetSweatshop";
+
+    private const string EncryptedPropertiesStream = "encryption";
+
+    // fDocProps: the document properties stay in their own streams, unencrypted, as Excel keeps
+    // them. Without it NPOI moves them into an "encryption" stream, where Excel does not find them.
+    private const int DocumentPropertiesNotEncrypted = 0x08;
+
+    private static NPOI.HSSF.Record.FilePassRecord PlainPropertiesFilePass()
+    {
+        var filePass = new NPOI.HSSF.Record.FilePassRecord(NPOI.POIFS.Crypt.EncryptionMode.CryptoAPI);
+        // A 128-bit key from the Enhanced provider, as Excel writes it: NPOI's default 40-bit key
+        // opens in Excel but not in LibreOffice, which asks for a password nobody knows. The
+        // provider name must be the Enhanced one: Excel refuses a 128-bit key from the Base
+        // provider, which only offers 40-bit RC4 ("The encryption type used is not available").
+        var info = new NPOI.POIFS.Crypt.EncryptionInfo(
+            NPOI.POIFS.Crypt.EncryptionMode.CryptoAPI, NPOI.POIFS.Crypt.CipherAlgorithm.rc4,
+            NPOI.POIFS.Crypt.HashAlgorithm.sha1, 128, -1, null);
+        info.Header.CspName = "Microsoft Enhanced Cryptographic Provider v1.0";
+        typeof(NPOI.HSSF.Record.FilePassRecord)
+            .GetField("encryptionInfo", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?
+            .SetValue(filePass, info);
+        info.Header.Flags |= DocumentPropertiesNotEncrypted;
+        typeof(NPOI.POIFS.Crypt.EncryptionInfo)
+            .GetField("_encryptionFlags", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?
+            .SetValue(info, info.EncryptionFlags | DocumentPropertiesNotEncrypted);
+        return filePass;
+    }
+
     private const string MacrosNotCarriedWarning =
         "[macros]: The workbook's VBA macro project can only be kept when an Excel 97-2003 file is " +
         "saved back to the Excel 97-2003 format; it was not written to this file.";
@@ -53,7 +83,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         byte[] Bytes,
         IReadOnlyList<SheetId> SheetIdsBySourceIndex,
         IReadOnlyDictionary<StyleId, short> SourceXfIndexByStyleId,
-        string UnmodeledFeatureFingerprint,
+        IReadOnlyDictionary<SheetId, string> UnmodeledFeatureFingerprint,
         string? ModelFingerprint);
 
     // Same bound the .xlsx no-edit fast path uses: fingerprinting serializes the whole model.
@@ -87,16 +117,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return XlsxSaveResult.Clean;
         }
 
-        using var hssf = source is null
+        var sourceFileSystem = source is null ? null : new POIFSFileSystem(new MemoryStream(source.Bytes, writable: false));
+        using var hssf = sourceFileSystem is null
             ? new HSSFWorkbook()
-            : new HSSFWorkbook(new POIFSFileSystem(new MemoryStream(source.Bytes, writable: false)), preserveNodes: true);
+            : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
 
         var writer = new BiffWorkbookWriter(hssf, workbook, source);
         writer.Write();
         warnings.AddRange(writer.Warnings);
 
         if (source is not null &&
-            !string.Equals(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook), StringComparison.Ordinal))
+            UnmodeledFeaturesChanged(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook)))
         {
             warnings.Add(UnmodeledFeatureEditsWarning);
         }
@@ -111,7 +142,33 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         byte[] written;
         using (var buffer = new MemoryStream())
         {
-            hssf.Write(buffer, leaveOpen: true);
+            // Excel encrypts a file whose workbook structure is protected with a password, using
+            // its default password, and reads the notes of such a file unencrypted as garbled text.
+            // NPOI reads that encryption but writes the file plain, so it is written encrypted
+            // again, as Excel writes it.
+            var encrypt = hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.PasswordRecord.sid) is NPOI.HSSF.Record.PasswordRecord { Password: not 0 };
+
+            // NPOI writes only RC4 CryptoAPI encryption, not the older RC4 encryption Excel writes,
+            // so the source file's own encryption is replaced. Excel reads both.
+            if (hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.FilePassRecord.sid) is { } filePass)
+                hssf.Workbook.GetWorkbookRecordList().Remove(filePass);
+
+            if (sourceFileSystem?.Root.HasEntry(EncryptedPropertiesStream) == true)
+                sourceFileSystem.Root.GetEntry(EncryptedPropertiesStream).Delete();
+
+            if (encrypt)
+                hssf.Workbook.GetWorkbookRecordList().Add(1, PlainPropertiesFilePass());
+            var previousPassword = NPOI.HSSF.Record.Crypto.Biff8EncryptionKey.CurrentUserPassword;
+            NPOI.HSSF.Record.Crypto.Biff8EncryptionKey.CurrentUserPassword = encrypt ? ExcelDefaultPassword : null;
+            try
+            {
+                hssf.Write(buffer, leaveOpen: true);
+            }
+            finally
+            {
+                NPOI.HSSF.Record.Crypto.Biff8EncryptionKey.CurrentUserPassword = previousPassword;
+            }
+
             written = buffer.ToArray();
         }
 
@@ -186,8 +243,18 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     // These records are preserved from the source, not written from the model. Compare their
     // contents so edits to an existing rule or drawing also produce the warning.
-    private static string ComputeUnmodeledFeatureFingerprint(Workbook workbook) =>
+    private static IReadOnlyDictionary<SheetId, string> ComputeUnmodeledFeatureFingerprint(Workbook workbook) =>
         NativeJsonAdapter.CreateLegacyUnmodeledFeatureFingerprint(workbook);
+
+    // Compared sheet by sheet: a deleted sheet takes its conditional formats, charts and pictures
+    // with it, as in Excel, so only a sheet that is still there (or a new sheet that has any) can
+    // have changes the file does not hold.
+    private static bool UnmodeledFeaturesChanged(
+        IReadOnlyDictionary<SheetId, string> loaded,
+        IReadOnlyDictionary<SheetId, string> current) =>
+        current.Any(pair => loaded.TryGetValue(pair.Key, out var before)
+            ? !string.Equals(before, pair.Value, StringComparison.Ordinal)
+            : !string.Equals(pair.Value, NativeJsonAdapter.EmptyLegacyUnmodeledFeatureFingerprint, StringComparison.Ordinal));
 
     private sealed class BiffWorkbookWriter
     {
@@ -248,6 +315,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             RemoveDeletedNames();
+            WriteWorkbookProtection();
+            for (var index = 0; index < targetSheets.Count; index++)
+                WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
             WriteWorkbookView();
             CollectWarnings();
         }
@@ -273,7 +343,41 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = _hssf.NumberOfSheets - 1; index >= 0; index--)
             {
                 if (!keptSourceIndexes.Contains(index))
+                {
+                    // Excel deletes the names local to a deleted sheet (its filter range, print area
+                    // and titles, and the user's names of that sheet); left as they are they would
+                    // lose their sheet and show in the file at #REF!. Removing a NAME record shifts
+                    // the index of every later name, which the conditional formats, validations and
+                    // charts kept from the file refer to names by, so only a name with no name after
+                    // it is removed. One with names after it keeps its place as a hidden name no
+                    // formula uses, under a name of its own so that it clashes with no other.
+                    for (var nameIndex = _hssf.NumberOfNames - 1; nameIndex >= 0; nameIndex--)
+                    {
+                        if (_hssf.GetNameAt(nameIndex).SheetIndex != index)
+                            continue;
+                        if (nameIndex == _hssf.NumberOfNames - 1)
+                        {
+                            _hssf.RemoveName(nameIndex);
+                            continue;
+                        }
+
+                        _hssf.GetNameAt(nameIndex).RefersToFormula = "#NAME?";
+                        var record = _hssf.Workbook.GetNameRecord(nameIndex);
+                        record.OptionFlag = (short)((record.OptionFlag & ~0x20) | 0x01); // not built in; hidden
+                        record.NameText = UnusedNameText();
+                    }
+
                     _hssf.RemoveSheetAt(index);
+                }
+            }
+
+            // Place holders left by earlier saves go once no name follows them, so that deleting
+            // sheets save after save does not pile them up.
+            while (_hssf.NumberOfNames > 0 &&
+                _hssf.Workbook.GetNameRecord(_hssf.NumberOfNames - 1) is { IsHiddenName: true } last &&
+                last.NameText?.StartsWith(RemovedNamePrefix, StringComparison.Ordinal) == true)
+            {
+                _hssf.RemoveName(_hssf.NumberOfNames - 1);
             }
 
             // Give every remaining sheet a temporary unique name so renames that swap names, and
@@ -318,6 +422,81 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             var trimmed = string.IsNullOrWhiteSpace(name) ? $"Sheet{index + 1}" : name;
             return trimmed.Length > 31 ? trimmed[..31] : trimmed;
+        }
+
+        // The workbook's Protect Workbook state, which an opened file used to keep from the source
+        // whatever was protected, changed or unprotected in FreeX.
+        private void WriteWorkbookProtection()
+        {
+            var records = _hssf.Workbook;
+            var lockWindows = IsWindowsLocked(_workbook);
+            var password = (_workbook.IsStructureProtected || lockWindows)
+                ? LegacyPasswordVerifier(_workbook.StructureProtectionPassword, "The workbook")
+                : 0;
+
+            if (records.FindFirstRecordBySid(NPOI.HSSF.Record.ProtectRecord.sid) is NPOI.HSSF.Record.ProtectRecord protect)
+                protect.Protect = _workbook.IsStructureProtected;
+            if (records.FindFirstRecordBySid(NPOI.HSSF.Record.WindowProtectRecord.sid) is NPOI.HSSF.Record.WindowProtectRecord windows)
+                windows.Protect = lockWindows;
+            if (records.FindFirstRecordBySid(NPOI.HSSF.Record.PasswordRecord.sid) is NPOI.HSSF.Record.PasswordRecord passwordRecord)
+                passwordRecord.Password = password;
+        }
+
+        // The sheet's Protect Sheet state. Only a sheet whose protection differs from its source
+        // records is rewritten, so the records of an unchanged sheet stay as the file had them.
+        private void WriteSheetProtection(Sheet sheet, HSSFSheet target)
+        {
+            var block = target.Sheet.ProtectionBlock;
+            var protectObjects = sheet.IsProtected && !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.EditObjects);
+            var protectScenarios = sheet.IsProtected && !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.EditScenarios);
+            var password = sheet.IsProtected ? LegacyPasswordVerifier(sheet.ProtectionPassword, $"[{sheet.Name}]: The sheet") : 0;
+            var current = block.IsSheetProtected || block.IsObjectProtected || block.IsScenarioProtected;
+            if (current == sheet.IsProtected &&
+                (!sheet.IsProtected ||
+                 (block.IsSheetProtected && block.IsObjectProtected == protectObjects &&
+                  block.IsScenarioProtected == protectScenarios && (block.PasswordHash & 0xFFFF) == password)))
+            {
+                return;
+            }
+
+            // NPOI turns object and scenario protection on but never off, so the block is cleared first.
+            block.ProtectSheet(null, false, false);
+            if (!sheet.IsProtected)
+                return;
+
+            block.ProtectSheet("", protectObjects, protectScenarios);
+            block.GetPasswordRecord().Password = password;
+        }
+
+        // The 16-bit verifier .xls keeps for a password. A password the model holds only as a modern
+        // (ISO 29500) hash has no such verifier, so the protection is written without it, with a warning.
+        private int LegacyPasswordVerifier(string? stored, string owner)
+        {
+            if (string.IsNullOrEmpty(stored))
+                return 0;
+
+            if (ProtectionPasswordHelper.IsLegacyPasswordHash(stored))
+                return int.Parse(stored, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+
+            Warnings.Add($"{owner}'s protection password could not be saved in the Excel 97-2003 format, so it is protected without a password.");
+            return 0;
+        }
+
+        private static bool IsWindowsLocked(Workbook workbook)
+        {
+            var raw = workbook.ProtectionMetadata?.Get("workbookProtection");
+            if (string.IsNullOrWhiteSpace(raw))
+                return false;
+
+            try
+            {
+                var value = System.Xml.Linq.XElement.Parse(raw).Attribute("lockWindows")?.Value;
+                return value is "1" or "true";
+            }
+            catch (System.Xml.XmlException)
+            {
+                return false;
+            }
         }
 
         private void WriteWorkbookView()
@@ -622,6 +801,22 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     _hssf.RemoveName(nameIndex);
                 else
                     name.RefersToFormula = "#NAME?";
+            }
+        }
+
+        private const string RemovedNamePrefix = "_FreeXRemoved";
+
+        // A name no NAME record uses, for a record kept only to hold its place in the table.
+        private string UnusedNameText()
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < _hssf.NumberOfNames; index++)
+                used.Add(_hssf.Workbook.GetNameRecord(index).NameText ?? "");
+            for (var number = 1; ; number++)
+            {
+                var text = RemovedNamePrefix + number.ToString(CultureInfo.InvariantCulture);
+                if (!used.Contains(text))
+                    return text;
             }
         }
 
@@ -1655,15 +1850,20 @@ public sealed partial class NativeJsonAdapter
 {
     // Use the native model projections rather than serializing the entire workbook. Cell edits
     // must not trigger the warning, and drawing payloads must be compared by content.
-    internal static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook)
+    internal static IReadOnlyDictionary<SheetId, string> CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook) =>
+        workbook.Sheets.ToDictionary(sheet => sheet.Id, sheet => CreateLegacyUnmodeledFeatureFingerprint(workbook, sheet));
+
+    // The fingerprint of a sheet with none of these features.
+    internal static string EmptyLegacyUnmodeledFeatureFingerprint { get; } =
+        CreateLegacyUnmodeledFeatureFingerprint(new Workbook("empty"), new Workbook("empty").AddSheet("Sheet1"));
+
+    private static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook, Sheet sheet)
     {
         using var sha = SHA256.Create();
         using var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);
-        foreach (var sheet in workbook.Sheets.OrderBy(sheet => sheet.Id.ToString(), StringComparer.Ordinal))
         {
             JsonSerializer.Serialize(stream, new
             {
-                sheet.Id,
                 ConditionalFormats = sheet.ConditionalFormats.Select(FromConditionalFormat),
                 DataValidations = sheet.DataValidations.Select(validation => ToDataValidationDto(validation, sheet.Id)),
                 Pictures = sheet.Pictures.Select(NativeJsonVisualDtoMapper.FromPicture),
