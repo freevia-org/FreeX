@@ -399,6 +399,16 @@ public static class PasteCommandFactory
                 sourceValidationsOverride: sourceValidationsOverride, sourceSheetNameOverride: sourceSheetNameOverride);
         }
 
+        // Special and Formats pastes combine source styles with destination styles directly.
+        // Their StyleIds belong to the copied workbook, so resolve them before any merge.
+        if (styleSourceWorkbook is not null && !ReferenceEquals(styleSourceWorkbook, workbook) &&
+            (options.Transpose || options.SkipBlanks || options.Operation != PasteSpecialOperation.None ||
+             options.ContentKind != PasteSpecialContentKind.Default || mode == PasteCellsMode.Formats))
+        {
+            sourceCells = TranslateSourceStyles(workbook, styleSourceWorkbook, sourceCells);
+            styleSourceWorkbook = null;
+        }
+
         if (options.Transpose ||
             options.Operation != PasteSpecialOperation.None ||
             options.SkipBlanks ||
@@ -994,6 +1004,23 @@ public static class PasteCommandFactory
         return workbook.RegisterStyle(style);
     }
 
+    private static IReadOnlyList<(CellAddress Source, Cell Cell)> TranslateSourceStyles(
+        Workbook destination, Workbook source, IReadOnlyList<(CellAddress Source, Cell Cell)> cells)
+    {
+        var styles = new Dictionary<StyleId, StyleId>();
+        return cells.Select(entry =>
+        {
+            if (!styles.TryGetValue(entry.Cell.StyleId, out var style))
+            {
+                style = destination.RegisterStyle(source.GetStyle(entry.Cell.StyleId));
+                styles.Add(entry.Cell.StyleId, style);
+            }
+            var cell = entry.Cell.Clone();
+            cell.StyleId = style;
+            return (entry.Source, cell);
+        }).ToArray();
+    }
+
     private static StyleId MergeAllExceptBorders(Workbook workbook, StyleId sourceStyleId, StyleId destinationStyleId)
     {
         var style = workbook.GetStyle(sourceStyleId).Clone();
@@ -1033,6 +1060,16 @@ public static class PasteCommandFactory
         IReadOnlyList<GridRange>? mergedSourceSnapshot = null,
         IReadOnlyList<ConditionalFormat>? conditionalSourceSnapshot = null)
     {
+        // The tiled special/format paths also merge or copy styles directly, bypassing
+        // PasteCellsCommand's cross-workbook style translation.
+        if (styleSourceWorkbook is not null && !ReferenceEquals(styleSourceWorkbook, workbook) &&
+            (options.Transpose || options.SkipBlanks || options.Operation != PasteSpecialOperation.None ||
+             options.ContentKind != PasteSpecialContentKind.Default || mode == PasteCellsMode.Formats))
+        {
+            sourceCells = TranslateSourceStyles(workbook, styleSourceWorkbook, sourceCells);
+            styleSourceWorkbook = null;
+        }
+
         var hasConditionalSource = conditionalSourceSnapshot is not null || sourceSheet is not null;
         var sourceLookup = sourceCells.ToDictionary(c => c.Source, c => c.Cell);
         var includedSourceRanges = options.SkipBlanks ? BuildNonBlankSourceRanges(sourceCells, sourceAreas) : null;

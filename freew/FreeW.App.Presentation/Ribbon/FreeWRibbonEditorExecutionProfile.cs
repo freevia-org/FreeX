@@ -115,7 +115,8 @@ public sealed record FreeWRibbonFloatingExecutionPorts(
     Action Ungroup,
     Action<FreeWRibbonFloatingFeedback>? ShowFeedback = null,
     Action<ObjectFormatTarget, FreeWRibbonObjectPositionInput>? ApplyPosition = null,
-    Action? ToggleSelectionPane = null);
+    Action? ToggleSelectionPane = null,
+    Action? BeginLinkTextBoxes = null);
 
 public sealed record FreeWRibbonChartSmartArtExecutionPorts(
     Action PrepareExecution,
@@ -455,6 +456,10 @@ public static class FreeWRibbonEditorExecutionProfile
             () => ports.SelectedShape() is not null,
             ports.PrepareExecution));
 
+        bindings.Bind(FreeWRibbonCommandAction.LinkTextBoxes, Stateful(
+            () => ports.BeginLinkTextBoxes?.Invoke(),
+            () => ports.BeginLinkTextBoxes is not null && ports.SelectedShape() is { Kind: ShapeKind.TextBox },
+            ports.PrepareExecution));
         bindings.Bind(FreeWRibbonCommandAction.ShapeTextDirection, Stateful(
             () => ports.ShowFeedback?.Invoke(FreeWRibbonFloatingFeedbackCatalog.TextDirection),
             () => ports.ShowFeedback is not null || ports.SelectedShape() is not null,
