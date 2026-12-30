@@ -247,6 +247,9 @@ public sealed class SlideCanvasAvaloniaTests
         {
             var paragraph = new ResolvedParagraph
             {
+                LineSpacingPercent = 90,
+                SpaceBeforePercent = 0,
+                SpaceAfterPercent = 35,
                 Runs = [new ResolvedRun { Text = "Circle", FontFamily = "Aptos", FontSizePt = 44 }]
             };
             var text = new ResolvedTextLayout

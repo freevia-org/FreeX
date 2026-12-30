@@ -2,6 +2,70 @@ namespace FreeW.Core.Model.Tests;
 
 public sealed class TableFieldFormulaContextTests
 {
+    [Fact]
+    public void BookmarkedTables_ResolveCellsRangesAndReferencedFormulas()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var source = Grid(["3", "4"], ["", "6"]);
+        source.Rows[0].Cells[0].Paragraphs[0].BookmarkName = "sales";
+        document.Blocks.Add(source);
+        SetField(source, 1, 0, " =R1C1*2 ", "stale");
+        var destination = Grid(["", ""]);
+        document.Blocks.Add(destination);
+        var cell = SetField(destination, 0, 0, " =sales R2C1+1 ", "cached");
+        var range = SetField(destination, 0, 1, " =SUM(sales R1C1:R2C2) ", "cached");
+
+        ComplexFieldEngine.Recompute(document, 1, cell).Should().Be("7");
+        ComplexFieldEngine.Recompute(document, 1, range).Should().Be("19");
+        var body = Run.ComplexFieldRun(" =sales R1C2 ", "cached");
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(body);
+        document.Blocks.Add(paragraph);
+        ComplexFieldEngine.Recompute(document, 2, body).Should().Be("4");
+    }
+
+    [Fact]
+    public void BookmarkedTables_MissingTargetsAndCrossTableCyclesKeepCachedResults()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var first = Grid([""]);
+        var second = Grid([""]);
+        first.Rows[0].Cells[0].Paragraphs[0].BookmarkName = "first";
+        second.Rows[0].Cells[0].Paragraphs[0].BookmarkName = "second";
+        document.Blocks.Add(first);
+        document.Blocks.Add(second);
+        var field = SetField(first, 0, 0, " =second R1C1 ", "cached");
+        SetField(second, 0, 0, " =first R1C1 ", "other");
+        ComplexFieldEngine.Recompute(document, 0, field).Should().Be("cached");
+        var missing = Run.ComplexFieldRun(" =missing R1C1 ", "missing cache");
+        ComplexFieldEngine.Recompute(document, 0, missing).Should().Be("missing cache");
+    }
+
+    [Fact]
+    public void FormulaBookmarks_ResolveInBodyAndTableAndGuardMissingValues()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("12.5") { BookmarkName = "gross_income" });
+        var body = new Paragraph();
+        var field = Run.ComplexFieldRun(" =IF(DEFINED(gross_income),gross_income*2,missing) ", "old");
+        body.Runs.Add(field);
+        document.Blocks.Add(body);
+        var table = Grid(["3", ""]);
+        document.Blocks.Add(table);
+        var tableField = SetField(table, 0, 1, " =A1+gross_income ", "old");
+
+        ComplexFieldEngine.Recompute(document, 1, field).Should().Be("25");
+        ComplexFieldEngine.Recompute(document, 2, tableField).Should().Be("15.5");
+        document.Blocks[0] = new Paragraph("not numeric") { BookmarkName = "gross_income" };
+        ComplexFieldEngine.Recompute(document, 1, field).Should().Be("old");
+        var guarded = Run.ComplexFieldRun(" =IF(DEFINED(gross_income),gross_income,7) ", "old");
+        body.Runs.Add(guarded);
+        ComplexFieldEngine.Recompute(document, 1, guarded).Should().Be("7");
+    }
+
     [Theory]
     [InlineData("2^3^2", "512")]
     [InlineData("-2^2", "-4")]

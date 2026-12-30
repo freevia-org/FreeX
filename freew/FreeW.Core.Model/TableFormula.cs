@@ -80,6 +80,24 @@ public static class TableFormulaEvaluator
         }
     }
 
+    public static bool TryEvaluateDocument(TextDocument document, Table? table, int row, int column,
+        TableFormulaField formula, out string result)
+    {
+        try
+        {
+            var value = table is null
+                ? ArithmeticParser.Evaluate(formula.BareExpression, document: document)
+                : new TableEvaluation(table, document).EvaluateFormula(row, column, formula.BareExpression);
+            result = Format(value, formula.NumberFormat);
+            return true;
+        }
+        catch (FormatException)
+        {
+            result = string.Empty;
+            return false;
+        }
+    }
+
     /// <summary>
     /// Evaluate the bare formula expression (no leading <c>=</c>) to a numeric value. Recognises a single
     /// aggregate function calls, A1 references and arithmetic. Referenced formula cells are evaluated
@@ -106,12 +124,14 @@ public static class TableFormulaEvaluator
 
     private enum Direction { Above, Below, Left, Right }
 
-    private sealed class TableEvaluation(Table table)
+    private sealed class TableEvaluation(Table table, TextDocument? document = null, ParseBudget? budget = null)
     {
         private readonly HashSet<(int Row, int Column)> _active = [];
         private readonly Dictionary<(int Row, int Column), double?> _cache = [];
         private readonly Dictionary<int, IReadOnlyList<TableGridCellProjection>> _rows = [];
-        internal readonly ParseBudget Budget = new();
+        internal readonly ParseBudget Budget = budget ?? new();
+        internal Table Table => table;
+        internal TextDocument? Document => document;
 
         private TableGridCellProjection? FindCell(int row, int column)
         {
@@ -134,6 +154,7 @@ public static class TableFormulaEvaluator
 
         internal double EvaluateFormula(int row, int column, string expression)
         {
+            Budget.Tables.TryAdd(table, this);
             if (FindCell(row, column) is { } origin)
                 column = origin.StartColumn;
             var key = (row, column);
@@ -250,6 +271,7 @@ public static class TableFormulaEvaluator
     private sealed class ParseBudget
     {
         internal int Depth;
+        internal readonly Dictionary<Table, TableEvaluation> Tables = new(ReferenceEqualityComparer.Instance);
     }
 
     private static double Aggregate(string name, IReadOnlyList<double> values) => name switch
@@ -363,19 +385,23 @@ public static class TableFormulaEvaluator
         private readonly int _column;
         private readonly ParseBudget _budget;
 
-        private ArithmeticParser(string text, TableEvaluation? table, int row, int column, ParseBudget budget)
+        private readonly TextDocument? _document;
+
+        private ArithmeticParser(string text, TableEvaluation? table, int row, int column, ParseBudget budget,
+            TextDocument? document)
         {
             _text = text;
             _table = table;
             _row = row;
             _column = column;
             _budget = budget;
+            _document = document ?? table?.Document;
         }
 
         public static double Evaluate(string text, TableEvaluation? table = null, int row = 0, int column = 0,
-            ParseBudget? budget = null)
+            ParseBudget? budget = null, TextDocument? document = null)
         {
-            var parser = new ArithmeticParser(text, table, row, column, budget ?? new ParseBudget());
+            var parser = new ArithmeticParser(text, table, row, column, budget ?? new ParseBudget(), document);
             var value = parser.ParseExpression();
             parser.SkipWhitespace();
             if (parser._pos != parser._text.Length || !double.IsFinite(value))
@@ -467,6 +493,27 @@ public static class TableFormulaEvaluator
             }
             if (_pos < _text.Length && IsLetter(_text[_pos]))
             {
+                if (TryReadBookmarkedReference(out var referenced, out var first, out var last))
+                {
+                    if (first != last || first.Row is not { } targetRow || first.Column is not { } targetColumn)
+                        throw new FormatException("Expected a bookmarked cell reference.");
+                    return referenced.ReadCell(targetRow, targetColumn) ?? 0;
+                }
+                if (_document is not null)
+                {
+                    var identifierStart = _pos;
+                    while (_pos < _text.Length && (IsLetter(_text[_pos]) || char.IsDigit(_text[_pos]) || _text[_pos] == '_'))
+                        _pos++;
+                    var identifier = _text[identifierStart.._pos];
+                    SkipWhitespace();
+                    var isCall = _pos < _text.Length && _text[_pos] == '(';
+                    _pos = identifierStart;
+                    if (!isCall && TryBookmarkNumber(identifier, out var number))
+                    {
+                        _pos += identifier.Length;
+                        return number;
+                    }
+                }
                 var referenceStart = _pos;
                 if (_table is not null && TryReadWordReference(out var reference)
                     && reference.Row is { } wordRow && reference.Column is { } wordColumn)
@@ -489,6 +536,10 @@ public static class TableFormulaEvaluator
 
         private double ParseAggregate(string name)
         {
+            if (name == "DEFINED")
+                return ParseDefined();
+            if (name == "IF")
+                return ParseConditional();
             var values = new List<double>();
             SkipWhitespace();
             if (Match(')'))
@@ -499,6 +550,13 @@ public static class TableFormulaEvaluator
                 var argumentStart = _pos;
                 if (_table is not null && TryReadDirectionArgument(out var direction))
                     values.AddRange(_table.ReadDirection(_row, _column, direction));
+                else if (TryReadBookmarkedReference(out var referenced, out var qualifiedFirst, out var qualifiedLast)
+                    && IsArgumentBoundary())
+                {
+                    var sameTable = ReferenceEquals(referenced, _table);
+                    values.AddRange(referenced.ReadWordRange(qualifiedFirst, qualifiedLast,
+                        sameTable ? _row : -1, sameTable ? _column : -1));
+                }
                 else if (_table is not null && TryReadWordArgument(out var wordReference, out var end))
                 {
                     values.AddRange(_table.ReadWordRange(wordReference, end, _row, _column));
@@ -525,6 +583,104 @@ public static class TableFormulaEvaluator
                 if (!Match(','))
                     throw new FormatException("Expected ',' or ')'.");
             }
+        }
+
+        private double ParseConditional()
+        {
+            var arguments = new List<string>();
+            var start = _pos;
+            var depth = 0;
+            while (_pos < _text.Length)
+            {
+                var ch = _text[_pos++];
+                if (ch == '(') depth++;
+                else if (ch == ')' && depth-- == 0)
+                {
+                    arguments.Add(_text[start..(_pos - 1)]);
+                    if (arguments.Count != 3 || arguments.Any(string.IsNullOrWhiteSpace))
+                        throw new FormatException("IF requires three arguments.");
+                    var condition = Evaluate(arguments[0], _table, _row, _column, _budget, _document);
+                    return Evaluate(arguments[condition != 0 ? 1 : 2], _table, _row, _column, _budget, _document);
+                }
+                else if (ch == ',' && depth == 0)
+                {
+                    arguments.Add(_text[start..(_pos - 1)]);
+                    start = _pos;
+                }
+            }
+            throw new FormatException("Expected ')' after IF.");
+        }
+
+        private bool TryBookmarkNumber(string name, out double value)
+        {
+            value = 0;
+            return _document is not null && CrossReferences.TryBookmarkedText(_document, name, out var text)
+                && double.TryParse(text.Trim(), NumberStyles.Float | NumberStyles.AllowThousands,
+                    CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+        }
+
+        private bool TryReadBookmarkedReference(out TableEvaluation referenced,
+            out WordReference first, out WordReference last)
+        {
+            referenced = null!;
+            first = last = default;
+            var start = _pos;
+            SkipWhitespace();
+            var nameStart = _pos;
+            if (_document is null || _pos >= _text.Length || !IsLetter(_text[_pos]))
+                return false;
+            while (_pos < _text.Length && (IsLetter(_text[_pos]) || char.IsDigit(_text[_pos]) || _text[_pos] == '_'))
+                _pos++;
+            var name = _text[nameStart.._pos];
+            var nameEnd = _pos;
+            SkipWhitespace();
+            if (_pos == nameEnd || !TryReadWordReference(out first))
+            {
+                _pos = start;
+                return false;
+            }
+            last = first;
+            if (Match(':') && !TryReadWordReference(out last))
+                throw new FormatException("Expected a Word reference after ':'.");
+
+            var target = BookmarkPageResolution.Find(_document, name);
+            var table = target is { StoryKind: DocumentFieldStoryKind.MainDocument, BlockIndex: >= 0 } location
+                && location.BlockIndex < _document.Blocks.Count ? _document.Blocks[location.BlockIndex] as Table : null;
+            if (table is null || target is null || !table.Rows.Any(row => row.Cells.Any(cell =>
+                    cell.Paragraphs.Contains(target.Value.Paragraph))))
+                throw new FormatException("Bookmark does not identify a table.");
+            if (!_budget.Tables.TryGetValue(table, out referenced!))
+                _budget.Tables[table] = referenced = new TableEvaluation(table, _document, _budget);
+            return true;
+        }
+
+        private double ParseDefined()
+        {
+            var start = _pos;
+            var depth = 0;
+            while (_pos < _text.Length)
+            {
+                var ch = _text[_pos++];
+                if (ch == '(') depth++;
+                else if (ch == ')' && depth-- == 0)
+                {
+                    var argument = _text[start..(_pos - 1)].Trim();
+                    if (argument.Length == 0)
+                        throw new FormatException("DEFINED requires an argument.");
+                    try
+                    {
+                        Evaluate(argument, _table, _row, _column, _budget, _document);
+                        return 1;
+                    }
+                    catch (FormatException)
+                    {
+                        return 0;
+                    }
+                }
+                else if (ch == ',' && depth == 0)
+                    throw new FormatException("DEFINED requires one argument.");
+            }
+            throw new FormatException("Expected ')' after DEFINED.");
         }
 
         private bool TryReadWordArgument(out WordReference first, out WordReference last)

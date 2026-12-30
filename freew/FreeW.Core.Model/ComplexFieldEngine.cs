@@ -233,7 +233,10 @@ public static class ComplexFieldEngine
             return cached;
 
         if (TableFieldFormulaContext.TryFind(document, owner, out var table, out var row, out var column))
-            return TableFormulaEvaluator.TryEvaluate(table, row, column, formula, out var result) ? result : cached;
+            return TableFormulaEvaluator.TryEvaluateDocument(document, table, row, column, formula, out var result) ? result : cached;
+
+        if (TableFormulaEvaluator.TryEvaluateDocument(document, null, 0, 0, formula, out var documentResult))
+            return documentResult;
 
         // A formula outside a table can still contain ordinary arithmetic. Do not interpret
         // unresolved table references against a different story's table.
