@@ -17,6 +17,45 @@ public sealed class DocumentSemanticAutomationPeerTests
     private static Task Dispatch(Action action) => Session.Dispatch(action, CancellationToken.None);
 
     [Fact]
+    public async Task Cell_text_selection_uses_the_editor_and_rejects_other_cells()
+    {
+        await Dispatch(() =>
+        {
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Alpha "));
+            paragraph.Runs.Add(new Run("beta", new RunFormatting { Bold = true }));
+            var cell = new TableCell();
+            cell.Paragraphs.Add(paragraph);
+            var row = new TableRow();
+            row.Cells.Add(cell);
+            row.Cells.Add(new TableCell("Other"));
+            var table = new Table();
+            table.Rows.Add(row);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var root = ControlAutomationPeer.CreatePeerForElement(view);
+            var cells = root.GetChildren()[0].GetChildren()[0].GetChildren();
+            var runs = cells[0].GetChildren()[0].GetChildren();
+            var first = runs[0].GetProvider<ISelectionItemProvider>()!;
+            var second = runs[1].GetProvider<ISelectionItemProvider>()!;
+            var other = cells[1].GetChildren()[0].GetProvider<ISelectionItemProvider>()!;
+            second.Select();
+            second.IsSelected.Should().BeTrue();
+            view.AutomationSnapshot().GetText(view.AutomationSnapshot().Selection!).Should().Be("beta");
+            first.AddToSelection();
+            view.AutomationSnapshot().GetText(view.AutomationSnapshot().Selection!).Should().Be("Alpha beta");
+            Action addOther = other.AddToSelection;
+            addOther.Should().Throw<InvalidOperationException>();
+            var selected = root.GetProvider<ISelectionProvider>()!.GetSelection().Should().ContainSingle().Which;
+            selected.GetProvider<ISelectionItemProvider>()!.RemoveFromSelection();
+            view.AutomationSnapshot().Selection.Should().BeNull();
+        });
+    }
+
+    [Fact]
     public async Task Body_selection_can_extend_across_adjacent_paragraphs()
     {
         await Dispatch(() =>
