@@ -420,7 +420,8 @@ public sealed record DocumentParagraphAnchoredWrapPlan(
     double ColumnOffsetDip,
     double ParagraphOffsetDip,
     ImageWrapping Wrapping,
-    FloatingWrapTextSide WrapTextSide);
+    FloatingWrapTextSide WrapTextSide,
+    IReadOnlyList<DocumentParagraphWrapRect>? Bands = null);
 
 /// <summary>
 /// A paragraph-relative wrap exclusion rectangle (DIPs from the column's left edge and the paragraph's
@@ -2101,6 +2102,7 @@ public static class DocumentViewLayoutPlanner
         var heightDip = PageLayout.PointsToDip(heightPt);
         var paragraphOffsetDip = PageLayout.PointsToDip(verticalOffsetPt);
         var horizontalDip = PageLayout.PointsToDip(horizontalOffsetPt);
+        IReadOnlyList<DocumentParagraphWrapRect>? bands = null;
         if (wrapping is ImageWrapping.Tight or ImageWrapping.Through)
         {
             var polygon = placement?.WrapPolygon ?? floatingImage?.WrapPolygon;
@@ -2119,6 +2121,7 @@ public static class DocumentViewLayoutPlanner
                 false, 0, wrapping, rotation, flipH, flipV, side, polygon, spacing);
             if (BuildSnapshotWrapZone(snapshot) is { } zone)
             {
+                bands = BuildParagraphContourBands(zone, horizontalDip, paragraphOffsetDip, columnWidthDip);
                 horizontalDip += zone.Rect.LeftDip;
                 paragraphOffsetDip += zone.Rect.TopDip;
                 heightDip = zone.Rect.HeightDip;
@@ -2139,7 +2142,111 @@ public static class DocumentViewLayoutPlanner
             columnOffsetDip,
             paragraphOffsetDip,
             wrapping,
-            side);
+            side,
+            bands);
+    }
+
+    // Native WPF Figures can only exclude rectangles. Slice a simple contour into bounded,
+    // conservative bands using the same full-band projection as the line-layout planner.
+    // A through-opening needs multiple horizontal exclusions at the same Y, which WPF Figures
+    // cannot represent without displacing each other; retain the envelope in that case.
+    private static IReadOnlyList<DocumentParagraphWrapRect>? BuildParagraphContourBands(
+        DocumentFloatingWrapExclusionZone zone, double xOffset, double yOffset, double columnWidth)
+    {
+        if (zone.Polygon is not { Count: >= 3 and <= 128 } rawPolygon)
+            return null;
+        var polygon = rawPolygon.Where((point, index) => index == 0 || point != rawPolygon[index - 1]).ToList();
+        if (polygon.Count > 1 && polygon[0] == polygon[^1])
+            polygon.RemoveAt(polygon.Count - 1);
+        if (polygon.Count < 3 || !IsSimpleContour(polygon))
+            return null;
+
+        var rect = zone.Rect;
+        if (!double.IsFinite(rect.HeightDip) || rect.HeightDip < 1 || !double.IsFinite(columnWidth) || columnWidth <= 0)
+            return null;
+
+        var count = (int)Math.Clamp(Math.Ceiling(rect.HeightDip / 12), 1, 64);
+        var edges = Enumerable.Range(0, count + 1)
+            .Select(i => rect.TopDip + rect.HeightDip * i / count)
+            .Concat(polygon.SelectMany(p => new[]
+            {
+                p.YDip - WrapDistanceDip(zone.WrapSpacing?.Top ?? 0),
+                p.YDip + WrapDistanceDip(zone.WrapSpacing?.Bottom ?? 0),
+            }).Where(y => y > rect.TopDip && y < rect.BottomDip))
+            .Distinct().OrderBy(y => y).ToArray();
+        if (edges.Length > 130)
+            return null;
+        // WPF cannot represent sub-DIP Figure heights. Keep the larger adjacent slab instead.
+        var safeEdges = new List<double> { edges[0] };
+        foreach (var edge in edges.Skip(1).SkipLast(1))
+            if (edge - safeEdges[^1] >= 1 && edges[^1] - edge >= 1)
+                safeEdges.Add(edge);
+        safeEdges.Add(edges[^1]);
+
+        var result = new List<DocumentParagraphWrapRect>();
+        for (var i = 0; i + 1 < safeEdges.Count; i++)
+        {
+            var top = safeEdges[i];
+            var bottom = safeEdges[i + 1];
+            if (bottom - top < 0.01 || WrapRectForLine(zone, top, bottom) is not { } extent)
+                continue;
+
+            if (zone.Wrapping == ImageWrapping.Through)
+            {
+                var leftPadding = WrapDistanceDip(zone.WrapSpacing?.Left ?? 0);
+                var rightPadding = WrapDistanceDip(zone.WrapSpacing?.Right ?? 0);
+                var intervals = ProjectPolygonBand(polygon,
+                        top - WrapDistanceDip(zone.WrapSpacing?.Bottom ?? 0),
+                        bottom + WrapDistanceDip(zone.WrapSpacing?.Top ?? 0))
+                    .OrderBy(interval => interval.Left).ToList();
+                var right = double.NegativeInfinity;
+                foreach (var interval in intervals)
+                {
+                    if (double.IsFinite(right) && interval.Left - leftPadding > right + 0.01)
+                        return null;
+                    right = Math.Max(right, interval.Right + rightPadding);
+                }
+            }
+
+            var left = Math.Clamp(xOffset + extent.LeftDip, 0, columnWidth);
+            var rightEdge = Math.Clamp(xOffset + extent.RightDip, 0, columnWidth);
+            if (rightEdge - left < 1)
+                continue;
+            var band = new DocumentParagraphWrapRect(left, rightEdge - left, yOffset + top, bottom - top,
+                false, zone.WrapTextSide);
+            if (result.Count > 0 && result[^1] is var previous
+                && Math.Abs(previous.BottomDip - band.TopDip) < 0.01
+                && Math.Abs(previous.LeftDip - band.LeftDip) < 0.01
+                && Math.Abs(previous.WidthDip - band.WidthDip) < 0.01)
+                result[^1] = previous with { HeightDip = band.BottomDip - previous.TopDip };
+            else
+                result.Add(band);
+        }
+        return result.Count > 1 ? result : null;
+    }
+
+    private static bool IsSimpleContour(IReadOnlyList<DocumentFloatPoint> points)
+    {
+        static double Cross(DocumentFloatPoint a, DocumentFloatPoint b, DocumentFloatPoint c) =>
+            (b.XDip - a.XDip) * (c.YDip - a.YDip) - (b.YDip - a.YDip) * (c.XDip - a.XDip);
+        static bool Overlaps(double a, double b, double c, double d) =>
+            Math.Max(Math.Min(a, b), Math.Min(c, d)) <= Math.Min(Math.Max(a, b), Math.Max(c, d)) + 1e-8;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var a = points[i];
+            var b = points[(i + 1) % points.Count];
+            for (var j = i + 2; j < points.Count; j++)
+            {
+                if ((j + 1) % points.Count == i)
+                    continue;
+                var c = points[j];
+                var d = points[(j + 1) % points.Count];
+                if (Overlaps(a.XDip, b.XDip, c.XDip, d.XDip) && Overlaps(a.YDip, b.YDip, c.YDip, d.YDip)
+                    && Cross(a, b, c) * Cross(a, b, d) <= 0 && Cross(c, d, a) * Cross(c, d, b) <= 0)
+                    return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>
