@@ -4,7 +4,7 @@ using System.Text;
 using Free.Shared.Drawing;
 using Free.Shared.Pdf;
 using FreeX.App.Presentation.Drawing;
-using FreeX.App.Presentation.Drawing.Metafile;
+using Free.Shared.Metafiles;
 using FreeX.App.Presentation.PageLayout;
 
 namespace FreeX.App.Services;
