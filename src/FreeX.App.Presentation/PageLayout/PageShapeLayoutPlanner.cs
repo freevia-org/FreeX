@@ -181,7 +181,7 @@ public static class PageShapeLayoutPlanner
                 Effect = ScaleEffect(ViewportService.BuildShapeEffect(shape, theme), scaleRatio, sheet.PrintBlackAndWhite),
                 TextUnderline = shape.ShapeTextUnderline,
                 RichText = !shape.IsWordArt && shape.ShapeTextDocument is { } document
-                    ? ShapeTextStyleResolver.Resolve(document, theme, baseAlignment: shape.ShapeTextHAlign) : null,
+                    ? ShapeTextStyleResolver.ResolveWithLegacyAlignment(document, theme, shape.ShapeTextHAlign) : null,
                 TextScale = scaleRatio,
                 DefaultTextFamily = theme.MinorFontName,
                 WordArtParagraphDirections = shape.IsWordArt && shape.ShapeTextDocument is { } wordArtDocument
