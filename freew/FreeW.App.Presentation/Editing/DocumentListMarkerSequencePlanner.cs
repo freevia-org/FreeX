@@ -15,6 +15,7 @@ public sealed class DocumentListMarkerSequencePlanner
 
     private readonly int[] _numberCounters = new int[MaximumDepth];
     private readonly MultiLevelListMarkerState _multiLevelMarkers;
+    private readonly Dictionary<ImportedMultiLevelList, MultiLevelListMarkerState> _importedMarkers = [];
 
     public DocumentListMarkerSequencePlanner(
         IReadOnlyList<ListNumberFormat>? numberFormats = null,
@@ -52,6 +53,12 @@ public sealed class DocumentListMarkerSequencePlanner
                     _numberCounters[level]);
 
             case ListKind.MultiLevel:
+                if (formatting.ImportedMultiLevelList is { } imported)
+                {
+                    if (!_importedMarkers.TryGetValue(imported, out var state))
+                        _importedMarkers[imported] = state = new(imported.Formats, imported.Texts);
+                    return new DocumentListMarkerPlan(kind, level, state.Advance(level, formatting.ListStartOverride), null);
+                }
                 return new DocumentListMarkerPlan(
                     kind,
                     level,
@@ -73,5 +80,6 @@ public sealed class DocumentListMarkerSequencePlanner
     {
         Array.Clear(_numberCounters, 0, _numberCounters.Length);
         _multiLevelMarkers.Reset();
+        _importedMarkers.Clear();
     }
 }

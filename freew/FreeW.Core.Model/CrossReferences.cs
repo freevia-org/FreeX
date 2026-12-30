@@ -641,6 +641,7 @@ public static class CrossReferences
     private static string? AuthoredHeadingNumber(TextDocument doc, int target, bool currentLevelOnly)
     {
         var multi = new MultiLevelListMarkerState(doc.MultiLevelList.NumberFormats, doc.MultiLevelList.LevelTexts);
+        var imported = new Dictionary<ImportedMultiLevelList, MultiLevelListMarkerState>();
         var flat = new int[MultiLevelListFormat.LevelCount];
         for (var i = 0; i <= target && i < doc.Blocks.Count; i++)
         {
@@ -649,8 +650,15 @@ public static class CrossReferences
             var level = Math.Clamp(format.ListLevel, 0, MultiLevelListFormat.LevelCount - 1);
             if (format.ListKind == ListKind.MultiLevel)
             {
-                multi.Advance(level, format.ListStartOverride);
-                if (i == target) return multi.NumberAt(level, currentLevelOnly);
+                var state = multi;
+                if (format.ImportedMultiLevelList is { } definition)
+                {
+                    if (!imported.TryGetValue(definition, out var existing))
+                        imported[definition] = existing = new(definition.Formats, definition.Texts);
+                    state = existing;
+                }
+                state.Advance(level, format.ListStartOverride);
+                if (i == target) return state.NumberAt(level, currentLevelOnly);
             }
             else if (format.ListKind == ListKind.Number)
             {
