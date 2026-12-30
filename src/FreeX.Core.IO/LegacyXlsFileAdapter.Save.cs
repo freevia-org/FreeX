@@ -298,6 +298,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (_source is null)
                 ApplyDefaultFont();
 
+            LinkExternalWorkbooks();
+
             // Names first: cell formulas are parsed as they are written, and a formula that uses a
             // name the file does not have yet was saved empty.
             WriteDefinedNames();
@@ -315,6 +317,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             RemoveDeletedNames();
+            WriteExternalBookPaths();
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
@@ -630,7 +633,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
             else
             {
-                refersTo = NormalizeFormula(formula ?? "").Trim();
+                refersTo = ToBiffFormula(formula ?? "").Trim();
                 if (refersTo.Length == 0)
                     return null;
             }
@@ -1285,7 +1288,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var range = new CellRangeAddress((int)anchor.Row - 1, (int)lastRow - 1, (int)anchor.Col - 1, (int)lastCol - 1);
             try
             {
-                target.SetArrayFormula(NormalizeFormula(modelCell.FormulaText!), range);
+                target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
@@ -1316,7 +1319,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             try
             {
-                cell.SetCellFormula(NormalizeFormula(formulaText));
+                cell.SetCellFormula(ToBiffFormula(formulaText));
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
@@ -1333,7 +1336,259 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private static bool IsFormulaWriteFailure(Exception exception) =>
             exception is ArgumentException or InvalidOperationException
                 or NotImplementedException or NotSupportedException or IndexOutOfRangeException
-                or NPOI.SS.Formula.FormulaParseException;
+                or NPOI.SS.Formula.FormulaParseException
+                // NPOI's link table throws this for a reference to a workbook it has no link for.
+                or NPOI.Util.RuntimeException;
+
+        // External workbook links, by the 1-based index the model's formulas use ([1]Sheet1!A1).
+        private readonly Dictionary<int, string> _externalBookNames = [];
+
+        // SUPBOOK records this save added, with the encoded path and sheet names they must hold.
+        private readonly List<(NPOI.HSSF.Record.SupBookRecord Record, string Path, string[] SheetNames, ExternalLinkModel Link)> _addedExternalBooks = [];
+
+        // Gives every external workbook the model links to a SUPBOOK record, so formulas that use
+        // it can be written. A file opened from .xls has its SUPBOOK records already; an .xlsx
+        // file's links are added here, with the sheet names the link cached.
+        private void LinkExternalWorkbooks()
+        {
+            for (var index = 0; index < _workbook.ExternalLinks.Count; index++)
+            {
+                var link = _workbook.ExternalLinks[index];
+                if (EncodedBookPath(link.TargetUri) is not { } encodedPath)
+                    continue;
+
+                if (FindExternalBook(encodedPath) is not { } bookName)
+                {
+                    string[] sheetNames = link.SheetNames.Count > 0 ? [.. link.SheetNames] : ["Sheet1"];
+                    using var standIn = new HSSFWorkbook();
+                    foreach (var sheetName in sheetNames)
+                        standIn.CreateSheet(sheetName);
+                    _hssf.Workbook.LinkExternalWorkbook(encodedPath, standIn);
+                    bookName = FindExternalBook(encodedPath);
+                    if (FindExternalBookRecord(encodedPath) is { } added)
+                        _addedExternalBooks.Add((added, encodedPath, sheetNames, link));
+                }
+
+                if (bookName is not null)
+                    _externalBookNames[index + 1] = bookName;
+            }
+
+            // NPOI's link table starts with an internal SUPBOOK that counts the sheets the workbook
+            // had when it was made, which Excel refuses when it differs from the sheets it has.
+            foreach (var record in _hssf.Workbook.Records)
+            {
+                if (record is NPOI.HSSF.Record.SupBookRecord { IsInternalReferences: true } internalBook)
+                    internalBook.NumberOfSheets = (short)_hssf.NumberOfSheets;
+            }
+        }
+
+        // The name formulas use for the external workbook whose SUPBOOK record holds this path.
+        private string? FindExternalBook(string encodedPath) => FindExternalBookRecord(encodedPath)?.URL;
+
+        private NPOI.HSSF.Record.SupBookRecord? FindExternalBookRecord(string encodedPath)
+        {
+            var decoded = NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(encodedPath, ["Sheet1"]).URL;
+            foreach (var record in _hssf.Workbook.Records)
+            {
+                // A record read from a file gives its path decoded; one NPOI linked, as it was given.
+                if (record is NPOI.HSSF.Record.SupBookRecord { IsExternalReferences: true } supBook &&
+                    (string.Equals(supBook.URL, decoded, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(supBook.URL, encodedPath, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return supBook;
+                }
+            }
+
+            return null;
+        }
+
+        // NPOI writes the path of a workbook it links with a leading NUL, which Excel refuses as a
+        // damaged file, so each SUPBOOK record this save added is replaced with one that holds the
+        // path as Excel writes it. NPOI's link table keeps its own copy for parsing formulas. The
+        // link's cached cell values follow it as CRNCOUNT and CRN records, so the formulas that use
+        // the workbook keep their values when Excel recalculates without it.
+        private void WriteExternalBookPaths()
+        {
+            var records = _hssf.Workbook.GetWorkbookRecordList();
+            foreach (var (added, path, sheetNames, link) in _addedExternalBooks)
+            {
+                var index = records.Records.IndexOf(added);
+                if (index < 0)
+                    continue;
+
+                records.Remove(index);
+                records.Add(index, NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(path, sheetNames));
+                foreach (var cached in CachedValueRecords(link, sheetNames.Length))
+                    records.Add(++index, cached);
+            }
+        }
+
+        private static IEnumerable<NPOI.HSSF.Record.Record> CachedValueRecords(ExternalLinkModel link, int sheetCount)
+        {
+            foreach (var sheet in link.CachedSheetData.Where(data => data.SheetId >= 0 && data.SheetId < sheetCount))
+            {
+                var cells = sheet.Values
+                    .Where(entry => entry.Key.Row is >= 1 and <= BiffMaxRows && entry.Key.Col is >= 1 and <= BiffMaxColumns)
+                    .Select(entry => (entry.Key, Data: CachedValueBytes(entry.Value)))
+                    .Where(entry => entry.Data is not null)
+                    .OrderBy(entry => entry.Key.Row).ThenBy(entry => entry.Key.Col)
+                    .ToList();
+                if (cells.Count == 0)
+                    continue;
+
+                var count = new byte[4];
+                BitConverter.TryWriteBytes(count.AsSpan(0, 2), (ushort)cells.Count);
+                BitConverter.TryWriteBytes(count.AsSpan(2, 2), (ushort)sheet.SheetId);
+                yield return ReadRecord(NPOI.HSSF.Record.CRNCountRecord.sid, count);
+
+                foreach (var (key, data) in cells)
+                {
+                    var crn = new byte[4 + data!.Length];
+                    crn[0] = (byte)(key.Col - 1);
+                    crn[1] = (byte)(key.Col - 1);
+                    BitConverter.TryWriteBytes(crn.AsSpan(2, 2), (ushort)(key.Row - 1));
+                    data.CopyTo(crn, 4);
+                    yield return ReadRecord(NPOI.HSSF.Record.CRNRecord.sid, crn);
+                }
+            }
+        }
+
+        // One cached value as a SerAr: a type byte, then 8 bytes, or a short string.
+        private static byte[]? CachedValueBytes(ScalarValue value)
+        {
+            var data = new byte[9];
+            switch (value)
+            {
+                case NumberValue number:
+                    data[0] = 0x01;
+                    BitConverter.TryWriteBytes(data.AsSpan(1), number.Value);
+                    return data;
+                case DateTimeValue date:
+                    data[0] = 0x01;
+                    BitConverter.TryWriteBytes(data.AsSpan(1), date.Value);
+                    return data;
+                case BoolValue boolean:
+                    data[0] = 0x04;
+                    data[1] = boolean.Value ? (byte)1 : (byte)0;
+                    return data;
+                case ErrorValue error when FormulaErrorCode(error.Code) is { } code:
+                    data[0] = 0x10;
+                    data[1] = code;
+                    return data;
+                case TextValue { Value.Length: <= 255 } text:
+                    var chars = Encoding.Unicode.GetBytes(text.Value);
+                    var stringData = new byte[4 + chars.Length];
+                    stringData[0] = 0x02;
+                    BitConverter.TryWriteBytes(stringData.AsSpan(1, 2), (ushort)text.Value.Length);
+                    stringData[3] = 0x01;
+                    chars.CopyTo(stringData, 4);
+                    return stringData;
+                default:
+                    return null;
+            }
+        }
+
+        private static byte? FormulaErrorCode(string code) => code switch
+        {
+            "#NULL!" => 0x00,
+            "#DIV/0!" => 0x07,
+            "#VALUE!" => 0x0F,
+            "#REF!" => 0x17,
+            "#NAME?" => 0x1D,
+            "#NUM!" => 0x24,
+            "#N/A" => 0x2A,
+            _ => null,
+        };
+
+        // NPOI's CRN records have no setters, so they are read from the bytes Excel would write.
+        private static NPOI.HSSF.Record.Record ReadRecord(short sid, byte[] data)
+        {
+            var bytes = new byte[4 + data.Length];
+            BitConverter.TryWriteBytes(bytes.AsSpan(0, 2), sid);
+            BitConverter.TryWriteBytes(bytes.AsSpan(2, 2), (ushort)data.Length);
+            data.CopyTo(bytes, 4);
+            var input = new NPOI.HSSF.Record.RecordInputStream(new MemoryStream(bytes));
+            input.NextRecord();
+            return sid == NPOI.HSSF.Record.CRNCountRecord.sid
+                ? new NPOI.HSSF.Record.CRNCountRecord(input)
+                : new NPOI.HSSF.Record.CRNRecord(input);
+        }
+
+        // A link target as the encoded path a SUPBOOK record keeps (MS-XLS VirtualPath): 0x01 marks
+        // an encoded path, 0x01 plus a drive letter (or @ and a server) a volume, 0x03 a folder
+        // separator and 0x04 a parent folder. A path Excel cannot hold this way is left out.
+        private static string? EncodedBookPath(string? targetUri)
+        {
+            if (string.IsNullOrWhiteSpace(targetUri))
+                return null;
+
+            var path = Uri.TryCreate(targetUri, UriKind.Absolute, out var uri)
+                ? uri.IsFile ? uri.LocalPath : null
+                : Uri.UnescapeDataString(targetUri).Replace('/', '\\');
+            if (string.IsNullOrEmpty(path))
+                return null;
+
+            var encoded = new StringBuilder("\u0001");
+            if (path.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                encoded.Append("\u0001@");
+                path = path[2..];
+            }
+            else if (path.Length >= 2 && path[1] == ':' && char.IsLetter(path[0]))
+            {
+                encoded.Append('\u0001').Append(path[0]);
+                path = path[2..].TrimStart('\\');
+            }
+
+            foreach (var part in path.Split('\\'))
+            {
+                if (part == "..")
+                    encoded.Append('\u0004');
+                else if (part is not ("" or "."))
+                    encoded.Append(part).Append('\u0003');
+            }
+
+            if (encoded[^1] == '\u0003')
+                encoded.Length--;
+            return encoded.ToString();
+        }
+
+        // The formula as NPOI parses it: no leading "=", and [n] external workbook indexes as the
+        // workbook names the SUPBOOK records hold.
+        private string ToBiffFormula(string formula)
+        {
+            formula = NormalizeFormula(formula);
+            if (_externalBookNames.Count == 0 || !formula.Contains('['))
+                return formula;
+
+            var result = new StringBuilder(formula.Length);
+            var inString = false;
+            for (var position = 0; position < formula.Length; position++)
+            {
+                var ch = formula[position];
+                if (ch == '"')
+                    inString = !inString;
+
+                if (!inString && ch == '[' && IsExternalIndexStart(formula, position) &&
+                    formula.IndexOf(']', position) is var end and > 0 &&
+                    int.TryParse(formula.AsSpan(position + 1, end - position - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var bookIndex) &&
+                    _externalBookNames.TryGetValue(bookIndex, out var bookName))
+                {
+                    result.Append('[').Append(bookName).Append(']');
+                    position = end;
+                    continue;
+                }
+
+                result.Append(ch);
+            }
+
+            return result.ToString();
+        }
+
+        // An external index follows an operator, a bracket, a comma, a quote or the start, never a
+        // name (Table1[1] is a structured reference).
+        private static bool IsExternalIndexStart(string formula, int position) =>
+            position == 0 || !(char.IsLetterOrDigit(formula[position - 1]) || formula[position - 1] is '_' or '.' or ']' or '\\');
 
         private void WriteCachedFormulaValue(ICell cell, ScalarValue value)
         {
