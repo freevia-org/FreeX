@@ -125,11 +125,11 @@ public sealed class R95_AutoFilterLoadDoubleHiddenClassificationTests
     }
 
     [Fact]
-    public void WorksheetAutoFilter_NoRegression_RowManuallyHiddenOutsideFilterCriteria_SurvivesClearFilter()
+    public void WorksheetAutoFilter_RowHiddenByHandInsideTheFilter_IsShownByClearFilter()
     {
-        // Sibling case: a row hidden by Format > Hide Row that the reloaded filter's OWN criteria
-        // does NOT explain (it passes the "East" criterion) must still be recognized as genuinely
-        // manually-hidden and must NOT be surfaced by Clear Filter.
+        // Sibling case: a row hidden by Format > Hide Row inside a filtered range. The file cannot
+        // tell it from a filtered row, and Excel shows it again when the filter is cleared, as it
+        // shows every row of the range (checked in Excel over COM).
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
 
@@ -152,10 +152,8 @@ public sealed class R95_AutoFilterLoadDoubleHiddenClassificationTests
         var reloaded = SaveAndReload(wb);
         var reloadedSheet = reloaded.Sheets[0];
 
-        // Row 3 passes the reloaded filter's own criteria, so it is NOT reclassified as filter-hidden
-        // -- it stays correctly attributed to HiddenRows (manual).
-        reloadedSheet.FilterHiddenRows.Should().NotContain(3u);
-        reloadedSheet.HiddenRows.Should().Contain(3u);
+        reloadedSheet.FilterHiddenRows.Should().Contain(3u);
+        reloadedSheet.HiddenRows.Should().NotContain(3u);
 
         var reloadedRange = new GridRange(
             new CellAddress(reloadedSheet.Id, range.Start.Row, range.Start.Col),
@@ -164,9 +162,7 @@ public sealed class R95_AutoFilterLoadDoubleHiddenClassificationTests
         var clear = new FilterCommand(reloadedSheet.Id, reloadedRange, filterColOffset: 0, allowedValues: []);
         clear.Apply(clearCtx).Success.Should().BeTrue();
 
-        // Clear Filter must NOT resurrect a genuinely manually-hidden row.
-        reloadedSheet.HiddenRows.Should().Contain(3u);
-        reloadedSheet.IsRowEffectivelyHidden(3).Should().BeTrue();
+        reloadedSheet.IsRowEffectivelyHidden(3).Should().BeFalse();
     }
 
     [Fact]

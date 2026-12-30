@@ -161,6 +161,30 @@ internal static class XlsxWorksheetAutoFilterMaterializer
                     owned.Add(row);
                 }
             }
+            else if (sheet.HiddenRows.Contains(row))
+            {
+                // A row hidden by hand inside a filtered range belongs to the filter in Excel: Clear
+                // Filter and turning the filter off show it again, as they show every row of the
+                // range. The file cannot tell the two apart, so the row is filter-hidden. Excel shows
+                // it again whenever the filter is applied anew, so it is owned as a filtered row is:
+                // by the value-list filters, or by the one column that filters.
+                sheet.FilterHiddenRows.Add(row);
+                sheet.HiddenRows.Remove(row);
+                if (filters.Count > 0 && filters.All(filter => filter.AllowedValues is not null))
+                {
+                    sheet.ValueFilterHiddenRows.Add(row);
+                }
+                else if (filters.Count == 1)
+                {
+                    if (!sheet.ColumnFilterOwnedRows.TryGetValue(filters[0].Column, out var owned))
+                    {
+                        owned = [];
+                        sheet.ColumnFilterOwnedRows[filters[0].Column] = owned;
+                    }
+
+                    owned.Add(row);
+                }
+            }
         }
 
     }
