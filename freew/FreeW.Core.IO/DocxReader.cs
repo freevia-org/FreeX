@@ -161,6 +161,7 @@ public static partial class DocxReader
 
         var document = new TextDocument
         {
+            IsWordPackageImport = true,
             // Word applies its application paragraph default when the package cascade contains no
             // w:spacing/@w:line token. Keep that import provenance separate from model-authored documents,
             // whose implicit paragraph default intentionally follows the host's natural single-line box.

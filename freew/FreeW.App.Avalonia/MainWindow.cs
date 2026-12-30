@@ -3478,6 +3478,12 @@ public sealed partial class MainWindow : Window
         if (TryHandleRibbonKeyTips(e))
             return;
 
+        if (TryDispatchMacOsEditShortcut(OperatingSystem.IsMacOS(), e.Key, e.KeyModifiers, ExecuteMacOsEditCommand))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (TryMapKeyboardKey(e.Key, out var key) &&
             _applicationCommands.TryExecute(
                 key,
