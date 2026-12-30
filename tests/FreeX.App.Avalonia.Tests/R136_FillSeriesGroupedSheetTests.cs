@@ -34,6 +34,48 @@ public sealed class R136_FillSeriesGroupedSheetTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task FillSeries_GroupedAutoFill_UsesActiveSheetSeedForEverySheet()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var active = window.Session.ActiveSheet;
+                var other = window.Session.Workbook.AddSheet("Other");
+                active.SetCell(new CellAddress(active.Id, 1, 1), new TextValue("Item 1"));
+                window.Session.SelectAllVisibleSheets();
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(active.Id, 1, 1), new CellAddress(active.Id, 3, 1)));
+
+                var task = window.ShowFillSeriesDialogForTestAsync();
+                await DrainInputAsync();
+                var dialog = window.OwnedWindows.OfType<Window>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesDialog");
+                dialog.GetVisualDescendants().OfType<RadioButton>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesAutoFillButton").IsChecked = true;
+                dialog.GetVisualDescendants().OfType<Button>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesOkButton")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainInputAsync();
+                await task;
+
+                active.GetValue(2, 1).Should().Be(new TextValue("Item 2"));
+                other.GetValue(2, 1).Should().Be(new TextValue("Item 2"));
+                other.GetValue(3, 1).Should().Be(new TextValue("Item 3"));
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                other.GetValue(2, 1).Should().Be(BlankValue.Instance);
+            }
+            finally
+            {
+                CloseWindowAndOwnedDialogs(window);
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FillSeries_AutoFillTextSeed_OpensAndContinuesSeries()
     {
         await Session.Dispatch(async () =>

@@ -205,6 +205,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
         private int _tablesNotSaved;
+        private readonly HashSet<uint> _tableIds = [];
         private int _tableFiltersDropped;
         private int _sheetFiltersDropped;
 
@@ -235,7 +236,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteDefinedNames();
             WritePrintNames();
             for (var index = 0; index < targetSheets.Count; index++)
+            {
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteAutoFilter(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
+            }
+
+            if (_tableIds.Count > 0)
+            {
+                foreach (var target in targetSheets)
+                    LegacyXlsStructuredTables.SetNextId((HSSFSheet)target, _tableIds.Max() + 1);
+            }
 
             RemoveDeletedNames();
             WriteWorkbookView();
@@ -488,6 +498,23 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return null;
         }
 
+        // The sheet AutoFilter: its range was never written, and its criteria were neither read nor
+        // written, so a filter made in FreeX, or an .xlsx filter saved as .xls, was lost, and a
+        // filter removed in FreeX came back.
+        private void WriteAutoFilter(Sheet sheet, HSSFSheet target, int index)
+        {
+            try
+            {
+                Warnings.AddRange(LegacyXlsAutoFilters.Write(sheet, _hssf, target, index, BiffMaxRows, BiffMaxColumns));
+                if (sheet.AutoFilter is null)
+                    ClearBuiltInNames(index, IsAutoFilterDefinedName);
+            }
+            catch (Exception exception) when (IsNameWriteFailure(exception))
+            {
+                Warnings.Add($"[{sheet.Name}]: The filter could not be written to the Excel 97-2003 format.");
+            }
+        }
+
         // Print areas and print titles are the built-in Print_Area and Print_Titles names. They
         // were never written, so an insert above them, or setting them in FreeX, was lost. A sheet
         // whose areas and titles are as the file has them keeps its records untouched.
@@ -668,7 +695,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
-            _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, out var filtersDropped);
+            _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, _tableIds, out var filtersDropped);
             _tableFiltersDropped += filtersDropped;
             if (HasUnsavedSheetFilter(modelSheet, target))
                 _sheetFiltersDropped++;
@@ -902,12 +929,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
         }
 
-        // A sheet filter (not a table's: LegacyXlsStructuredTables saves or warns about those) that hid
-        // rows. Its rows are saved hidden, but the filter is not written unless the opened file already
-        // had one.
+        // Rows hidden by a sheet filter (not a table's: LegacyXlsStructuredTables saves or warns about
+        // those) on a sheet with no filter range to write. A sheet with a range gets its filter written
+        // by WriteAutoFilter, which warns itself about criteria the format cannot hold.
         private static bool HasUnsavedSheetFilter(Sheet modelSheet, HSSFSheet target)
         {
-            if (target.Sheet.FindFirstRecordBySid(NPOI.HSSF.Record.AutoFilter.AutoFilterInfoRecord.sid) is not null)
+            if (modelSheet.AutoFilter?.Reference is { Length: > 0 })
                 return false;
             return modelSheet.FilterHiddenRows.Any(row => row is > 0 and <= BiffMaxRows &&
                 !modelSheet.StructuredTables.Any(table =>
@@ -1548,7 +1575,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[xls-limits]: {_tableFiltersDropped:N0} filtered table{(_tableFiltersDropped == 1 ? " was" : "s were")} changed, and FreeX cannot save the filter settings of a changed table in the Excel 97-2003 format. The rows it hid stay hidden, with no filter showing why."));
+                    $"[xls-limits]: {_tableFiltersDropped:N0} table filter{(_tableFiltersDropped == 1 ? "" : "s")} use criteria the Excel 97-2003 format cannot hold (such as date groups or icons). The rows {(_tableFiltersDropped == 1 ? "it" : "they")} hid stay hidden, with no filter showing why."));
             }
 
             if (_sheetFiltersDropped > 0)
