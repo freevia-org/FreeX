@@ -4222,6 +4222,9 @@ public sealed class TextDocument
     public RunFormatting DefaultRun { get; set; } = new() { FontFamily = "Calibri", FontSizePt = 11 };
     public ParagraphFormatting DefaultParagraph { get; set; } = ParagraphFormatting.Default;
 
+    /// <summary>Whether this document originated in a WordprocessingML package.</summary>
+    public bool IsWordPackageImport { get; set; }
+
     /// <summary>
     /// Whether paragraphs with no serialized line-spacing rule should use Word's application default
     /// multiple (1.15) instead of the host text engine's natural single-line box. Direct paragraph/style

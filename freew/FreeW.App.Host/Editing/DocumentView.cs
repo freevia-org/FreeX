@@ -975,6 +975,13 @@ public sealed partial class DocumentView : RichTextBox
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _linkTextBoxSource is not null)
+        {
+            _linkTextBoxSource = null;
+            Cursor = null;
+            e.Handled = true;
+            return;
+        }
         if (TryHandleEquationShortcut(e))
         {
             e.Handled = true;
@@ -2949,6 +2956,17 @@ public sealed partial class DocumentView : RichTextBox
             return nestedShape;
 
         return _selectedFloatingObject as Shape ?? SelectedShapeLocation().Shape;
+    }
+
+    private (int BlockIndex, int RunIndex)? _linkTextBoxSource;
+
+    public void BeginLinkTextBoxes()
+    {
+        CommitToModel();
+        var (block, run, shape) = SelectedShapeLocation();
+        if (IsReadOnly || shape is not { Kind: ShapeKind.TextBox, IsFloating: true }) return;
+        _linkTextBoxSource = (block, run);
+        Cursor = Cursors.Cross;
     }
 
     // Locate the model paragraph/run index of the inline shape under the selection, plus the shape itself.
@@ -9318,6 +9336,18 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     internal void SelectFloatingObject(object obj, bool addToMultiSelect = false)
     {
+        if (_linkTextBoxSource is { } source)
+        {
+            _linkTextBoxSource = null;
+            Cursor = null;
+            var (block, run) = FindFloatingObjectLocation(obj);
+            if (!IsReadOnly && obj is Shape && block >= 0)
+            {
+                _commands.Execute(new LinkTextBoxesCommand(source.BlockIndex, source.RunIndex, block, run));
+                Render();
+            }
+            return;
+        }
         _selectedFloatingGroupChild = null;
         if (addToMultiSelect)
         {

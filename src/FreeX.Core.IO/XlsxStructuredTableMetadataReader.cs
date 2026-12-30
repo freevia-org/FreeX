@@ -37,6 +37,7 @@ internal static class XlsxStructuredTableMetadataReader
                 StringComparer.OrdinalIgnoreCase);
             var tablesBySheetName = LoadTablesBySheetName(archive, sheetsByPath, workbookNs, relNs, packageRelNs);
             XlsxStructuredTableDxfCarrier.Attach(archive, tablesBySheetName);
+            ResolveColorFilters(tablesBySheetName, XlsxDifferentialStyleReader.ReadAll(archive, workbookNs));
             return new StructuredTablePackageMetadata(tablesBySheetName);
         }
         catch
@@ -48,7 +49,8 @@ internal static class XlsxStructuredTableMetadataReader
     internal static StructuredTablePackageMetadata Load(
         ZipArchive archive,
         IReadOnlyDictionary<string, string>? worksheetPathsBySheetName,
-        IReadOnlyDictionary<string, IReadOnlyList<string>>? tableRelationshipIdsBySheetName)
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? tableRelationshipIdsBySheetName,
+        IReadOnlyList<CellStyle>? differentialStyles = null)
     {
         if (worksheetPathsBySheetName is null ||
             tableRelationshipIdsBySheetName is null)
@@ -65,6 +67,9 @@ internal static class XlsxStructuredTableMetadataReader
                 tableRelationshipIdsBySheetName,
                 packageRelNs);
             XlsxStructuredTableDxfCarrier.Attach(archive, tablesBySheetName);
+            ResolveColorFilters(
+                tablesBySheetName,
+                differentialStyles ?? XlsxDifferentialStyleReader.ReadAll(archive, "http://schemas.openxmlformats.org/spreadsheetml/2006/main"));
             return new StructuredTablePackageMetadata(tablesBySheetName);
         }
         catch
@@ -161,6 +166,37 @@ internal static class XlsxStructuredTableMetadataReader
         }
 
         return result;
+    }
+
+    // A table's color filter names its color by a dxf in styles.xml, as a sheet's does; it is read
+    // into the filter's color so that the filter can be applied, shown and saved in another format.
+    private static void ResolveColorFilters(
+        Dictionary<string, List<PendingStructuredTableModel>> tablesBySheetName,
+        IReadOnlyList<CellStyle> differentialStyles)
+    {
+        foreach (var tables in tablesBySheetName.Values)
+        {
+            for (var i = 0; i < tables.Count; i++)
+            {
+                tables[i] = tables[i] with
+                {
+                    FilterColumns = tables[i].FilterColumns
+                        .Select(column => column.ColorFilter is { Color: null, DifferentialFormatId: { } dxfId } colorFilter &&
+                            dxfId >= 0 && dxfId < differentialStyles.Count
+                            ? column with
+                            {
+                                ColorFilter = colorFilter with
+                                {
+                                    Color = colorFilter.CellColor
+                                        ? differentialStyles[dxfId].FillColor
+                                        : differentialStyles[dxfId].DxfFontColor ?? differentialStyles[dxfId].FillColor,
+                                },
+                            }
+                            : column)
+                        .ToList(),
+                };
+            }
+        }
     }
 
     private static bool TryReadTable(XDocument tableXml, string tablePath, out PendingStructuredTableModel table)
