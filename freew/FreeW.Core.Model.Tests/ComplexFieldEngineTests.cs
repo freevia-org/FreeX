@@ -580,6 +580,29 @@ public class ComplexFieldEngineTests
             .Which.CachedResult.Should().Be("stale");
     }
 
+    [Theory]
+    [InlineData(" DOCPROPERTY Title ", true)]
+    [InlineData(" IF 1 = 1 \"yes\" \"no\" ", true)]
+    [InlineData(" REF target ", false)]
+    [InlineData(" SEQ Figure ", false)]
+    public void LockedFields_KeepCachedResultAndMetadataOnDirectRecompute(string instruction, bool simple)
+    {
+        var doc = new TextDocument();
+        doc.Properties.Title = "Updated";
+        doc.Blocks.Add(new Paragraph("Target") { BookmarkName = "target" });
+        var run = AddField(doc, instruction, cached: "cached").Runs.Single();
+        var field = run.ComplexField!;
+        field = simple
+            ? field with { SimpleField = new SimpleFieldMetadata(IsLocked: true) }
+            : field with { Sequence = new ComplexFieldSequenceMetadata(IsLocked: true) };
+        run.ComplexField = field;
+
+        ComplexFieldEngine.CanRecompute(field).Should().BeFalse();
+        ComplexFieldEngine.Recompute(doc, 1, run).Should().Be("cached");
+        run.Text.Should().Be("cached");
+        run.ComplexField.Should().BeSameAs(field);
+    }
+
     [Fact]
     public void UnsupportedOuterField_StillRefreshesNestedPageRefInCachedResult()
     {

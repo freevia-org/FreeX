@@ -11,7 +11,7 @@ public sealed record LinkedTextBoxFramePlan(
 }
 
 /// <summary>
-/// Flows a single story through horizontal floating frames. Complete lines retain source
+/// Flows a single story through floating frames. Complete lines retain source
 /// paragraph/run offsets for caret and edit routing.
 /// </summary>
 public static class LinkedTextBoxFlowPlanner
@@ -24,12 +24,14 @@ public static class LinkedTextBoxFlowPlanner
 
         var index = Enumerable.Range(0, chain.Count).First(i => ReferenceEquals(chain[i].Shape, shape));
         var owner = chain[0];
+        static bool Rotated(Shape frame) => frame.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
         return DrawingObjectTextLayoutPlanner.BuildTextPlan(owner.Shape) with
         {
-            LinkedFrame = new(index, chain.Select(f => f.Shape.HeightPt * (96.0 / 72)).ToArray(),
+            Direction = shape.TextDirection,
+            LinkedFrame = new(index, chain.Select(f => (Rotated(f.Shape) ? f.Shape.WidthPt : f.Shape.HeightPt) * (96.0 / 72)).ToArray(),
                 owner.BlockIndex, owner.RunIndex)
             {
-                WidthsDip = chain.Select(f => f.Shape.WidthPt * (96.0 / 72)).ToArray()
+                WidthsDip = chain.Select(f => (Rotated(f.Shape) ? f.Shape.HeightPt : f.Shape.WidthPt) * (96.0 / 72)).ToArray()
             }
         };
     }
@@ -87,6 +89,12 @@ public static class LinkedTextBoxFlowPlanner
         Func<string, RunFormatting, double> measure, Func<RunFormatting, double> lineHeight,
         double defaultFontSizePt)
     {
+        if (story.Paragraphs.Count == 0)
+            story = story with
+            {
+                Paragraphs = [new DrawingObjectTextParagraphPlan(TextAlignment.Left,
+                    [new DrawingObjectTextRunPlan(story.Text, RunFormatting.Default, 0, 0)])]
+            };
         var cursor = new SourcePosition(0, 0, 0);
         var inset = DrawingObjectTextLayoutPlanner.TextInsetDip;
         for (var index = 0; index <= frame.FrameIndex && cursor.Paragraph < story.Paragraphs.Count; index++)

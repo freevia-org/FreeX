@@ -234,14 +234,15 @@ internal static class XlsxDrawingAnchorApplier
         // <a:ext> says (a stale ext is common in files other programs wrote), so a later change to
         // those cells resizes it from the size it is shown at. Checked in Excel: up to 45 degrees of
         // rotation (and from 135 to 225) the markers span the unrotated shape, flipped or not.
-        // Between, Excel anchors the bounding box of the quarter-turned shape, whose position FreeX
-        // does not model yet, so those keep their ext; so does a shape inside a group, whose anchor is
-        // the group's. A hidden span (zero) keeps the ext too.
-        if (anchor.Kind == ChartDrawingAnchorKind.TwoCell && !isGroupMember && !IsQuarterTurned(shape.RotationDegrees) &&
+        // Between, they span the shape turned a quarter (DrawingQuarterTurn): as wide as it is high.
+        // A shape inside a group keeps its ext, as its anchor is the group's; so does a hidden span
+        // (zero).
+        var quarterTurned = !isGroupMember && DrawingQuarterTurn.Applies(shape.RotationDegrees);
+        if (anchor.Kind == ChartDrawingAnchorKind.TwoCell && !isGroupMember &&
             markerWidth > 0 && (markerHeight > 0 || isLineLike && xfrmHeightPixels is 0))
         {
-            width = markerWidth;
-            height = markerHeight;
+            width = quarterTurned ? markerHeight : markerWidth;
+            height = quarterTurned ? markerWidth : markerHeight;
         }
         else if (xfrmWidthPixels.HasValue && xfrmHeightPixels.HasValue &&
             (xfrmWidthPixels is > 0 || isLineLike) &&
@@ -282,15 +283,24 @@ internal static class XlsxDrawingAnchorApplier
         // (pixel (0,0)), so the absolute pixel position doubles as the correct sub-cell offset.
         shape.AnchorOffsetX = anchor.AbsoluteLeft ?? anchor.FromColumnOffset;
         shape.AnchorOffsetY = anchor.AbsoluteTop ?? anchor.FromRowOffset;
+
+        // The anchor is the quarter-turned box; the shape sits at its centre, turned back. The box is
+        // as wide as the shape is high.
+        if (quarterTurned && shape.Width > 0 && shape.Height > 0)
+        {
+            if (anchor.AbsoluteLeft.HasValue || anchor.AbsoluteTop.HasValue)
+            {
+                (shape.AnchorOffsetX, shape.AnchorOffsetY, _, _) = DrawingQuarterTurn.TurnAbsolute(
+                    shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Height, shape.Width);
+            }
+            else
+            {
+                (shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, _, _) = DrawingQuarterTurn.Turn(
+                    sheet, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Height, shape.Width);
+            }
+        }
     }
 
-    // Excel anchors a shape rotated by 45 to 135 degrees (or 225 to 315) by the bounding box of the
-    // shape turned a quarter: the markers then span its height across and its width down.
-    private static bool IsQuarterTurned(double rotationDegrees)
-    {
-        var rotation = ((rotationDegrees % 180) + 180) % 180;
-        return rotation is >= 45 and < 135;
-    }
 
     /// <summary>
     /// How many hidden columns (rows) at a two-cell anchored object's right (bottom) edge its
