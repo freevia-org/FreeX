@@ -27,6 +27,24 @@ public sealed class PrintPageReferencePlannerTests
     }
 
     [Fact]
+    public void Relative_references_use_the_source_location_and_keep_unknown_sources_cached()
+    {
+        var source = new Paragraph();
+        var run = new Run("cached") { ComplexField = new ComplexField(" PAGEREF target \\p ") };
+        source.Runs.Add(run);
+        var document = DocumentWith(new Paragraph("Target") { BookmarkName = "target" }, source);
+        var marker = PrintPageReferencePlanner.MarkerFor(run.ComplexField!, document, run, 1);
+        var location = PrintPageReferencePlanner.SourceOf(marker);
+        location.Should().NotBeNull();
+        PrintPageReferencePlanner.InstructionOf(marker).Should().Be(" PAGEREF target \\p ");
+        var samePage = PrintPageReferencePlanner.Build(document, [0, 0], 1);
+        samePage(" PAGEREF target \\p ", "cached", location).Should().Be("above");
+        samePage(" PAGEREF target \\p ", "cached").Should().Be("cached");
+        var laterPage = PrintPageReferencePlanner.Build(document, [0, 1], 2);
+        laterPage(" PAGEREF target \\p ", "cached", location).Should().Be("on page 1");
+    }
+
+    [Fact]
     public void Build_keeps_the_cached_text_for_an_unknown_bookmark()
     {
         var document = DocumentWith(new Paragraph("Body"));
