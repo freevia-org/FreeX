@@ -1659,6 +1659,38 @@ public sealed class DocumentViewNoteRenderTests
         markers.Should().Contain("2", "footnote 2's number must appear");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public async Task Authored_note_spacing_replaces_the_fallback_gap(double after)
+    {
+        double delta = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var body = new Paragraph();
+            body.Runs.Add(Run.FootnoteReference(1));
+            body.Runs.Add(Run.FootnoteReference(2));
+            doc.Blocks.Add(body);
+            var first = new Footnote(1, "First note.");
+            first.Content[0].Formatting = new ParagraphFormatting
+            {
+                SpaceAfterPt = after, SpaceAfterIsSet = true
+            };
+            doc.Footnotes[1] = first;
+            doc.Footnotes[2] = new Footnote(2, "Second note.");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var markers = view.NoteRenderItems.Where(item => item.IsNumberMarker).OrderBy(item => item.Y).ToArray();
+            Assert.Equal(2, markers.Length);
+            delta = markers[1].Y - markers[0].Y;
+        });
+        Assert.True(ran);
+        Assert.InRange(delta - after * 96 / 72, 10, 16);
+    }
+
     [Fact]
     public async Task Multiple_footnotes_use_word_like_vertical_spacing()
     {
@@ -1693,7 +1725,6 @@ public sealed class DocumentViewNoteRenderTests
             "two short footnotes should retain Word-like paragraph spacing in their bottom-margin band");
     }
 
-    // ── Test 6: no-notes regression — no note items or separators ─────────────────────────────────────
 
     [Fact]
     public async Task No_notes_produces_no_note_items()
