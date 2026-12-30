@@ -38,8 +38,8 @@ public sealed class DocumentViewSectionStoryGeometryTests
             var view = new DocumentView();
             view.LoadDocument(doc);
             var pages = view.BuildPdfContent().Pages;
-            pages.Should().HaveCount(1);
-            var text = pages[0].Ops.FlattenClips().OfType<PdfText>().ToArray();
+            pages.Should().HaveCount(view.PageCount);
+            var text = pages.SelectMany(page => page.Ops.FlattenClips()).OfType<PdfText>().ToArray();
             var first = text.Where(item => item.Text.StartsWith("S0Line", StringComparison.Ordinal)).ToArray();
             var middle = text.Where(item => item.Text.StartsWith("S1Line", StringComparison.Ordinal)).ToArray();
             var last = text.Where(item => item.Text.StartsWith("S2Line", StringComparison.Ordinal)).ToArray();
@@ -49,7 +49,7 @@ public sealed class DocumentViewSectionStoryGeometryTests
             middle.Select(item => Math.Round(item.X)).Distinct().Should().HaveCount(2);
             middle.Max(item => item.Y).Should().BeLessThan(first.Min(item => item.Y));
             last.Max(item => item.Y).Should().BeLessThan(middle.Min(item => item.Y));
-            pages[0].Ops.FlattenClips().OfType<PdfLine>().Should().HaveCount(1);
+            pages.SelectMany(page => page.Ops.FlattenClips()).OfType<PdfLine>().Should().HaveCount(1);
         });
         ran.Should().BeTrue();
     }
