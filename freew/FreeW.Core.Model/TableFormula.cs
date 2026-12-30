@@ -231,8 +231,24 @@ public static class TableFormulaEvaluator
         "PRODUCT" => values.Count == 0 ? 0 : values.Aggregate(1.0, (a, b) => a * b),
         "MIN" => values.Count == 0 ? 0 : values.Min(),
         "MAX" => values.Count == 0 ? 0 : values.Max(),
+        "ABS" when values.Count == 1 => Math.Abs(values[0]),
+        "INT" when values.Count == 1 => Math.Floor(values[0]),
+        "SIGN" when values.Count == 1 && double.IsFinite(values[0]) => Math.Sign(values[0]),
+        "MOD" when values.Count == 2 && values[1] != 0 =>
+            values[0] - values[1] * Math.Floor(values[0] / values[1]),
+        "ROUND" when values.Count == 2 && values[1] == Math.Truncate(values[1])
+            && values[1] >= -15 && values[1] <= 15 =>
+            RoundDecimal(values[0], (int)values[1]),
         _ => throw new FormatException($"Unknown function '{name}'.")
     };
+
+    private static double RoundDecimal(double value, int digits)
+    {
+        if (digits >= 0)
+            return Math.Round(value, digits, MidpointRounding.AwayFromZero);
+        var scale = Math.Pow(10, -digits);
+        return Math.Round(value / scale, MidpointRounding.AwayFromZero) * scale;
+    }
 
     /// <summary>
     /// Parse a number out of a cell's text, tolerating currency symbols, thousands separators and
@@ -378,7 +394,7 @@ public static class TableFormulaEvaluator
                     return -ParseFactor();
                 if (Match('+'))
                     return ParseFactor();
-                if (_table is not null && _pos < _text.Length && IsLetter(_text[_pos]))
+                if (_pos < _text.Length && IsLetter(_text[_pos]))
                 {
                     var start = _pos;
                     while (_pos < _text.Length && IsLetter(_text[_pos]))
@@ -386,6 +402,8 @@ public static class TableFormulaEvaluator
                     var name = _text[start.._pos];
                     if (Match('('))
                         return ParseAggregate(name.ToUpperInvariant());
+                    if (_table is null)
+                        throw new FormatException("No table context.");
                     _pos = start;
                     var (row, column) = ReadAddress();
                     return _table.ReadCell(row, column) ?? 0;
@@ -400,16 +418,13 @@ public static class TableFormulaEvaluator
 
         private double ParseAggregate(string name)
         {
-            if (_table is null)
-                throw new FormatException("No table context.");
-
             var values = new List<double>();
             SkipWhitespace();
             var start = _pos;
             while (_pos < _text.Length && IsLetter(_text[_pos]))
                 _pos++;
             var directionName = _text[start.._pos].ToUpperInvariant();
-            if (TryDirection(directionName, out var direction) && Match(')'))
+            if (_table is not null && TryDirection(directionName, out var direction) && Match(')'))
                 return Aggregate(name, _table.ReadDirection(_row, _column, direction).ToList());
             _pos = start;
 
@@ -422,6 +437,8 @@ public static class TableFormulaEvaluator
 
                 if (isRange)
                 {
+                    if (_table is null)
+                        throw new FormatException("No table context.");
                     var last = ReadAddress();
                     values.AddRange(_table.ReadRange(first.Row, first.Column, last.Row, last.Column));
                 }

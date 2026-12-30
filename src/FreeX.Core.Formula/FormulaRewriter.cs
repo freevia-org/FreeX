@@ -470,6 +470,7 @@ public static class FormulaRewriter
             },
             UnionNode union => RewriteUnion(union, op, hostSheetName, ref changed),
             NamedRangeNode nr => RewriteNamedRange(nr, op, ref changed),
+            ErrorNode { SheetName: not null } sheetError => RewriteSheetError(sheetError, op, ref changed),
             _ => node   // NumberNode, StringNode, BooleanNode, ErrorNode
         };
     }
@@ -527,6 +528,28 @@ public static class FormulaRewriter
         }
 
         return nr;
+    }
+
+    // A sheet-qualified error ('My Main'!#REF!, left by deleting every cell a reference or name
+    // covered) follows its sheet as Excel's does: renamed with it, and a bare #REF! once the sheet
+    // is deleted, so no file is saved naming a sheet the workbook no longer has.
+    private static FormulaNode RewriteSheetError(ErrorNode error, RewriteOperation op, ref bool changed)
+    {
+        if (op is RenameSheetOp rename &&
+            string.Equals(error.SheetName, rename.OldSheetName, StringComparison.OrdinalIgnoreCase))
+        {
+            changed = true;
+            return error with { SheetName = rename.NewSheetName };
+        }
+
+        if (op is DeleteSheetOp deleteSheet &&
+            string.Equals(error.SheetName, deleteSheet.SheetName, StringComparison.OrdinalIgnoreCase))
+        {
+            changed = true;
+            return error with { SheetName = null };
+        }
+
+        return error;
     }
 
     // A ref parameter can't be captured by a lambda (e.g. a List.Select projection), so each area

@@ -274,7 +274,7 @@ internal static partial class RowColumnShiftHelpers
             if (range.Start.Sheet != sheetId) continue;
             var shifted = ShiftRangeRowsDown(range, start, count);
             if (shifted is null)
-                ConvertNamedRangeToRefError(workbook, name);
+                ConvertNamedRangeToRefError(workbook, name, sheetId);
             else
                 workbook.NamedRanges[name] = shifted.Value;
         }
@@ -284,7 +284,7 @@ internal static partial class RowColumnShiftHelpers
             if (range.Start.Sheet != sheetId) continue;
             var shifted = ShiftRangeRowsDown(range, start, count);
             if (shifted is null)
-                ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet);
+                ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet, sheetId);
             else
             {
                 workbook.TryGetScopedNamedRangeMetadata(name, scopeSheet, out var metadata);
@@ -304,19 +304,26 @@ internal static partial class RowColumnShiftHelpers
     /// formula-typed names (see <see cref="FormulaRewriter"/>'s <c>ErrorNode(ErrorValue.Ref)</c>
     /// output) — instead of deleting the dictionary entry.
     /// </summary>
-    internal static void ConvertNamedRangeToRefError(Workbook workbook, string name)
+    /// <remarks>
+    /// The error keeps the sheet the range was on, as Excel writes it: a name over Main!$A$5:$A$6
+    /// becomes <c>Main!#REF!</c> when rows 5:6 are deleted (a deleted sheet leaves a bare #REF!).
+    /// </remarks>
+    internal static void ConvertNamedRangeToRefError(Workbook workbook, string name, SheetId rangeSheet)
     {
         // Keep the name's hidden/comment metadata when only its target is deleted.
         workbook.NamedRanges.Remove(name);
-        workbook.NamedFormulas[name] = "#REF!";
+        workbook.NamedFormulas[name] = RefErrorOn(workbook, rangeSheet);
     }
 
     /// <summary>Sheet-scoped analogue of <see cref="ConvertNamedRangeToRefError"/>.</summary>
-    internal static void ConvertScopedNamedRangeToRefError(Workbook workbook, string name, SheetId scopeSheet)
+    internal static void ConvertScopedNamedRangeToRefError(Workbook workbook, string name, SheetId scopeSheet, SheetId rangeSheet)
     {
         workbook.TryGetScopedNamedRangeMetadata(name, scopeSheet, out var metadata);
-        workbook.DefineNamedFormula(name, "#REF!", scopeSheet, metadata);
+        workbook.DefineNamedFormula(name, RefErrorOn(workbook, rangeSheet), scopeSheet, metadata);
     }
+
+    private static string RefErrorOn(Workbook workbook, SheetId sheetId) =>
+        FormulaSerializer.Serialize(new ErrorNode(ErrorValue.Ref) { SheetName = workbook.GetSheet(sheetId)?.Name });
 
     internal static void ShiftNamedRangeColumnsUp(Workbook workbook, SheetId sheetId, uint start, uint count)
     {
@@ -343,7 +350,7 @@ internal static partial class RowColumnShiftHelpers
             if (range.Start.Sheet != sheetId) continue;
             var shifted = ShiftRangeColumnsDown(range, start, count);
             if (shifted is null)
-                ConvertNamedRangeToRefError(workbook, name);
+                ConvertNamedRangeToRefError(workbook, name, sheetId);
             else
                 workbook.NamedRanges[name] = shifted.Value;
         }
@@ -353,7 +360,7 @@ internal static partial class RowColumnShiftHelpers
             if (range.Start.Sheet != sheetId) continue;
             var shifted = ShiftRangeColumnsDown(range, start, count);
             if (shifted is null)
-                ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet);
+                ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet, sheetId);
             else
             {
                 workbook.TryGetScopedNamedRangeMetadata(name, scopeSheet, out var metadata);

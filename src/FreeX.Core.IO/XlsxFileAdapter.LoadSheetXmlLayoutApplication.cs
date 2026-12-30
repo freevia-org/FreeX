@@ -387,7 +387,7 @@ public sealed partial class XlsxFileAdapter
                 Hyperlink = shapePart.Hyperlink
             };
             XlsxDrawingAnchorApplier.ApplyToShape(shape, shapePart.Anchor, sheet,
-                shapePart.XfrmWidthPixels, shapePart.XfrmHeightPixels);
+                shapePart.XfrmWidthPixels, shapePart.XfrmHeightPixels, shapePart.IsGroupMember);
             shape.IsSourceLoaded = true;
             sheet.DrawingShapes.Add(shape);
             AddLoadedDrawingObjectOrder(
