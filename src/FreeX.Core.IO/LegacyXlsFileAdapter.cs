@@ -2242,6 +2242,25 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
     }
 
+    // A name deleted in FreeX stays in an opened .xls as a hidden NAME record at #NAME? (see
+    // RemoveDeletedNames), so the records after it keep their indexes.
+    private static bool IsDeletedInFreeX(NPOIWorkbook sourceWorkbook, int index, IName definedName) =>
+        sourceWorkbook is HSSFWorkbook hssf &&
+        hssf.Workbook.GetNameRecord(index).IsHiddenName &&
+        string.Equals(NormalizeFormula(definedName.RefersToFormula ?? "").Trim(), "#NAME?", StringComparison.Ordinal);
+
+    // Whether the loader makes a FreeX name of a NAME record (built-in, reserved, function, invalid
+    // and #REF! names it leaves to the file).
+    internal static bool IsLoadedDefinedName(Workbook workbook, IName definedName) =>
+        !definedName.IsDeleted &&
+        !definedName.IsFunctionName &&
+        !IsPrintAreaDefinedName(definedName.NameName) &&
+        !IsPrintTitlesDefinedName(definedName.NameName) &&
+        !IsAutoFilterDefinedName(definedName.NameName) &&
+        !IsExcelReservedDefinedName(definedName.NameName) &&
+        workbook.ValidateNamedRangeName(definedName.NameName) is null &&
+        !string.IsNullOrWhiteSpace(NormalizeFormula(definedName.RefersToFormula ?? ""));
+
     private static void LoadDefinedNames(NPOIWorkbook sourceWorkbook, Workbook workbook)
     {
         for (var index = 0; index < sourceWorkbook.NumberOfNames; index++)
@@ -2249,7 +2268,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var definedName = sourceWorkbook.GetNameAt(index);
             if (definedName is null ||
                 definedName.IsDeleted ||
-                definedName.IsFunctionName)
+                definedName.IsFunctionName ||
+                IsDeletedInFreeX(sourceWorkbook, index, definedName))
             {
                 continue;
             }

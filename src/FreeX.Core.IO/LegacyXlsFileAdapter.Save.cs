@@ -232,6 +232,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = 0; index < targetSheets.Count; index++)
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
 
+            RemoveDeletedNames();
             WriteWorkbookView();
             CollectWarnings();
         }
@@ -320,8 +321,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // Writes the model's defined names, workbook and sheet scoped, ranges and formulas. A name
         // added in FreeX is created; one whose target changed (a range moved by an insert, a name
         // over deleted cells turned into #REF!) gets its new target. A name FreeX does not load
-        // (built-in, reserved, a function name) is left alone, and so is a name deleted in FreeX:
-        // removing a NAME record would shift the indexes other records refer to names by.
+        // (built-in, reserved, a function name) is left alone. A name deleted in FreeX is hidden
+        // and pointed at #NAME?: removing its NAME record would shift, or for the last one leave
+        // dangling, the indexes the formulas kept from the file refer to names by. Excel's Name
+        // Manager does not list a hidden name and FreeX does not load one at #NAME?, so it is gone
+        // from both, and a formula that used it shows #NAME?, as after a delete in Excel.
         private void WriteDefinedNames()
         {
             var existing = new Dictionary<(string Name, int Sheet), IName>(DefinedNameKeyComparer.Instance);
@@ -365,6 +369,56 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             Warnings.AddRange(warnings);
         }
 
+        private NPOI.HSSF.Record.NameRecord? FindNameRecord(IName name)
+        {
+            for (var index = 0; index < _hssf.NumberOfNames; index++)
+            {
+                if (ReferenceEquals(_hssf.GetNameAt(index), name))
+                    return _hssf.Workbook.GetNameRecord(index);
+            }
+
+            return null;
+        }
+
+        // After the cells: a formula FreeX writes that still uses the name is written against it.
+        private void RemoveDeletedNames()
+        {
+            if (_source is null)
+                return;
+
+            var existing = new Dictionary<(string Name, int Sheet), IName>(DefinedNameKeyComparer.Instance);
+            for (var index = 0; index < _hssf.NumberOfNames; index++)
+            {
+                if (_hssf.GetNameAt(index) is { } name && !string.IsNullOrEmpty(name.NameName))
+                    existing.TryAdd((name.NameName, ScopeIndex(name.SheetIndex)), name);
+            }
+
+            var kept = new HashSet<(string Name, int Sheet)>(DefinedNameKeyComparer.Instance);
+            foreach (var name in _workbook.NamedRanges.Keys)
+                kept.Add((name, -1));
+            foreach (var (name, sheetId) in _workbook.ScopedNamedRanges.Keys)
+                kept.Add((name, SheetIndexOf(sheetId)));
+            foreach (var name in _workbook.NamedFormulas.Keys)
+                kept.Add((name, -1));
+            foreach (var (name, sheetId) in _workbook.ScopedNamedFormulas.Keys)
+                kept.Add((name, SheetIndexOf(sheetId)));
+
+            for (var index = _hssf.NumberOfNames - 1; index >= 0; index--)
+            {
+                if (_hssf.GetNameAt(index) is not { } name ||
+                    !existing.TryGetValue((name.NameName, ScopeIndex(name.SheetIndex)), out var original) ||
+                    !ReferenceEquals(original, name) ||
+                    kept.Contains((name.NameName, ScopeIndex(name.SheetIndex))) ||
+                    !LegacyXlsFileAdapter.IsLoadedDefinedName(_workbook, name))
+                {
+                    continue;
+                }
+
+                name.RefersToFormula = "#NAME?";
+                _hssf.Workbook.GetNameRecord(index).IsHiddenName = true;
+            }
+        }
+
         // Writes one name; returns the warning when it could not be written, null otherwise.
         private string? WriteDefinedName(
             Dictionary<(string Name, int Sheet), IName> existing, string name, int scope, GridRange? range, string? formula)
@@ -396,6 +450,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 try
                 {
                     definedName.RefersToFormula = refersTo;
+                    // A name deleted in an earlier FreeX save and defined again is shown again.
+                    if (FindNameRecord(definedName) is { IsHiddenName: true } record &&
+                        string.Equals(NormalizeFormula(previous ?? "").Trim(), "#NAME?", StringComparison.Ordinal))
+                    {
+                        record.IsHiddenName = false;
+                    }
                 }
                 catch (Exception exception) when (IsNameWriteFailure(exception))
                 {
@@ -529,7 +589,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (nameIndex == _hssf.NumberOfNames - 1)
                     _hssf.RemoveName(nameIndex);
                 else
-                    name.RefersToFormula = "#REF!";
+                    name.RefersToFormula = "#NAME?";
             }
         }
 
