@@ -318,6 +318,8 @@ internal static partial class XlsxCorpusFixtureFactory
                         xmlns:fx="urn:freex:test">
               <colors>
                 <indexedColors>
+                  <rgbColor rgb="FF000000"/><rgbColor rgb="FFFFFFFF"/><rgbColor rgb="FFFF0000"/><rgbColor rgb="FF00FF00"/>
+                  <rgbColor rgb="FF0000FF"/><rgbColor rgb="FFFFFF00"/><rgbColor rgb="FFFF00FF"/><rgbColor rgb="FF00FFFF"/>
                   <rgbColor rgb="FF010203"/>
                 </indexedColors>
               </colors>

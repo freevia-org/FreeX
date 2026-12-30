@@ -18,7 +18,7 @@ public sealed partial class XlsxNonChartSchemaValidationTests
         ReadIndexedColors(stream)
             .Elements()
             .Should()
-            .HaveCount(56);
+            .HaveCount(64, "the eight fixed colors and ColorIndex 1-56, as Excel writes them");
     }
 
     [Fact]

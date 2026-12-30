@@ -821,7 +821,8 @@ internal static class XlsxClosedXmlCellMapper
         if (xlColor.ColorType == XLColorType.Theme)
             return theme.ResolveColor(ToWorkbookThemeColorSlot(xlColor.ThemeColor), xlColor.ThemeTint);
 
-        if (xlColor.ColorType == XLColorType.Indexed && indexedColors.TryResolveColor(xlColor.Indexed + 1, out var indexedColor))
+        // ClosedXML gives the raw OOXML index: indexed 13 is ColorIndex 6 (yellow), not 14 (teal).
+        if (xlColor.ColorType == XLColorType.Indexed && XlsxColorReader.TryResolveIndexedColor(xlColor.Indexed, indexedColors, out var indexedColor))
             return indexedColor;
 
         if (!TryMapConcreteColor(xlColor, out var color))

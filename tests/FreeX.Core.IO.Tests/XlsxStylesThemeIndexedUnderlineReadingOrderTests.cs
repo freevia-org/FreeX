@@ -109,7 +109,7 @@ public sealed class XlsxStylesThemeIndexedUnderlineReadingOrderTests
     {
         var xlColor = XLColor.FromIndex(10); // raw OOXML indexed="10" (0-based)
         var indexedColors = new WorkbookIndexedColorPalette();
-        indexedColors.TryResolveColor(11, out var expected).Should().BeTrue();
+        indexedColors.TryResolveColor(3, out var expected).Should().BeTrue();   // ColorIndex 3 (red): indexed - 7, as Excel writes ColorIndex 3
 
         var color = XlsxClosedXmlCellMapper.MapColor(xlColor, WorkbookTheme.Office, indexedColors);
 
@@ -122,7 +122,7 @@ public sealed class XlsxStylesThemeIndexedUnderlineReadingOrderTests
     {
         var xlColor = XLColor.FromIndex(10);
         var indexedColors = new WorkbookIndexedColorPalette();
-        indexedColors.SetColor(11, new CellColor(0xAA, 0xBB, 0xCC));
+        indexedColors.SetColor(3, new CellColor(0xAA, 0xBB, 0xCC));
 
         var color = XlsxClosedXmlCellMapper.MapColor(xlColor, WorkbookTheme.Office, indexedColors);
 
