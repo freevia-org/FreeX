@@ -73,7 +73,7 @@ public sealed partial class MainWindow
         }
 
         var scopePlan = WorkbookExportScopePlanner.Build(
-            _session.Workbook, HasPrintSelection(_session.SelectedRange), WorkbookExportPrintSurface.MacOs);
+            _session.Workbook, HasPrintSelection(_session.SelectedRange), AvaloniaExportSurface);
 
         if (!scopePlan.CanExport)
         {
@@ -315,7 +315,8 @@ public sealed partial class MainWindow
             request with { PrinterOptions = canSpool ? GetPrinterJobOptions(printerId) : null },
             PrintExportHostCapabilities.AvaloniaPortable(
                 canSubmitToPlatformPrinter: canSpool,
-                hasPrinterDestination: !string.IsNullOrWhiteSpace(printerId)));
+                hasPrinterDestination: !string.IsNullOrWhiteSpace(printerId),
+                surface: AvaloniaExportSurface));
         var platformPrinterRoute = workflowPlan.Readiness.NativePrintPlan.RouteKind ==
             PrintExportNativePrintRouteKind.PlatformPrinter;
         if (platformPrinterRoute)
