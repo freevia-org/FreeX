@@ -325,6 +325,46 @@ public sealed class DocumentReviewEditingSessionTests
         cellParagraph.Runs.Should().Contain(run => run.Revision == RevisionKind.Deleted);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RevisionResolution_RestoresNestedShapeStoryThroughReviewWorkflow(bool bulk)
+    {
+        var document = new TextDocument();
+        var shape = new Shape(ShapeKind.TextBox, 100, 50);
+        var first = new Paragraph("first") { MarkRevision = RevisionKind.Deleted };
+        var second = new Paragraph();
+        var inserted = new Run("inserted") { Revision = RevisionKind.Inserted };
+        second.Runs.Add(inserted);
+        shape.TextParagraphs.Add(first);
+        shape.TextParagraphs.Add(second);
+        var host = new Paragraph();
+        host.Runs.Add(Run.FromShape(shape));
+        var note = new Footnote(1);
+        note.Content.Add(host);
+        document.Footnotes[1] = note;
+        var session = DeterministicSession();
+        session.LoadDocument(document);
+
+        if (bulk)
+            session.Review.TryResolveAllRevisions(RevisionResolutionAction.Accept).Should().BeTrue();
+        else
+        {
+            var entry = session.Review.ListRevisions().Single(e => ReferenceEquals(e.Run, inserted));
+            var target = session.Review.ResolveRevisionTarget(entry)!;
+            session.Review.TryResolveRevision(target, RevisionResolutionAction.Accept).Should().BeTrue();
+            session.Review.TryResolveRevision(target, RevisionResolutionAction.Accept).Should().BeFalse();
+        }
+
+        session.Commands.Undo().Should().BeTrue();
+        shape.TextParagraphs.Should().Equal(first, second);
+        first.MarkRevision.Should().Be(RevisionKind.Deleted);
+        second.Runs.Should().Contain(inserted);
+        inserted.Revision.Should().Be(RevisionKind.Inserted);
+        session.Commands.Redo().Should().BeTrue();
+        inserted.Revision.Should().Be(RevisionKind.None);
+    }
+
     [Fact]
     public void AcceptAll_UndoRestoresParagraphMergedAwayByTrackedParagraphMark_ByteIdenticalToBeforeAccept()
     {

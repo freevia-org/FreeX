@@ -22,6 +22,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
         RevisionKind Revision,
         string? Author,
         string? DateXml,
+        int? MoveId,
         FormatRevision? FormatRevision,
         RunFormatting Formatting);
 
@@ -51,6 +52,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
     private List<ListSnapshot<TableRow>>? _rowListSnapshots;
     private List<ListSnapshot<Paragraph>>? _paragraphListSnapshots;
     private List<(TableCell Cell, List<int> Offsets)>? _cellOffsetSnapshots;
+    private HashSet<Paragraph>? _capturedParagraphs;
+    private HashSet<IList<Paragraph>>? _capturedContainers;
 
     public abstract string Label { get; }
 
@@ -77,6 +80,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
         _rowListSnapshots = [];
         _paragraphListSnapshots = [];
         _cellOffsetSnapshots = [];
+        _capturedParagraphs = new(ReferenceEqualityComparer.Instance);
+        _capturedContainers = new(ReferenceEqualityComparer.Instance);
 
         var document = context.Document;
         if (TargetParagraphs(document) is { } targetParagraphs)
@@ -140,6 +145,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
                 run.Revision = marks.Revision;
                 run.RevisionAuthor = marks.Author;
                 run.RevisionDateXml = marks.DateXml;
+                run.MoveRevisionId = marks.MoveId;
                 run.FormatRevision = marks.FormatRevision;
                 run.Formatting = marks.Formatting;
             }
@@ -173,6 +179,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
         _rowListSnapshots = null;
         _paragraphListSnapshots = null;
         _cellOffsetSnapshots = null;
+        _capturedParagraphs = null;
+        _capturedContainers = null;
     }
 
     private void CaptureBlockList(IList<Block> blocks)
@@ -215,6 +223,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
 
     private void CaptureParagraphContainer(IList<Paragraph> paragraphs)
     {
+        if (!_capturedContainers!.Add(paragraphs))
+            return;
         _paragraphListSnapshots!.Add(new ListSnapshot<Paragraph>(paragraphs, paragraphs.ToList()));
         foreach (var paragraph in paragraphs)
             CaptureParagraph(paragraph);
@@ -222,6 +232,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
 
     private void CaptureParagraph(Paragraph paragraph)
     {
+        if (!_capturedParagraphs!.Add(paragraph))
+            return;
         _paragraphSnapshots!.Add(new ParagraphSnapshot(
             paragraph,
             paragraph.Runs.ToList(),
@@ -229,6 +241,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
                 run.Revision,
                 run.RevisionAuthor,
                 run.RevisionDateXml,
+                run.MoveRevisionId,
                 run.FormatRevision,
                 run.Formatting)).ToList(),
             paragraph.BookmarkBoundaries.ToList(),
@@ -238,6 +251,9 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
             paragraph.MarkRevision,
             paragraph.MarkRevisionAuthor,
             paragraph.MarkRevisionDateXml));
+        foreach (var run in paragraph.Runs)
+            if (run.Shape is { } shape)
+                CaptureParagraphContainer(shape.TextParagraphs);
     }
 }
 
