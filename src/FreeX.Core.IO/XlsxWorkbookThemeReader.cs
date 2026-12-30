@@ -73,7 +73,7 @@ public static class XlsxWorkbookThemeReader
         }
     }
 
-    private static WorkbookTheme Read(XDocument themeXml)
+    internal static WorkbookTheme Read(XDocument themeXml)
     {
         XNamespace drawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
