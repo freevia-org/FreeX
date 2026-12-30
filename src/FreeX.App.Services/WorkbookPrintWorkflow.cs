@@ -38,6 +38,7 @@ public sealed record WorkbookPrintWorkflowPlan(
     PortablePdfExportPlan? PortablePdfPlan)
 {
     public bool IsReady => Readiness.NativePrintPlan.JobPlan.IsReady;
+    public PrintPaperSize? PrinterPaper { get; init; }
 }
 
 public sealed record WorkbookPrintExecutionResult(
@@ -69,6 +70,7 @@ public static class WorkbookPrintWorkflow
         var job = nativePlan.JobPlan;
         if (!job.IsReady)
             portablePlan = null;
+        var printerPaper = ResolvePrinterPaper(workbook, portablePlan, job.FirstPage, job.LastPage);
 
         // A printer receives the full document and a separate page-range ticket. The saved PDF
         // has no ticket, so apply the selected pages to the document itself on that route.
@@ -85,7 +87,32 @@ public static class WorkbookPrintWorkflow
             portablePlan is { IsReady: true })
             portablePlan = PortablePdfExportPlanner.ApplyPrintCopies(portablePlan, job.Copies, job.Collate);
 
-        return new WorkbookPrintWorkflowPlan(readiness, portablePlan);
+        return new WorkbookPrintWorkflowPlan(readiness, portablePlan)
+        {
+            PrinterPaper = printerPaper
+        };
+    }
+
+    private static PrintPaperSize? ResolvePrinterPaper(
+        Workbook workbook, PortablePdfExportPlan? plan, int firstPage, int lastPage)
+    {
+        if (plan is not { IsReady: true } || firstPage < 1 || lastPage < firstPage)
+            return null;
+
+        PrintPaperSize? paper = null;
+        foreach (var page in plan.PageRequests.Skip(firstPage - 1).Take(lastPage - firstPage + 1))
+        {
+            var sheet = workbook.GetSheet(page.PrintRange.Start.Sheet);
+            if (sheet is null)
+                return null;
+            // A printer ticket specifies physical media independently of page orientation.
+            var size = WorksheetPageLayout.GetPageSizeInches(sheet.PaperSize, WorksheetPageOrientation.Portrait);
+            var current = new PrintPaperSize(Math.Min(size.Width, size.Height) * 72, Math.Max(size.Width, size.Height) * 72);
+            if (paper is not null && paper != current)
+                return null; // A single media ticket cannot describe mixed paper sizes.
+            paper = current;
+        }
+        return paper;
     }
 
     public static async Task<WorkbookPrintExecutionResult> ExecutePortableAsync(
@@ -136,6 +163,8 @@ public static class WorkbookPrintWorkflow
                     JobTitle: jobTitle)
                 {
                     Sides = job.Request.Sides,
+                    Paper = plan.PrinterPaper,
+                    Scaling = PrintPageScaling.ActualSize,
                     PrinterOptions = requestedPrinter is not null &&
                         string.Equals(requestedPrinter, printerOptions?.PrinterName, StringComparison.OrdinalIgnoreCase)
                             ? printerOptions
