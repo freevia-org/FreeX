@@ -6,6 +6,7 @@ namespace FreeX.Core.IO;
 internal static class XlsxWorksheetPageBreakNormalizer
 {
     private static readonly XNamespace WorksheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    private const int MaxBreaks = 1024;
     private static readonly HashSet<string> PageBreaksAttributes = ["count", "manualBreakCount"];
     private static readonly HashSet<string> BreakAttributes = ["id", "min", "max", "man", "pt"];
 
@@ -21,6 +22,13 @@ internal static class XlsxWorksheetPageBreakNormalizer
         // Excel ignores a break whose id is lower than the one before it, so a break added after
         // the existing ones (or moved down past one) was dropped when the file was opened.
         changed |= SortBreaksById(pageBreaks);
+
+        // Checked in Excel: an .xlsx or .xlsb with 1,025 row breaks does not open; 1,024 does.
+        foreach (var extra in pageBreaks.Elements(WorksheetNs + "brk").Skip(MaxBreaks).ToList())
+        {
+            extra.Remove();
+            changed = true;
+        }
 
         var breakCount = pageBreaks.Elements(WorksheetNs + "brk").Count();
         var manualBreakCount = pageBreaks

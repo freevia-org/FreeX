@@ -198,6 +198,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private readonly Dictionary<string, short> _paletteIndexByColor = new(StringComparer.Ordinal);
         private Stack<short>? _freePaletteSlots;
         private int _cellsOutsideGrid;
+        private int _breaksOutsideGrid;
+        private int _breaksOverLimit;
         private int _formulasStoredAsValues;
         private int _textTruncated;
         private int _stylesOverLimit;
@@ -655,7 +657,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var annotations = CaptureLegacyAnnotations(target);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
-            ReplacePageBreaks(modelSheet, target);
+            var (outsideGrid, overLimit) = ReplacePageBreaks(modelSheet, target);
+            _breaksOutsideGrid += outsideGrid;
+            _breaksOverLimit += overLimit;
             WriteColumns(modelSheet, target);
             WriteRows(modelSheet, target);
             WriteStyleOnlyCells(modelSheet, target);
@@ -720,18 +724,56 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         }
 
         // The sheet's manual page breaks are the model's: one added, moved or removed in FreeX is
-        // saved so, not the ones the file was opened with.
-        private static void ReplacePageBreaks(Sheet modelSheet, HSSFSheet target)
+        // saved so, not the ones the file was opened with. A break set inside a print area spans
+        // only its columns (or rows) in Excel; that span, kept as the break's min and max as .xlsx
+        // keeps it, is written back rather than the whole sheet. Returns the breaks past the
+        // format's last row or column, which cannot be written.
+        private static (int OutsideGrid, int OverLimit) ReplacePageBreaks(Sheet modelSheet, HSSFSheet target)
         {
             foreach (var rowBreak in target.RowBreaks.ToArray())
                 target.RemoveRowBreak(rowBreak);
             foreach (var columnBreak in target.ColumnBreaks.ToArray())
                 target.RemoveColumnBreak(columnBreak);
 
-            foreach (var row in modelSheet.RowPageBreaks.Where(row => row is >= 2 and <= BiffMaxRows).Order())
-                target.SetRowBreak(PageBreakToNpoi(row));
-            foreach (var column in modelSheet.ColumnPageBreaks.Where(column => column is >= 2 and <= BiffMaxColumns).Order())
-                target.SetColumnBreak(PageBreakToNpoi(column));
+            // Checked in Excel: an .xls with 1,027 row breaks does not open; 1,026 does.
+            var pageSettings = target.Sheet.PageSettings;
+            foreach (var row in modelSheet.RowPageBreaks.Where(row => row is >= 2 and <= BiffMaxRows).Order().Take(BiffMaxPageBreaks))
+            {
+                var (from, to) = PageBreakSpan(modelSheet.RowPageBreaksMetadata, row, BiffMaxColumns - 1);
+                pageSettings.SetRowBreak(PageBreakToNpoi(row), (short)from, (short)to);
+            }
+
+            foreach (var column in modelSheet.ColumnPageBreaks.Where(column => column is >= 2 and <= BiffMaxColumns).Order().Take(BiffMaxPageBreaks))
+            {
+                var (from, to) = PageBreakSpan(modelSheet.ColumnPageBreaksMetadata, column, BiffMaxRows - 1);
+                pageSettings.SetColumnBreak(PageBreakToNpoi(column), from, to);
+            }
+
+            return (
+                modelSheet.RowPageBreaks.Count(row => row > BiffMaxRows) +
+                modelSheet.ColumnPageBreaks.Count(column => column > BiffMaxColumns),
+                Math.Max(0, modelSheet.RowPageBreaks.Count(row => row is >= 2 and <= BiffMaxRows) - BiffMaxPageBreaks) +
+                Math.Max(0, modelSheet.ColumnPageBreaks.Count(column => column is >= 2 and <= BiffMaxColumns) - BiffMaxPageBreaks));
+        }
+
+        private const int BiffMaxPageBreaks = 1026;
+
+        // The zero-based first and last column (or row) a break spans; the whole sheet unless the
+        // break keeps a min or max.
+        private static (int From, int To) PageBreakSpan(WorksheetPageBreaksMetadataModel? metadata, uint modelBreak, int last)
+        {
+            if (metadata?.BreakNativeAttributes.TryGetValue(modelBreak, out var attributes) is not true)
+                return (0, last);
+
+            var from = attributes.TryGetValue("min", out var minText) &&
+                       int.TryParse(minText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var min)
+                ? Math.Clamp(min, 0, last)
+                : 0;
+            var to = attributes.TryGetValue("max", out var maxText) &&
+                     int.TryParse(maxText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var max)
+                ? Math.Clamp(max, from, last)
+                : last;
+            return (from, to);
         }
 
         private static void ReplaceMergedRegions(Sheet modelSheet, HSSFSheet target)
@@ -1408,11 +1450,21 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         private void CollectWarnings()
         {
-            if (_cellsOutsideGrid > 0)
+            if (_cellsOutsideGrid > 0 || _breaksOutsideGrid > 0)
+            {
+                var cells = _cellsOutsideGrid > 0 ? $"{_cellsOutsideGrid:N0} cell{(_cellsOutsideGrid == 1 ? "" : "s")}" : null;
+                var breaks = _breaksOutsideGrid > 0 ? $"{_breaksOutsideGrid:N0} page break{(_breaksOutsideGrid == 1 ? "" : "s")}" : null;
+                var what = cells is not null && breaks is not null ? $"{cells} and {breaks}" : cells ?? breaks;
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {what} beyond row 65,536 or column IV could not be saved in the Excel 97-2003 format."));
+            }
+
+            if (_breaksOverLimit > 0)
             {
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[xls-limits]: {_cellsOutsideGrid:N0} cell{(_cellsOutsideGrid == 1 ? "" : "s")} beyond row 65,536 or column IV could not be saved in the Excel 97-2003 format."));
+                    $"[xls-limits]: A sheet can have 1,026 page breaks each way in the Excel 97-2003 format; {_breaksOverLimit:N0} more {(_breaksOverLimit == 1 ? "was" : "were")} not saved."));
             }
 
             if (_formulasStoredAsValues > 0)
