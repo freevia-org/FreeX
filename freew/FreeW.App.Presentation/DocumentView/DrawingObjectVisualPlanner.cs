@@ -111,6 +111,7 @@ public sealed record DrawingObjectTextPlan(
     ShapeTextDirection Direction)
 {
     public IReadOnlyList<DrawingObjectTextParagraphPlan> Paragraphs { get; init; } = [];
+    public LinkedTextBoxFramePlan? LinkedFrame { get; init; }
 
     public bool IsRich => Paragraphs
         .SelectMany(paragraph => paragraph.Runs)
@@ -150,6 +151,7 @@ public sealed record DrawingObjectTextLayoutPlan(
     IReadOnlyList<DrawingObjectTextGlyphPlan> Glyphs,
     IReadOnlyList<DrawingObjectTextCaretStopPlan> CaretStops)
 {
+    public IReadOnlyList<DrawingObjectTextLineBounds> Lines { get; init; } = [];
     public IReadOnlyList<DrawingObjectParagraphDecoration> Decorations { get; init; } = [];
     public IReadOnlyList<DrawingObjectCharacterDecoration> CharacterDecorations { get; } =
         DrawingObjectCharacterDecorations.Build(Glyphs, Width, Height);
@@ -221,6 +223,10 @@ public static class DrawingObjectTextLayoutPlanner
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(measure);
         ArgumentNullException.ThrowIfNull(lineHeight);
+
+        if (plan.LinkedFrame is { } frame)
+            return LinkedTextBoxFlowPlanner.Layout(plan with { LinkedFrame = null }, frame, widthDip, heightDip,
+                measure, lineHeight, defaultFontSizePt);
 
         if (plan.Paragraphs.Count == 0)
         {
@@ -395,6 +401,7 @@ public static class DrawingObjectTextLayoutPlanner
         var glyphs = new List<DrawingObjectTextGlyphPlan>();
         var carets = new List<DrawingObjectTextCaretStopPlan>();
         var paragraphBounds = new Dictionary<int, (double Top, double Bottom)>();
+        var lineBounds = new List<DrawingObjectTextLineBounds>();
         var y = 0d;
         for (var linePosition = 0; linePosition < lines.Count; linePosition++)
         {
@@ -405,6 +412,7 @@ public static class DrawingObjectTextLayoutPlanner
                 $"Floating shape text line indexes must be monotonic; expected {linePosition}, got {line.Index}.");
             var availableWidth = Math.Max(1, contentWidth - line.Left - line.Right);
             var effectiveHeight = DrawingObjectParagraphGeometry.LineHeight(line.Formatting, line.LineHeight);
+            lineBounds.Add(new(line.Index, TextInsetDip + y, effectiveHeight));
             if (TextInsetDip + y < heightDip)
                 paragraphBounds[line.ParagraphIndex] = paragraphBounds.TryGetValue(line.ParagraphIndex, out var bounds)
                     ? (bounds.Top, Math.Min(heightDip, TextInsetDip + y + effectiveHeight))
@@ -480,7 +488,7 @@ public static class DrawingObjectTextLayoutPlanner
                 decorations.Add(decoration);
         }
         return new DrawingObjectTextLayoutPlan(widthDip, heightDip, glyphs, carets)
-        { Decorations = DrawingObjectParagraphDecorations.Merge(decorations) };
+        { Decorations = DrawingObjectParagraphDecorations.Merge(decorations), Lines = lineBounds };
     }
 
     private sealed class TextLayoutLine(int index, double lineHeight, TextAlignment alignment)
@@ -673,7 +681,8 @@ public static class DrawingObjectVisualPlanner
 
     public static DrawingObjectVisualPlan BuildVisualPlan(
         Shape shape,
-        DocumentFloatingObjectSnapshot snapshot)
+        DocumentFloatingObjectSnapshot snapshot,
+        TextDocument? document = null)
     {
         ArgumentNullException.ThrowIfNull(shape);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -692,7 +701,7 @@ public static class DrawingObjectVisualPlanner
             PresetShapeGeometry.ResolveRenderGeometry(shape),
             BuildFillPlan(shape),
             BuildOutlinePlan(shape),
-            shape.HasText ? DrawingObjectTextLayoutPlanner.BuildTextPlan(shape) : null,
+            LinkedTextBoxFlowPlanner.BuildTextPlan(shape, document),
             WordArt: null,
             Effects: BuildEffectsPlan(shape.Effects),
             GroupChildren: [],

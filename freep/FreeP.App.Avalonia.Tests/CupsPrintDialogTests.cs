@@ -32,6 +32,9 @@ public sealed class CupsPrintDialogTests
         appSource.Should().Contain("LayoutSummary = layoutSummary");
         appSource.Should().Contain("Collation = AvaloniaPrintDialogCollation.Selectable");
         appSource.Should().Contain("ApplyCompactActionButtonChrome = true");
+        appSource.Should().Contain("CreateAdditionalContent = () => new StackPanel");
+        appSource.Should().Contain("Paper = papers[Math.Clamp(paper.SelectedIndex");
+        appSource.Should().Contain("Scaling = scaling.SelectedIndex == 1");
         appSource.Should().Contain("FreePPortablePrinterPicker");
         appSource.Should().Contain("FreePPortablePrintCopies");
         appSource.Should().Contain("FreePPortablePrintPageRange");
@@ -39,7 +42,8 @@ public sealed class CupsPrintDialogTests
         appSource.Should().Contain("FreePPortablePrintCollation");
         appSource.Should().Contain("FreePPortablePrintSubmit");
         appSource.Should().NotContain("PrintDialogSession");
-        appSource.Should().NotContain("new ComboBox");
+        appSource.Should().NotContain("new PrintDialogSession");
+        appSource.Should().NotContain("PrintSelectionPlanner.Build");
         appSource.Should().NotContain("FocusInvalidField");
         appSource.Should().NotContain("CupsPrintDialog : Window");
 
@@ -48,6 +52,8 @@ public sealed class CupsPrintDialogTests
         sharedSource.Should().Contain("PrintDialogSession.RangeVisibility");
         sharedSource.Should().Contain("options.Collation.Resolve");
         sharedSource.Should().Contain("options.LayoutSummary");
+        sharedSource.Should().Contain("options.CreateAdditionalContent?.Invoke()");
+        sharedSource.Should().Contain("controls.Submit.Click");
         sharedSource.Should().Contain("ApplyAutomationId");
         sharedSource.Should().Contain("FocusInvalidField");
         sharedSource.Should().Contain("controls.Cancel.Click += (_, _) => dialog.Close();");
