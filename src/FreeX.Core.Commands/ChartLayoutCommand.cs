@@ -235,6 +235,8 @@ public sealed record ChartLayoutOptions(
     bool? LegendPositionExplicit = null)
 {
     public bool ReplaceLinkedTitle { get; init; }
+    public IReadOnlyList<int>? ComboScatterSeriesIndexes { get; init; }
+    public IReadOnlyList<int>? ComboAreaSeriesIndexes { get; init; }
     public bool ReplaceLinkedXAxisTitle { get; init; }
     public bool ReplaceLinkedYAxisTitle { get; init; }
     public ChartAxisLabelAlignment? XAxisLabelAlignment { get; init; }
@@ -674,6 +676,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             DataLabelNumberFormatSourceLinked = chart.DataLabelNumberFormatSourceLinked,
             XAxisNumberFormatSourceLinked = chart.XAxisNumberFormatSourceLinked,
             YAxisNumberFormatSourceLinked = chart.YAxisNumberFormatSourceLinked,
+            ComboScatterSeriesIndexes = chart.ComboScatterSeriesIndexes.ToArray(),
+            ComboAreaSeriesIndexes = chart.ComboAreaSeriesIndexes.ToArray(),
             SecondaryAxisNumberFormatSourceLinked = chart.SecondaryAxisNumberFormatSourceLinked,
             TitleOverlay = chart.TitleOverlay,
             TitleLayout = chart.TitleLayout,

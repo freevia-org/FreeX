@@ -48,7 +48,9 @@ public static class ChartComboPlanner
         var rows = new List<ChartComboSeriesInput>(count);
         for (var index = 0; index < count; index++)
         {
-            var asLine = ChartRenderPolicyPlanner.IsComboLineSeries(chart, index);
+            var asLine = ChartRenderPolicyPlanner.IsComboLineSeries(chart, index)
+                && !ChartRenderPolicyPlanner.IsComboScatterSeries(chart, index)
+                && !ChartRenderPolicyPlanner.IsComboAreaSeries(chart, index);
             var onSecondary = ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, index);
             rows.Add(new ChartComboSeriesInput(index, asLine, onSecondary));
         }
@@ -82,5 +84,18 @@ public static class ChartComboPlanner
             ComboLineSeriesIndexes: lineIndexes,
             ShowSecondaryAxis: secondaryIndexes.Count > 0,
             SecondaryAxisSeriesIndexes: secondaryIndexes);
+    }
+
+    /// <summary>Converts selected series to lines while retaining other imported overlays.</summary>
+    public static ChartLayoutOptions Plan(ChartComboInput input, ChartModel chart)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        var options = Plan(input);
+        var lines = options.ComboLineSeriesIndexes!.ToHashSet();
+        return options with
+        {
+            ComboScatterSeriesIndexes = chart.ComboScatterSeriesIndexes.Where(index => !lines.Contains(index)).ToArray(),
+            ComboAreaSeriesIndexes = chart.ComboAreaSeriesIndexes.Where(index => !lines.Contains(index)).ToArray(),
+        };
     }
 }

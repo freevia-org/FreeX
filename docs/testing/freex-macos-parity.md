@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- The Avalonia Combo Chart dialog converts imported area or scatter series to lines when selected. Other overlays remain intact, and undo restores the original series treatments. Focused planner and command checks cover conversion and undo. Native Windows comparison remains open. No WPF tests ran.
+
 - The Combo Chart dialog reads the rendered line and secondary-axis assignments, including implicit secondary-axis assignments. Applying an unchanged dialog preserves those assignments. Focused planner checks cover implicit and inactive stored settings. Native Windows comparison remains open. No WPF tests ran.
 
 - Avalonia Paste Special Text and Unicode Text use the plain-text clipboard representation even when HTML is present. Focused checks cover conflicting HTML cell boundaries and undo. No WPF tests ran.
