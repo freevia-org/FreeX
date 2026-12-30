@@ -125,6 +125,74 @@ public sealed class XlsCalculationAndEditRangeTests
         loaded.AllowEditRangePasswords.Should().BeEmpty();
     }
 
+    [Fact]
+    public void EditRanges_GoUnderTheirOwnHeader_WhenTheSheetHasOtherFeatures()
+    {
+        // Excel keeps ignored errors as FEAT records too, under a FEATHEADR of their own. The new
+        // ranges were appended to that group, with no protection header for them.
+        var hssf = new HSSFWorkbook();
+        var source = (HSSFSheet)hssf.CreateSheet("Sheet1");
+        source.CreateRow(0).CreateCell(0).SetCellValue("1");
+        var records = source.Sheet.Records;
+        var end = records.FindIndex(record => record is EOFRecord);
+        records.Insert(end, ReadRecord(FeatRecord.sid, IgnoredErrorsFeature(), stream => new FeatRecord(stream)));
+        records.Insert(end, ReadRecord(FeatHdrRecord.sid, IgnoredErrorsHeader(), stream => new FeatHdrRecord(stream)));
+        using var file = new MemoryStream();
+        hssf.Write(file);
+
+        var workbook = Load(file.ToArray());
+        var sheet = workbook.Sheets[0];
+        sheet.AllowEditRanges.Add(Range(sheet, 2, 2, 4, 3));
+        using var saved = new HSSFWorkbook(new MemoryStream(Save(workbook)));
+
+        ((HSSFSheet)saved.GetSheetAt(0)).Sheet.Records
+            .Where(record => record is FeatRecord or FeatHdrRecord)
+            .Select(record => record is FeatRecord feat
+                ? $"FEAT {feat.Isf_sharedFeatureType}"
+                : $"FEATHEADR {BitConverter.ToInt16(((NPOI.HSSF.Record.Record)record).Serialize(), 16)}")
+            .Should().Equal("FEATHEADR 3", "FEAT 3", "FEATHEADR 2", "FEAT 2");
+    }
+
+    // FEATHEADR for ignored errors (isf 3): the future record header, isf, reserved, no data.
+    private static byte[] IgnoredErrorsHeader()
+    {
+        var data = new List<byte>();
+        data.AddRange(BitConverter.GetBytes(FeatHdrRecord.sid));
+        data.AddRange(new byte[10]);
+        data.AddRange(BitConverter.GetBytes((short)3));
+        data.Add(1);
+        data.AddRange(BitConverter.GetBytes(0));
+        return data.ToArray();
+    }
+
+    // FEAT ignoring the "number stored as text" error in A1.
+    private static byte[] IgnoredErrorsFeature()
+    {
+        var data = new List<byte>();
+        data.AddRange(BitConverter.GetBytes(FeatRecord.sid));
+        data.AddRange(new byte[10]);
+        data.AddRange(BitConverter.GetBytes((short)3));
+        data.Add(0);
+        data.AddRange(new byte[4]);
+        data.AddRange(BitConverter.GetBytes((short)1));
+        data.AddRange(BitConverter.GetBytes(4));
+        data.AddRange(new byte[2]);
+        data.AddRange(new byte[8]);
+        data.AddRange(BitConverter.GetBytes(2));
+        return data.ToArray();
+    }
+
+    private static T ReadRecord<T>(short sid, byte[] data, Func<RecordInputStream, T> create)
+    {
+        var bytes = new byte[4 + data.Length];
+        BitConverter.TryWriteBytes(bytes.AsSpan(0, 2), sid);
+        BitConverter.TryWriteBytes(bytes.AsSpan(2, 2), (ushort)data.Length);
+        data.CopyTo(bytes, 4);
+        var stream = new RecordInputStream(new MemoryStream(bytes));
+        stream.NextRecord();
+        return create(stream);
+    }
+
     private static GridRange Range(Sheet sheet, uint firstRow, uint firstColumn, uint lastRow, uint lastColumn) =>
         new(new CellAddress(sheet.Id, firstRow, firstColumn), new CellAddress(sheet.Id, lastRow, lastColumn));
 

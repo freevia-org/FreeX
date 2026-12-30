@@ -139,7 +139,10 @@ public sealed partial class LegacyXlsFileAdapter
                 added.Add(CreateEditRangeRecord(range, password, $"Range{next}"));
             }
 
-            var header = records.OfType<FeatHdrRecord>().FirstOrDefault();
+            // Each kind of shared feature has its own FEATHEADR, followed by its FEAT records. A
+            // sheet can have another kind already, such as the ignored errors Excel keeps as FEAT
+            // records too, so the editable ranges go after their own header, not after any.
+            var header = records.OfType<FeatHdrRecord>().FirstOrDefault(IsProtectionHeader);
             var position = records.FindIndex(record => record is EOFRecord);
             if (position < 0)
                 position = records.Count;
@@ -150,8 +153,14 @@ public sealed partial class LegacyXlsFileAdapter
             }
             else if (header is not null)
             {
-                var lastKept = records.FindLastIndex(record => record is FeatRecord or FeatHdrRecord);
-                position = lastKept + 1;
+                position = records.IndexOf(header) + 1;
+                while (position < records.Count && records[position] is FeatRecord
+                       {
+                           Isf_sharedFeatureType: FeatHdrRecord.SHAREDFEATURES_ISFPROTECTION,
+                       })
+                {
+                    position++;
+                }
             }
 
             records.InsertRange(position, added);
@@ -164,6 +173,13 @@ public sealed partial class LegacyXlsFileAdapter
                 Warnings.Add($"[{sheet.Name}]: The editable ranges {string.Join(", ", outside)} go past the last row or column of the Excel 97-2003 format, so they were not saved and those cells stay locked.");
             if (withoutPassword.Count > 0)
                 Warnings.Add($"[{sheet.Name}]: The passwords of the editable ranges {string.Join(", ", withoutPassword)} could not be saved in the Excel 97-2003 format, so those ranges can be edited without a password.");
+        }
+
+        // FEATHEADR's feature type follows the 12-byte future record header.
+        private static bool IsProtectionHeader(FeatHdrRecord header)
+        {
+            var bytes = header.Serialize();
+            return bytes.Length >= 18 && BitConverter.ToInt16(bytes, 16) == FeatHdrRecord.SHAREDFEATURES_ISFPROTECTION;
         }
 
         private static string A1(GridRange range) =>
