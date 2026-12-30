@@ -583,6 +583,9 @@ public sealed partial class DocumentView
                     || !RevisionEditPlanner.TryReplacePlainTextRange(copy, lo, hi - lo, string.Empty))
                     return false;
             }
+            if (!interior && item.Block is Table sourceTable && clone is Table copiedTable
+                && !MergeSelectedCellParagraphMarks(sourceTable, copiedTable, selection))
+                return false;
             if (!interior) result.Add(clone);
         }
         if (insertion is null || insertionBlock < 0 || result.Count == 0)
@@ -629,6 +632,71 @@ public sealed partial class DocumentView
         InvalidateLayoutAndVisual();
         return true;
     }
+
+    // A table's cell geometry remains intact, but a selected paragraph mark
+    // inside one cell joins its adjacent paragraphs. Only merge ordinary text
+    // paragraphs whose properties can be preserved without a structural policy.
+    private static bool MergeSelectedCellParagraphMarks(
+        Table source, Table copy, TableDocumentEdgeSelection selection, int depth = 0)
+    {
+        if (depth >= 32 || source.Rows.Count != copy.Rows.Count) return false;
+        for (var row = 0; row < source.Rows.Count; row++)
+        {
+            var sourceCells = source.Rows[row].Cells;
+            var copyCells = copy.Rows[row].Cells;
+            if (sourceCells.Count != copyCells.Count) return false;
+            for (var column = 0; column < sourceCells.Count; column++)
+            {
+                var cell = sourceCells[column];
+                var target = copyCells[column];
+                if (cell.Paragraphs.Count != target.Paragraphs.Count
+                    || cell.NestedTables.Count != target.NestedTables.Count) return false;
+                for (var n = 0; n < cell.NestedTables.Count; n++)
+                    if (!MergeSelectedCellParagraphMarks(cell.NestedTables[n], target.NestedTables[n], selection, depth + 1))
+                        return false;
+
+                for (var i = cell.Paragraphs.Count - 2; i >= 0; i--)
+                {
+                    var first = cell.Paragraphs[i];
+                    var second = cell.Paragraphs[i + 1];
+                    if (!selection.ParagraphStarts.TryGetValue(first, out var firstStart)
+                        || !selection.ParagraphStarts.TryGetValue(second, out var secondStart))
+                        continue;
+                    var mark = firstStart + first.PlainText.Length;
+                    // A nested table between these paragraphs is a structural
+                    // boundary, even if it happens to contain no visible text.
+                    if (cell.NestedTableParagraphOffsets.Any(offset => offset == i + 1)
+                        || secondStart != mark + 1
+                        || selection.Start > mark || selection.End <= mark)
+                        continue;
+                    if (!CanMergeProjectedParagraph(first) || !CanMergeProjectedParagraph(second)
+                        || first.Formatting != second.Formatting || first.StyleId != second.StyleId)
+                        return false;
+
+                    target.Paragraphs[i].Runs.AddRange(target.Paragraphs[i + 1].Runs);
+                    target.Paragraphs.RemoveAt(i + 1);
+                }
+            }
+        }
+        return true;
+    }
+
+    private static bool CanMergeProjectedParagraph(Paragraph paragraph) =>
+        paragraph.BlockContentControl is null && paragraph.BlockCustomXml is null
+        && paragraph.SectionBreak is null && paragraph.MarkRevision == RevisionKind.None
+        && paragraph.MarkFormatting is null && paragraph.ParagraphFormatRevision is null
+        && paragraph.SpanningFieldStart is null && paragraph.SpanningFieldOwner is null
+        && !paragraph.EndsSpanningField && paragraph.DropCap is null
+        && paragraph.Frame is null && paragraph.FrameHorizontalAlignment is null
+        && paragraph.LegacyTextBoxFrame is null && paragraph.PreservedNumbering is null
+        && paragraph.InheritedNumbering is null && paragraph.BookmarkNames.Count == 0
+        && paragraph.BookmarkBoundaries.Count == 0 && paragraph.PermissionBoundaries.Count == 0
+        && paragraph.Runs.All(run => !RevisionEditPlanner.RunCarriesNonTextContent(run)
+            && run.Revision == RevisionKind.None && run.FormatRevision is null
+            && run.NestedRevision is null && run.MoveRevisionId is null && run.Citation is null
+            && run.CommentId is null && !run.IsCommentReference
+            && !run.IsPageBreak && !run.IsColumnBreak && run.FootnoteId is null && run.EndnoteId is null
+            && run.InlineCustomXml is null && run.SmartTag is null && run.BidiScope is null);
 
     private bool DeleteTableDocumentEdgeSelection(TableDocumentEdgeSelection selection)
     {

@@ -84,4 +84,59 @@ public sealed class DocumentViewNestedPageSelectionTests
         });
         Assert.True(ran);
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Replacing_page_selection_across_nested_cell_paragraphs_joins_or_preserves_markers(bool hasBookmark)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var outer = Table.Create(1, 1);
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("abc");
+            cell.Paragraphs.Add(new Paragraph("def"));
+            if (hasBookmark) cell.Paragraphs[1].BookmarkNames.Add("keep");
+            inner.Rows[0].Cells[0] = cell;
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            document.Blocks.Add(outer);
+            document.Blocks.Add(new Paragraph("Next")
+                { Formatting = ParagraphFormatting.Default with { PageBreakBefore = true } });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(900, 4000));
+            Assert.True(view.PlaceNestedCaretForTest(view.NestedCaretStopsForTest.Single(
+                s => s.Text == "abc" && s.Offset == 1).Point));
+            view.SimulateKeyForTest(Key.PageDown, shift: true);
+
+            // Move the projected endpoint back into the second paragraph.
+            bool EndsAfterFirstCharacter()
+            {
+                var (_, ranges) = view.GetSelectionRichSnapshot();
+                return ranges.Any(r => ReferenceEquals(r.Paragraph, cell.Paragraphs[1]) && r.EndOffset == 1)
+                    && ranges.Any(r => ReferenceEquals(r.Paragraph, cell.Paragraphs[0]) && r.StartOffset == 1);
+            }
+            for (var i = 0; i < 30 && !EndsAfterFirstCharacter(); i++)
+                view.SimulateKeyForTest(Key.Left, shift: true);
+            Assert.True(EndsAfterFirstCharacter());
+            view.InsertText("X");
+            var result = Assert.IsType<Table>(document.Blocks[0]).Rows[0].Cells[0]
+                .NestedTables[0].Rows[0].Cells[0];
+            if (hasBookmark)
+            {
+                Assert.Same(cell, result);
+                Assert.Equal(new[] { "abc", "def" }, result.Paragraphs.Select(p => p.PlainText));
+                Assert.Equal("keep", Assert.Single(result.Paragraphs[1].BookmarkNames));
+                return;
+            }
+            Assert.Equal("aXef", Assert.Single(result.Paragraphs).PlainText);
+            view.Undo();
+            var restored = Assert.IsType<Table>(document.Blocks[0]).Rows[0].Cells[0]
+                .NestedTables[0].Rows[0].Cells[0];
+            Assert.Equal(new[] { "abc", "def" }, restored.Paragraphs.Select(p => p.PlainText));
+        });
+        Assert.True(ran);
+    }
+
 }
