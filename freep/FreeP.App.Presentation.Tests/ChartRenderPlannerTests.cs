@@ -8,19 +8,33 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartRenderPlannerTests
 {
     [Theory]
-    [InlineData(ChartType.Scatter, false, false)]
-    [InlineData(ChartType.Scatter, true, false)]
-    [InlineData(ChartType.Scatter, false, true)]
-    [InlineData(ChartType.Scatter, true, true)]
-    [InlineData(ChartType.Bubble, false, false)]
-    [InlineData(ChartType.Bubble, true, false)]
-    [InlineData(ChartType.Bubble, false, true)]
-    [InlineData(ChartType.Bubble, true, true)]
-    public void BuildXyPrimitives_RespectIndependentMajorGridlineFlags(ChartType type, bool xGrid, bool yGrid)
+    [InlineData(ChartType.Scatter, false, false, false)]
+    [InlineData(ChartType.Scatter, true, false, false)]
+    [InlineData(ChartType.Scatter, false, true, false)]
+    [InlineData(ChartType.Scatter, true, true, false)]
+    [InlineData(ChartType.Bubble, false, false, false)]
+    [InlineData(ChartType.Bubble, true, false, false)]
+    [InlineData(ChartType.Bubble, false, true, false)]
+    [InlineData(ChartType.Bubble, true, true, false)]
+    [InlineData(ChartType.Scatter, false, true, true)]
+    [InlineData(ChartType.Scatter, true, false, true)]
+    [InlineData(ChartType.Bubble, false, true, true)]
+    [InlineData(ChartType.Bubble, true, false, true)]
+    public void BuildXyPrimitives_RespectIndependentMajorGridlineFlags(
+        ChartType type, bool xGrid, bool yGrid, bool positionedAxes)
     {
         var chart = new ChartShape { ChartType = type };
-        chart.CategoryAxis.HasMajorGridlines = xGrid;
-        chart.ValueAxis.HasMajorGridlines = yGrid;
+        if (positionedAxes)
+        {
+            chart.ValueAxis.AxisPosition = "b";
+            chart.ValueAxis.HasMajorGridlines = xGrid;
+            chart.SecondaryValueAxis = new ChartAxis { AxisPosition = "l", HasMajorGridlines = yGrid };
+        }
+        else
+        {
+            chart.CategoryAxis.HasMajorGridlines = xGrid;
+            chart.ValueAxis.HasMajorGridlines = yGrid;
+        }
         chart.Series.Add(new ChartSeries { XValues = { 0, 10 }, Values = { 0, 10 }, BubbleSizes = { 1, 2 } });
         var plot = new ChartPlanRect(10, 20, 400, 300);
         var lines = type == ChartType.Scatter
