@@ -63,7 +63,8 @@ public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int tar
         }
         if (owner.LinkedTextBox is not null || !owner.HasText) return false;
         var oldId = owner.TextBoxStoryId ?? 0;
-        if (frames.Any(frame => !ReferenceEquals(frame, owner) && frame.LinkedTextBox?.Id == oldId))
+        var source = owner;
+        if (frames.Any(frame => !ReferenceEquals(frame, source) && frame.LinkedTextBox?.Id == oldId))
             return false;
         var used = new HashSet<ushort>();
         foreach (var frame in frames)
