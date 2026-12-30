@@ -84,6 +84,36 @@ public sealed class XlsFileSharingTests
         result.Warnings.Should().Contain(warning => warning.Contains("password to modify", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void APaletteExcelPlaced_StaysWhereItIs()
+    {
+        // Excel writes PALETTE after the STYLE records and, in files from Excel 2007 and later,
+        // writes the STYLEEXT records further on. Such a file keeps its palette in place.
+        var workbook = NewWorkbook();
+        workbook.Sheets[0].TabColor = new CellColor(0x12, 0x34, 0x56);
+        var saved = Save(workbook);
+        using (var hssf = new HSSFWorkbook(new MemoryStream(saved)))
+        {
+            var internalRecords = hssf.Workbook.Records;
+            var tail = internalRecords.Cast<NPOI.HSSF.Record.Record>().ToList().FindLastIndex(record => record is not EOFRecord) + 1;
+            for (var index = 0; index < 2; index++)
+                internalRecords.Insert(tail, new UnknownRecord(0x0892, new byte[20]));
+            hssf.SetSheetName(0, "A");
+            using var output = new MemoryStream();
+            hssf.Write(output);
+            saved = output.ToArray();
+        }
+
+        var loaded = Load(saved);
+        loaded.FileSharing = new WorkbookFileSharingModel { ReadOnlyRecommended = true };
+        using var reloaded = new HSSFWorkbook(new MemoryStream(Save(loaded)));
+        var records = reloaded.Workbook.Records.Cast<NPOI.HSSF.Record.Record>().ToList();
+        var placed = records.FindIndex(record => record is PaletteRecord);
+
+        placed.Should().Be(records.FindLastIndex(record => record is StyleRecord) + 1);
+        placed.Should().BeLessThan(records.FindIndex(record => record.Sid == 0x0892));
+    }
+
     private static Workbook NewWorkbook()
     {
         var workbook = new Workbook("Book1");

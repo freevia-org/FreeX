@@ -52,16 +52,22 @@ public sealed partial class LegacyXlsFileAdapter
         // NPOI puts the PALETTE record it creates for a file that had none right after the
         // workbook's BOF. Excel stops reading the records before CODEPAGE there, so it no longer
         // saw FILESHARING and opened a read-only recommended file without asking. Excel writes
-        // PALETTE after the cell styles, and it is moved there.
+        // PALETTE after the cell styles, and it is moved there. A palette that is already past
+        // CODEPAGE, as in every file Excel saved, stays where it is.
         private void PlacePalette()
         {
             if (WorkbookRecordListField.GetValue(_hssf.Workbook) is not NPOI.HSSF.Model.WorkbookRecordList records)
                 return;
 
             var palette = records.Records.FindIndex(record => record is PaletteRecord);
-            var lastStyle = records.Records.FindLastIndex(record => record is StyleRecord or TableStylesRecord || record.Sid == StyleExtSid);
-            if (palette < 0 || lastStyle < palette)
+            var codepage = records.Records.FindIndex(record => record is CodepageRecord);
+            var lastStyle = records.Records.FindLastIndex(record => record is StyleRecord);
+            if (palette < 0 || palette > codepage || lastStyle < palette)
                 return;
+
+            // Keep a STYLEEXT with the STYLE it extends.
+            while (lastStyle + 1 < records.Count && records[lastStyle + 1].Sid == StyleExtSid)
+                lastStyle++;
 
             var record = records[palette];
             records.Remove(record);
