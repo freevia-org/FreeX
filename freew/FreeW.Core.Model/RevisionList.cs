@@ -410,6 +410,10 @@ public static class RevisionList
         {
             if (run.Shape is { } shape && TryResolveMarkInParagraphList(shape.TextParagraphs, target, accept))
                 return true;
+            if (run.DrawingGroup is { } group)
+                foreach (var child in group.Children.OfType<Shape>())
+                    if (TryResolveMarkInParagraphList(child.TextParagraphs, target, accept))
+                        return true;
         }
 
         return false;
