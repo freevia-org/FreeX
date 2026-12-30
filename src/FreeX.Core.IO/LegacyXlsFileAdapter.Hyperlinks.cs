@@ -265,6 +265,12 @@ public sealed partial class LegacyXlsFileAdapter
             // A file, including one a "create new document" link made.
             record.CreateFileLink();
             record.Address = target;
+
+            // NPOI keeps a file path as 8-bit text only, so a letter outside Latin-1 became ? and
+            // the link was broken. Excel writes the 8-bit path with ? as well, and the whole path
+            // in the file moniker's Unicode part, which NPOI writes from its address field.
+            if (target.Any(character => character > 0x7F))
+                FileLinkUnicodePathField.SetValue(record, target);
         }
 
         if (!string.IsNullOrWhiteSpace(metadata.Bookmark))
@@ -280,6 +286,10 @@ public sealed partial class LegacyXlsFileAdapter
     private static readonly System.Reflection.FieldInfo LinkOptionsField =
         typeof(HyperlinkRecord).GetField("_linkOpts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
         ?? throw new InvalidOperationException("NPOI's HyperlinkRecord has no _linkOpts field.");
+
+    private static readonly System.Reflection.FieldInfo FileLinkUnicodePathField =
+        typeof(HyperlinkRecord).GetField("_address", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+        ?? throw new InvalidOperationException("NPOI's HyperlinkRecord has no _address field.");
 
     private static string ToA1((int Row, int Col) cell) =>
         CellAddress.NumberToColumnName((uint)cell.Col + 1) + (cell.Row + 1);
