@@ -215,6 +215,7 @@ public class ProtectionGuardCoverageTests
         ["ImportSheetCommand"] = "Copies cells; calls CanEditCell per target. Requires two Workbooks.",
         ["FlashFillCommand"] = "Calls CanEditCell per output. Requires prior fill pattern state.",
         ["AutofillCommand"] = "Calls CanEditCell per cell. Requires ≥2 source rows with data.",
+        ["GroupedAutofillCommand"] = "Delegates to AutofillCommand (CanEditCell per cell) on the active sheet and GroupedEditCellsCommand (guarded) on the grouped sheets.",
         ["AdvancedFilterCommand"] = "Calls CanEditCell per output. Requires FilterCriteria model.",
         ["ConsolidateCommand"] = "Calls CanEditCell per destination. Requires consolidation source list.",
         ["RemoveDuplicateRowsCommand"] = "Calls DeleteRowsCommand (guarded). Requires duplicate rows.",
@@ -499,6 +500,14 @@ public class ProtectionGuardCoverageTests
                     [sheet.Id],
                     sheet.Id,
                     [(addr, Cell.FromValue(new TextValue("x")))]);
+            },
+
+            ["GroupedAutofillCommand"] = (wb, sheet) =>
+            {
+                var seed = new CellAddress(sheet.Id, 1, 1);
+                var target = new CellAddress(sheet.Id, 3, 1);
+                return new GroupedAutofillCommand(sheet.Id, [sheet.Id],
+                    [(new GridRange(seed, seed), new GridRange(target, target))]);
             },
 
             ["ClearContentsCommand"] = (wb, sheet) =>

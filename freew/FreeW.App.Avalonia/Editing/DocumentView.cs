@@ -80,11 +80,12 @@ public sealed partial class DocumentView : Control
     // Superscript / subscript rendering approximation (matches Word's ~58% size + ~33% raise/lower).
     // SuperSubScale: font shrinks to ~58% of the run's size (Word uses 58.3%).
     private const double SuperSubScale = 0.583;
-    // Avalonia's application-default Word line box is about 6% taller than Word's natural
-    // single-line box. Shared provenance policy decides when this native font-metric calibration applies.
-    private const double ImportedWordApplicationLineHeightScale = 0.94;
-    // SuperYRaiseFraction: superscript baseline sits at ~33% from the top of the line box.
-    private const double SuperYRaiseFraction = 0.15;
+    // Match WPF's imported Word line advance. Shared provenance policy keeps authored
+    // line-spacing rules separate from this native font-metric calibration.
+    private double WordApplicationLineHeightScale => _doc.IsWordPackageImport ? 1.015 : 0.94;
+    // The reduced glyph already has a higher baseline; move its top above the line box
+    // to approximate Word's superscript rise rather than lowering the small glyph.
+    private const double SuperYRaiseFraction = -0.10;
     // SubYLowerFraction: subscript top sits at ~33% from the top of the line box so the shrunk
     // glyph (~58% of line height) finishes near the baseline (≈0.33 + 0.58*lineH ≈ 0.91*lineH)
     // instead of overflowing into the next line.  Matches Word's subscript baseline offset.
@@ -6738,6 +6739,21 @@ public sealed partial class DocumentView : Control
         if (rendered is null || displayBytes.Length == 0)
             return null;
 
+        // Preserve supported metafiles as vector PDF operations. Effects and transforms
+        // use the cached raster path, which already handles their pixel semantics.
+        if (image.Format is ImageFormat.Wmf or ImageFormat.Emf
+            && !RequiresRasterImageBake(image)
+            && !image.FlipH && !image.FlipV && !image.HasBorder
+            && PictureEffectVisualPlanner.BuildReflectionPlan(image) is null
+            && image.RotationAngle == 0 && image.TransparencyPct == 0
+            && image.CropLeft == 0 && image.CropTop == 0
+            && image.CropRight == 0 && image.CropBottom == 0
+            && AvaloniaMetafilePreview.TryParse(image) is { } drawing
+            && MetafilePdfReplay.TryCreate(drawing, PdfPageX(sourceRect.Left),
+                pageHeightPt - ((sourceRect.Bottom - pageTopDip) / PxPerPoint),
+                sourceRect.Width / PxPerPoint, sourceRect.Height / PxPerPoint) is { } vector)
+            return vector;
+
         var contentType = image.Format switch
         {
             ImageFormat.Png => "image/png",
@@ -13197,7 +13213,7 @@ public sealed partial class DocumentView : Control
             var nextAvailableWidth = Math.Max(60, textWidth - nextIndentLeft - nextIndentRight);
             var nextNaturalLineHeightScale = ImportedWordLineSpacingPlanner
                 .UsesApplicationDefaultRunLineHeightCalibration(_doc, nextPf)
-                ? ImportedWordApplicationLineHeightScale
+                ? WordApplicationLineHeightScale
                 : 1.0;
 
             var reviewPolicy = CurrentReviewDisplayPolicy;
@@ -13681,7 +13697,7 @@ public sealed partial class DocumentView : Control
         var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
             .UsesApplicationDefaultRunLineHeightCalibration(_doc, pf)
-            ? ImportedWordApplicationLineHeightScale
+            ? WordApplicationLineHeightScale
             : 1.0;
 
         // Paragraph indents: left/right reduce available width; first-line applies only to line 0.
@@ -16385,7 +16401,9 @@ public sealed partial class DocumentView : Control
             if (image.DisplayBytes.Length > 0)
             {
                 using var stream = new MemoryStream(image.DisplayBytes);
-                decoded = new Bitmap(stream);
+                decoded = image.Format is ImageFormat.Wmf or ImageFormat.Emf
+                    ? AvaloniaMetafilePreview.TryRender(image) ?? throw new InvalidDataException("Unsupported metafile.")
+                    : new Bitmap(stream);
                 var applied = AvaloniaImageAdjustHelper.ApplyWithBounds(decoded, image);
                 rendered = new AvaloniaRenderedImage(applied.Bitmap, applied.SourcePixelRect);
                 if (ReferenceEquals(applied.Bitmap, decoded))

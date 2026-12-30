@@ -33,11 +33,22 @@ public sealed class AvaloniaPrintSelectionParityTests
 
         printSource.Should().Contain("var scopePlan = WorkbookExportScopePlanner.Build(");
         printSource.Should().Contain(
-            "_session.Workbook, HasPrintSelection(_session.SelectedRange), WorkbookExportPrintSurface.MacOs);");
+            "_session.Workbook, HasPrintSelection(_session.SelectedRange), AvaloniaExportSurface);");
         var exportOptionsSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ExportOptions.cs"));
         exportOptionsSource.Should().Contain("WorkbookExportInteractionPlanner.CreateCommandPlan(");
         exportOptionsSource.Should().Contain("_session.SelectedRange");
         backstageSource.Should().NotContain("HasPrintSelection(");
+    }
+
+    [Theory]
+    [InlineData(true, false, "Linux desktop")]
+    [InlineData(false, true, "macOS")]
+    [InlineData(false, false, "Windows desktop")]
+    public void ExportSurface_UsesCurrentPlatformCapabilities(bool linux, bool macOS, string label)
+    {
+        var surface = MainWindow.ResolveAvaloniaExportSurface(linux, macOS);
+        surface.Label.Should().Be(label);
+        surface.SupportedOutputKinds.Should().Contain(FreeX.App.Services.WorkbookExportPrintOutputKind.Xps);
     }
 
     private static string RepoFile(params string[] parts) =>

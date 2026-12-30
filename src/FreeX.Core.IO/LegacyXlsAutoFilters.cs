@@ -216,8 +216,10 @@ internal static class LegacyXlsAutoFilters
         var dateGroupCount = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(30));
         if (filterType is 1 or 2)
         {
-            return ReadColor(data.AsSpan(60)) is { } color
-                ? Column(entry, color: new WorksheetAutoFilterColorFilterModel(CellColor: filterType == 1, Color: color))
+            if (ReadColor(data.AsSpan(60)) is { } color)
+                return Column(entry, color: new WorksheetAutoFilterColorFilterModel(CellColor: filterType == 1, Color: color));
+            return data.AsSpan(60).SequenceEqual(filterType == 1 ? NoFillDxf : AutomaticFontDxf)
+                ? Column(entry, color: new WorksheetAutoFilterColorFilterModel(CellColor: filterType == 1))
                 : null;
         }
 
@@ -388,13 +390,10 @@ internal static class LegacyXlsAutoFilters
 
         if (column.ColorFilter is { } colorFilter)
         {
-            if (colorFilter.Color is not { } color)
-            {
-                notSaved = "color";
-                return null;
-            }
-
-            return AutoFilter12(entry, ref8, filterType: colorFilter.CellColor ? 1u : 2u, dynamicType: 0, [], ColorDxf(color));
+            var dxf = colorFilter.Color is { } color
+                ? ColorDxf(color)
+                : colorFilter.CellColor ? NoFillDxf : AutomaticFontDxf;
+            return AutoFilter12(entry, ref8, filterType: colorFilter.CellColor ? 1u : 2u, dynamicType: 0, [], dxf);
         }
 
         if (column.DynamicFilter is { } dynamicFilter)
@@ -560,6 +559,10 @@ internal static class LegacyXlsAutoFilters
 
     // DXFN12NoCB of a color filter, as Excel writes it, with the color in its foreground color
     // extension.
+    // The dxf Excel writes for a filter by "No Fill" and by "Automatic" font color: no color at all.
+    private static readonly byte[] NoFillDxf = Convert.FromHexString("FFFF38A006800000C020");
+    private static readonly byte[] AutomaticFontDxf = Convert.FromHexString("FFFF38A006800004C020");
+
     private static byte[] ColorDxf(CellColor color) =>
     [
         .. Convert.FromHexString("FFFF38A0068000048A040000FFFF000002000400140002000000"),

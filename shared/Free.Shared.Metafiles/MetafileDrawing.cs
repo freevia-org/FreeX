@@ -1,4 +1,4 @@
-namespace FreeX.App.Presentation.Drawing.Metafile;
+namespace Free.Shared.Metafiles;
 
 /// <summary>An sRGB color with straight (not premultiplied) alpha.</summary>
 public readonly record struct MetafileColor(byte R, byte G, byte B, byte A = 255);

@@ -53,7 +53,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         byte[] Bytes,
         IReadOnlyList<SheetId> SheetIdsBySourceIndex,
         IReadOnlyDictionary<StyleId, short> SourceXfIndexByStyleId,
-        string UnmodeledFeatureFingerprint,
+        IReadOnlyDictionary<SheetId, string> UnmodeledFeatureFingerprint,
         string? ModelFingerprint);
 
     // Same bound the .xlsx no-edit fast path uses: fingerprinting serializes the whole model.
@@ -96,7 +96,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         warnings.AddRange(writer.Warnings);
 
         if (source is not null &&
-            !string.Equals(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook), StringComparison.Ordinal))
+            UnmodeledFeaturesChanged(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook)))
         {
             warnings.Add(UnmodeledFeatureEditsWarning);
         }
@@ -186,8 +186,18 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     // These records are preserved from the source, not written from the model. Compare their
     // contents so edits to an existing rule or drawing also produce the warning.
-    private static string ComputeUnmodeledFeatureFingerprint(Workbook workbook) =>
+    private static IReadOnlyDictionary<SheetId, string> ComputeUnmodeledFeatureFingerprint(Workbook workbook) =>
         NativeJsonAdapter.CreateLegacyUnmodeledFeatureFingerprint(workbook);
+
+    // Compared sheet by sheet: a deleted sheet takes its conditional formats, charts and pictures
+    // with it, as in Excel, so only a sheet that is still there (or a new sheet that has any) can
+    // have changes the file does not hold.
+    private static bool UnmodeledFeaturesChanged(
+        IReadOnlyDictionary<SheetId, string> loaded,
+        IReadOnlyDictionary<SheetId, string> current) =>
+        current.Any(pair => loaded.TryGetValue(pair.Key, out var before)
+            ? !string.Equals(before, pair.Value, StringComparison.Ordinal)
+            : !string.Equals(pair.Value, NativeJsonAdapter.EmptyLegacyUnmodeledFeatureFingerprint, StringComparison.Ordinal));
 
     private sealed class BiffWorkbookWriter
     {
@@ -273,7 +283,41 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = _hssf.NumberOfSheets - 1; index >= 0; index--)
             {
                 if (!keptSourceIndexes.Contains(index))
+                {
+                    // Excel deletes the names local to a deleted sheet (its filter range, print area
+                    // and titles, and the user's names of that sheet); left as they are they would
+                    // lose their sheet and show in the file at #REF!. Removing a NAME record shifts
+                    // the index of every later name, which the conditional formats, validations and
+                    // charts kept from the file refer to names by, so only a name with no name after
+                    // it is removed. One with names after it keeps its place as a hidden name no
+                    // formula uses, under a name of its own so that it clashes with no other.
+                    for (var nameIndex = _hssf.NumberOfNames - 1; nameIndex >= 0; nameIndex--)
+                    {
+                        if (_hssf.GetNameAt(nameIndex).SheetIndex != index)
+                            continue;
+                        if (nameIndex == _hssf.NumberOfNames - 1)
+                        {
+                            _hssf.RemoveName(nameIndex);
+                            continue;
+                        }
+
+                        _hssf.GetNameAt(nameIndex).RefersToFormula = "#NAME?";
+                        var record = _hssf.Workbook.GetNameRecord(nameIndex);
+                        record.OptionFlag = (short)((record.OptionFlag & ~0x20) | 0x01); // not built in; hidden
+                        record.NameText = UnusedNameText();
+                    }
+
                     _hssf.RemoveSheetAt(index);
+                }
+            }
+
+            // Place holders left by earlier saves go once no name follows them, so that deleting
+            // sheets save after save does not pile them up.
+            while (_hssf.NumberOfNames > 0 &&
+                _hssf.Workbook.GetNameRecord(_hssf.NumberOfNames - 1) is { IsHiddenName: true } last &&
+                last.NameText?.StartsWith(RemovedNamePrefix, StringComparison.Ordinal) == true)
+            {
+                _hssf.RemoveName(_hssf.NumberOfNames - 1);
             }
 
             // Give every remaining sheet a temporary unique name so renames that swap names, and
@@ -622,6 +666,22 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     _hssf.RemoveName(nameIndex);
                 else
                     name.RefersToFormula = "#NAME?";
+            }
+        }
+
+        private const string RemovedNamePrefix = "_FreeXRemoved";
+
+        // A name no NAME record uses, for a record kept only to hold its place in the table.
+        private string UnusedNameText()
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < _hssf.NumberOfNames; index++)
+                used.Add(_hssf.Workbook.GetNameRecord(index).NameText ?? "");
+            for (var number = 1; ; number++)
+            {
+                var text = RemovedNamePrefix + number.ToString(CultureInfo.InvariantCulture);
+                if (!used.Contains(text))
+                    return text;
             }
         }
 
@@ -1655,15 +1715,20 @@ public sealed partial class NativeJsonAdapter
 {
     // Use the native model projections rather than serializing the entire workbook. Cell edits
     // must not trigger the warning, and drawing payloads must be compared by content.
-    internal static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook)
+    internal static IReadOnlyDictionary<SheetId, string> CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook) =>
+        workbook.Sheets.ToDictionary(sheet => sheet.Id, sheet => CreateLegacyUnmodeledFeatureFingerprint(workbook, sheet));
+
+    // The fingerprint of a sheet with none of these features.
+    internal static string EmptyLegacyUnmodeledFeatureFingerprint { get; } =
+        CreateLegacyUnmodeledFeatureFingerprint(new Workbook("empty"), new Workbook("empty").AddSheet("Sheet1"));
+
+    private static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook, Sheet sheet)
     {
         using var sha = SHA256.Create();
         using var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);
-        foreach (var sheet in workbook.Sheets.OrderBy(sheet => sheet.Id.ToString(), StringComparer.Ordinal))
         {
             JsonSerializer.Serialize(stream, new
             {
-                sheet.Id,
                 ConditionalFormats = sheet.ConditionalFormats.Select(FromConditionalFormat),
                 DataValidations = sheet.DataValidations.Select(validation => ToDataValidationDto(validation, sheet.Id)),
                 Pictures = sheet.Pictures.Select(NativeJsonVisualDtoMapper.FromPicture),

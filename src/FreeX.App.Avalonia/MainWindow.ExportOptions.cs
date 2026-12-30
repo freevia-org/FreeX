@@ -15,6 +15,13 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    internal static WorkbookExportPrintSurface ResolveAvaloniaExportSurface(bool isLinux, bool isMacOS) =>
+        isLinux ? WorkbookExportPrintSurface.LinuxDesktop :
+        isMacOS ? WorkbookExportPrintSurface.MacOs : WorkbookExportPrintSurface.WindowsDesktop;
+
+    private static WorkbookExportPrintSurface AvaloniaExportSurface =>
+        ResolveAvaloniaExportSurface(OperatingSystem.IsLinux(), OperatingSystem.IsMacOS());
+
     private static readonly ExportPlannerTextResolver AvaloniaExportPlannerTextResolver = new(
         UiText.Get,
         (key, args) => UiText.Format(key, args));
@@ -58,7 +65,7 @@ public sealed partial class MainWindow
             IsEnabled = WorkbookExportInteractionPlanner.CreateCommandPlan(
                 _session.Workbook,
                 _session.SelectedRange,
-                WorkbookExportPrintSurface.MacOs).HasSelection
+                AvaloniaExportSurface).HasSelection
         };
         if (!selectionButton.IsEnabled)
         {
