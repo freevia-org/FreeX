@@ -892,4 +892,5 @@
   <data name="MacMenu_ReplaceDialog" xml:space="preserve"><value>Remplacer…</value></data>
   <data name="MacMenu_OpenRecent" xml:space="preserve"><value>Ouvrir les documents récents</value></data>
   <data name="MacMenu_ShareUnavailable" xml:space="preserve"><value>Le document n&#8217;a pas pu &#234;tre partag&#233;.</value></data>
+  <data name="MacMenu_PasteAndMatchFormatting" xml:space="preserve"><value>Coller et adapter la mise en forme</value></data>
 </root>
