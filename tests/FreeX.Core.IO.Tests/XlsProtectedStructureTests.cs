@@ -38,6 +38,21 @@ public sealed class XlsProtectedStructureTests
     }
 
     [Fact]
+    public void EncryptionHeader_NamesTheProviderThatOffersItsKeySize()
+    {
+        // Excel refuses a 128-bit RC4 key from the Base provider, which offers only 40-bit keys
+        // ("The encryption type used is not available"); LibreOffice refuses 40-bit keys. Excel
+        // writes 128-bit keys from the Enhanced provider, which both open.
+        var workbook = Load(File(password: "wpw"));
+        workbook.Sheets[0].SetCell(new CellAddress(workbook.Sheets[0].Id, 5, 1), new NumberValue(1));
+
+        var (keySize, provider) = EncryptionHeader(Save(workbook));
+
+        keySize.Should().Be(128);
+        provider.Should().Be("Microsoft Enhanced Cryptographic Provider v1.0");
+    }
+
+    [Fact]
     public void StructureProtectedWithoutAPassword_IsWrittenPlain()
     {
         var workbook = Load(File(password: null));
@@ -81,6 +96,30 @@ public sealed class XlsProtectedStructureTests
         using var stream = new MemoryStream();
         new LegacyXlsFileAdapter().Save(workbook, stream);
         return stream.ToArray();
+    }
+
+    // The key size and provider name of the FILEPASS record's RC4 CryptoAPI EncryptionHeader.
+    private static (int KeySize, string Provider) EncryptionHeader(byte[] file)
+    {
+        using var stream = new POIFSFileSystem(new MemoryStream(file)).CreateDocumentInputStream("Workbook");
+        var header = new byte[4];
+        while (stream.Read(header, 0, 4) == 4)
+        {
+            var length = header[2] | header[3] << 8;
+            var body = new byte[length];
+            stream.ReadFully(body);
+            if ((header[0] | header[1] << 8) != FilePassSid)
+                continue;
+
+            // wEncryptionType, version (2+2), flags, header size, then the header: flags,
+            // sizeExtra, algId, algIdHash, keySize, providerType, two reserved, CSP name.
+            var headerSize = BitConverter.ToInt32(body, 10);
+            var keySize = BitConverter.ToInt32(body, 14 + 16);
+            var provider = System.Text.Encoding.Unicode.GetString(body, 14 + 32, headerSize - 32).TrimEnd('\0');
+            return (keySize, provider);
+        }
+
+        throw new InvalidOperationException("No FILEPASS record.");
     }
 
     // The record ids of the workbook stream, up to the first sheet's: FILEPASS comes right after BOF.
