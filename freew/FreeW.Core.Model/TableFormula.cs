@@ -197,6 +197,12 @@ public static class TableFormulaEvaluator
 
         internal IEnumerable<double> ReadDirection(int row, int column, Direction direction)
         {
+            var headerRows = 0;
+            while (headerRows < table.Rows.Count
+                && (table.Rows[headerRows].IsRepeatingHeader || headerRows == 0 && table.Formatting.RepeatHeaderRow))
+                headerRows++;
+            if (row < headerRows && direction is Direction.Left or Direction.Right)
+                yield break;
             var (dr, dc) = direction switch
             {
                 Direction.Above => (-1, 0), Direction.Below => (1, 0),
@@ -205,7 +211,9 @@ public static class TableFormulaEvaluator
             var origin = FindCell(row, column);
             row += dr;
             column += dc > 0 ? origin?.Span ?? 1 : dc;
-            while (row >= 0 && row < table.Rows.Count && column >= 0
+            if (direction == Direction.Below && row < headerRows)
+                row = headerRows;
+            while (row >= headerRows && row < table.Rows.Count && column >= 0
                 && FindCell(row, column) is { } cell)
             {
                 var value = ReadCell(row, column);
@@ -456,36 +464,48 @@ public static class TableFormulaEvaluator
             SkipWhitespace();
             if (Match(')'))
                 return Aggregate(name, values);
-            var start = _pos;
-            while (_pos < _text.Length && IsLetter(_text[_pos]))
-                _pos++;
-            var directionName = _text[start.._pos].ToUpperInvariant();
-            if (_table is not null && TryDirection(directionName, out var direction) && Match(')'))
-                return Aggregate(name, _table.ReadDirection(_row, _column, direction).ToList());
-            _pos = start;
 
             while (true)
             {
                 var argumentStart = _pos;
-                var isRange = TryReadAddress(out var first) && Match(':');
-                if (!isRange)
-                    _pos = argumentStart;
-
-                if (isRange)
-                {
-                    if (_table is null)
-                        throw new FormatException("No table context.");
-                    var last = ReadAddress();
-                    values.AddRange(_table.ReadRange(first.Row, first.Column, last.Row, last.Column));
-                }
+                if (_table is not null && TryReadDirectionArgument(out var direction))
+                    values.AddRange(_table.ReadDirection(_row, _column, direction));
                 else
-                    values.Add(ParseExpression());
+                {
+                    _pos = argumentStart;
+                    var isRange = TryReadAddress(out var first) && Match(':');
+                    if (!isRange)
+                        _pos = argumentStart;
+                    if (isRange)
+                    {
+                        if (_table is null)
+                            throw new FormatException("No table context.");
+                        var last = ReadAddress();
+                        values.AddRange(_table.ReadRange(first.Row, first.Column, last.Row, last.Column));
+                    }
+                    else
+                        values.Add(ParseExpression());
+                }
 
                 if (Match(')'))
                     return Aggregate(name, values);
                 if (!Match(','))
                     throw new FormatException("Expected ',' or ')'.");
             }
+        }
+
+        private bool TryReadDirectionArgument(out Direction direction)
+        {
+            SkipWhitespace();
+            var start = _pos;
+            while (_pos < _text.Length && IsLetter(_text[_pos]))
+                _pos++;
+            var name = _text[start.._pos].ToUpperInvariant();
+            SkipWhitespace();
+            if (TryDirection(name, out direction) && _pos < _text.Length && _text[_pos] is ',' or ')')
+                return true;
+            _pos = start;
+            return false;
         }
 
         private static bool IsLetter(char ch) => ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z';
