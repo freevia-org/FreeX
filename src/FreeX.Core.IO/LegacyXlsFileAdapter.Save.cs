@@ -201,6 +201,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _formulasStoredAsValues;
         private int _textTruncated;
         private int _stylesOverLimit;
+        private int _runFontsOverLimit;
 
         // Rich text (formatting runs inside one cell) of the sheet being written, captured before
         // its cells are cleared. FreeX does not model runs, so a cell whose text is unchanged gets
@@ -704,19 +705,52 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         internal static int ToBiffDefaultColumnWidth(double width) =>
             Math.Clamp((int)Math.Round((ExcelColumnWidthConverter.ColumnWidthToPixels(width) - 5) / 7.0), 1, 255);
 
+        // DEFCOLWIDTH holds whole characters without the padding; any other default (12, say) goes
+        // in a STANDARDWIDTH record, as Excel writes it, which Excel and the loader read first.
+        // Without it a default of 12 came back as 13, with every column given its own width.
+        private void WriteDefaultColumnWidth(HSSFSheet target, double width)
+        {
+            var whole = ToBiffDefaultColumnWidth(width);
+            var isWhole = Math.Abs(LegacyXlsFileAdapter.FromBiffDefaultColumnWidth(whole) - width) <= 0.005;
+            var records = target.Sheet.Records;
+            var existing = target.Sheet.FindFirstRecordBySid(StandardWidthSid) is NPOI.HSSF.Record.UnknownRecord record
+                ? UnknownRecordRawDataField?.GetValue(record) as byte[]
+                : null;
+            if (_source is not null && existing is null && isWhole &&
+                Math.Abs(LegacyXlsFileAdapter.FromBiffDefaultColumnWidth(target.DefaultColumnWidth) - width) <= 0.005)
+            {
+                return; // as the source file has it
+            }
+
+            target.DefaultColumnWidth = whole;
+            var units = ToBiffColumnWidth(width);
+            if (existing is { Length: >= 2 })
+            {
+                // A source file's record (NPOI keeps it, unparsed, where the file had it).
+                (existing[0], existing[1]) = ((byte)(units & 0xFF), (byte)(units >> 8));
+                return;
+            }
+
+            if (isWhole)
+                return;
+
+            // After the column widths, before DIMENSIONS, where Excel puts it.
+            var at = records.FindIndex(record => record is NPOI.HSSF.Record.Aggregates.ColumnInfoRecordsAggregate);
+            if (at < 0)
+                at = records.FindIndex(record => record is NPOI.HSSF.Record.DefaultColWidthRecord);
+            records.Insert(at + 1, new NPOI.HSSF.Record.UnknownRecord(StandardWidthSid, [(byte)(units & 0xFF), (byte)(units >> 8)]));
+        }
+
         private void WriteColumns(Sheet modelSheet, HSSFSheet target)
         {
-            if (_source is null && modelSheet.DefaultColumnWidth > 0)
-                target.DefaultColumnWidth = ToBiffDefaultColumnWidth(modelSheet.DefaultColumnWidth);
+            if (modelSheet.DefaultColumnWidth > 0)
+                WriteDefaultColumnWidth(target, modelSheet.DefaultColumnWidth);
             if (modelSheet.DefaultRowHeight > 0)
                 target.DefaultRowHeightInPoints = (float)PixelsToPoints(modelSheet.DefaultRowHeight);
 
-            // A column with no width of its own is drawn at the sheet's default. DEFCOLWIDTH can
-            // only hold whole characters, so for any other default (one Excel keeps in a
-            // STANDARDWIDTH record) every such column gets it as its own width, as Excel writes.
+            // A column with no width of its own is drawn at the sheet's default; one that had a
+            // width and lost it in FreeX is set back to it.
             var defaultWidth = ToBiffColumnWidth(modelSheet.DefaultColumnWidth);
-            var defaultNeedsColumns = target.Sheet.FindFirstRecordBySid(StandardWidthSid) is null &&
-                Math.Abs(LegacyXlsFileAdapter.FromBiffDefaultColumnWidth(target.DefaultColumnWidth) - modelSheet.DefaultColumnWidth) > 0.005;
             for (var columnIndex = 0; columnIndex < BiffMaxColumns; columnIndex++)
             {
                 var columnNumber = (uint)columnIndex + 1;
@@ -726,7 +760,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     if (target.GetColumnWidth(columnIndex) != units)
                         target.SetColumnWidth(columnIndex, units);
                 }
-                else if ((defaultNeedsColumns || target.Sheet.ColumnInfos.FindColumnInfo(columnIndex) is not null) &&
+                else if (target.Sheet.ColumnInfos.FindColumnInfo(columnIndex) is not null &&
                          target.GetColumnWidth(columnIndex) != defaultWidth)
                 {
                     target.SetColumnWidth(columnIndex, defaultWidth);
@@ -1151,7 +1185,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 var end = start + run.Text.Length;
                 if (end > start && HasFontProperties(run))
-                    rich.ApplyFont(start, end, ResolveFont(RunStyle(baseStyle, run, theme), theme));
+                {
+                    var runStyle = RunStyle(baseStyle, run, theme);
+                    if (FindFont(runStyle, theme) is { } font)
+                        rich.ApplyFont(start, end, font);
+                    else if (_hssf.NumberOfFonts < MaxRunFonts)
+                        rich.ApplyFont(start, end, ResolveFont(runStyle, theme));
+                    else
+                        _runFontsOverLimit++;
+                }
+
                 start = end;
             }
 
@@ -1192,6 +1235,24 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             return style;
+        }
+
+        // Checked in Excel: a file with 1,100 FONT records opens, but text using a font past about
+        // the 1,024th is shown in the default font. 700 are shown as written. A run that would need
+        // a new font past this count keeps the cell's font, and the save warns.
+        internal const int MaxRunFonts = 1000;
+
+        private IFont? FindFont(ModelCellStyle style, WorkbookTheme theme)
+        {
+            var name = style.ResolveEffectiveFontName(theme);
+            var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
+            var underline = style.DoubleUnderline
+                ? FontUnderlineType.Double
+                : style.Underline ? FontUnderlineType.Single : FontUnderlineType.None;
+            var typeOffset = style.Superscript
+                ? FontSuperScript.Super
+                : style.Subscript ? FontSuperScript.Sub : FontSuperScript.None;
+            return _hssf.FindFont(style.Bold, PaletteIndex(style.ResolveFontColor(theme)), height, name, style.Italic, style.Strikethrough, typeOffset, underline);
         }
 
         private IFont ResolveFont(ModelCellStyle style, WorkbookTheme theme)
@@ -1306,6 +1367,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
                     $"[xls-limits]: {_textTruncated:N0} cell{(_textTruncated == 1 ? "" : "s")} had text longer than 32,767 characters and {(_textTruncated == 1 ? "was" : "were")} shortened."));
+            }
+
+            if (_runFontsOverLimit > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: The workbook uses more fonts than Excel shows in the Excel 97-2003 format; {_runFontsOverLimit:N0} formatted run{(_runFontsOverLimit == 1 ? " was" : "s were")} saved in the cell's font."));
             }
 
             if (_stylesOverLimit > 0)
