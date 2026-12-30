@@ -220,7 +220,7 @@ public sealed class PictureDrawingContextualTabTests
         draw.Groups.Single(g => g.Id == "drawing-insert").Controls.Select(control => GetCommandId(control)?.Value)
             .Should().Equal("freew.shape-change", "freew.shape-edit-shape");
         draw.Groups.Single(g => g.Id == "drawing-text").Controls.Select(control => GetCommandId(control)?.Value)
-            .Should().Equal("freew.link-text-boxes", "freew.shape-text-direction");
+            .Should().Equal("freew.link-text-boxes", "freew.break-text-box-link", "freew.shape-text-direction");
 
         var drawingArrangeIds = draw.Groups.Single(g => g.Id == "drawing-arrange").Controls
             .Select(control => GetCommandId(control)?.Value)
