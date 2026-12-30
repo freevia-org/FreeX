@@ -57,4 +57,54 @@ public sealed class WrapPolygonSpacingTests
         plan.WidthDip.Should().BeApproximately(80, 0.001);
         plan.HeightDip.Should().BeApproximately(112, 0.001);
     }
+
+    [Theory]
+    [InlineData(ImageWrapping.Tight)]
+    [InlineData(ImageWrapping.Through)]
+    public void ParagraphBands_ProjectConcaveContourAndAuthoredSpacing(ImageWrapping wrapping)
+    {
+        var image = new InlineImage([], 75, 75)
+        {
+            Wrapping = wrapping, HorizontalOffsetPt = 30, VerticalOffsetPt = 45,
+            WrapPolygon = new FloatingWrapPolygon([
+                new(0, 0), new(21600, 0), new(21600, 5400), new(10800, 5400),
+                new(10800, 21600), new(0, 21600), new(0, 0)], true),
+            WrapSpacing = new(new FloatingWrapDistances(10 * 9525, 5 * 9525, 20 * 9525, 7 * 9525))
+        };
+        var plan = DocumentViewLayoutPlanner.BuildParagraphAnchoredWrapPlan(Run.FromImage(image), new PageSettings())!;
+        var bands = plan.Bands!;
+        bands.Count.Should().BeGreaterThan(1);
+        bands[0].LeftDip.Should().BeApproximately(30, 0.01);
+        bands[0].TopDip.Should().BeApproximately(55, 0.01);
+        bands[0].WidthDip.Should().BeApproximately(130, 0.01);
+        bands[^1].WidthDip.Should().BeApproximately(80, 0.01);
+        bands.Zip(bands.Skip(1)).Should().OnlyContain(pair => pair.First.BottomDip <= pair.Second.TopDip + 0.01);
+    }
+
+    [Fact]
+    public void ParagraphThroughOpening_UsesEnvelopeWhenNativeFiguresCannotRepresentTheOpening()
+    {
+        var image = new InlineImage([], 75, 75)
+        {
+            Wrapping = ImageWrapping.Through,
+            WrapPolygon = new FloatingWrapPolygon([
+                new(0, 0), new(21600, 0), new(21600, 21600), new(14400, 21600),
+                new(14400, 5400), new(7200, 5400), new(7200, 21600), new(0, 21600)], true)
+        };
+        var plan = DocumentViewLayoutPlanner.BuildParagraphAnchoredWrapPlan(Run.FromImage(image), new PageSettings())!;
+        plan.Bands.Should().BeNull();
+        plan.WidthDip.Should().BeApproximately(100, 0.01);
+    }
+
+    [Fact]
+    public void ParagraphSelfIntersectingContour_FallsBackToEnvelope()
+    {
+        var image = new InlineImage([], 75, 75)
+        {
+            Wrapping = ImageWrapping.Tight,
+            WrapPolygon = new FloatingWrapPolygon([new(0, 0), new(21600, 21600), new(0, 21600), new(21600, 0)], true)
+        };
+        DocumentViewLayoutPlanner.BuildParagraphAnchoredWrapPlan(Run.FromImage(image), new PageSettings())!
+            .Bands.Should().BeNull();
+    }
 }
