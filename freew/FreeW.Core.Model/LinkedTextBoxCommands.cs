@@ -65,7 +65,15 @@ public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int tar
         var oldId = owner.TextBoxStoryId ?? 0;
         var source = owner;
         if (frames.Any(frame => !ReferenceEquals(frame, source) && frame.LinkedTextBox?.Id == oldId))
-            return false;
+        {
+            // An unnumbered standalone box is not the owner of an explicitly
+            // identified zero story. Do not disturb an unresolved implicit story.
+            var explicitOwners = frames.Where(frame => frame.Kind == ShapeKind.TextBox
+                && frame.HasText && frame.LinkedTextBox is null && frame.TextBoxStoryId == oldId).Take(2).ToArray();
+            if (source.TextBoxStoryId is not null || explicitOwners.Length != 1
+                || LinkedTextBoxStory.Resolve(document, explicitOwners[0]) is null)
+                return false;
+        }
         var used = new HashSet<ushort>();
         foreach (var frame in frames)
         {

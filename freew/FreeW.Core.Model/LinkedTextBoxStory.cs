@@ -31,10 +31,16 @@ public static class LinkedTextBoxStory
         if (id is null || !frames.Any(f => ReferenceEquals(f.Shape, frame))) return null;
         var owners = frames.Where(f => f.Shape.Kind == ShapeKind.TextBox && f.Shape.HasText
             && (f.Shape.TextBoxStoryId ?? 0) == id && f.Shape.LinkedTextBox is null).ToArray();
+        // Ordinary unnumbered text boxes also default to zero. An explicit owner
+        // identifies the linked story without treating those boxes as competitors.
+        var explicitOwners = owners.Where(f => f.Shape.TextBoxStoryId.HasValue).ToArray();
+        if (explicitOwners.Length > 0)
+            owners = explicitOwners;
         var continuations = frames.Where(f => f.Shape.LinkedTextBox?.Id == id)
             .OrderBy(f => f.Shape.LinkedTextBox!.Sequence).ToArray();
         if (owners.Length != 1 || continuations.Length == 0 || !owners[0].Shape.HasText) return null;
         var chain = new[] { owners[0] }.Concat(continuations).ToArray();
+        if (!chain.Any(f => ReferenceEquals(f.Shape, frame))) return null;
         for (var i = 0; i < chain.Length; i++)
         {
             var shape = chain[i].Shape;
