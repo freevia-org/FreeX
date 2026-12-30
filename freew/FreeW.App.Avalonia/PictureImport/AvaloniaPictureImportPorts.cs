@@ -8,6 +8,7 @@ using Free.Shared.Ribbon.Avalonia;
 using Free.Shared.Shell.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.DocumentFragments;
+using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia;
 
@@ -66,6 +67,11 @@ internal sealed class AvaloniaPictureDecoderPort : IFreeWPictureDecoderPort
         CancellationToken cancellationToken) =>
         FreeWPictureDecoderPolicy.DecodeOrUnavailable(cancellationToken, () =>
         {
+            var format = InlineImage.FormatForExtension(Path.GetExtension(selection.Name));
+            if (format is ImageFormat.Wmf or ImageFormat.Emf)
+                return MetafilePictureSizeReader.TryRead(format.Value, bytes, out var facts)
+                    ? facts : FreeWPictureDecoderFacts.Unavailable;
+
             using var source = new MemoryStream(bytes, writable: false);
             using var bitmap = new Bitmap(source);
             return new FreeWPictureDecoderFacts(
