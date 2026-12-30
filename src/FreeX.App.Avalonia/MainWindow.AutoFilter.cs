@@ -259,6 +259,7 @@ public sealed partial class MainWindow
             FontSize = 12,
             FontFamily = FormulaBarFontFamily,
         };
+        AutomationProperties.SetAutomationId(selectAll, "AutoFilterSelectAllBox");
         var criteriaBox = new TextBox
         {
             PlaceholderText = UiText.Get("AutoFilter_CustomCriteriaPlaceholder"),
@@ -606,13 +607,13 @@ public sealed partial class MainWindow
                     break;
                 case AutoFilterMenuItemKind.SelectAll:
                     selectAll.Content = item.Label;
-                    selectAll.IsCheckedChanged += (_, _) =>
+                    // A checked three-state box can become indeterminate on activation.
+                    // Treat that user click as clearing the visible items, as in the
+                    // PivotTable filter. State refreshes must never apply a selection.
+                    selectAll.Click += (_, _) =>
                     {
-                        if (updatingSelectAll)
-                            return;
-
-                        if (selectAll.IsChecked is bool isChecked)
-                            ApplySelectionToVisible(isChecked);
+                        if (!updatingSelectAll)
+                            ApplySelectionToVisible(selectAll.IsChecked == true);
                     };
                     panel.Children.Add(selectAll);
                     break;
