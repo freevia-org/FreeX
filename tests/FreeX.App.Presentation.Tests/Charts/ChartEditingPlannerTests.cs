@@ -2072,6 +2072,35 @@ public sealed class ChartEditingPlannerTests
     }
 
     [Fact]
+    public void Combo_ConvertingImportedOverlaysToLines_PreservesOtherSeriesAndUndo()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Series");
+        var chart = CreateChartWithRange(sheet.Id, ChartType.Column, columns: 5);
+        chart.ComboScatterSeriesIndexes = [0, 3];
+        chart.ComboAreaSeriesIndexes = [1, 2];
+        chart.UseComboLineForSecondarySeries = true;
+        chart.ComboLineSeriesIndexes = [0]; // Hidden by the scatter overlay.
+        sheet.Charts.Add(chart);
+        var input = ChartComboPlanner.Read(chart);
+        input.Series.Should().OnlyContain(row => !row.AsLine);
+        var edited = new ChartComboInput(input.Series.Select(row =>
+            row with { AsLine = row.SeriesIndex is 0 or 1 }).ToArray());
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, ChartComboPlanner.Plan(edited, chart));
+        var context = new InMemoryCommandContext(workbook);
+
+        command.Apply(context).Success.Should().BeTrue();
+        chart.ComboLineSeriesIndexes.Should().Equal(0, 1);
+        chart.ComboScatterSeriesIndexes.Should().Equal(3);
+        chart.ComboAreaSeriesIndexes.Should().Equal(2);
+
+        command.Revert(context);
+        chart.ComboLineSeriesIndexes.Should().Equal(0);
+        chart.ComboScatterSeriesIndexes.Should().Equal(0, 3);
+        chart.ComboAreaSeriesIndexes.Should().Equal(1, 2);
+    }
+
+    [Fact]
     public void Combo_Plan_ProjectsLineAndSecondarySets_IncludingFirstSeries()
     {
         var input = new ChartComboInput(new[]
