@@ -1504,7 +1504,7 @@ public static class ComplexFieldEngine
                 || !StyleRefMatches(document, paragraph, argument, headingStyleId))
                 continue;
 
-            return StyleRefResult(document, paragraph, b, field.Instruction, cached);
+            return StyleRefResult(document, paragraph, b, field.Instruction, cached, blockIndex);
         }
 
         for (var b = Math.Max(0, blockIndex + 1); b < document.Blocks.Count; b++)
@@ -1513,7 +1513,7 @@ public static class ComplexFieldEngine
                 || !StyleRefMatches(document, paragraph, argument, headingStyleId))
                 continue;
 
-            return StyleRefResult(document, paragraph, b, field.Instruction, cached);
+            return StyleRefResult(document, paragraph, b, field.Instruction, cached, blockIndex);
         }
 
         return cached;
@@ -1559,14 +1559,30 @@ public static class ComplexFieldEngine
     // paragraph carries one (reusing CrossReferences' heading-number computation, the same one that
     // backs REF's \n/\w "Insert as Heading number" switch), otherwise falling back to its plain text.
     internal static string StyleRefResult(
-        TextDocument document, Paragraph paragraph, int blockIndex, string instruction, string cached)
+        TextDocument document, Paragraph paragraph, int blockIndex, string instruction, string cached,
+        int? sourceBlockIndex = null)
     {
         var fullNumber = HasSwitch(instruction, 'w');
-        if (fullNumber || HasSwitch(instruction, 'n'))
+        var relativeNumber = !fullNumber && HasSwitch(instruction, 'r');
+        if (fullNumber || relativeNumber || HasSwitch(instruction, 'n'))
         {
-            var number = CrossReferences.HeadingNumberAt(document, blockIndex, currentLevelOnly: !fullNumber);
+            var number = CrossReferences.HeadingNumberAt(document, blockIndex, currentLevelOnly: !fullNumber && !relativeNumber);
             if (number.Length > 0)
+            {
+                if (relativeNumber && sourceBlockIndex is { } source && source >= 0 && source < document.Blocks.Count
+                    && document.Blocks[source] is Paragraph sourceParagraph
+                    && ReferenceEquals(sourceParagraph.Formatting.ImportedMultiLevelList, paragraph.Formatting.ImportedMultiLevelList))
+                {
+                    var sourceNumber = CrossReferences.HeadingNumberAt(document, source);
+                    var sourceParts = sourceNumber.Split('.');
+                    var targetParts = number.Split('.');
+                    var shared = 0;
+                    while (sourceNumber.Length > 0 && shared < sourceParts.Length && shared < targetParts.Length - 1
+                        && sourceParts[shared] == targetParts[shared]) shared++;
+                    number = string.Join('.', targetParts.Skip(shared));
+                }
                 return number;
+            }
         }
 
         var text = paragraph.PlainText.TrimEnd();
