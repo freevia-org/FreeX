@@ -410,7 +410,7 @@ public sealed class WorkbookSaveService
         Path.GetExtension(path).ToLowerInvariant() is ".xls" or ".xlt";
 
     private static bool KeepsTableStylesDynamic(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() is ".xlsx" or ".xlsm" or ".xltx" or ".xltm" or ".xlsb";
+        Path.GetExtension(path).ToLowerInvariant() is ".xlsx" or ".xlsm" or ".xltx" or ".xltm" or ".xlsb" or ".xls" or ".xlt";
 
     private static string GetBackupSearchDirectory(string path)
     {

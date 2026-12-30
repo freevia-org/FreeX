@@ -216,6 +216,10 @@ public sealed class WorkbookOpenService
         var materializedDynamicStyles = adapter is XlsxFileAdapter &&
             (PivotTableRefreshService.ApplyLoadedPivotStyles(workbook) |
              StructuredTableStyleService.ApplyLoadedTableStyles(workbook));
+        // Tables in an Excel 97-2003 file are drawn by their style too: Excel leaves their cells
+        // unformatted (see LegacyXlsStructuredTables).
+        if (adapter is LegacyXlsFileAdapter)
+            StructuredTableStyleService.ApplyLoadedTableStyles(workbook);
 
         if (WorkbookFormulaScanner.HasFormulas(workbook) &&
             ShouldRecalculateLoadedFormulas(workbook, adapter, isOpenXmlExcelPackage))
