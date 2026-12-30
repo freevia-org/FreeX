@@ -43,7 +43,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     private static readonly FieldInfo? LbsSelectedIndexField =
         typeof(LbsDataSubRecord).GetField("_iSel", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    private static readonly FieldInfo? UnknownRecordRawDataField =
+    internal static readonly FieldInfo? UnknownRecordRawDataField =
         typeof(UnknownRecord).GetField("_rawData", BindingFlags.Instance | BindingFlags.NonPublic);
 
     private static readonly FieldInfo? TabIdRecordTabIdsField =
