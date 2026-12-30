@@ -41,6 +41,11 @@ public sealed class ExternalLinkPathTests
     [InlineData("'[C:\\Data\\Budget 2.xlsx]Sheet1'!$A$1", "file:///C:\\Data\\Budget%202.xlsx")]
     [InlineData("'[\\\\server\\share\\Budget.xlsx]Sheet1'!$A$1", "file:///\\\\server\\share\\Budget.xlsx")]
     [InlineData("'[https://example.com/files/Budget.xlsx]Sheet1'!$A$1", "https://example.com/files/Budget.xlsx")]
+    [InlineData("'[My Budget.xlsx]Sheet1'!$A$1", "My%20Budget.xlsx")]
+    [InlineData("'[Data/My Budget.xlsx]Sheet1'!$A$1", "Data/My%20Budget.xlsx")]
+    // Paths as an opened .xls gives them: from the root of the drive, with forward slashes.
+    [InlineData("'[C:Data/O''Brien x.xlsx]Sheet1'!$A$1", "file:///C:\\Data\\O'Brien%20x.xlsx")]
+    [InlineData("'[\\\\server/share/Budget.xlsx]Sheet1'!$A$1", "file:///\\\\server\\share\\Budget.xlsx")]
     public void ALinkedWorkbook_IsWrittenAsAnExternalReference(string formula, string target)
     {
         var workbook = new Workbook("Book1");
