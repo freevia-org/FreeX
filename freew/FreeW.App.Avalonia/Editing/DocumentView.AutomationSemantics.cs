@@ -514,6 +514,37 @@ public sealed partial class DocumentView
 
     private Rect AutomationNodeBoundsLocal(DocumentAccessibilityNode node)
     {
+        if (ShapeAutomationTarget(node) is { } shapeText)
+        {
+            var paragraph = shapeText.Shape.TextParagraphs[shapeText.Paragraph];
+            var stops = _shapeTextCaretStops.Where(stop => stop.BlockIndex == shapeText.Block
+                && stop.RunIndex == shapeText.Run && stop.TextParagraphIndex == shapeText.Paragraph
+                && ShapeChildPathsEqual(stop.ChildPath, shapeText.Path)
+                && stop.TextRunIndex >= 0 && stop.TextRunIndex < paragraph.Runs.Count)
+                .Where(stop =>
+                {
+                    var offset = paragraph.Runs.Take(stop.TextRunIndex).Sum(run => run.Text.Length) + stop.Offset;
+                    return offset >= shapeText.Start && offset <= shapeText.End;
+                });
+            var lines = new List<Rect>();
+            foreach (var line in stops.GroupBy(stop => stop.LineIndex))
+            {
+                var first = line.First();
+                var left = line.Min(stop => stop.X);
+                var right = line.Max(stop => stop.X);
+                var top = line.Min(stop => stop.Y);
+                var bottom = line.Max(stop => stop.Y + stop.Height);
+                var angle = first.RotationRadians;
+                var cx = first.RotationCenterX;
+                var cy = first.RotationCenterY;
+                Point Rotate(double x, double y) => new(cx + (x - cx) * Math.Cos(angle) - (y - cy) * Math.Sin(angle),
+                    cy + (x - cx) * Math.Sin(angle) + (y - cy) * Math.Cos(angle));
+                var corners = new[] { Rotate(left, top), Rotate(right, top), Rotate(left, bottom), Rotate(right, bottom) };
+                lines.Add(new Rect(new Point(corners.Min(p => p.X), corners.Min(p => p.Y)),
+                    new Point(corners.Max(p => p.X), corners.Max(p => p.Y))));
+            }
+            return UnionRectangles(lines);
+        }
         if (node.StoryKind == DocumentAccessibilityStoryKind.Body && node.TablePath is { Count: > 0 })
             return AutomationNestedBounds(node);
         var rectangles = new List<Rect>();
