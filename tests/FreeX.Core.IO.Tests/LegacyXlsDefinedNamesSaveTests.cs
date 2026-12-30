@@ -222,6 +222,24 @@ public sealed class LegacyXlsDefinedNamesSaveTests
     private static GridRange Range(Sheet sheet, uint row1, uint col1, uint row2, uint col2) =>
         new(new CellAddress(sheet.Id, row1, col1), new CellAddress(sheet.Id, row2, col2));
 
+    [Fact]
+    public void ANameThatUsesANameWrittenAfterIt_IsWritten()
+    {
+        var workbook = new Workbook("names");
+        var main = workbook.AddSheet("Main");
+        main.SetCell(new CellAddress(main.Id, 1, 1), new NumberValue(4));
+        workbook.NamedFormulas["Zfirst"] = "Ysecond*2";
+        workbook.NamedFormulas["Ysecond"] = "Main!$A$1+1";
+        main.SetCell(new CellAddress(main.Id, 2, 1), Cell.FromFormula("Zfirst"));
+
+        var result = SaveAndLoad(workbook, out var warnings);
+
+        warnings.Should().BeEmpty();
+        result.NamedFormulas.Should().Contain("Zfirst", "Ysecond*2").And.Contain("Ysecond", "Main!$A$1+1");
+        var reopened = result.GetSheet("Main")!;
+        reopened.GetCell(new CellAddress(reopened.Id, 2, 1))!.FormulaText.Should().Be("Zfirst");
+    }
+
     private static Workbook SaveAndLoad(Workbook workbook, out IReadOnlyList<string> warnings)
     {
         var adapter = new LegacyXlsFileAdapter();

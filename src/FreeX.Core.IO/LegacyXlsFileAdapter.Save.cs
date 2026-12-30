@@ -329,41 +329,65 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     existing.TryAdd((name.NameName, ScopeIndex(name.SheetIndex)), name);
             }
 
+            var pending = new List<Func<string?>>();
             foreach (var (name, range) in _workbook.NamedRanges)
-                WriteDefinedName(existing, name, -1, range, null);
+                pending.Add(() => WriteDefinedName(existing, name, -1, range, null));
             foreach (var ((name, sheetId), range) in _workbook.ScopedNamedRanges)
-                WriteDefinedName(existing, name, SheetIndexOf(sheetId), range, null);
+                pending.Add(() => WriteDefinedName(existing, name, SheetIndexOf(sheetId), range, null));
             foreach (var (name, formula) in _workbook.NamedFormulas)
-                WriteDefinedName(existing, name, -1, null, formula);
+                pending.Add(() => WriteDefinedName(existing, name, -1, null, formula));
             foreach (var ((name, sheetId), formula) in _workbook.ScopedNamedFormulas)
-                WriteDefinedName(existing, name, SheetIndexOf(sheetId), null, formula);
+                pending.Add(() => WriteDefinedName(existing, name, SheetIndexOf(sheetId), null, formula));
+
+            // A name's formula can use a name written after it (Total = Subtotal*2), which the
+            // formula parser only accepts once that name exists: write what fails again while
+            // each round writes more.
+            var warnings = new List<string>();
+            while (pending.Count > 0)
+            {
+                var failed = new List<Func<string?>>();
+                warnings.Clear();
+                foreach (var write in pending)
+                {
+                    if (write() is { } warning)
+                    {
+                        failed.Add(write);
+                        warnings.Add(warning);
+                    }
+                }
+                if (failed.Count == pending.Count)
+                    break;
+                pending = failed;
+            }
+            Warnings.AddRange(warnings);
         }
 
-        private void WriteDefinedName(
+        // Writes one name; returns the warning when it could not be written, null otherwise.
+        private string? WriteDefinedName(
             Dictionary<(string Name, int Sheet), IName> existing, string name, int scope, GridRange? range, string? formula)
         {
             if (IsExcelReservedDefinedName(name) || scope < -1)
-                return;
+                return null;
 
             string refersTo;
             if (range is { } target)
             {
                 var sheet = _workbook.GetSheet(target.Start.Sheet);
                 if (sheet is null || target.End.Row > BiffMaxRows || target.End.Col > BiffMaxColumns)
-                    return;
+                    return null;
                 refersTo = $"{QuoteSheetName(sheet.Name)}!{ToAbsoluteA1(target)}";
             }
             else
             {
                 refersTo = NormalizeFormula(formula ?? "").Trim();
                 if (refersTo.Length == 0)
-                    return;
+                    return null;
             }
 
             if (existing.TryGetValue((name, scope), out var definedName))
             {
                 if (definedName.IsFunctionName || IsUnchanged(definedName, range, refersTo))
-                    return;
+                    return null;
                 var previous = definedName.RefersToFormula;
                 var namesBefore = _hssf.NumberOfNames;
                 try
@@ -374,9 +398,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 {
                     RemoveNamesFrom(namesBefore);
                     definedName.RefersToFormula = previous;
-                    Warnings.Add($"[names]: The defined name \"{name}\" could not be updated in the Excel 97-2003 format.");
+                    return $"[names]: The defined name \"{name}\" could not be updated in the Excel 97-2003 format.";
                 }
-                return;
+                return null;
             }
 
             var countBefore = _hssf.NumberOfNames;
@@ -391,8 +415,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             catch (Exception exception) when (IsNameWriteFailure(exception))
             {
                 RemoveNamesFrom(countBefore);
-                Warnings.Add($"[names]: The defined name \"{name}\" could not be written to the Excel 97-2003 format.");
+                return $"[names]: The defined name \"{name}\" could not be written to the Excel 97-2003 format.";
             }
+            return null;
         }
 
         // Print areas and print titles are the built-in Print_Area and Print_Titles names. They
