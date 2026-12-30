@@ -7,6 +7,30 @@ namespace FreeW.Core.IO.Tests;
 public class NoteStoryTraversalTests
 {
     [Fact]
+    public void NoteReferences_WithoutRunPropertiesUseDefaultSuperscriptButExplicitBaselineIsPreserved()
+    {
+        using var input = BuildPackage();
+        using (var zip = new ZipArchive(input, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            zip.GetEntry("word/document.xml")!.Delete();
+            Add(zip, "word/document.xml", """
+                <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                  <w:body><w:p>
+                    <w:r><w:footnoteReference w:id="1"/></w:r>
+                    <w:r><w:endnoteReference w:id="1"/></w:r>
+                    <w:r><w:rPr><w:vertAlign w:val="baseline"/></w:rPr><w:footnoteReference w:id="2"/></w:r>
+                    <w:r><w:rPr><w:vertAlign w:val="baseline"/></w:rPr><w:endnoteReference w:id="2"/></w:r>
+                  </w:p><w:sectPr/></w:body>
+                </w:document>
+                """);
+        }
+        input.Position = 0;
+        var paragraph = (Paragraph)DocxReader.Read(input).Blocks[0];
+        paragraph.Runs.Select(run => run.Formatting.VerticalAlign).Should().Equal(
+            VerticalAlign.Superscript, VerticalAlign.Superscript, VerticalAlign.Baseline, VerticalAlign.Baseline);
+    }
+
+    [Fact]
     public void NestedNoteAndCommentParagraphs_SurviveRoundTrip()
     {
         using var input = BuildPackage();
