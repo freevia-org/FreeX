@@ -613,6 +613,8 @@ internal static class LegacyXlsAutoFilters
             }
             catch (FormatException)
             {
+                // A range FreeX cannot read is not written, and says so, rather than failing the save.
+                warnings.Add($"[{sheet.Name}]: The filter range {reference} could not be read and was not saved.");
             }
 
             if (range is { } parsed && (parsed.End.Row > maxRows || parsed.End.Col > maxColumns))
