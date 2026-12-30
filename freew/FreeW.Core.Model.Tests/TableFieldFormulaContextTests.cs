@@ -3,6 +3,32 @@ namespace FreeW.Core.Model.Tests;
 public sealed class TableFieldFormulaContextTests
 {
     [Theory]
+    [InlineData("2^3^2", "512")]
+    [InlineData("-2^2", "-4")]
+    [InlineData("(2+3)^2", "25")]
+    [InlineData("200*12.5%", "25")]
+    [InlineData("IF(AND(2<=3,4<>5),10,20)", "10")]
+    [InlineData("IF(OR(1>2,NOT(1=1)),10,20)", "20")]
+    [InlineData("IF(TRUE(),3,4)+FALSE()", "3")]
+    public void ConditionalExpressions_RespectOperatorPrecedence(string expression, string expected)
+    {
+        TableFormulaEvaluator.EvaluateLiteralExpression(expression).Should().Be(expected);
+    }
+
+    [Fact]
+    public void ConditionalExpressions_ResolveCellReferences()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var table = Grid(["10", "20"], ["", ""]);
+        document.Blocks.Add(table);
+        var field = SetField(table, 1, 0, " =IF(A1<B1,B1-A1,0) ", "old");
+        ComplexFieldEngine.Recompute(document, 0, field).Should().Be("10");
+        table.Rows[0].Cells[0].Paragraphs[0].Runs[0].Text = "30";
+        ComplexFieldEngine.Recompute(document, 0, field).Should().Be("0");
+    }
+
+    [Theory]
     [InlineData("ABS(-12)", "12")]
     [InlineData("INT(-1.2)", "-2")]
     [InlineData("SIGN(-3)+SIGN(0)+SIGN(7)", "0")]

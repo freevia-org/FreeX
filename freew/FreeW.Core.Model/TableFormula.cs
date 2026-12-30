@@ -239,6 +239,12 @@ public static class TableFormulaEvaluator
         "ROUND" when values.Count == 2 && values[1] == Math.Truncate(values[1])
             && values[1] >= -15 && values[1] <= 15 =>
             RoundDecimal(values[0], (int)values[1]),
+        "IF" when values.Count == 3 => values[0] != 0 ? values[1] : values[2],
+        "AND" when values.Count > 0 => values.All(value => value != 0) ? 1 : 0,
+        "OR" when values.Count > 0 => values.Any(value => value != 0) ? 1 : 0,
+        "NOT" when values.Count == 1 => values[0] == 0 ? 1 : 0,
+        "TRUE" when values.Count == 0 => 1,
+        "FALSE" when values.Count == 0 => 0,
         _ => throw new FormatException($"Unknown function '{name}'.")
     };
 
@@ -347,6 +353,22 @@ public static class TableFormulaEvaluator
 
         private double ParseExpression()
         {
+            var left = ParseSum();
+            if (Match('<'))
+            {
+                if (Match('=')) return left <= ParseSum() ? 1 : 0;
+                if (Match('>')) return left != ParseSum() ? 1 : 0;
+                return left < ParseSum() ? 1 : 0;
+            }
+            if (Match('>'))
+                return Match('=') ? (left >= ParseSum() ? 1 : 0) : (left > ParseSum() ? 1 : 0);
+            if (Match('='))
+                return left == ParseSum() ? 1 : 0;
+            return left;
+        }
+
+        private double ParseSum()
+        {
             var value = ParseTerm();
             while (true)
             {
@@ -382,33 +404,11 @@ public static class TableFormulaEvaluator
             try
             {
                 SkipWhitespace();
-                if (Match('('))
-                {
-                    var value = ParseExpression();
-                    SkipWhitespace();
-                    if (!Match(')'))
-                        throw new FormatException("Expected ')'.");
-                    return value;
-                }
                 if (Match('-'))
                     return -ParseFactor();
                 if (Match('+'))
                     return ParseFactor();
-                if (_pos < _text.Length && IsLetter(_text[_pos]))
-                {
-                    var start = _pos;
-                    while (_pos < _text.Length && IsLetter(_text[_pos]))
-                        _pos++;
-                    var name = _text[start.._pos];
-                    if (Match('('))
-                        return ParseAggregate(name.ToUpperInvariant());
-                    if (_table is null)
-                        throw new FormatException("No table context.");
-                    _pos = start;
-                    var (row, column) = ReadAddress();
-                    return _table.ReadCell(row, column) ?? 0;
-                }
-                return ParseNumber();
+                return ParsePower();
             }
             finally
             {
@@ -416,10 +416,46 @@ public static class TableFormulaEvaluator
             }
         }
 
+        private double ParsePower()
+        {
+            var value = ParsePrimary();
+            while (Match('%'))
+                value /= 100;
+            return Match('^') ? Math.Pow(value, ParseFactor()) : value;
+        }
+
+        private double ParsePrimary()
+        {
+            if (Match('('))
+            {
+                var value = ParseExpression();
+                if (!Match(')'))
+                    throw new FormatException("Expected ')'.");
+                return value;
+            }
+            if (_pos < _text.Length && IsLetter(_text[_pos]))
+            {
+                var start = _pos;
+                while (_pos < _text.Length && IsLetter(_text[_pos]))
+                    _pos++;
+                var name = _text[start.._pos];
+                if (Match('('))
+                    return ParseAggregate(name.ToUpperInvariant());
+                if (_table is null)
+                    throw new FormatException("No table context.");
+                _pos = start;
+                var (row, column) = ReadAddress();
+                return _table.ReadCell(row, column) ?? 0;
+            }
+            return ParseNumber();
+        }
+
         private double ParseAggregate(string name)
         {
             var values = new List<double>();
             SkipWhitespace();
+            if (Match(')'))
+                return Aggregate(name, values);
             var start = _pos;
             while (_pos < _text.Length && IsLetter(_text[_pos]))
                 _pos++;
