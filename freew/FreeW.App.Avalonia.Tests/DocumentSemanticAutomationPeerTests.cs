@@ -17,6 +17,67 @@ public sealed class DocumentSemanticAutomationPeerTests
     private static Task Dispatch(Action action) => Session.Dispatch(action, CancellationToken.None);
 
     [Fact]
+    public async Task Shape_text_children_select_real_shape_text_without_selecting_the_object()
+    {
+        await Dispatch(() =>
+        {
+            var shape = new Shape(ShapeKind.Rectangle, 160, 90);
+            shape.TextParagraphs.Add(new Paragraph("first"));
+            shape.TextParagraphs.Add(new Paragraph("second"));
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(string.Empty) { Shape = shape });
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var root = ControlAutomationPeer.CreatePeerForElement(view);
+            var shapePeer = root.GetChildren()[0].GetChildren().Single(peer => peer.GetChildren().Count == 2);
+            var paragraphs = shapePeer.GetChildren();
+            var first = paragraphs[0].GetProvider<ISelectionItemProvider>()!;
+            var second = paragraphs[1].GetProvider<ISelectionItemProvider>()!;
+            second.Select();
+            second.IsSelected.Should().BeTrue();
+            first.AddToSelection();
+            var snapshot = view.AutomationSnapshot();
+            snapshot.GetText(snapshot.Selection!).Should().Be("first\nsecond");
+            var selected = root.GetProvider<ISelectionProvider>()!.GetSelection().Should().ContainSingle().Which;
+            selected.GetProvider<ISelectionItemProvider>()!.RemoveFromSelection();
+            view.AutomationSnapshot().Selection.Should().BeNull();
+        });
+    }
+
+    [Fact]
+    public async Task Header_selection_extends_within_story_and_rejects_footer()
+    {
+        await Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Header = new HeaderFooter("first");
+            document.Header.Paragraphs.Add(new Paragraph("second"));
+            document.Footer = new HeaderFooter("footer");
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var root = ControlAutomationPeer.CreatePeerForElement(view);
+            var stories = root.GetChildren().Where(peer => peer.GetAutomationId()?.Contains(":story:", StringComparison.Ordinal) == true).ToArray();
+            var paragraphs = stories[0].GetChildren();
+            var first = paragraphs[0].GetProvider<ISelectionItemProvider>()!;
+            var second = paragraphs[1].GetProvider<ISelectionItemProvider>()!;
+            var footer = stories[1].GetChildren()[0].GetProvider<ISelectionItemProvider>()!;
+            second.Select();
+            second.IsSelected.Should().BeTrue();
+            first.AddToSelection();
+            var snapshot = view.AutomationSnapshot();
+            snapshot.GetText(snapshot.Selection!).Should().Be("first\nsecond");
+            Action addFooter = footer.AddToSelection;
+            addFooter.Should().Throw<InvalidOperationException>();
+            var selection = root.GetProvider<ISelectionProvider>()!.GetSelection().Should().ContainSingle().Which;
+            selection.GetProvider<ISelectionItemProvider>()!.RemoveFromSelection();
+            view.AutomationSnapshot().Selection.Should().BeNull();
+        });
+    }
+
+    [Fact]
     public async Task Nested_cell_text_selection_extends_without_crossing_cells()
     {
         await Dispatch(() =>
