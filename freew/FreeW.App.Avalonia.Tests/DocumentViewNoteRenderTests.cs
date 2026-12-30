@@ -30,11 +30,8 @@ public sealed class DocumentViewNoteRenderTests
     [Fact]
     public async Task ImportedMixedSectionNestedNotes_AppearOnTheirReferencePages()
     {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "freew-fidelity-corpus", "files", "section-note-reference", "mixed-section-nested-notes.docx")))
-            root = root.Parent;
-        Assert.NotNull(root);
-        var document = DocxReader.Read(Path.Combine(root!.FullName, "freew-fidelity-corpus", "files", "section-note-reference", "mixed-section-nested-notes.docx"));
+        var document = DocxReader.Read(TestWorkspaceFileLocator.FindFileFromBaseDirectory(
+            "freew-fidelity-corpus", "files", "section-note-reference", "mixed-section-nested-notes.docx"));
         Assert.Equal(2, document.Footnotes.Count);
         var ran = await OnUiThread(() =>
         {
