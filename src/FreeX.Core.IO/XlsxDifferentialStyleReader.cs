@@ -8,6 +8,11 @@ namespace FreeX.Core.IO;
 
 internal static class XlsxDifferentialStyleReader
 {
+    // No background color, or the system window color (indexed 65) Excel writes beside an automatic
+    // foreground.
+    private static bool IsWindowBackground(System.Xml.Linq.XElement? background) =>
+        background is null || background.Attribute("indexed")?.Value == "65";
+
     public static IReadOnlyList<CellStyle> ReadAll(
         ZipArchive archive,
         XNamespace workbookNs,
@@ -157,11 +162,13 @@ internal static class XlsxDifferentialStyleReader
                 }
             }
             else if (OoxmlBooleanLexical.IsTrue(patternFill.Element(workbookNs + "fgColor")?.Attribute("auto")?.Value) &&
-                style.FillPatternStyle is CellFillPatternStyle.Solid)
+                style.FillPatternStyle is CellFillPatternStyle.Solid &&
+                IsWindowBackground(patternFill.Element(workbookNs + "bgColor")))
             {
                 // An automatic foreground names no color: the background (the window color Excel
                 // writes beside it) is not the fill. Excel writes this for a filter by automatic font
-                // color.
+                // color. A real background color beside it (a conditional format's fill, as other
+                // writers save it) stays the fill.
                 style.FillColor = null;
                 style.FillThemeColor = null;
             }
