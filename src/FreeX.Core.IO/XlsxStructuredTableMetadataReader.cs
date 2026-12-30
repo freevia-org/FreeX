@@ -187,9 +187,7 @@ internal static class XlsxStructuredTableMetadataReader
                             {
                                 ColorFilter = colorFilter with
                                 {
-                                    Color = colorFilter.CellColor
-                                        ? differentialStyles[dxfId].FillColor
-                                        : differentialStyles[dxfId].DxfFontColor ?? differentialStyles[dxfId].FillColor,
+                                    Color = XlsxAutoFilterXmlCodec.ResolveColor(differentialStyles[dxfId], colorFilter.CellColor),
                                 },
                             }
                             : column)
