@@ -156,6 +156,15 @@ internal static class XlsxDifferentialStyleReader
                     style.FillPatternThemeColor = foregroundThemeColor;
                 }
             }
+            else if (OoxmlBooleanLexical.IsTrue(patternFill.Element(workbookNs + "fgColor")?.Attribute("auto")?.Value) &&
+                style.FillPatternStyle is CellFillPatternStyle.Solid)
+            {
+                // An automatic foreground names no color: the background (the window color Excel
+                // writes beside it) is not the fill. Excel writes this for a filter by automatic font
+                // color.
+                style.FillColor = null;
+                style.FillThemeColor = null;
+            }
         }
 
         var border = dxf.Element(workbookNs + "border");
