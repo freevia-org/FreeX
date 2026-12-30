@@ -30838,7 +30838,6 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertHyperlink(string displayText, string target)
     {
-        if (_hfCaret is not null) return;
         if (string.IsNullOrWhiteSpace(target))
             return;
 
@@ -30846,6 +30845,12 @@ public sealed partial class DocumentView : Control
             return;
 
         var link = new LinkInfo(parsedTarget.Url, parsedTarget.Anchor, null);
+
+        if (_hfCaret is not null)
+        {
+            InsertHeaderFooterHyperlink(displayText, parsedTarget.DisplayFallback, link);
+            return;
+        }
 
         // A table selection has its own coordinates. Never fall through to the body caret
         // or insert plain text when the selection crosses a cell or paragraph boundary.
@@ -30899,12 +30904,6 @@ public sealed partial class DocumentView : Control
 
         // No usable selection → insert the display text (or the target itself) as a new hyperlinked run.
         var text = string.IsNullOrEmpty(displayText) ? parsedTarget.DisplayFallback : displayText;
-        if (_hfCaret is not null)
-        {
-            // Header/footer hyperlink editing remains outside the body-paragraph path.
-            InsertText(text);
-            return;
-        }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
 
