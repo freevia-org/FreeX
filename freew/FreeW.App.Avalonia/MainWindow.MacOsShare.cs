@@ -1,3 +1,5 @@
+using FreeW.App.Localization;
+
 namespace FreeW.App.Avalonia;
 
 public sealed partial class MainWindow
@@ -15,6 +17,6 @@ public sealed partial class MainWindow
             path => _macOsDocumentShareSheet.ShowAsync(this, path),
             OpenFolderInShell);
         if (outcome == DocumentShareOutcome.Unavailable)
-            _status.Text = "The document could not be shared.";
+            _status.Text = UiText.Get("MacMenu_ShareUnavailable");
     }
 }
