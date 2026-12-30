@@ -50,21 +50,31 @@ internal static class ExternalSheetReferenceResolver
     public static bool IsExternalReferenceSyntax(string sheetName) =>
         TrySplitBracketedReference(sheetName, out _, out _);
 
+    // [book]sheet, where book can be a file name, a path ([C:\Data\Book.xlsx]Sheet, as .xls keeps
+    // it) or a link number ([1]Sheet), and Excel's own path\[book]sheet form
+    // (C:\Data\[Book.xlsx]Sheet), whose book is the path and the file name together.
     private static bool TrySplitBracketedReference(string sheetName, out string book, out string sheet)
     {
         book = "";
         sheet = "";
-        if (string.IsNullOrEmpty(sheetName) || sheetName[0] != '[')
+        if (string.IsNullOrEmpty(sheetName))
             return false;
 
-        var closeIndex = sheetName.IndexOf(']');
-        if (closeIndex < 1 || closeIndex == sheetName.Length - 1)
+        var openIndex = sheetName.IndexOf('[');
+        if (openIndex < 0 || (openIndex > 0 && !IsFolderPrefix(sheetName[..openIndex])))
             return false;
 
-        book = sheetName[1..closeIndex];
+        var closeIndex = sheetName.IndexOf(']', openIndex);
+        if (closeIndex < openIndex + 2 || closeIndex == sheetName.Length - 1)
+            return false;
+
+        book = sheetName[..openIndex] + sheetName[(openIndex + 1)..closeIndex];
         sheet = sheetName[(closeIndex + 1)..];
-        return book.Length > 0 && sheet.Length > 0;
+        return sheet.Length > 0;
     }
+
+    private static bool IsFolderPrefix(string prefix) =>
+        prefix.EndsWith('\\') || prefix.EndsWith('/');
 
     private static ExternalLinkModel? TryFindExternalLink(Workbook workbook, string book)
     {
@@ -78,26 +88,63 @@ internal static class ExternalSheetReferenceResolver
             return workbook.ExternalLinks[index - 1];
         }
 
-        // Filename form: [Budget.xlsx]Sheet1 addresses the external reference whose cached target
-        // file name matches (Excel compares by file name only, not full path).
+        // A path names one link exactly; failing that, Excel matches by file name only.
+        var wanted = NormalizeBookPath(book);
         foreach (var link in workbook.ExternalLinks)
         {
-            if (FileNameMatches(link.TargetUri, book) || FileNameMatches(link.PackagePart, book))
+            if (string.Equals(NormalizeBookPath(link.TargetUri), wanted, StringComparison.OrdinalIgnoreCase))
+                return link;
+        }
+
+        var fileName = FileName(wanted);
+        foreach (var link in workbook.ExternalLinks)
+        {
+            if (FileNameMatches(NormalizeBookPath(link.TargetUri), fileName) || FileNameMatches(link.PackagePart, fileName))
                 return link;
         }
 
         return null;
     }
 
+    // file:///C:/Data/Src%20Book.xlsx and C:\Data\Src Book.xlsx name the same book.
+    private static string NormalizeBookPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return "";
+
+        if (path.StartsWith("file:///", StringComparison.OrdinalIgnoreCase))
+            path = path["file:///".Length..];
+        else if (path.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            path = path["file:".Length..];
+        else if (path.Contains("://", StringComparison.Ordinal))
+            return path;
+
+        if (path.Contains('%'))
+        {
+            try
+            {
+                path = Uri.UnescapeDataString(path);
+            }
+            catch (UriFormatException)
+            {
+                // A lone % that is not an escape: the path is compared as written.
+            }
+        }
+
+        return path.Replace('/', '\\');
+    }
+
+    private static string FileName(string path) =>
+        path.Contains('/') || path.Contains('\\')
+            ? path[(path.LastIndexOfAny(['/', '\\']) + 1)..]
+            : path;
+
     private static bool FileNameMatches(string? path, string book)
     {
         if (string.IsNullOrEmpty(path))
             return false;
 
-        var fileName = path.Contains('/') || path.Contains('\\')
-            ? path[(path.LastIndexOfAny(['/', '\\']) + 1)..]
-            : path;
-        return string.Equals(fileName, book, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(FileName(path), book, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -584,9 +631,13 @@ public sealed partial class FormulaEvaluator
         public string? TryGetSheetName(FreeX.Core.Model.SheetId sheetId)
             => _workbook?.GetSheet(sheetId)?.Name;
 
+        // A linked workbook's sheet counts even when the workbook's links don't hold it: reading
+        // it then keeps the cell's last value (see GetRangeValues), as Excel does, where a missing
+        // local sheet is #REF!.
         public bool SheetExists(string sheetName) =>
             ResolveSheet(sheetName) is not null ||
-            ResolveExternalSheet(sheetName) is not null;
+            ResolveExternalSheet(sheetName) is not null ||
+            ExternalSheetReferenceResolver.IsExternalReferenceSyntax(sheetName);
 
         public bool IsRowHidden(uint row) => _sheet.IsRowEffectivelyHidden(row);
 
