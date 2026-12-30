@@ -53,6 +53,28 @@ public sealed class NamesOverDeletedCellsTests
         workbook.NamedFormulas["ColsGone"].Should().Be("'My Main'!#REF!");
     }
 
+    [Fact]
+    public void TheErrorFollowsItsSheet_RenamedWithIt_AndBareOnceTheSheetIsDeleted()
+    {
+        var (workbook, bus, main) = Setup();
+        var other = workbook.AddSheet("Other");
+        workbook.DefineNamedRange("RowsGone", new GridRange(new CellAddress(main.Id, 5, 1), new CellAddress(main.Id, 6, 1)));
+        workbook.DefineNamedRange("Local", new GridRange(new CellAddress(main.Id, 5, 2), new CellAddress(main.Id, 6, 2)), null, other.Id);
+        bus.Execute(workbook.Id, new DeleteRowsCommand(main.Id, 5, 2)).Success.Should().BeTrue();
+
+        bus.Execute(workbook.Id, new RenameSheetCommand(main.Id, "Bob's")).Success.Should().BeTrue();
+        workbook.NamedFormulas["RowsGone"].Should().Be("'Bob''s'!#REF!");
+        workbook.ScopedNamedFormulas[("Local", other.Id)].Should().Be("'Bob''s'!#REF!");
+
+        bus.Execute(workbook.Id, new RemoveSheetCommand(main.Id)).Success.Should().BeTrue();
+        workbook.NamedFormulas["RowsGone"].Should().Be("#REF!");
+        workbook.ScopedNamedFormulas[("Local", other.Id)].Should().Be("#REF!");
+
+        bus.Undo(workbook.Id).Success.Should().BeTrue();
+        bus.Undo(workbook.Id).Success.Should().BeTrue();
+        workbook.NamedFormulas["RowsGone"].Should().Be("'My Main'!#REF!");
+    }
+
     private static (Workbook, CommandBus, Sheet) Setup()
     {
         var workbook = new Workbook("test");
