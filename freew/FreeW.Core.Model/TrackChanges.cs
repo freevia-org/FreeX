@@ -87,7 +87,8 @@ public static class TrackChanges
         paragraph.Runs.Any(r =>
             r.Revision != RevisionKind.None ||
             r.FormatRevision is not null ||
-            (r.Shape is { } shape && shape.TextParagraphs.Any(ParagraphHasRevisions)));
+            (r.Shape is { } shape && shape.TextParagraphs.Any(ParagraphHasRevisions)) ||
+            (r.DrawingGroup?.Children.OfType<Shape>().Any(s => s.TextParagraphs.Any(ParagraphHasRevisions)) ?? false));
 
     private static bool TableHasRevisions(Table table) =>
         table.Rows.Any(row =>
@@ -343,6 +344,10 @@ public static class TrackChanges
         for (var i = paragraph.Runs.Count - 1; i >= 0; i--)
         {
             var run = paragraph.Runs[i];
+
+            if (run.Revision != dropKind && run.DrawingGroup is { } group)
+                foreach (var shape in group.Children.OfType<Shape>())
+                    ResolveParagraphContainer(shape.TextParagraphs, accept);
 
             // Formatting change: on reject, restore the previous formatting; either way clear the mark.
             // A run dropped below (insertion rejected / deletion accepted) needs no formatting fix-up.

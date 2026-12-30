@@ -72,34 +72,12 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         };
     }
 
-    private static bool ContainsParagraph(TextDocument document, Paragraph target)
-    {
-        foreach (var block in document.Blocks)
-        {
-            if (block is Paragraph paragraph && ReferenceEquals(paragraph, target))
-                return true;
-            if (block is Table table && TableContainsParagraph(table, target))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool TableContainsParagraph(Table table, Paragraph target)
-    {
-        foreach (var row in table.Rows)
-        {
-            foreach (var cell in row.Cells)
-            {
-                if (cell.Paragraphs.Any(paragraph => ReferenceEquals(paragraph, target)))
-                    return true;
-                if (cell.NestedTables.Any(nested => TableContainsParagraph(nested, target)))
-                    return true;
-            }
-        }
-
-        return false;
-    }
+    private static bool ContainsParagraph(TextDocument document, Paragraph target) =>
+        TextDocumentStoryTraversal.EnumerateParagraphs(document, TextDocumentStorySubset.All,
+                TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes |
+                TextDocumentStoryTraversalOptions.IncludeTextBoxes |
+                TextDocumentStoryTraversalOptions.IncludeNestedTables)
+            .Any(paragraph => ReferenceEquals(paragraph, target));
 
     private interface IRevisionSnapshot
     {
@@ -129,16 +107,19 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly List<Block> _blocks;
         private readonly List<ParagraphSnapshot> _paragraphs;
         private readonly List<TableSnapshot> _tables;
+        private readonly List<(IList<Paragraph> Container, List<Paragraph> Contents)> _stories;
 
         private DocumentSnapshot(
             List<Block> blocks,
             List<ParagraphSnapshot> paragraphs,
             List<TableSnapshot> tables,
+            List<(IList<Paragraph>, List<Paragraph>)> stories,
             int estimatedBytes)
         {
             _blocks = blocks;
             _paragraphs = paragraphs;
             _tables = tables;
+            _stories = stories;
             EstimatedBytes = estimatedBytes;
         }
 
@@ -149,6 +130,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             var blocks = document.Blocks.ToList();
             var paragraphs = new List<ParagraphSnapshot>();
             var tables = new List<TableSnapshot>();
+            var stories = new List<(IList<Paragraph>, List<Paragraph>)>();
+            var captured = new HashSet<object>(ReferenceEqualityComparer.Instance);
             var estimatedBytes = 128 + blocks.Count * 16;
 
             foreach (var block in blocks)
@@ -156,23 +139,65 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
                 switch (block)
                 {
                     case Paragraph paragraph:
-                        var paragraphSnapshot = ParagraphSnapshot.Capture(paragraph);
+                        var paragraphSnapshot = ParagraphSnapshot.Capture(paragraph, captured);
                         paragraphs.Add(paragraphSnapshot);
                         estimatedBytes += paragraphSnapshot.EstimatedBytes;
                         break;
-                    case Table table:
-                        var tableSnapshot = TableSnapshot.Capture(table);
+                    case Table table when captured.Add(table):
+                        var tableSnapshot = TableSnapshot.Capture(table, captured);
                         tables.Add(tableSnapshot);
                         estimatedBytes += tableSnapshot.EstimatedBytes;
                         break;
                 }
             }
 
-            return new DocumentSnapshot(blocks, paragraphs, tables, estimatedBytes);
+            void CaptureStory(IList<Paragraph> content, bool flattenedTable = false)
+            {
+                if (!captured.Add(content))
+                    return;
+                stories.Add((content, content.ToList()));
+                if (flattenedTable)
+                    return;
+                foreach (var paragraph in content)
+                {
+                    var snapshot = ParagraphSnapshot.Capture(paragraph, captured);
+                    paragraphs.Add(snapshot);
+                    estimatedBytes += snapshot.EstimatedBytes;
+                }
+            }
+
+            foreach (var section in document.Sections)
+            {
+                var slots = section.HeadersFooters;
+                foreach (var story in new[] { slots.Header, slots.Footer, slots.EvenHeader, slots.EvenFooter, slots.FirstHeader, slots.FirstFooter })
+                {
+                    if (story is null || captured.Contains(story.Paragraphs))
+                        continue;
+                    CaptureStory(story.Paragraphs, story.Table is not null);
+                    if (story.Table is { } table && captured.Add(table))
+                    {
+                        var snapshot = TableSnapshot.Capture(table, captured);
+                        tables.Add(snapshot);
+                        estimatedBytes += snapshot.EstimatedBytes;
+                    }
+                }
+            }
+            foreach (var note in document.Footnotes.Values)
+                CaptureStory(note.Content);
+            foreach (var note in document.Endnotes.Values)
+                CaptureStory(note.Content);
+
+            return new DocumentSnapshot(blocks, paragraphs, tables, stories, estimatedBytes);
         }
 
         public void Restore(TextDocument document)
         {
+            foreach (var (container, contents) in _stories)
+            {
+                container.Clear();
+                foreach (var paragraph in contents)
+                    container.Add(paragraph);
+            }
             foreach (var paragraph in _paragraphs)
                 paragraph.Restore();
             foreach (var table in _tables)
@@ -199,10 +224,10 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
         public int EstimatedBytes { get; }
 
-        public static TableSnapshot Capture(Table table)
+        public static TableSnapshot Capture(Table table, HashSet<object> captured)
         {
             var rows = table.Rows.ToList();
-            var rowSnapshots = rows.Select(RowSnapshot.Capture).ToList();
+            var rowSnapshots = rows.Select(row => RowSnapshot.Capture(row, captured)).ToList();
             return new TableSnapshot(table, rows, rowSnapshots, 128 + rowSnapshots.Sum(row => row.EstimatedBytes));
         }
 
@@ -242,9 +267,9 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
         public int EstimatedBytes { get; }
 
-        public static RowSnapshot Capture(TableRow row)
+        public static RowSnapshot Capture(TableRow row, HashSet<object> captured)
         {
-            var cells = row.Cells.Select(CellSnapshot.Capture).ToList();
+            var cells = row.Cells.Select(cell => CellSnapshot.Capture(cell, captured)).ToList();
             return new RowSnapshot(
                 row,
                 row.RowRevision,
@@ -289,11 +314,13 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
         public int EstimatedBytes { get; }
 
-        public static CellSnapshot Capture(TableCell cell)
+        public static CellSnapshot Capture(TableCell cell, HashSet<object> captured)
         {
             var paragraphs = cell.Paragraphs.ToList();
-            var paragraphSnapshots = paragraphs.Select(ParagraphSnapshot.Capture).ToList();
-            var nestedTables = cell.NestedTables.Select(TableSnapshot.Capture).ToList();
+            var paragraphSnapshots = captured.Add(cell.Paragraphs)
+                ? paragraphs.Select(p => ParagraphSnapshot.Capture(p, captured)).ToList() : [];
+            var nestedTables = cell.NestedTables.Where(captured.Add)
+                .Select(table => TableSnapshot.Capture(table, captured)).ToList();
             return new CellSnapshot(
                 cell,
                 paragraphs,
@@ -329,6 +356,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly RevisionKind _markRevision;
         private readonly string? _markAuthor;
         private readonly string? _markDateXml;
+        private readonly List<(IList<Paragraph> Container, List<Paragraph> Contents, List<ParagraphSnapshot> Snapshots)> _shapes;
 
         private ParagraphSnapshot(
             Paragraph paragraph,
@@ -351,16 +379,20 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _markRevision = markRevision;
             _markAuthor = markAuthor;
             _markDateXml = markDateXml;
+            _shapes = [];
             EstimatedBytes = estimatedBytes;
         }
 
-        public int EstimatedBytes { get; }
+        public int EstimatedBytes { get; private set; }
 
-        public static ParagraphSnapshot Capture(Paragraph paragraph)
+        public static ParagraphSnapshot Capture(Paragraph paragraph) =>
+            Capture(paragraph, new HashSet<object>(ReferenceEqualityComparer.Instance));
+
+        public static ParagraphSnapshot Capture(Paragraph paragraph, HashSet<object> captured)
         {
             var runs = paragraph.Runs.ToList();
             var runSnapshots = runs.Select(RunSnapshot.Capture).ToList();
-            return new ParagraphSnapshot(
+            var snapshot = new ParagraphSnapshot(
                 paragraph,
                 runs,
                 runSnapshots,
@@ -370,10 +402,29 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
                 paragraph.MarkRevisionAuthor,
                 paragraph.MarkRevisionDateXml,
                 128 + runSnapshots.Sum(run => run.EstimatedBytes));
+            foreach (var shape in runs.SelectMany(run =>
+                         (run.Shape is { } direct ? new[] { direct } : [])
+                         .Concat(run.DrawingGroup?.Children.OfType<Shape>() ?? [])))
+            {
+                if (!captured.Add(shape.TextParagraphs))
+                    continue;
+                var children = shape.TextParagraphs.Select(p => Capture(p, captured)).ToList();
+                snapshot._shapes.Add((shape.TextParagraphs, shape.TextParagraphs.ToList(), children));
+                snapshot.EstimatedBytes += 32 + shape.TextParagraphs.Count * 16 + children.Sum(p => p.EstimatedBytes);
+            }
+            return snapshot;
         }
 
         public void Restore()
         {
+            foreach (var (container, contents, snapshots) in _shapes)
+            {
+                container.Clear();
+                foreach (var paragraph in contents)
+                    container.Add(paragraph);
+                foreach (var snapshot in snapshots)
+                    snapshot.Restore();
+            }
             foreach (var run in _runSnapshots)
                 run.Restore();
 
@@ -396,6 +447,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         RevisionKind Revision,
         string? Author,
         string? DateXml,
+        int? MoveId,
         FormatRevision? FormatRevision,
         RunFormatting Formatting,
         int EstimatedBytes)
@@ -405,6 +457,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             run.Revision,
             run.RevisionAuthor,
             run.RevisionDateXml,
+            run.MoveRevisionId,
             run.FormatRevision,
             run.Formatting,
             128 + run.Text.Length * sizeof(char));
@@ -414,6 +467,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             Run.Revision = Revision;
             Run.RevisionAuthor = Author;
             Run.RevisionDateXml = DateXml;
+            Run.MoveRevisionId = MoveId;
             Run.FormatRevision = FormatRevision;
             Run.Formatting = Formatting;
         }
@@ -450,7 +504,7 @@ internal sealed class AcceptRevisionCommand(RevisionEntry entry) : RevisionResol
 {
     public override string Label => "Accept Change";
 
-    protected override Paragraph? TargetParagraph => entry.Run is null ? null : entry.Paragraph;
+    protected override Paragraph? TargetParagraph => entry.Run is null || entry.Run.MoveRevisionId is not null ? null : entry.Paragraph;
 
     protected override bool Resolve(TextDocument document) =>
         CanResolve(document, entry) && RevisionList.Accept(document, entry);
@@ -460,7 +514,7 @@ internal sealed class RejectRevisionCommand(RevisionEntry entry) : RevisionResol
 {
     public override string Label => "Reject Change";
 
-    protected override Paragraph? TargetParagraph => entry.Run is null ? null : entry.Paragraph;
+    protected override Paragraph? TargetParagraph => entry.Run is null || entry.Run.MoveRevisionId is not null ? null : entry.Paragraph;
 
     protected override bool Resolve(TextDocument document) =>
         CanResolve(document, entry) && RevisionList.Reject(document, entry);

@@ -113,9 +113,16 @@ public static class TextDocumentStoryTraversal
             foreach (var section in document.Sections)
             {
                 foreach (var content in EnumerateHeadersFooters(section.HeadersFooters))
-                    foreach (var paragraph in content.Paragraphs)
+                {
+                    // The flat header view aliases direct cell paragraphs but omits nested tables.
+                    var paragraphs = content.Table is { } table &&
+                                     options.HasFlag(TextDocumentStoryTraversalOptions.IncludeNestedTables)
+                        ? EnumerateBlockParagraphs([table], options)
+                        : content.Paragraphs;
+                    foreach (var paragraph in paragraphs)
                         foreach (var item in ExpandParagraph(paragraph, options))
                             yield return item;
+                }
             }
         }
 
