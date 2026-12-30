@@ -5,11 +5,14 @@ namespace FreeW.App.Presentation.DocumentView;
 public sealed record DrawingObjectTextLineBounds(int Index, double Top, double Height);
 
 public sealed record LinkedTextBoxFramePlan(
-    int FrameIndex, IReadOnlyList<double> HeightsDip, int OwnerBlockIndex, int OwnerRunIndex);
+    int FrameIndex, IReadOnlyList<double> HeightsDip, int OwnerBlockIndex, int OwnerRunIndex)
+{
+    public IReadOnlyList<double> WidthsDip { get; init; } = [];
+}
 
 /// <summary>
-/// Flows a single story through equal-width horizontal floating frames. Layout is measured once
-/// at the common width; complete lines retain source paragraph/run offsets for caret and edit routing.
+/// Flows a single story through floating frames. Complete lines retain source
+/// paragraph/run offsets for caret and edit routing.
 /// </summary>
 public static class LinkedTextBoxFlowPlanner
 {
@@ -21,10 +24,15 @@ public static class LinkedTextBoxFlowPlanner
 
         var index = Enumerable.Range(0, chain.Count).First(i => ReferenceEquals(chain[i].Shape, shape));
         var owner = chain[0];
+        static bool Rotated(Shape frame) => frame.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
         return DrawingObjectTextLayoutPlanner.BuildTextPlan(owner.Shape) with
         {
-            LinkedFrame = new(index, chain.Select(f => f.Shape.HeightPt * (96.0 / 72)).ToArray(),
+            Direction = shape.TextDirection,
+            LinkedFrame = new(index, chain.Select(f => (Rotated(f.Shape) ? f.Shape.WidthPt : f.Shape.HeightPt) * (96.0 / 72)).ToArray(),
                 owner.BlockIndex, owner.RunIndex)
+            {
+                WidthsDip = chain.Select(f => (Rotated(f.Shape) ? f.Shape.HeightPt : f.Shape.WidthPt) * (96.0 / 72)).ToArray()
+            }
         };
     }
 
@@ -32,6 +40,10 @@ public static class LinkedTextBoxFlowPlanner
         DrawingObjectTextPlan story, LinkedTextBoxFramePlan frame, double width, double height,
         Func<string, RunFormatting, double> measure, Func<RunFormatting, double> lineHeight, double defaultFontSizePt)
     {
+        if (frame.WidthsDip.Count == frame.HeightsDip.Count
+            && frame.WidthsDip.Any(w => Math.Abs(w - width) > 0.001))
+            return LayoutVariableWidths(story, frame, width, height, measure, lineHeight, defaultFontSizePt);
+
         var full = DrawingObjectTextLayoutPlanner.LayoutPlan(story, width, 1_000_000_000,
             measure, lineHeight, defaultFontSizePt);
         var inset = DrawingObjectTextLayoutPlanner.TextInsetDip;
@@ -66,6 +78,101 @@ public static class LinkedTextBoxFlowPlanner
                 Lines = lines.Select(l => l with { Top = l.Top + dy }).ToArray(),
                 Decorations = decorations
             };
+        }
+        return new(width, height, [], []);
+    }
+
+    private readonly record struct SourcePosition(int Paragraph, int Run, int Offset);
+
+    private static DrawingObjectTextLayoutPlan LayoutVariableWidths(
+        DrawingObjectTextPlan story, LinkedTextBoxFramePlan frame, double width, double height,
+        Func<string, RunFormatting, double> measure, Func<RunFormatting, double> lineHeight,
+        double defaultFontSizePt)
+    {
+        if (story.Paragraphs.Count == 0)
+            story = story with
+            {
+                Paragraphs = [new DrawingObjectTextParagraphPlan(TextAlignment.Left,
+                    [new DrawingObjectTextRunPlan(story.Text, RunFormatting.Default, 0, 0)])]
+            };
+        var cursor = new SourcePosition(0, 0, 0);
+        var inset = DrawingObjectTextLayoutPlanner.TextInsetDip;
+        for (var index = 0; index <= frame.FrameIndex && cursor.Paragraph < story.Paragraphs.Count; index++)
+        {
+            var paragraphs = new List<DrawingObjectTextParagraphPlan>();
+            var sources = new Dictionary<(int Paragraph, int Run), SourcePosition>();
+            for (var p = cursor.Paragraph; p < story.Paragraphs.Count; p++)
+            {
+                var paragraph = story.Paragraphs[p];
+                var firstRun = p == cursor.Paragraph ? cursor.Run : 0;
+                var offset = p == cursor.Paragraph ? cursor.Offset : 0;
+                var runs = new List<DrawingObjectTextRunPlan>();
+                for (var r = firstRun; r < paragraph.Runs.Count; r++)
+                {
+                    var run = paragraph.Runs[r];
+                    var start = r == firstRun ? Math.Min(offset, run.Text.Length) : 0;
+                    sources[(paragraphs.Count, runs.Count)] = new(p, r, start);
+                    runs.Add(run with { Text = run.Text[start..], ParagraphIndex = paragraphs.Count, RunIndex = runs.Count });
+                }
+                var continued = p == cursor.Paragraph && (firstRun > 0 || offset > 0);
+                if (continued)
+                {
+                    var format = paragraph.Formatting with
+                    {
+                        FirstLineIndentPt = 0, FirstLineIndentIsSet = true,
+                        SpaceBeforePt = 0, SpaceBeforeIsSet = true
+                    };
+                    if (paragraph.ListMarkerText is { Length: > 0 } marker)
+                    {
+                        var markerFormat = paragraph.Runs.FirstOrDefault()?.Formatting ?? RunFormatting.Default;
+                        var indent = DrawingObjectParagraphGeometry.ListIndent(paragraph.Formatting, paragraph.ListLevel,
+                            Math.Max(1, measure(marker, markerFormat))) * 72 / 96;
+                        format = paragraph.Rtl
+                            ? format with { IndentRightPt = format.IndentRightIsSet ? format.IndentRightPt : indent, IndentRightIsSet = true }
+                            : format with { IndentLeftPt = format.IndentLeftIsSet ? format.IndentLeftPt : indent, IndentLeftIsSet = true };
+                    }
+                    paragraph = paragraph with { ListMarkerText = null, Formatting = format };
+                }
+                paragraphs.Add(paragraph with { Runs = runs });
+            }
+
+            var frameWidth = index == frame.FrameIndex ? width : frame.WidthsDip[index];
+            var frameHeight = index == frame.FrameIndex ? height : frame.HeightsDip[index];
+            var full = DrawingObjectTextLayoutPlanner.LayoutPlan(story with { Paragraphs = paragraphs, LinkedFrame = null },
+                frameWidth, 1_000_000_000, measure, lineHeight, defaultFontSizePt);
+            var accepted = full.Lines.TakeWhile(line => line.Top + line.Height <= frameHeight - inset + 0.001).ToArray();
+            var lineIds = accepted.Select(line => line.Index).ToHashSet();
+            SourcePosition Map(int p, int r, int offset)
+            {
+                if (sources.TryGetValue((p, r), out var source))
+                    return source with { Offset = source.Offset + offset };
+                return new(cursor.Paragraph + p, 0, offset);
+            }
+
+            if (index == frame.FrameIndex)
+            {
+                var glyphs = full.Glyphs.Where(g => lineIds.Contains(g.LineIndex)).Select(g =>
+                {
+                    var source = g.IsListMarker ? new SourcePosition(cursor.Paragraph + g.ParagraphIndex, -1, 0)
+                        : Map(g.ParagraphIndex, g.RunIndex, g.Offset);
+                    return g with { ParagraphIndex = source.Paragraph, RunIndex = source.Run, Offset = source.Offset };
+                }).ToArray();
+                var carets = full.CaretStops.Where(c => lineIds.Contains(c.LineIndex)).Select(c =>
+                {
+                    var source = Map(c.ParagraphIndex, c.RunIndex, c.Offset);
+                    return c with { ParagraphIndex = source.Paragraph, RunIndex = source.Run, Offset = source.Offset };
+                }).ToArray();
+                var bottom = accepted.Length == 0 ? inset : accepted[^1].Top + accepted[^1].Height;
+                var decorations = full.Decorations.Where(d => d.Y < bottom && d.Y + d.Height > inset)
+                    .Select(d => d with { Height = Math.Min(d.Y + d.Height, bottom) - d.Y }).ToArray();
+                return new(width, height, glyphs, carets) { Lines = accepted, Decorations = decorations };
+            }
+
+            var nextLine = full.Lines.FirstOrDefault(line => !lineIds.Contains(line.Index));
+            if (nextLine is null) break;
+            var nextCaret = full.CaretStops.FirstOrDefault(c => c.LineIndex == nextLine.Index);
+            if (nextCaret is null) break;
+            cursor = Map(nextCaret.ParagraphIndex, nextCaret.RunIndex, nextCaret.Offset);
         }
         return new(width, height, [], []);
     }

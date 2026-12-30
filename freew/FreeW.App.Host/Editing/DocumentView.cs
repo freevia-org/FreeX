@@ -14324,7 +14324,8 @@ public sealed partial class DocumentView : RichTextBox
             marker,
             run.HyperlinkUrl,
             run.HyperlinkAnchor,
-            run.HyperlinkTooltip);
+            run.HyperlinkTooltip,
+            plan.Bands);
         var placeholder = new Border
         {
             Width = plan.WidthDip,
@@ -14379,11 +14380,13 @@ public sealed partial class DocumentView : RichTextBox
                 && figure.Width.IsAbsolute
                 && figure.Height.IsAbsolute)
             .ToList();
-        if (figures.Count < 2)
+        if (figures.Count == 0)
             return;
 
-        var rects = figures
-            .Select(figure => new DocumentParagraphWrapRect(
+        var sourceBands = figures.SelectMany((figure, index) =>
+        {
+            var reservation = (FloatingWrapReservationMarker)figure.Tag;
+            var rects = reservation.Bands ?? [new DocumentParagraphWrapRect(
                 figure.HorizontalOffset,
                 figure.Width.Value,
                 figure.VerticalOffset,
@@ -14394,17 +14397,19 @@ public sealed partial class DocumentView : RichTextBox
                     WrapDirection.Left => FloatingWrapTextSide.Left,
                     WrapDirection.Right => FloatingWrapTextSide.Right,
                     _ => FloatingWrapTextSide.BothSides,
-                }))
-            .ToList();
-        var bands = DocumentViewLayoutPlanner.BuildVerticallyDisjointParagraphWrapBands(rects);
-        if (bands is null)
-            return;
+                })];
+            return rects.Select(rect => (Owner: index, Rect: rect));
+        }).ToList();
+        var rects = sourceBands.Select(band => band.Rect).ToList();
+        var bands = DocumentViewLayoutPlanner.BuildVerticallyDisjointParagraphWrapBands(rects)
+            ?? rects.Select((rect, index) => new DocumentParagraphWrapBand(index, rect)).ToList();
+        var ownedBands = bands.GroupBy(band => sourceBands[band.OwnerIndex].Owner)
+            .ToDictionary(group => group.Key, group => group.Select(band => band.Rect).OrderBy(rect => rect.TopDip).ToList());
 
         for (var index = 0; index < figures.Count; index++)
         {
             var figure = figures[index];
-            var owned = bands.Where(band => band.OwnerIndex == index).Select(band => band.Rect).ToList();
-            if (owned.Count == 0)
+            if (!ownedBands.TryGetValue(index, out var owned))
             {
                 var reservation = (FloatingWrapReservationMarker)figure.Tag;
                 Inline anchorRun = new WpfRun(string.Empty) { Tag = reservation.Anchor };
@@ -15620,7 +15625,8 @@ public sealed partial class DocumentView : RichTextBox
         AnchorMarker Anchor,
         string? HyperlinkUrl = null,
         string? HyperlinkAnchor = null,
-        string? HyperlinkTooltip = null);
+        string? HyperlinkTooltip = null,
+        IReadOnlyList<DocumentParagraphWrapRect>? Bands = null);
 
     // A visual-only wrap band copied into the earlier paragraph when a page-anchored image sits above
     // its model anchor. It has no marker, so ReadFloaterInlineContent ignores it during commit.

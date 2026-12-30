@@ -13,6 +13,72 @@ namespace FreeX.App.Presentation.Tests.Charts;
 /// </summary>
 public sealed class StackedAreaLayoutTests
 {
+    [Fact]
+    public void Percent_stacked_area_keeps_scatter_overlay_out_of_the_stack()
+    {
+        var chart = Chart(ChartType.PercentStackedArea, c => c.ComboScatterSeriesIndexes = [1]);
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "North", 10, 20), Series(1, "Markers", -30, 150), Series(2, "South", 30, 20)]));
+
+        layout.Series[0].Points.Select(p => p.DataY).Should().Equal(25, 50);
+        layout.Series[1].Kind.Should().Be(SeriesGeometryKind.ScatterPoints);
+        layout.Series[1].ConnectPoints.Should().BeFalse();
+        layout.Series[1].Points.Select(p => p.DataY).Should().Equal(-30, 150);
+        layout.Series[2].BaselinePoints.Select(p => p.DataY).Should().Equal(25, 50);
+        layout.Series[2].Points.Select(p => p.DataY).Should().Equal(100, 100);
+        layout.ValueAxis!.Scale.Minimum.Should().BeLessThanOrEqualTo(-30);
+        layout.ValueAxis.Scale.Maximum.Should().BeGreaterThanOrEqualTo(150);
+    }
+
+    [Fact]
+    public void PercentStackedArea_excludes_combo_line_from_percentage_totals()
+    {
+        var chart = Chart(ChartType.PercentStackedArea, c =>
+        {
+            c.UseComboLineForSecondarySeries = true;
+            c.ComboLineSeriesIndexes = [1];
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "North", 10, 20), Series(1, "Line", 80, 90), Series(2, "South", 30, 20)]));
+
+        layout.Series[0].Points.Select(p => p.DataY).Should().Equal(25, 50);
+        layout.Series[1].Points.Select(p => p.DataY).Should().Equal(80, 90);
+        layout.Series[2].BaselinePoints.Select(p => p.DataY).Should().Equal(25, 50);
+        layout.Series[2].Points.Select(p => p.DataY).Should().Equal(100, 100);
+    }
+
+    [Fact]
+    public void StackedArea_axis_range_includes_raw_combo_line_without_stacking_it()
+    {
+        var chart = Chart(ChartType.StackedArea, c =>
+        {
+            c.UseComboLineForSecondarySeries = true;
+            c.ComboLineSeriesIndexes = [1];
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "North", 10, 20), Series(1, "Line", 100, -30), Series(2, "South", 5, 6)]));
+
+        layout.Series[2].Points.Select(p => p.DataY).Should().Equal(15, 26);
+        layout.ValueAxis!.Scale.Maximum.Should().BeGreaterThanOrEqualTo(100);
+        layout.ValueAxis.Scale.Minimum.Should().BeLessThanOrEqualTo(-30);
+    }
+
+    [Fact]
+    public void Percent_stacked_area_keeps_raw_combo_line_inside_the_axis_range()
+    {
+        var chart = Chart(ChartType.PercentStackedArea, c =>
+        {
+            c.UseComboLineForSecondarySeries = true;
+            c.ComboLineSeriesIndexes = [1];
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Stack", 10, 20), Series(1, "Line", -30, 150)]));
+
+        layout.Series[0].Points.Select(p => p.DataY).Should().Equal(100, 100);
+        layout.ValueAxis!.Scale.Minimum.Should().BeLessThanOrEqualTo(-30);
+        layout.ValueAxis.Scale.Maximum.Should().BeGreaterThanOrEqualTo(150);
+    }
+
     // Two series (North, South) over two categories, matching the WPF suite's fixture:
     // North = 10, 20; South = 5, 15.
     private static ChartLayoutRequest TwoSeriesRequest(ChartType type, PlotRect? plot = null) =>

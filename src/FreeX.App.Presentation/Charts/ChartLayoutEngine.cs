@@ -1269,6 +1269,11 @@ public static class ChartLayoutEngine
 
         foreach (var series in request.Series)
         {
+            if (ChartRenderPolicyPlanner.IsComboScatterSeries(chart, series.SeriesIndex))
+            {
+                seriesLayouts.Add(LayoutComboScatterSeries(request, series, categoryScale, valueScale, dataLabels, categoryPositions));
+                continue;
+            }
             // A series promoted to a combo line overlay is drawn as a line over the stack instead
             // of a stacked segment, and does not participate in the running stack totals (mirrors
             // WPF BuildStackedColumnModel, which `continue`s before touching positiveBases/negativeBases).
@@ -1366,6 +1371,11 @@ public static class ChartLayoutEngine
 
         foreach (var series in request.Series)
         {
+            if (ChartRenderPolicyPlanner.IsComboScatterSeries(chart, series.SeriesIndex))
+            {
+                seriesLayouts.Add(LayoutComboScatterSeries(request, series, categoryScale, valueScale, dataLabels, categoryPositions));
+                continue;
+            }
             // A series promoted to a combo line overlay is drawn as a line over the stack instead of a
             // stacked band, and does not participate in the running stack totals (mirrors
             // LayoutStackedColumns / WPF BuildStackedAreaModel, which `continue` before touching bases).
@@ -3238,6 +3248,7 @@ public static class ChartLayoutEngine
             var hasNeg = negTotals.Any(t => t > 0);
             var percentMin = hasNeg ? -100.0 : 0;
             var percentMax = hasPos || !hasNeg ? 100.0 : 0;
+            ExtendRangeForStackedComboOverlays(request, ref percentMin, ref percentMax);
             ExtendStackedRangeForErrorBars(request, categoryCount, isPercent, false, ref percentMin, ref percentMax);
             return (percentMin, percentMax);
         }
@@ -3251,11 +3262,12 @@ public static class ChartLayoutEngine
         var max = double.NegativeInfinity;
         foreach (var series in request.Series)
         {
+            var overlay = IsStackedComboOverlay(request.Chart, series.SeriesIndex);
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
                 if (series.Values[i] is not { } v || double.IsNaN(v))
                     continue;
-                var top = v >= 0 ? (posRun[i] += v) : (negRun[i] += v);
+                var top = overlay ? v : v >= 0 ? (posRun[i] += v) : (negRun[i] += v);
                 min = Math.Min(min, top);
                 max = Math.Max(max, top);
             }
@@ -3280,6 +3292,7 @@ public static class ChartLayoutEngine
             var (positive, negative) = StackedTotals(request, categoryCount);
             var minPercent = negative.Any(value => value > 0) ? -100.0 : 0;
             var maxPercent = positive.Any(value => value > 0) || minPercent == 0 ? 100.0 : 0;
+            ExtendRangeForStackedComboOverlays(request, ref minPercent, ref maxPercent);
             ExtendStackedRangeForErrorBars(request, categoryCount, true, true, ref minPercent, ref maxPercent);
             return (minPercent, maxPercent);
         }
@@ -3289,13 +3302,14 @@ public static class ChartLayoutEngine
         var max = double.NegativeInfinity;
         foreach (var series in request.Series)
         {
+            var overlay = IsStackedComboOverlay(request.Chart, series.SeriesIndex);
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
                 if (series.Values[i] is not { } v || double.IsNaN(v))
                     continue;
-                run[i] += v;
-                min = Math.Min(min, run[i]);
-                max = Math.Max(max, run[i]);
+                var top = overlay ? v : (run[i] += v);
+                min = Math.Min(min, top);
+                max = Math.Max(max, top);
             }
         }
 
@@ -3304,6 +3318,27 @@ public static class ChartLayoutEngine
 
         ExtendStackedRangeForErrorBars(request, categoryCount, false, true, ref min, ref max);
         return (min, max);
+    }
+
+    private static bool IsStackedComboOverlay(ChartModel chart, int seriesIndex) =>
+        ChartRenderPolicyPlanner.IsComboScatterSeries(chart, seriesIndex) ||
+        ChartRenderPolicyPlanner.IsComboLineSeries(chart, seriesIndex);
+
+    // Combo overlays are plotted in raw units and do not contribute to the stack's percentages.
+    private static void ExtendRangeForStackedComboOverlays(ChartLayoutRequest request, ref double min, ref double max)
+    {
+        foreach (var series in request.Series)
+        {
+            if (!IsStackedComboOverlay(request.Chart, series.SeriesIndex))
+                continue;
+            foreach (var value in series.Values)
+            {
+                if (value is not { } v || !double.IsFinite(v))
+                    continue;
+                min = Math.Min(min, v);
+                max = Math.Max(max, v);
+            }
+        }
     }
 
     private static void ExtendStackedRangeForErrorBars(
@@ -3320,7 +3355,7 @@ public static class ChartLayoutEngine
         {
             var values = new List<double>();
             var indexes = new List<int>();
-            var overlay = ChartRenderPolicyPlanner.IsComboLineSeries(request.Chart, series.SeriesIndex);
+            var overlay = IsStackedComboOverlay(request.Chart, series.SeriesIndex);
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
                 double raw;
@@ -3381,6 +3416,8 @@ public static class ChartLayoutEngine
         var neg = new double[categoryCount];
         foreach (var series in request.Series)
         {
+            if (IsStackedComboOverlay(request.Chart, series.SeriesIndex))
+                continue;
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
                 if (series.Values[i] is not { } v)

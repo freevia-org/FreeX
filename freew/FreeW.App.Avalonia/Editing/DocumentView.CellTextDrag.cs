@@ -157,7 +157,7 @@ public sealed partial class DocumentView
             && ReferenceEquals(destinationCell, drag.Cell) && trackedTarget.ParaIdx == end.ParaIdx
             && trackedTarget.Offset > end.Offset
             ? drag.Cell.Paragraphs[end.ParaIdx].PlainText.Length : (int?)null;
-        _bus.BeginUndoGroup();
+        MutationBus.BeginUndoGroup();
         var completed = false;
         try
         {

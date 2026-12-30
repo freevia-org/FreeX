@@ -221,11 +221,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         public void Write()
         {
             var targetSheets = ReconcileSheets();
+            if (_source is null)
+                ApplyDefaultFont();
+
+            // Names first: cell formulas are parsed as they are written, and a formula that uses a
+            // name the file does not have yet was saved empty.
+            WriteDefinedNames();
+            WritePrintNames();
             for (var index = 0; index < targetSheets.Count; index++)
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
 
             WriteWorkbookView();
-            WriteNewDefinedNames();
             CollectWarnings();
         }
 
@@ -310,38 +316,264 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 _hssf.FirstVisibleTab = active;
         }
 
-        // Adds workbook-scoped named ranges created in FreeX. Names already in the file are left as
-        // they are; edits to existing names are not written by this first version.
-        private void WriteNewDefinedNames()
+        // Writes the model's defined names, workbook and sheet scoped, ranges and formulas. A name
+        // added in FreeX is created; one whose target changed (a range moved by an insert, a name
+        // over deleted cells turned into #REF!) gets its new target. A name FreeX does not load
+        // (built-in, reserved, a function name) is left alone, and so is a name deleted in FreeX:
+        // removing a NAME record would shift the indexes other records refer to names by.
+        private void WriteDefinedNames()
         {
-            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var existing = new Dictionary<(string Name, int Sheet), IName>(DefinedNameKeyComparer.Instance);
             for (var index = 0; index < _hssf.NumberOfNames; index++)
             {
                 var name = _hssf.GetNameAt(index);
-                if (!string.IsNullOrEmpty(name.NameName))
-                    existing.Add(name.NameName);
+                if (name is not null && !string.IsNullOrEmpty(name.NameName))
+                    existing.TryAdd((name.NameName, ScopeIndex(name.SheetIndex)), name);
             }
 
+            var pending = new List<Func<string?>>();
             foreach (var (name, range) in _workbook.NamedRanges)
+                pending.Add(() => WriteDefinedName(existing, name, -1, range, null));
+            foreach (var ((name, sheetId), range) in _workbook.ScopedNamedRanges)
+                pending.Add(() => WriteDefinedName(existing, name, SheetIndexOf(sheetId), range, null));
+            foreach (var (name, formula) in _workbook.NamedFormulas)
+                pending.Add(() => WriteDefinedName(existing, name, -1, null, formula));
+            foreach (var ((name, sheetId), formula) in _workbook.ScopedNamedFormulas)
+                pending.Add(() => WriteDefinedName(existing, name, SheetIndexOf(sheetId), null, formula));
+
+            // A name's formula can use a name written after it (Total = Subtotal*2), which the
+            // formula parser only accepts once that name exists: write what fails again while
+            // each round writes more.
+            var warnings = new List<string>();
+            while (pending.Count > 0)
             {
-                if (existing.Contains(name) || IsExcelReservedDefinedName(name))
-                    continue;
+                var failed = new List<Func<string?>>();
+                warnings.Clear();
+                foreach (var write in pending)
+                {
+                    if (write() is { } warning)
+                    {
+                        failed.Add(write);
+                        warnings.Add(warning);
+                    }
+                }
+                if (failed.Count == pending.Count)
+                    break;
+                pending = failed;
+            }
+            Warnings.AddRange(warnings);
+        }
 
-                var sheet = _workbook.GetSheet(range.Start.Sheet);
-                if (sheet is null || range.End.Row > BiffMaxRows || range.End.Col > BiffMaxColumns)
-                    continue;
+        // Writes one name; returns the warning when it could not be written, null otherwise.
+        private string? WriteDefinedName(
+            Dictionary<(string Name, int Sheet), IName> existing, string name, int scope, GridRange? range, string? formula)
+        {
+            if (IsExcelReservedDefinedName(name) || scope < -1)
+                return null;
 
+            string refersTo;
+            if (range is { } target)
+            {
+                var sheet = _workbook.GetSheet(target.Start.Sheet);
+                if (sheet is null || target.End.Row > BiffMaxRows || target.End.Col > BiffMaxColumns)
+                    return null;
+                refersTo = $"{QuoteSheetName(sheet.Name)}!{ToAbsoluteA1(target)}";
+            }
+            else
+            {
+                refersTo = NormalizeFormula(formula ?? "").Trim();
+                if (refersTo.Length == 0)
+                    return null;
+            }
+
+            if (existing.TryGetValue((name, scope), out var definedName))
+            {
+                if (definedName.IsFunctionName || IsUnchanged(definedName, range, refersTo))
+                    return null;
+                var previous = definedName.RefersToFormula;
+                var namesBefore = _hssf.NumberOfNames;
                 try
                 {
-                    var definedName = _hssf.CreateName();
-                    definedName.NameName = name;
-                    definedName.RefersToFormula = $"{QuoteSheetName(sheet.Name)}!{ToAbsoluteA1(range)}";
+                    definedName.RefersToFormula = refersTo;
                 }
-                catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException)
+                catch (Exception exception) when (IsNameWriteFailure(exception))
                 {
-                    Warnings.Add($"[names]: The defined name \"{name}\" could not be written to the Excel 97-2003 format.");
+                    RemoveNamesFrom(namesBefore);
+                    definedName.RefersToFormula = previous;
+                    return $"[names]: The defined name \"{name}\" could not be updated in the Excel 97-2003 format.";
+                }
+                return null;
+            }
+
+            var countBefore = _hssf.NumberOfNames;
+            try
+            {
+                var created = _hssf.CreateName();
+                if (scope >= 0)
+                    created.SheetIndex = scope;
+                created.NameName = name;
+                created.RefersToFormula = refersTo;
+            }
+            catch (Exception exception) when (IsNameWriteFailure(exception))
+            {
+                RemoveNamesFrom(countBefore);
+                return $"[names]: The defined name \"{name}\" could not be written to the Excel 97-2003 format.";
+            }
+            return null;
+        }
+
+        // Print areas and print titles are the built-in Print_Area and Print_Titles names. They
+        // were never written, so an insert above them, or setting them in FreeX, was lost. A sheet
+        // whose areas and titles are as the file has them keeps its records untouched.
+        private void WritePrintNames()
+        {
+            for (var index = 0; index < _workbook.Sheets.Count && index < _hssf.NumberOfSheets; index++)
+            {
+                var sheet = _workbook.Sheets[index];
+                var target = _hssf.GetSheetAt(index);
+                try
+                {
+                    WritePrintArea(sheet, index);
+                    WritePrintTitles(sheet, target, index);
+                }
+                catch (Exception exception) when (IsNameWriteFailure(exception))
+                {
+                    Warnings.Add($"[{sheet.Name}]: The print area or print titles could not be written to the Excel 97-2003 format.");
                 }
             }
+        }
+
+        private void WritePrintArea(Sheet sheet, int index)
+        {
+            var areas = sheet.PrintAreas
+                .Where(area => area.End.Row <= BiffMaxRows && area.End.Col <= BiffMaxColumns)
+                .ToList();
+            var current = new List<GridRange>();
+            if (_hssf.GetPrintArea(index) is { Length: > 0 } text)
+            {
+                foreach (var reference in SplitFormulaReferences(NormalizeFormula(text)))
+                {
+                    if (TryParseNamedRangeRefersTo(_workbook, reference, out var area))
+                        current.Add(area);
+                }
+            }
+
+            if (current.SequenceEqual(areas))
+                return;
+            if (areas.Count == 0)
+                ClearBuiltInNames(index, IsPrintAreaDefinedName);
+            else
+                _hssf.SetPrintArea(index, string.Join(",", areas.Select(ToAbsoluteA1)));
+        }
+
+        private void WritePrintTitles(Sheet sheet, ISheet target, int index)
+        {
+            var rows = sheet.PrintTitleRows is { } r && r.End <= BiffMaxRows ? r : (WorksheetRepeatRange?)null;
+            var columns = sheet.PrintTitleColumns is { } c && c.End <= BiffMaxColumns ? c : (WorksheetRepeatRange?)null;
+            var currentRows = target.RepeatingRows is { } cr ? new WorksheetRepeatRange((uint)cr.FirstRow + 1, (uint)cr.LastRow + 1) : (WorksheetRepeatRange?)null;
+            var currentColumns = target.RepeatingColumns is { } cc ? new WorksheetRepeatRange((uint)cc.FirstColumn + 1, (uint)cc.LastColumn + 1) : (WorksheetRepeatRange?)null;
+            if (rows == currentRows && columns == currentColumns)
+                return;
+
+            if (rows is null && columns is null)
+            {
+                ClearBuiltInNames(index, IsPrintTitlesDefinedName);
+                return;
+            }
+
+            // NPOI's setters write rows as $A$1:$IV$1 and, setting both, add a second
+            // Print_Titles record. Make sure the sheet has one, then write it as Excel does:
+            // columns, then rows.
+            var titles = BuiltInNames(index, IsPrintTitlesDefinedName);
+            if (titles.Count == 0)
+            {
+                target.RepeatingRows = new CellRangeAddress(0, 0, -1, -1);
+                titles = BuiltInNames(index, IsPrintTitlesDefinedName);
+            }
+            if (titles.Count == 0)
+                throw new InvalidOperationException("No Print_Titles record.");
+
+            var sheetName = QuoteSheetName(sheet.Name);
+            var parts = new List<string>();
+            if (columns is { } col)
+                parts.Add($"{sheetName}!${ColumnLetters(col.Start)}:${ColumnLetters(col.End)}");
+            if (rows is { } row)
+                parts.Add($"{sheetName}!${row.Start}:${row.End}");
+            titles[0].RefersToFormula = string.Join(",", parts);
+        }
+
+        private List<IName> BuiltInNames(int sheetIndex, Func<string?, bool> isName)
+        {
+            var names = new List<IName>();
+            for (var nameIndex = 0; nameIndex < _hssf.NumberOfNames; nameIndex++)
+            {
+                if (_hssf.GetNameAt(nameIndex) is { } name && name.SheetIndex == sheetIndex && isName(name.NameName))
+                    names.Add(name);
+            }
+            return names;
+        }
+
+        // Clears a sheet's Print_Area or Print_Titles. NPOI's RemovePrintArea and null title
+        // setters leave records behind. Removing a NAME record would shift every later name's
+        // index, which the cell formulas, conditional formats, validations and charts kept from the
+        // file refer to names by, so only a record with no name after it is removed. One with
+        // names after it stays where it is, pointing at #REF!, which Excel reads as no print area
+        // or titles.
+        private void ClearBuiltInNames(int sheetIndex, Func<string?, bool> isName)
+        {
+            for (var nameIndex = _hssf.NumberOfNames - 1; nameIndex >= 0; nameIndex--)
+            {
+                if (_hssf.GetNameAt(nameIndex) is not { } name || name.SheetIndex != sheetIndex || !isName(name.NameName))
+                    continue;
+                if (nameIndex == _hssf.NumberOfNames - 1)
+                    _hssf.RemoveName(nameIndex);
+                else
+                    name.RefersToFormula = "#REF!";
+            }
+        }
+
+        // Removes the NAME records added since the count was taken: a name that failed to write
+        // (and any function names its formula added, as LET does) is taken out again. They are the
+        // last records, so no other name moves.
+        private void RemoveNamesFrom(int count)
+        {
+            for (var nameIndex = _hssf.NumberOfNames - 1; nameIndex >= count; nameIndex--)
+                _hssf.RemoveName(nameIndex);
+        }
+
+        private static string ColumnLetters(uint column) => CellReference.ConvertNumToColString((int)column - 1);
+
+        // A name keeps its record when the model still has what the file had: the same range, or
+        // the same formula text as the loader read it.
+        private bool IsUnchanged(IName definedName, GridRange? range, string refersTo) =>
+            range is { } target
+                ? TryParseNamedRangeRefersTo(_workbook, definedName.RefersToFormula, out var current) && current == target
+                : string.Equals(NormalizeFormula(definedName.RefersToFormula ?? "").Trim(), refersTo, StringComparison.Ordinal);
+
+        private static bool IsNameWriteFailure(Exception exception) =>
+            exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException;
+
+        private int SheetIndexOf(SheetId sheetId)
+        {
+            for (var index = 0; index < _workbook.Sheets.Count; index++)
+            {
+                if (_workbook.Sheets[index].Id == sheetId)
+                    return index;
+            }
+            return -2;
+        }
+
+        private static int ScopeIndex(int sheetIndex) => sheetIndex < 0 ? -1 : sheetIndex;
+
+        private sealed class DefinedNameKeyComparer : IEqualityComparer<(string Name, int Sheet)>
+        {
+            public static readonly DefinedNameKeyComparer Instance = new();
+
+            public bool Equals((string Name, int Sheet) x, (string Name, int Sheet) y) =>
+                x.Sheet == y.Sheet && string.Equals(x.Name, y.Name, StringComparison.OrdinalIgnoreCase);
+
+            public int GetHashCode((string Name, int Sheet) key) =>
+                HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.Sheet);
         }
 
         private static string QuoteSheetName(string name) =>
@@ -460,24 +692,42 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
         }
 
+        // COLINFO stores a width as .xlsx does (1/256 of a character, with the cell padding
+        // included), so 20 is stored as 20.71; written as 20 it showed as 19.36 in Excel.
+        private const short StandardWidthSid = 0x99;
+
+        internal static int ToBiffColumnWidth(double width) =>
+            Math.Clamp((int)Math.Round(ExcelColumnWidthConverter.ColumnWidthToFileWidth(width) * 256), 0, 255 * 256);
+
+        // DEFCOLWIDTH is a whole number of characters without the padding, which Excel widens to a
+        // multiple of 8 px: 8 is the familiar 8.43.
+        internal static int ToBiffDefaultColumnWidth(double width) =>
+            Math.Clamp((int)Math.Round((ExcelColumnWidthConverter.ColumnWidthToPixels(width) - 5) / 7.0), 1, 255);
+
         private void WriteColumns(Sheet modelSheet, HSSFSheet target)
         {
             if (_source is null && modelSheet.DefaultColumnWidth > 0)
-                target.DefaultColumnWidth = Math.Clamp((int)Math.Round(modelSheet.DefaultColumnWidth), 1, 255);
+                target.DefaultColumnWidth = ToBiffDefaultColumnWidth(modelSheet.DefaultColumnWidth);
             if (modelSheet.DefaultRowHeight > 0)
                 target.DefaultRowHeightInPoints = (float)PixelsToPoints(modelSheet.DefaultRowHeight);
 
-            var defaultWidth = target.DefaultColumnWidth * 256;
+            // A column with no width of its own is drawn at the sheet's default. DEFCOLWIDTH can
+            // only hold whole characters, so for any other default (one Excel keeps in a
+            // STANDARDWIDTH record) every such column gets it as its own width, as Excel writes.
+            var defaultWidth = ToBiffColumnWidth(modelSheet.DefaultColumnWidth);
+            var defaultNeedsColumns = target.Sheet.FindFirstRecordBySid(StandardWidthSid) is null &&
+                Math.Abs(LegacyXlsFileAdapter.FromBiffDefaultColumnWidth(target.DefaultColumnWidth) - modelSheet.DefaultColumnWidth) > 0.005;
             for (var columnIndex = 0; columnIndex < BiffMaxColumns; columnIndex++)
             {
                 var columnNumber = (uint)columnIndex + 1;
                 if (modelSheet.ColumnWidths.TryGetValue(columnNumber, out var width) && width > 0)
                 {
-                    var units = Math.Clamp((int)Math.Round(width * 256), 0, 255 * 256);
+                    var units = ToBiffColumnWidth(width);
                     if (target.GetColumnWidth(columnIndex) != units)
                         target.SetColumnWidth(columnIndex, units);
                 }
-                else if (target.GetColumnWidth(columnIndex) != defaultWidth)
+                else if ((defaultNeedsColumns || target.Sheet.ColumnInfos.FindColumnInfo(columnIndex) is not null) &&
+                         target.GetColumnWidth(columnIndex) != defaultWidth)
                 {
                     target.SetColumnWidth(columnIndex, defaultWidth);
                 }
@@ -576,6 +826,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
                 if (modelCell.StyleId != StyleId.Default && ResolveStyle(modelCell.StyleId) is { } style)
                     cell.CellStyle = style;
+                if (!modelCell.HasFormula)
+                    WriteRichTextRuns(modelSheet, address, modelCell, cell);
             }
 
             // Dynamic-array results have no BIFF8 form; keep what the user sees as plain values.
@@ -821,6 +1073,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             ApplyBorder(style.BorderRight, theme, value => target.BorderRight = value, value => target.RightBorderColor = value);
             ApplyBorder(style.BorderBottom, theme, value => target.BorderBottom = value, value => target.BottomBorderColor = value);
             ApplyBorder(style.BorderLeft, theme, value => target.BorderLeft = value, value => target.LeftBorderColor = value);
+            ApplyDiagonalBorders(style, theme, target);
 
             target.SetFont(ResolveFont(style, theme));
         }
@@ -831,6 +1084,114 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             setStyle(npoiStyle);
             if (npoiStyle != NPOI.SS.UserModel.BorderStyle.None)
                 setColor(PaletteIndex(border.ResolveColor(theme)));
+        }
+
+        // BIFF keeps one diagonal line style and color, drawn down, up or both ways (Backward is
+        // the down diagonal, from the top-left corner). When both are set, the down one's wins.
+        private void ApplyDiagonalBorders(ModelCellStyle style, WorkbookTheme theme, ICellStyle target)
+        {
+            var down = style.BorderDiagonalDown.Style != ModelBorderStyle.None;
+            var up = style.BorderDiagonalUp.Style != ModelBorderStyle.None;
+            if (!down && !up)
+                return;
+
+            var border = down ? style.BorderDiagonalDown : style.BorderDiagonalUp;
+            target.BorderDiagonal = down && up ? BorderDiagonal.Both : down ? BorderDiagonal.Backward : BorderDiagonal.Forward;
+            target.BorderDiagonalLineStyle = ToNpoiBorderStyle(border.Style);
+            target.BorderDiagonalColor = PaletteIndex(border.ResolveColor(theme));
+        }
+
+        // A new .xls starts with NPOI's Arial 10 as its Normal font, which every unformatted cell
+        // (and the unformatted part of a rich text cell) is drawn in. The workbook's own default
+        // font goes there instead, as Excel writes it; fonts 1-3 are its built-in variants.
+        private void ApplyDefaultFont()
+        {
+            var style = _workbook.GetStyle(StyleId.Default);
+            var name = style.ResolveEffectiveFontName(_workbook.Theme);
+            var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
+            for (short index = 0; index < Math.Min((short)4, _hssf.NumberOfFonts); index++)
+            {
+                var font = _hssf.GetFontAt(index);
+                font.FontName = name;
+                font.FontHeight = height;
+            }
+        }
+
+        // A text cell's formatting runs (a word in red or bold), when the source file's own runs did
+        // not already go in: without this a new .xls (an .xlsx saved as .xls) lost them. Each run's
+        // font is the cell's own with the run's properties over it, as Excel draws it.
+        private void WriteRichTextRuns(Sheet modelSheet, CellAddress address, Cell modelCell, ICell cell)
+        {
+            if (modelCell.Value is not TextValue text || cell.CellType != CellType.String)
+                return;
+
+            modelSheet.RichTextRuns.TryGetValue(address, out var runs);
+            // The source file's runs went back in when the text is unchanged. They stay only while
+            // the model still has the same runs: ones changed or cleared in FreeX replace them.
+            if (cell.RichStringCellValue is HSSFRichTextString { NumFormattingRuns: > 0 } sourceRich)
+            {
+                var sourceRuns = ReadRichTextRuns(_hssf, sourceRich);
+                if (runs is null ? sourceRuns is null : sourceRuns is not null && runs.SequenceEqual(sourceRuns))
+                    return;
+                cell.SetCellValue(TruncateText(text.Value));
+            }
+
+            if (runs is null || runs.Count == 0 ||
+                !string.Equals(string.Concat(runs.Select(run => run.Text)), text.Value, StringComparison.Ordinal) ||
+                text.Value.Length > BiffMaxTextLength)
+            {
+                return;
+            }
+
+            var theme = _workbook.Theme;
+            var baseStyle = _workbook.GetStyle(modelCell.StyleId);
+            var rich = new HSSFRichTextString(text.Value);
+            var start = 0;
+            foreach (var run in runs)
+            {
+                var end = start + run.Text.Length;
+                if (end > start && HasFontProperties(run))
+                    rich.ApplyFont(start, end, ResolveFont(RunStyle(baseStyle, run, theme), theme));
+                start = end;
+            }
+
+            if (rich.NumFormattingRuns > 0)
+                cell.SetCellValue(rich);
+        }
+
+        private static bool HasFontProperties(CellTextRun run) =>
+            run.Bold is not null || run.Italic is not null || run.Underline is not null || run.Strikethrough is not null ||
+            run.FontName is not null || run.FontSize is not null || run.FontColor is not null ||
+            run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null;
+
+        private ModelCellStyle RunStyle(ModelCellStyle baseStyle, CellTextRun run, WorkbookTheme theme)
+        {
+            var style = baseStyle.Clone();
+            if (run.Bold is { } bold) style.Bold = bold;
+            if (run.Italic is { } italic) style.Italic = italic;
+            if (run.Underline is { } underline) style.Underline = underline;
+            if (run.DoubleUnderline is { } doubleUnderline) style.DoubleUnderline = doubleUnderline && style.Underline;
+            if (run.Strikethrough is { } strikethrough) style.Strikethrough = strikethrough;
+            if (run.FontName is { } fontName)
+            {
+                style.FontName = fontName;
+                style.FontScheme = CellFontScheme.None;
+            }
+
+            if (run.FontSize is { } fontSize) style.FontSize = fontSize;
+            if (run.FontColor is { Kind: not CellRunColorKind.Auto } color)
+            {
+                style.FontColor = color.Resolve(theme, _workbook.IndexedColors);
+                style.FontThemeColor = null;
+            }
+
+            if (run.VertAlign != CellTextRunVertAlign.None)
+            {
+                style.Superscript = run.VertAlign == CellTextRunVertAlign.Superscript;
+                style.Subscript = run.VertAlign == CellTextRunVertAlign.Subscript;
+            }
+
+            return style;
         }
 
         private IFont ResolveFont(ModelCellStyle style, WorkbookTheme theme)
@@ -1000,25 +1361,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             };
 
         private static FillPattern ToNpoiFillPattern(CellFillPatternStyle pattern, bool hasFillColor) =>
-            pattern switch
-            {
-                CellFillPatternStyle.Solid => FillPattern.SolidForeground,
-                CellFillPatternStyle.Gray125 => FillPattern.FineDots,
-                CellFillPatternStyle.Gray0625 => FillPattern.SparseDots,
-                CellFillPatternStyle.DarkHorizontal => FillPattern.ThickHorizontalBands,
-                CellFillPatternStyle.DarkVertical => FillPattern.ThickVerticalBands,
-                CellFillPatternStyle.DarkUp => FillPattern.ThickBackwardDiagonals,
-                CellFillPatternStyle.DarkDown => FillPattern.ThickForwardDiagonals,
-                CellFillPatternStyle.LightGray => FillPattern.BigSpots,
-                CellFillPatternStyle.LightTrellis => FillPattern.Bricks,
-                CellFillPatternStyle.LightHorizontal => FillPattern.ThinHorizontalBands,
-                CellFillPatternStyle.LightVertical => FillPattern.ThinVerticalBands,
-                CellFillPatternStyle.LightUp => FillPattern.ThinBackwardDiagonals,
-                CellFillPatternStyle.LightDown => FillPattern.ThinForwardDiagonals,
-                CellFillPatternStyle.LightGrid => FillPattern.Squares,
-                CellFillPatternStyle.None when hasFillColor => FillPattern.SolidForeground,
-                _ => FillPattern.NoFill
-            };
+            pattern == CellFillPatternStyle.None
+                ? hasFillColor ? FillPattern.SolidForeground : FillPattern.NoFill
+                : (FillPattern)Math.Max(0, Array.IndexOf(BiffFillPatterns, pattern));
     }
 }
 

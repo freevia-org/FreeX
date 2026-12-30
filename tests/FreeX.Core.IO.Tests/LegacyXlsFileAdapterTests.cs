@@ -1069,7 +1069,7 @@ public sealed class LegacyXlsFileAdapterTests
         password.Password = unchecked((short)Convert.ToUInt16(ProtectionPasswordHelper.ToLegacyPasswordHash("structure"), 16));
         hssf.WriteProtectWorkbook("reserve", "Analyst");
         sheet.AddMergedRegion(new CellRangeAddress(0, 0, 0, 1));
-        sheet.SetColumnWidth(1, 18 * 256);
+        sheet.SetColumnWidth(1, 4791); // shown as 18: COLINFO includes the cell padding
         sheet.SetColumnHidden(2, true);
         sheet.CreateFreezePane(1, 1);
         sheet.DisplayGridlines = false;

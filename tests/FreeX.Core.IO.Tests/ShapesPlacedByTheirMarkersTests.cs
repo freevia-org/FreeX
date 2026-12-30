@@ -92,7 +92,8 @@ public sealed class ShapesPlacedByTheirMarkersTests
     {
         // Saved by Excel: 150 x 60 pt rectangles (200 x 80 px). Up to 45 degrees (and flipped) the
         // markers span the shape, here rows of 19 px in FreeX against Excel's 19.33, so 78.67 px
-        // down. At 60 degrees they span the quarter-turned box, and in a group the group's box.
+        // down. At 60 degrees they span the quarter-turned box, so its width is measured down the
+        // rows (196.33 px for Excel's 200) and its height across; in a group, the group's box.
         var drawing =
             """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"""
             + Rotated(2, "R30", (0, 254000, 9, 120650), (3, 330200, 13, 146050), """ rot="1800000" """)
@@ -109,7 +110,8 @@ public sealed class ShapesPlacedByTheirMarkersTests
         shapes["R30"].Height.Should().BeApproximately(78.67, 0.01);
         shapes["FlipH"].Width.Should().BeApproximately(200, 0.01);
         shapes["FlipH"].Height.Should().BeApproximately(78.67, 0.01);
-        shapes["R60"].Should().Be((200, 80));
+        shapes["R60"].Width.Should().BeApproximately(196.33, 0.01);
+        shapes["R60"].Height.Should().BeApproximately(80, 0.01);
         shapes["GA"].Width.Should().BeApproximately(133.33, 0.01);
         shapes["GA"].Height.Should().BeApproximately(53.33, 0.01);
         shapes["GB"].Width.Should().BeApproximately(106.67, 0.01);

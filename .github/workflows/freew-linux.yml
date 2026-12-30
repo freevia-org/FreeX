@@ -341,11 +341,17 @@ jobs:
           $project = 'freew/tools/FreeW.FidelityRender/FreeW.FidelityRender.csproj'
           dotnet build $project -c Release
           if ($LASTEXITCODE -ne 0) { throw 'WPF renderer build failed' }
-          foreach ($fixture in Get-Content freew/tests/visual-parity-fixtures.txt) {
+          foreach ($entry in Get-Content freew/tests/visual-parity-fixtures.txt) {
+            $parts = $entry -split '[|]'
+            $fixture = $parts[0]
+            $pages = if ($parts.Length -gt 1) { [int]$parts[1] } else { 1 }
             $stem = [IO.Path]::GetFileNameWithoutExtension($fixture)
             $dest = "artifacts/visual-reference/$stem"
-            dotnet run --project $project -c Release --no-build -- $fixture $dest 1 --composite
-            if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$dest/${stem}_p1.png")) { throw "Missing WPF page: $stem" }
+            dotnet run --project $project -c Release --no-build -- $fixture $dest $pages --composite
+            if ($LASTEXITCODE -ne 0) { throw "WPF render failed: $stem" }
+            foreach ($page in 1..$pages) {
+              if (-not (Test-Path "$dest/${stem}_p$page.png")) { throw "Missing WPF page: $stem p$page" }
+            }
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -382,10 +388,11 @@ jobs:
           mkdir -p "$root"
           project=freew/tools/FreeW.PageLayoutShot/FreeW.PageLayoutShot.csproj
           dotnet build "$project" -c Release
-          while IFS= read -r fixture; do
+          while IFS='|' read -r fixture pages; do
+            pages=${pages:-1}
             stem=$(basename "$fixture" .docx)
             xvfb-run -a dotnet run --project "$project" -c Release --no-build -- \
-              "$root/$stem" --input-docx "$fixture" --input-page-count 1
+              "$root/$stem" --input-docx "$fixture" --input-page-count "$pages"
           done < freew/tests/visual-parity-fixtures.txt
           /usr/bin/python3 freew/tests/compare-visual-pages.py \
             "$RUNNER_TEMP/visual-reference" "$root" | tee -a "$GITHUB_STEP_SUMMARY"

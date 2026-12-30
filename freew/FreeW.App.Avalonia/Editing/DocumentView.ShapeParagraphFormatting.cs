@@ -58,7 +58,7 @@ public sealed partial class DocumentView
                 paragraphs[i].StyleId = style;
         }
         var anchor = _shapeSelectionAnchor;
-        _bus.Execute(new ReplaceShapeTextParagraphsCommand(
+        MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(
             caret.BlockIndex, caret.RunIndex, paragraphs, _activeShapeTextChildPath));
         _shapeCaret = caret;
         _shapeSelectionAnchor = anchor;

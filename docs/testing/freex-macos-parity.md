@@ -988,3 +988,7 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2027-01-02: Legacy worksheet list boxes expose visible items and their selection directly to accessibility clients. Focused headless checks cover selecting an item and navigating to an item outside the initial viewport. Native VoiceOver verification remains open. No WPF tests ran.
 
 - 2027-01-03: Avalonia drawing text and portable print layout keep the first paragraph’s alignment from leaking into subsequent paragraphs without explicit alignment. A focused headless check covers centered text followed by a default-aligned paragraph. No WPF tests ran.
+
+- 2027-01-03: Stacked chart layouts exclude combo line overlays from percentage totals and cumulative ranges. Focused checks cover percent-stacked columns and areas and the raw line range. Native Windows comparison remains open. No WPF tests ran.
+
+- 2027-01-03: Stacked charts render imported scatter overlays as markers above the stack and exclude them from percentage totals and axis accumulation. Focused layout and Avalonia rendering checks cover mixed series order. Native Windows comparison remains open. No WPF tests ran.

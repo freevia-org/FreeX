@@ -17,9 +17,8 @@ public sealed class CrossReferenceDedupSourceGuardTests
         sources.Should().OnlyContain(source => source.Contains(
             "DocumentReferenceEditingCoordinator ReferenceEdits",
             StringComparison.Ordinal));
-        sources.Should().OnlyContain(source => source.Contains(
-            "ReferenceEdits.InsertCrossReference(",
-            StringComparison.Ordinal));
+        sources[0].Should().Contain("ReferenceEdits.InsertCrossReference(");
+        sources[1].Should().Contain("MutationReferences.InsertCrossReference(");
         sources.Should().OnlyContain(source => !source.Contains(
             "CrossReferences.PlanInsertion(",
             StringComparison.Ordinal));

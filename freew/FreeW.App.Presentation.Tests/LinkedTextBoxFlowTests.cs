@@ -39,10 +39,94 @@ public sealed class LinkedTextBoxFlowTests
     }
 
     [Fact]
+    public void RotatedFrames_UseLogicalTextDimensionsAndSourceOffsets()
+    {
+        foreach (var direction in new[] { ShapeTextDirection.Rotate90, ShapeTextDirection.Rotate270 })
+        {
+            var (doc, owner, next) = Chain();
+            owner.TextDirection = next.TextDirection = direction;
+            owner.WidthPt = next.WidthPt = 18;
+            owner.HeightPt = 30;
+            next.HeightPt = 100;
+            owner.TextParagraphs[0].Runs[0].Text = "one two three four";
+
+            DrawingObjectTextLayoutPlan Layout(Shape shape) => DrawingObjectTextLayoutPlanner.LayoutPlan(
+                LinkedTextBoxFlowPlanner.BuildTextPlan(shape, doc)!, shape.HeightPt * 96 / 72, shape.WidthPt * 96 / 72,
+                (s, _) => s.Length * 5, _ => 12);
+
+            string.Concat(Layout(owner).Glyphs.Select(g => g.Text)).Should().Be("one ");
+            var continuation = Layout(next);
+            string.Concat(continuation.Glyphs.Select(g => g.Text)).Should().Be("two three four");
+            continuation.CaretStops.First().Offset.Should().Be(4);
+            next.TextDirection = (ShapeTextDirection)99;
+            LinkedTextBoxStory.Resolve(doc, next).Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public void MixedDirections_UseEachFramesOwnLogicalSizeAndRenderingDirection()
+    {
+        var (doc, owner, next) = Chain();
+        owner.WidthPt = 30;
+        owner.HeightPt = 18;
+        next.WidthPt = 18;
+        next.HeightPt = 50;
+        next.TextDirection = ShapeTextDirection.Rotate90;
+        var last = new Shape(ShapeKind.TextBox, 18, 80)
+        {
+            LinkedTextBox = new(7, 2), TextDirection = ShapeTextDirection.Rotate270,
+            Placement = new() { Wrapping = ImageWrapping.Square }
+        };
+        doc.Paragraphs.Single().Runs.Add(Run.FromShape(last));
+
+        DrawingObjectTextLayoutPlan Layout(Shape shape)
+        {
+            var plan = LinkedTextBoxFlowPlanner.BuildTextPlan(shape, doc)!;
+            plan.Direction.Should().Be(shape.TextDirection);
+            var rotated = shape.TextDirection != ShapeTextDirection.Horizontal;
+            return DrawingObjectTextLayoutPlanner.LayoutPlan(plan,
+                (rotated ? shape.HeightPt : shape.WidthPt) * 96 / 72,
+                (rotated ? shape.WidthPt : shape.HeightPt) * 96 / 72,
+                (s, _) => s.Length * 5, _ => 12);
+        }
+
+        string.Concat(Layout(owner).Glyphs.Select(g => g.Text)).Should().Be("one");
+        var middle = Layout(next);
+        string.Concat(middle.Glyphs.Select(g => g.Text)).Should().Be("two");
+        middle.CaretStops.First().Offset.Should().Be(4);
+        var end = Layout(last);
+        string.Concat(end.Glyphs.Select(g => g.Text)).Should().Be("three");
+        end.CaretStops.First().Offset.Should().Be(8);
+    }
+
+    [Fact]
+    public void UnequalWidths_ReflowRemainingTextWithoutLosingSourceOffsets()
+    {
+        var (doc, owner, next) = Chain();
+        owner.WidthPt = 30;
+        next.WidthPt = 100;
+        owner.TextParagraphs[0].Runs[0].Text = "one two three four";
+        var secondRun = new Run(" five");
+        owner.TextParagraphs[0].Runs.Add(secondRun);
+
+        DrawingObjectTextLayoutPlan Layout(Shape shape) => DrawingObjectTextLayoutPlanner.LayoutPlan(
+            LinkedTextBoxFlowPlanner.BuildTextPlan(shape, doc)!, shape.WidthPt * 96 / 72, shape.HeightPt * 96 / 72,
+            (s, _) => s.Length * 5, _ => 12);
+
+        var first = Layout(owner);
+        var second = Layout(next);
+        string.Concat(first.Glyphs.Select(g => g.Text)).Should().Be("one ");
+        string.Concat(second.Glyphs.Select(g => g.Text)).Should().Be("two three four five");
+        second.CaretStops.First().Offset.Should().Be(4);
+        second.Glyphs.Last().RunIndex.Should().Be(1);
+        second.Glyphs.Last().Offset.Should().Be(4);
+    }
+
+    [Fact]
     public void AmbiguousOrIncompatibleChains_DoNotRedirect()
     {
         var (doc, owner, next) = Chain();
-        next.WidthPt = 76;
+        next.WidthPt = 0;
         LinkedTextBoxStory.Resolve(doc, owner).Should().BeNull();
         LinkedTextBoxFlowPlanner.BuildTextPlan(next, doc).Should().BeNull();
         next.WidthPt = 75;

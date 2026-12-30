@@ -35,14 +35,14 @@ public static class LinkedTextBoxStory
             .OrderBy(f => f.Shape.LinkedTextBox!.Sequence).ToArray();
         if (owners.Length != 1 || continuations.Length == 0 || !owners[0].Shape.HasText) return null;
         var chain = new[] { owners[0] }.Concat(continuations).ToArray();
-        var width = chain[0].Shape.WidthPt;
         for (var i = 0; i < chain.Length; i++)
         {
             var shape = chain[i].Shape;
-            if (shape.Kind != ShapeKind.TextBox || shape.TextDirection != ShapeTextDirection.Horizontal
+            if (shape.Kind != ShapeKind.TextBox
+                || shape.TextDirection is not (ShapeTextDirection.Horizontal or ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)
                 || !shape.IsFloating || shape.RotationAngle != 0 || shape.FlipH || shape.FlipV
                 || !double.IsFinite(shape.WidthPt) || !double.IsFinite(shape.HeightPt)
-                || shape.WidthPt <= 0 || shape.HeightPt <= 0 || Math.Abs(shape.WidthPt - width) > 0.001
+                || shape.WidthPt <= 0 || shape.HeightPt <= 0
                 || (i > 0 && (shape.LinkedTextBox?.Sequence != i || shape.HasText || shape.TextBoxStoryId is not null)))
                 return null;
         }

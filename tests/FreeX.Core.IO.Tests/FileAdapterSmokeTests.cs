@@ -14311,7 +14311,7 @@ public partial class FileAdapterSmokeTests
         var colors = stylesXml.Root!.Element(workbookNs + "colors")!;
         colors.Element(workbookNs + "indexedColors")!
             .Elements(workbookNs + "rgbColor")
-            .ElementAt(4)
+            .ElementAt(12) // ColorIndex 5 is indexed 12, after the eight fixed colors
             .Attribute("rgb")!
             .Value
             .Should()
@@ -23151,6 +23151,9 @@ public partial class FileAdapterSmokeTests
                 workbookNs + "colors",
                 new XElement(
                     workbookNs + "indexedColors",
+                    // The eight fixed colors, then ColorIndex 1 (indexed 8), as Excel lays the palette out.
+                    new[] { "FF000000", "FFFFFFFF", "FFFF0000", "FF00FF00", "FF0000FF", "FFFFFF00", "FFFF00FF", "FF00FFFF" }
+                        .Select(rgb => new XElement(workbookNs + "rgbColor", new XAttribute("rgb", rgb))),
                     new XElement(workbookNs + "rgbColor", new XAttribute("rgb", "FF010203")))));
             stylesXml.Root.Elements(workbookNs + "dxfs").Remove();
             stylesXml.Root.Add(new XElement(

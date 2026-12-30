@@ -721,8 +721,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadAllowEditRanges(sourceSheet, sheet);
         sheet.FullCalculationOnLoad = sourceSheet.ForceFormulaRecalculation;
 
-        if (sourceSheet.DefaultColumnWidth > 0)
-            sheet.DefaultColumnWidth = sourceSheet.DefaultColumnWidth;
+        if (ReadStandardColumnWidth(sourceSheet) is { } standardWidth)
+            sheet.DefaultColumnWidth = standardWidth;
+        else if (sourceSheet.DefaultColumnWidth > 0)
+            sheet.DefaultColumnWidth = FromBiffDefaultColumnWidth(sourceSheet.DefaultColumnWidth);
         if (sourceSheet.DefaultRowHeightInPoints > 0)
             sheet.DefaultRowHeight = PointsToPixels(sourceSheet.DefaultRowHeightInPoints);
 
@@ -741,20 +743,48 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 sheet.RowOutlineLevels[rowNumber] = sourceRow.OutlineLevel;
         }
 
-        var maxColumn = FindLastColumn(sourceSheet);
+        // Widths and hidden columns are in COLINFO records, which may lie past the last cell. A
+        // column at the sheet's default width (Excel writes one for every column when the default
+        // is not a whole number of characters) keeps no width of its own.
+        var columnInfos = sourceSheet is HSSFSheet hssfSheet ? hssfSheet.Sheet.ColumnInfos : null;
+        var defaultWidth = BiffWorkbookWriter.ToBiffColumnWidth(sheet.DefaultColumnWidth);
+        var maxColumn = Math.Min(Math.Max(FindLastColumn(sourceSheet), columnInfos?.MaxColumnIndex ?? 0), 255);
         for (var columnIndex = 0; columnIndex <= maxColumn; columnIndex++)
         {
             var columnNumber = ToModelIndex(columnIndex);
             if (sourceSheet.IsColumnHidden(columnIndex))
                 sheet.HiddenCols.Add(columnNumber);
 
+            if (columnInfos is not null && columnInfos.FindColumnInfo(columnIndex) is null)
+                continue;
+
             var width = sourceSheet.GetColumnWidth(columnIndex);
-            if (width > 0)
-                sheet.ColumnWidths[columnNumber] = width / 256.0;
+            if (width > 0 && (columnInfos is null || width != defaultWidth))
+                sheet.ColumnWidths[columnNumber] = ExcelColumnWidthConverter.FileWidthToColumnWidth(width / 256.0);
         }
 
         LoadColumnOutlineLevels(sourceSheet, sheet);
         LoadOutlineSettings(sourceSheet, sheet);
+    }
+
+    // The inverse of BiffWorkbookWriter.ToBiffDefaultColumnWidth: characters plus the padding,
+    // widened to a multiple of 8 px, as Excel shows it.
+    internal static double FromBiffDefaultColumnWidth(double characters) =>
+        ExcelColumnWidthConverter.PixelsToColumnWidth(Math.Ceiling((characters * 7.0 + 5) / 8) * 8);
+
+    // STANDARDWIDTH: the default column width Excel shows, in 1/256 of a character with the
+    // padding. NPOI keeps it as an unknown record.
+    private static double? ReadStandardColumnWidth(ISheet sourceSheet)
+    {
+        if (sourceSheet is not HSSFSheet hssfSheet ||
+            hssfSheet.Sheet.FindFirstRecordBySid(0x99) is not UnknownRecord record ||
+            UnknownRecordRawDataField?.GetValue(record) is not byte[] { Length: >= 2 } data)
+        {
+            return null;
+        }
+
+        var units = data[0] | (data[1] << 8);
+        return units > 0 ? ExcelColumnWidthConverter.FileWidthToColumnWidth(units / 256.0) : null;
     }
 
     private static void LoadSheetKind(ISheet sourceSheet, Sheet sheet)
@@ -1074,10 +1104,18 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             hasStyle = true;
             style.FillPatternStyle = MapFillPattern(pattern.FillPattern);
             // Index 64 is the BIFF/HSSF automatic-color sentinel; index 0 is a real palette entry.
-            if (pattern.FillPattern != FillPattern.NoFill && pattern.FillForegroundColor != 64)
-                style.FillColor = GetIndexedColor(sourceWorkbook, pattern.FillForegroundColor);
-            if (pattern.FillBackgroundColor != 0 && pattern.FillBackgroundColor != 64)
-                style.FillPatternColor = GetIndexedColor(sourceWorkbook, pattern.FillBackgroundColor);
+            // As an OOXML dxf: the background color is the fill (Excel writes a rule's solid fill
+            // as a background color with no pattern), and the foreground color is the pattern's,
+            // or the fill for a solid pattern. Checked in Excel.
+            if (pattern.FillBackgroundColor != 64)
+                style.FillColor = GetIndexedColor(sourceWorkbook, pattern.FillBackgroundColor);
+            if (pattern.FillForegroundColor != 64)
+            {
+                if (style.FillPatternStyle is CellFillPatternStyle.None or CellFillPatternStyle.Solid)
+                    style.FillColor = GetIndexedColor(sourceWorkbook, pattern.FillForegroundColor);
+                else
+                    style.FillPatternColor = GetIndexedColor(sourceWorkbook, pattern.FillForegroundColor);
+            }
         }
 
         if (sourceRule.BorderFormatting is { } border)
@@ -2143,6 +2181,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 }
 
                 cell.StyleId = styleId;
+                LoadRichTextRuns(sourceWorkbook, sourceCell, address, sheet);
 
                 // Legacy CSE array formula (Ctrl+Shift+Enter): NPOI reports every cell physically
                 // covered by the declared array range via IsPartOfArrayFormulaGroup, and the anchor
@@ -2602,6 +2641,63 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         return false;
     }
 
+    // A string cell's formatting runs, as the .xlsx loader keeps them: text before the first run
+    // takes the cell's own font (a run with no properties); each run is its font's full set.
+    private static void LoadRichTextRuns(NPOIWorkbook sourceWorkbook, NPOICell sourceCell, ModelCellAddress address, Sheet sheet)
+    {
+        if (sourceCell.CellType == CellType.String &&
+            sourceCell.RichStringCellValue is HSSFRichTextString rich &&
+            ReadRichTextRuns(sourceWorkbook, rich) is { } runs)
+        {
+            sheet.RichTextRuns[address] = runs;
+        }
+    }
+
+    // The runs a BIFF rich string loads as, or null when it has none worth keeping.
+    internal static List<CellTextRun>? ReadRichTextRuns(NPOIWorkbook sourceWorkbook, HSSFRichTextString rich)
+    {
+        if (rich.NumFormattingRuns <= 0)
+            return null;
+
+        var text = rich.String ?? "";
+        var runs = new List<CellTextRun>();
+        var firstStart = Math.Clamp(rich.GetIndexOfFormattingRun(0), 0, text.Length);
+        if (firstStart > 0)
+            runs.Add(new CellTextRun(text[..firstStart], null, null, null, null, null, null, null));
+
+        for (var i = 0; i < rich.NumFormattingRuns; i++)
+        {
+            var start = Math.Clamp(rich.GetIndexOfFormattingRun(i), 0, text.Length);
+            var end = i + 1 < rich.NumFormattingRuns
+                ? Math.Clamp(rich.GetIndexOfFormattingRun(i + 1), start, text.Length)
+                : text.Length;
+            if (end <= start)
+                continue;
+
+            var font = sourceWorkbook.GetFontAt(rich.GetFontOfFormattingRun(i));
+            runs.Add(font is null
+                ? new CellTextRun(text[start..end], null, null, null, null, null, null, null)
+                : new CellTextRun(
+                    text[start..end],
+                    font.IsBold,
+                    font.IsItalic,
+                    font.Underline != FontUnderlineType.None,
+                    font.IsStrikeout,
+                    font.FontName,
+                    font.FontHeight / 20.0,
+                    font.Color == 0x7FFF ? CellRunColor.Auto() : CellRunColor.FromRgb(GetIndexedColor(sourceWorkbook, font.Color)),
+                    font.TypeOffset switch
+                    {
+                        FontSuperScript.Super => CellTextRunVertAlign.Superscript,
+                        FontSuperScript.Sub => CellTextRunVertAlign.Subscript,
+                        _ => CellTextRunVertAlign.None,
+                    },
+                    DoubleUnderline: font.Underline is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting));
+        }
+
+        return runs.Count > 1 || (runs.Count == 1 && runs[0].FontColor is not null) ? runs : null;
+    }
+
     private static Cell MapCell(NPOICell sourceCell, bool uses1904DateSystem)
     {
         if (sourceCell.CellType == CellType.Formula)
@@ -2685,10 +2781,32 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             BorderLeft = new CellBorder(MapBorderStyle(sourceStyle.BorderLeft), GetIndexedColor(sourceWorkbook, sourceStyle.LeftBorderColor))
         };
 
+        // One diagonal line style and color, drawn down (Backward), up (Forward) or both.
+        if (sourceStyle.BorderDiagonal != BorderDiagonal.None && sourceStyle.BorderDiagonalLineStyle != NPOI.SS.UserModel.BorderStyle.None)
+        {
+            var diagonal = new CellBorder(MapBorderStyle(sourceStyle.BorderDiagonalLineStyle), GetIndexedColor(sourceWorkbook, sourceStyle.BorderDiagonalColor));
+            if (sourceStyle.BorderDiagonal is BorderDiagonal.Backward or BorderDiagonal.Both)
+                style.BorderDiagonalDown = diagonal;
+            if (sourceStyle.BorderDiagonal is BorderDiagonal.Forward or BorderDiagonal.Both)
+                style.BorderDiagonalUp = diagonal;
+        }
+
         // Index 64 is the BIFF/HSSF automatic-color sentinel (HSSFColor.Automatic.Index);
         // index 0 is a real palette entry (black) and must not be excluded.
-        if (sourceStyle.FillPattern != FillPattern.NoFill && sourceStyle.FillForegroundColor != 64)
-            style.FillColor = GetIndexedColor(sourceWorkbook, sourceStyle.FillForegroundColor);
+        // A solid fill is its foreground color. A pattern is drawn in the foreground color over
+        // the background color, as OOXML's fgColor/bgColor (checked in Excel).
+        if (sourceStyle.FillPattern == FillPattern.SolidForeground)
+        {
+            if (sourceStyle.FillForegroundColor != 64)
+                style.FillColor = GetIndexedColor(sourceWorkbook, sourceStyle.FillForegroundColor);
+        }
+        else if (sourceStyle.FillPattern != FillPattern.NoFill)
+        {
+            if (sourceStyle.FillForegroundColor != 64)
+                style.FillPatternColor = GetIndexedColor(sourceWorkbook, sourceStyle.FillForegroundColor);
+            if (sourceStyle.FillBackgroundColor != 64)
+                style.FillColor = GetIndexedColor(sourceWorkbook, sourceStyle.FillBackgroundColor);
+        }
 
         var font = sourceWorkbook.GetFontAt(sourceStyle.FontIndex);
         if (font is not null)
@@ -2878,27 +2996,36 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             _ => ModelBorderStyle.None
         };
 
+    // A BIFF fill pattern (fls) is the OOXML patternType at the same position; NPOI's names for
+    // them do not say so (FineDots is mediumGray, AltBars darkGray). Checked in Excel: each of its
+    // 18 patterns saved as .xls and as .xlsx.
+    internal static readonly CellFillPatternStyle[] BiffFillPatterns =
+    [
+        CellFillPatternStyle.None,
+        CellFillPatternStyle.Solid,
+        CellFillPatternStyle.MediumGray,
+        CellFillPatternStyle.DarkGray,
+        CellFillPatternStyle.LightGray,
+        CellFillPatternStyle.DarkHorizontal,
+        CellFillPatternStyle.DarkVertical,
+        CellFillPatternStyle.DarkDown,
+        CellFillPatternStyle.DarkUp,
+        CellFillPatternStyle.DarkGrid,
+        CellFillPatternStyle.DarkTrellis,
+        CellFillPatternStyle.LightHorizontal,
+        CellFillPatternStyle.LightVertical,
+        CellFillPatternStyle.LightDown,
+        CellFillPatternStyle.LightUp,
+        CellFillPatternStyle.LightGrid,
+        CellFillPatternStyle.LightTrellis,
+        CellFillPatternStyle.Gray125,
+        CellFillPatternStyle.Gray0625,
+    ];
+
     private static CellFillPatternStyle MapFillPattern(FillPattern fillPattern) =>
-        fillPattern switch
-        {
-            FillPattern.SolidForeground => CellFillPatternStyle.Solid,
-            FillPattern.FineDots => CellFillPatternStyle.Gray125,
-            FillPattern.AltBars => CellFillPatternStyle.DarkHorizontal,
-            FillPattern.SparseDots => CellFillPatternStyle.Gray0625,
-            FillPattern.ThickHorizontalBands => CellFillPatternStyle.DarkHorizontal,
-            FillPattern.ThickVerticalBands => CellFillPatternStyle.DarkVertical,
-            FillPattern.ThickBackwardDiagonals => CellFillPatternStyle.DarkUp,
-            FillPattern.ThickForwardDiagonals => CellFillPatternStyle.DarkDown,
-            FillPattern.BigSpots => CellFillPatternStyle.LightGray,
-            FillPattern.Bricks => CellFillPatternStyle.LightTrellis,
-            FillPattern.ThinHorizontalBands => CellFillPatternStyle.LightHorizontal,
-            FillPattern.ThinVerticalBands => CellFillPatternStyle.LightVertical,
-            FillPattern.ThinBackwardDiagonals => CellFillPatternStyle.LightUp,
-            FillPattern.ThinForwardDiagonals => CellFillPatternStyle.LightDown,
-            FillPattern.Squares => CellFillPatternStyle.LightGrid,
-            FillPattern.Diamonds => CellFillPatternStyle.LightTrellis,
-            _ => CellFillPatternStyle.None
-        };
+        (int)fillPattern is var index && index >= 0 && index < BiffFillPatterns.Length
+            ? BiffFillPatterns[index]
+            : CellFillPatternStyle.None;
 
     private static int MapTextRotation(short rotation) =>
         rotation switch

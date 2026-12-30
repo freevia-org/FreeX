@@ -20,7 +20,7 @@ public sealed partial class DocumentView
         var replacement = DocumentModelCloner.CloneHeaderFooter(previous, RevisionClonePolicy.Preserve)
             ?? new HeaderFooter();
         replacement.Paragraphs.Add(new Paragraph());
-        _bus.Execute(new SetHeaderFooterSlotCommand(store, target.Slot, replacement));
+        MutationBus.Execute(new SetHeaderFooterSlotCommand(store, target.Slot, replacement));
         return true;
     }
 

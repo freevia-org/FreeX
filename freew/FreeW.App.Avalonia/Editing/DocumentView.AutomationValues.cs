@@ -50,7 +50,7 @@ public sealed partial class DocumentView
                     .Where(i => legacy.DropDownEntries[i] == value).ToArray();
                 if (matches.Length != 1 || LegacyFormFieldInteractionPlanner.SelectDropDownEntry(legacy, matches[0]) is not { } picked)
                     return false;
-                _bus.Execute(new SetLegacyFormFieldCommand(field, picked.Text, picked.Field));
+                MutationBus.Execute(new SetLegacyFormFieldCommand(field, picked.Text, picked.Field));
                 InvalidateLayoutAndVisual();
                 return true;
             }
@@ -60,7 +60,7 @@ public sealed partial class DocumentView
                 value.Length == 0 ? LegacyFormField.BlankTextResult : value);
             if (!exit.IsValid)
                 return false;
-            _bus.Execute(new SetLegacyFormFieldCommand(field, exit.Text, legacy));
+            MutationBus.Execute(new SetLegacyFormFieldCommand(field, exit.Text, legacy));
             InvalidateLayoutAndVisual();
             return true;
         }
@@ -102,7 +102,7 @@ public sealed partial class DocumentView
             if (flatIndex < 0)
                 return false;
             var target = MakeHfTarget(story.Store, story.Slot, flatIndex);
-            _bus.Execute(new ReplaceHeaderFooterContentControlRunSpanCommand(
+            MutationBus.Execute(new ReplaceHeaderFooterContentControlRunSpanCommand(
                 target.SectionIndex, target.UseFinalSectionStore,
                 HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot), target.ParaIdx,
                 node.RunIndex, span.RunCount, [updated]));
@@ -118,15 +118,15 @@ public sealed partial class DocumentView
             var address = new TableParagraphAddress(node.RowIndex, cell.CellIndex, node.ParagraphIndex);
             for (var i = path.Count - 1; i >= 0; i--)
                 address = new TableParagraphAddress(path[i].RowIndex, path[i].CellIndex, -1, path[i].TableIndex, address);
-            _bus.Execute(new ReplaceNestedContentControlRunSpanCommand(
+            MutationBus.Execute(new ReplaceNestedContentControlRunSpanCommand(
                 node.BlockIndex, address, node.RunIndex, span.RunCount, [updated]));
         }
         else if (node.RowIndex >= 0)
-            _bus.Execute(new ReplaceCellContentControlRunSpanCommand(
+            MutationBus.Execute(new ReplaceCellContentControlRunSpanCommand(
                 node.BlockIndex, node.RowIndex, node.ColumnIndex, node.ParagraphIndex,
                 node.RunIndex, span.RunCount, [updated]));
         else
-            _bus.Execute(new ReplaceContentControlRunSpanCommand(node.BlockIndex, node.RunIndex, span.RunCount, [updated]));
+            MutationBus.Execute(new ReplaceContentControlRunSpanCommand(node.BlockIndex, node.RunIndex, span.RunCount, [updated]));
         InvalidateLayoutAndVisual();
         return true;
     }

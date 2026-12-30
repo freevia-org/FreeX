@@ -8,6 +8,9 @@ namespace FreeX.Core.IO;
 internal static class XlsxIndexedColorPaletteMapper
 {
     private const int MaxNumberFormatColorIndex = 56;
+    private const int FixedIndexedColorCount = 8;
+    private static readonly string[] FixedIndexedColors =
+        ["FF000000", "FFFFFFFF", "FFFF0000", "FF00FF00", "FF0000FF", "FFFFFF00", "FFFF00FF", "FF00FFFF"];
 
     public static WorkbookIndexedColorPalette Load(Stream xlsxStream)
     {
@@ -24,19 +27,24 @@ internal static class XlsxIndexedColorPaletteMapper
                 return palette;
 
             XNamespace workbookNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-            var index = 1;
+            // rgbColor[i] is indexed color i. 0-7 are fixed; 8-63 are Excel's ColorIndex 1-56,
+            // the palette's keys (checked in Excel: ColorIndex 6 set to a custom color is
+            // rgbColor[13], which cells reference as indexed="13").
+            var position = 0;
             foreach (var rgbColor in stylesXml.Root
                          .Element(workbookNs + "colors")?
                          .Element(workbookNs + "indexedColors")?
                          .Elements(workbookNs + "rgbColor") ?? [])
             {
+                var index = position - FixedIndexedColorCount + 1;
+                position++;
+                if (index < 1)
+                    continue;
                 if (index > MaxNumberFormatColorIndex)
                     break;
 
                 if (TryReadRgbColor(rgbColor.Attribute("rgb")?.Value, out var color))
                     palette.SetColor(index, color);
-
-                index++;
             }
         }
         catch
@@ -70,15 +78,17 @@ internal static class XlsxIndexedColorPaletteMapper
             root.Add(colors);
         }
 
+        // All 64 entries, as Excel writes them: the eight fixed colors, then ColorIndex 1-56.
         colors.Element(workbookNs + "indexedColors")?.Remove();
         colors.Add(new XElement(
             workbookNs + "indexedColors",
-            Enumerable.Range(1, MaxNumberFormatColorIndex)
+            FixedIndexedColors.Select(rgb => new XElement(workbookNs + "rgbColor", new XAttribute("rgb", rgb)))
+                .Concat(Enumerable.Range(1, MaxNumberFormatColorIndex)
                 .Select(index =>
                 {
                     workbook.IndexedColors.TryResolveColor(index, out var color);
                     return new XElement(workbookNs + "rgbColor", new XAttribute("rgb", ToArgb(color)));
-                })));
+                }))));
 
         XlsxPackageXmlEditor.ReplaceXml(archive, "xl/styles.xml", stylesXml);
     }

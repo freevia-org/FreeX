@@ -86,22 +86,42 @@ function Assert-FreeWMacOsBundle([System.IO.FileInfo]$File) {
             }
         }
         $types = $plist.SelectSingleNode("/plist/dict/key[.='CFBundleDocumentTypes']/following-sibling::*[1]")
-        if ($null -eq $types -or $types.Name -ne 'array' -or $types.SelectNodes('dict').Count -ne 1) {
+        if ($null -eq $types -or $types.Name -ne 'array' -or $types.SelectNodes('dict').Count -lt 1) {
             throw 'FreeW bundle plist must declare its document type.'
         }
-        $type = $types.SelectSingleNode('dict')
-        $role = $type.SelectSingleNode("key[.='CFBundleTypeRole']/following-sibling::*[1]")
-        $rank = $type.SelectSingleNode("key[.='LSHandlerRank']/following-sibling::*[1]")
-        $extensions = $type.SelectSingleNode("key[.='CFBundleTypeExtensions']/following-sibling::*[1]")
-        if ($null -eq $role -or $role.InnerText -ne 'Editor' -or
-            $null -eq $rank -or $rank.InnerText -ne 'Alternate' -or
-            $null -eq $extensions -or $extensions.Name -ne 'array') {
-            throw 'FreeW bundle document type must declare its editor role, rank and extensions.'
+        # One entry lists the Word and text extensions; another may list OpenDocument Text by
+        # its content types. Each opens as an editor without claiming to be the default app.
+        $extensionTypes = 0
+        foreach ($type in @($types.SelectNodes('dict'))) {
+            $role = $type.SelectSingleNode("key[.='CFBundleTypeRole']/following-sibling::*[1]")
+            $rank = $type.SelectSingleNode("key[.='LSHandlerRank']/following-sibling::*[1]")
+            if ($null -eq $role -or $role.InnerText -ne 'Editor' -or $null -eq $rank -or $rank.InnerText -ne 'Alternate') {
+                throw 'FreeW bundle document type must declare its editor role, rank and extensions.'
+            }
+            $extensions = $type.SelectSingleNode("key[.='CFBundleTypeExtensions']/following-sibling::*[1]")
+            $contentTypes = $type.SelectSingleNode("key[.='LSItemContentTypes']/following-sibling::*[1]")
+            if ($null -ne $extensions) {
+                if ($extensions.Name -ne 'array') {
+                    throw 'FreeW bundle document type must declare its editor role, rank and extensions.'
+                }
+                $actual = @($extensions.SelectNodes('string') | ForEach-Object { $_.InnerText } | Sort-Object)
+                $expected = @('docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'rtf', 'txt' | Sort-Object)
+                if (($actual -join ',') -ne ($expected -join ',') -or $extensions.ChildNodes.Count -ne $expected.Count) {
+                    throw 'FreeW bundle document type extensions do not match the supported set.'
+                }
+                $extensionTypes++
+            } elseif ($null -ne $contentTypes -and $contentTypes.Name -eq 'array') {
+                $actual = @($contentTypes.SelectNodes('string') | ForEach-Object { $_.InnerText } | Sort-Object)
+                $expected = @('org.oasis-open.opendocument.text', 'org.oasis-open.opendocument.text-template' | Sort-Object)
+                if (($actual -join ',') -ne ($expected -join ',') -or $contentTypes.ChildNodes.Count -ne $expected.Count) {
+                    throw 'FreeW bundle document content types do not match the supported set.'
+                }
+            } else {
+                throw 'FreeW bundle document type must declare its editor role, rank and extensions.'
+            }
         }
-        $actual = @($extensions.SelectNodes('string') | ForEach-Object { $_.InnerText } | Sort-Object)
-        $expected = @('docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'rtf', 'txt' | Sort-Object)
-        if (($actual -join ',') -ne ($expected -join ',') -or $extensions.ChildNodes.Count -ne $expected.Count) {
-            throw 'FreeW bundle document type extensions do not match the supported set.'
+        if ($extensionTypes -ne 1) {
+            throw 'FreeW bundle plist must declare its document type.'
         }
     } finally { $archive.Dispose() }
 }

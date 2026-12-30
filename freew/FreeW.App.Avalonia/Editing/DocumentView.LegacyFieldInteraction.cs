@@ -210,7 +210,7 @@ public sealed partial class DocumentView
     private void ApplyLegacyFieldEdit(LegacyFieldSpan span, string text, LegacyFormField field, int offset)
     {
         var command = new SetLegacyFormFieldCommand(span.Run.ComplexField!, text, field);
-        _bus.Execute(command);
+        MutationBus.Execute(command);
         SetLegacyFieldCaret(span.Start + Math.Clamp(offset, 0, text.Length));
     }
 

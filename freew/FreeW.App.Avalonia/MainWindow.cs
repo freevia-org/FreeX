@@ -584,8 +584,14 @@ public sealed partial class MainWindow : Window
         // Dirty-gate on close: cancel the synchronous event and let the shared async
         // coordinator resume the close only after the dirty decision settles.
         Closing += OnWindowClosing;
-        Closed += (_, _) => CloseMacOsDocumentWindowMetadata();
-        Closed += (_, _) => _autosave.Dispose();
+        Closed += (_, _) =>
+        {
+            CloseMacOsDocumentWindowMetadata();
+            LeaveSharedDocumentWindows();
+            _editor.ReleaseDocumentSession();
+            _splitEditor?.ReleaseDocumentSession();
+            _autosave.Dispose();
+        };
 
         var frame = SisterAppClientFrameBuilder.Build(SisterAppClientFrameSpec.ForWorkArea(
             chrome: ribbon,
@@ -1592,24 +1598,36 @@ public sealed partial class MainWindow : Window
     /// independent copy (TextDocument has no deep-clone), matching the spirit of Word's "new window on the
     /// same document". Wired to <c>freew.new-window</c>.
     /// </summary>
-    private void OpenNewWindow()
+    private void OpenNewWindow() => OpenSharedDocumentWindow();
+
+    internal MainWindow? OpenSharedDocumentWindow()
     {
         try
         {
-            var plan = _documentWindowPlanner.CreateNext(
-                _editor.Document,
-                _fileWorkflow.CurrentPath,
-                _fileWorkflow.IsDirty);
+            // A mail-merge preview is a temporary projection, not the document being edited.
+            if (_mailMerge?.Session.IsPreviewing == true)
+                _mailMerge.TogglePreview();
+            _notesPane.CommitPending();
+            _editor.EndTypingUndoGroup();
+            var windowNumber = _documentWindowPlanner.AllocateNextWindowNumber();
             var second = new MainWindow(
                 Array.Empty<string>(),
                 _options,
                 _optionsStore,
                 documentWindowPlanner: _documentWindowPlanner,
-                documentWindowNumber: plan.WindowNumber);
-            second.LoadDocumentContent(plan.Document);
-            second._fileWorkflow.Workflow.ApplyDocumentState(plan.CurrentPath, plan.IsDirty);
-            second._documentFileWorkflow.ApplyWindowState(plan.CurrentPath);
+                documentWindowNumber: windowNumber,
+                suppressStartupRecoveryOffer: true);
+            second._suppressEditorDirty = true;
+            try { second._editor.LoadSharedDocumentFrom(_editor); }
+            finally { second._suppressEditorDirty = false; }
+            second._fileWorkflow.ApplyDocumentState(_fileWorkflow.CurrentPath, _fileWorkflow.IsDirty);
+            second._documentFileWorkflow.CopyWindowStateFrom(_documentFileWorkflow);
+            _ = _sharedDocumentWindows?.Count;
+            var group = _sharedDocumentWindows ?? new SharedDocumentWindows(_editor.Document);
+            group.Add(this);
+            group.Add(second);
             second.Show();
+            return second;
         }
         catch (Exception ex)
         {
@@ -1617,6 +1635,7 @@ public sealed partial class MainWindow : Window
                 FileText,
                 FreeWFileTextResources.NewWindowCommand,
                 ex.Message);
+            return null;
         }
     }
 
@@ -1850,6 +1869,7 @@ public sealed partial class MainWindow : Window
     }
     private void RestoreLiveWorkspace()
     {
+        _splitEditor?.ReleaseDocumentSession();
         if (_splitPreviewGrid is not null && _liveWorkspaceContent is not null)
         {
             _splitPreviewGrid.Children.Remove(_liveWorkspaceContent);
@@ -1914,7 +1934,7 @@ public sealed partial class MainWindow : Window
         };
         // Both panes deliberately attach to the same model instance. Synchronization below only
         // refreshes the peer projection, so neither pane loses its command history on every edit.
-        splitEditor.LoadDocument(_editor.Document);
+        splitEditor.LoadSharedDocumentFrom(_editor);
         splitEditor.CitationEditRequested += OnCitationEditRequested;
         splitEditor.ApplyViewDepthLayout(plan.Layout);
         splitEditor.DocumentChanged += () => OnDocumentEditorChanged(splitEditor);
@@ -3523,6 +3543,35 @@ public sealed partial class MainWindow : Window
 
     private async Task<bool> ConfirmCloseAllowedAndStopAutosaveCoreAsync()
     {
+        // Let any in-flight save publish its identity before detaching a view.
+        // Reserve closes in order so the final view still owns the dirty prompt.
+        if (_sharedDocumentWindows is { } group)
+        {
+            var otherViewsRemain = false;
+            await group.SaveGate.WaitAsync();
+            try
+            {
+                if (group.IsCurrent(this) && group.Count > 1)
+                {
+                    group.Remove(this);
+                    otherViewsRemain = true;
+                }
+            }
+            finally { group.SaveGate.Release(); }
+            if (otherViewsRemain)
+            {
+                try
+                {
+                    await _autosave.StopAsync();
+                    return true;
+                }
+                catch
+                {
+                    group.Add(this);
+                    throw;
+                }
+            }
+        }
         if (!await _fileWorkflow.ConfirmCloseAllowedAsync("closing"))
             return false;
 
@@ -3569,7 +3618,14 @@ public sealed partial class MainWindow : Window
 
     private void NewDocument() => RunUiTask(NewDocumentAsync);
 
-    private Task<bool> NewDocumentAsync() => _fileCommands.NewAsync();
+    private Task<bool> NewDocumentAsync()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return _fileCommands.NewAsync();
+
+        OpenBlankMacOsDocumentWindow();
+        return Task.FromResult(true);
+    }
 
     private void ToggleFindBar(bool show)
     {
@@ -3942,9 +3998,9 @@ public sealed partial class MainWindow : Window
         return _mailMerge?.Session.Template ?? _editor.Document;
     }
 
-    private Task<bool> SaveAsync() => _fileCommands.SaveAsync();
+    private Task<bool> SaveAsync() => RunSharedSaveAsync(_fileCommands.SaveAsync);
 
-    private Task<bool> SaveAsAsync() => _fileCommands.SaveAsAsync();
+    private Task<bool> SaveAsAsync() => RunSharedSaveAsync(_fileCommands.SaveAsAsync);
 
     private async Task<FreeWDocumentSavePickerResult?> PromptSavePathAsync(
         FreeWDocumentSavePickerRequest request)
@@ -4553,8 +4609,10 @@ public sealed partial class MainWindow : Window
     /// recipients and field mapping survive, so re-running a merge in this window need not start over.
     /// </para>
     /// </summary>
-    private void LoadDocumentContent(TextDocument document)
+    internal void LoadDocumentContent(TextDocument document)
     {
+        if (!ReferenceEquals(_editor.Document, document))
+            LeaveSharedDocumentWindows();
         // r164 remediation (paired with the GetDocument fallback above). _mailMerge is built once per
         // WINDOW, but its Session.Template is captured per DOCUMENT by TogglePreview; nothing cleared it
         // when a different document was loaded here. With Save now preferring Template whenever one is
@@ -4678,14 +4736,14 @@ public sealed partial class MainWindow : Window
                     if (ReferenceEquals(peer.Document, _editor.Document))
                         peer.RefreshFromSharedDocument();
                     else
-                        peer.LoadDocument(_editor.Document);
+                        peer.LoadSharedDocumentFrom(_editor);
                 }
                 else
                 {
                     if (ReferenceEquals(_editor.Document, source.Document))
                         _editor.RefreshFromSharedDocument();
                     else
-                        _editor.LoadDocument(source.Document);
+                        _editor.LoadSharedDocumentFrom(source);
                 }
             }
             finally
@@ -4742,6 +4800,7 @@ public sealed partial class MainWindow : Window
 
     private void OnFileWorkflowChanged()
     {
+        _sharedDocumentWindows?.PublishFileState(this);
         RefreshDocumentWindowTitle();
         RefreshMacOsDocumentWindowMetadata();
         _editor.CurrentFileName = _fileWorkflow.CurrentFileName;
@@ -4851,7 +4910,7 @@ public sealed partial class MainWindow : Window
             SaveAsFormat: (extension, filterIndex) =>
             {
                 _ = filterIndex;
-                RunUiTask(() => _fileCommands.SaveAsFormatAsync(extension));
+                RunUiTask(() => RunSharedSaveAsync(() => _fileCommands.SaveAsFormatAsync(extension)));
             },
             SaveCopy: () => RunUiTask(SaveCopyAsync),
             ShareDocument: OperatingSystem.IsMacOS() ? () => RunUiTask(ShareCurrentDocumentAsync) : null,
@@ -4886,10 +4945,10 @@ public sealed partial class MainWindow : Window
             GetPersonalTemplatesFolder: () =>
                 PersonalTemplatesFolder.Resolve(_options.PersonalTemplatesFolder));
 
-    private async Task SaveCopyAsync() => await _fileCommands.SaveCopyAsync();
+    private async Task SaveCopyAsync() => await RunSharedSaveAsync(_fileCommands.SaveCopyAsync);
 
     internal Task<bool> SaveCopyToPathAsync(string path, int filterIndex = 0)
-        => _fileCommands.SavePathAsync(path, filterIndex, DocumentSaveExecutionKind.SaveCopy);
+        => RunSharedSaveAsync(() => _fileCommands.SavePathAsync(path, filterIndex, DocumentSaveExecutionKind.SaveCopy));
 
     private async Task OpenPropertiesAsync()
     {
@@ -4918,9 +4977,16 @@ public sealed partial class MainWindow : Window
         var text = BackstageInfoSafetyPanePlanner.ResolveText(UiText.Get);
         var dialog = new EncryptDocumentDialog(text);
         await dialog.ShowDialog(this);
-        if (dialog.Result is { } decision &&
-            EncryptDocumentDialogPlanner.Apply(_mailMerge?.Session.Template ?? _editor.Document, decision))
-            _fileWorkflow.MarkDirty();
+        if (dialog.Result is { } decision)
+        {
+            var document = _mailMerge?.Session.Template ?? _editor.Document;
+            _editor.BeginExternalMutation(document);
+            if (EncryptDocumentDialogPlanner.Apply(document, decision))
+            {
+                _editor.InvalidateAfterExternalMutation(document);
+                _fileWorkflow.MarkDirty();
+            }
+        }
         _editor.Focus();
     }
 
