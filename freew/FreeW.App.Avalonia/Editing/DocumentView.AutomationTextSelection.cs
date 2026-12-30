@@ -9,6 +9,80 @@ public sealed partial class DocumentView
     private sealed record CellAutomationRange(int Block, int Row, int Col, int Paragraph,
         AccessibleBodyTextSelection Text);
 
+    private sealed record StoryAutomationRange(HfTarget Target, FreeW.Core.Model.HeaderFooter Story, int Start, int End);
+
+    private StoryAutomationRange? StoryAutomationTarget(DocumentAccessibilityNode node)
+    {
+        if (node.StoryKind == DocumentAccessibilityStoryKind.Body || node.RowIndex >= 0 || node.IsFloatingObject
+            || node.Kind is not (DocumentAccessibilityNodeKind.Paragraph or DocumentAccessibilityNodeKind.Heading
+                or DocumentAccessibilityNodeKind.TextRun)
+            || AutomationHeaderFooterContext(node) is not { Paragraph: { } paragraph } context)
+            return null;
+        var index = context.Story.Paragraphs.IndexOf(paragraph);
+        if (index < 0) return null;
+        var text = paragraph.PlainText;
+        var start = node.Kind == DocumentAccessibilityNodeKind.TextRun ? node.TextStart : 0;
+        var length = node.Kind == DocumentAccessibilityNodeKind.TextRun ? node.TextLength : text.Length;
+        if (start < 0 || length <= 0 || start > text.Length - length
+            || node.Kind == DocumentAccessibilityNodeKind.TextRun && !text.AsSpan(start, length).SequenceEqual(node.Value.AsSpan()))
+            return null;
+        return new(MakeHfTarget(context.Store, context.Slot, index), context.Story, start, start + length);
+    }
+
+    internal bool HasAutomationStoryTextSelection => _hfCaret is { } caret && _hfSelectionAnchor is { } anchor
+        && SameHfStory(caret.Target, anchor.Target) && (caret.Target.ParaIdx != anchor.Target.ParaIdx || caret.Offset != anchor.Offset);
+
+    private bool IsStoryAutomationSelected(StoryAutomationRange target) =>
+        HasAutomationStoryTextSelection && _hfCaret is { } caret && _hfSelectionAnchor is { } anchor
+        && SameHfStory(caret.Target, target.Target) && caret.Target.ParaIdx == target.Target.ParaIdx
+        && anchor.Target.ParaIdx == target.Target.ParaIdx && Math.Min(anchor.Offset, caret.Offset) == target.Start
+        && Math.Max(anchor.Offset, caret.Offset) == target.End;
+
+    private void SelectStoryAutomationText(StoryAutomationRange target, bool add, bool remove)
+    {
+        var anchorTarget = target.Target;
+        var focusTarget = target.Target;
+        var anchorOffset = target.Start;
+        var focusOffset = target.End;
+        if (remove)
+        {
+            if (!IsStoryAutomationSelected(target)) return;
+            anchorOffset = focusOffset;
+        }
+        else if (add)
+        {
+            if (HasAutomationCellTextSelection || HasAutomationNestedTextSelection
+                || _selectionAnchor is { } body && body != _caret
+                || _selectedFloating is not null || _selectedInlineObject is not null || _selectedFloatingObjects.Count > 0)
+                throw new InvalidOperationException("A discontiguous text selection is not supported.");
+            if (HasAutomationStoryTextSelection && _hfCaret is { } caret && _hfSelectionAnchor is { } anchor)
+            {
+                if (!SameHfStory(caret.Target, target.Target))
+                    throw new InvalidOperationException("A discontiguous text selection is not supported.");
+                var storyDocument = new FreeW.Core.Model.TextDocument();
+                foreach (var paragraph in target.Story.Paragraphs) storyDocument.Blocks.Add(paragraph);
+                var span = AccessibleTextSelectionPlanner.AddSpan(storyDocument,
+                    new(new(anchor.Target.ParaIdx, anchor.Offset), new(caret.Target.ParaIdx, caret.Offset)),
+                    new(target.Target.ParaIdx, target.Start, target.End))
+                    ?? throw new InvalidOperationException("A discontiguous text selection is not supported.");
+                anchorTarget = target.Target with { ParaIdx = span.Anchor.BlockIndex };
+                focusTarget = target.Target with { ParaIdx = span.Focus.BlockIndex };
+                anchorOffset = span.Anchor.Offset;
+                focusOffset = span.Focus.Offset;
+            }
+        }
+        _nestedCaret = null;
+        _nestedBlockAnchor = null;
+        _shapeCaret = null;
+        _shapeSelectionAnchor = null;
+        _activeShapeTextChildPath = null;
+        _shapeTextSelectionDragState = null;
+        PlaceCaretInHeaderFooter(anchorTarget, anchorOffset);
+        PlaceCaretInHeaderFooter(focusTarget, focusOffset, extendSelection: true);
+        Focus();
+        ScrollToCaretRequested?.Invoke();
+    }
+
     private sealed record NestedAutomationRange(NestedCaretStop Start, NestedCaretStop End);
 
     private NestedAutomationRange? NestedAutomationTarget(DocumentAccessibilityNode node)
@@ -146,11 +220,12 @@ public sealed partial class DocumentView
             : null;
 
     internal bool CanSelectAutomationTextNode(DocumentAccessibilityNode node) =>
-        NestedAutomationTarget(node) is not null || CellAutomationTarget(node) is not null
+        StoryAutomationTarget(node) is not null || NestedAutomationTarget(node) is not null || CellAutomationTarget(node) is not null
         || AccessibleTextSelectionPlanner.ForNode(_doc, node) is { Length: > 0 };
 
     internal bool IsAutomationTextNodeSelected(DocumentAccessibilityNode node) =>
-        NestedAutomationTarget(node) is { } nested ? IsNestedAutomationSelected(nested)
+        StoryAutomationTarget(node) is { } story ? IsStoryAutomationSelected(story)
+        : NestedAutomationTarget(node) is { } nested ? IsNestedAutomationSelected(nested)
         : CellAutomationTarget(node) is { } cell
             ? AccessibleTextSelectionPlanner.IsSameRange(CurrentCellAutomationText(cell), cell.Text)
             : AccessibleTextSelectionPlanner.ForNode(_doc, node) is { } target
@@ -158,12 +233,12 @@ public sealed partial class DocumentView
 
     internal DocumentAccessibilityNode? AutomationTextSelectionNode()
     {
-        if (HasAutomationCellTextSelection || HasAutomationNestedTextSelection)
+        if (HasAutomationCellTextSelection || HasAutomationNestedTextSelection || HasAutomationStoryTextSelection)
         {
             var cellSnapshot = AutomationSnapshot();
             return cellSnapshot.Selection is { } cellSelection
                 ? new DocumentAccessibilityNode(AutomationTextSelectionId, DocumentAccessibilityNodeKind.TextRun,
-                    "Selected text", cellSnapshot.GetText(cellSelection), null, _cellCaret?.TableBlock ?? _nestedCaret!.Block)
+                    "Selected text", cellSnapshot.GetText(cellSelection), null, _cellCaret?.TableBlock ?? _nestedCaret?.Block ?? -1)
                 : null;
         }
         if (_cellCaret is not null || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null
@@ -187,7 +262,8 @@ public sealed partial class DocumentView
 
     internal void CollapseAutomationTextSelection()
     {
-        if (HasAutomationNestedTextSelection && _nestedCaret is { } nested)
+        if (HasAutomationStoryTextSelection && _hfCaret is { } story) _hfSelectionAnchor = story;
+        else if (HasAutomationNestedTextSelection && _nestedCaret is { } nested)
         {
             _nestedAnchor = nested.Offset;
             _nestedAnchorParagraph = null;
@@ -200,6 +276,11 @@ public sealed partial class DocumentView
 
     internal void SelectAutomationTextNode(DocumentAccessibilityNode node, bool add, bool remove)
     {
+        if (StoryAutomationTarget(node) is { } story)
+        {
+            SelectStoryAutomationText(story, add, remove);
+            return;
+        }
         if (NestedAutomationTarget(node) is { } nested)
         {
             SelectNestedAutomationText(nested, add, remove);
