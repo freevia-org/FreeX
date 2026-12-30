@@ -6738,6 +6738,21 @@ public sealed partial class DocumentView : Control
         if (rendered is null || displayBytes.Length == 0)
             return null;
 
+        // Preserve supported metafiles as vector PDF operations. Effects and transforms
+        // use the cached raster path, which already handles their pixel semantics.
+        if (image.Format is ImageFormat.Wmf or ImageFormat.Emf
+            && !RequiresRasterImageBake(image)
+            && !image.FlipH && !image.FlipV && !image.HasBorder
+            && PictureEffectVisualPlanner.BuildReflectionPlan(image) is null
+            && image.RotationAngle == 0 && image.TransparencyPct == 0
+            && image.CropLeft == 0 && image.CropTop == 0
+            && image.CropRight == 0 && image.CropBottom == 0
+            && AvaloniaMetafilePreview.TryParse(image) is { } drawing
+            && MetafilePdfReplay.TryCreate(drawing, PdfPageX(sourceRect.Left),
+                pageHeightPt - ((sourceRect.Bottom - pageTopDip) / PxPerPoint),
+                sourceRect.Width / PxPerPoint, sourceRect.Height / PxPerPoint) is { } vector)
+            return vector;
+
         var contentType = image.Format switch
         {
             ImageFormat.Png => "image/png",
@@ -16385,7 +16400,9 @@ public sealed partial class DocumentView : Control
             if (image.DisplayBytes.Length > 0)
             {
                 using var stream = new MemoryStream(image.DisplayBytes);
-                decoded = new Bitmap(stream);
+                decoded = image.Format is ImageFormat.Wmf or ImageFormat.Emf
+                    ? AvaloniaMetafilePreview.TryRender(image) ?? throw new InvalidDataException("Unsupported metafile.")
+                    : new Bitmap(stream);
                 var applied = AvaloniaImageAdjustHelper.ApplyWithBounds(decoded, image);
                 rendered = new AvaloniaRenderedImage(applied.Bitmap, applied.SourcePixelRect);
                 if (ReferenceEquals(applied.Bitmap, decoded))
