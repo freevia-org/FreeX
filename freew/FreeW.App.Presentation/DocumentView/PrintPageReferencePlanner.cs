@@ -13,6 +13,8 @@ namespace FreeW.App.Presentation.DocumentView;
 /// </summary>
 public static class PrintPageReferencePlanner
 {
+    public sealed record Source(int Block, int Paragraph, int Run);
+    public delegate string Resolver(string instruction, string cached, Source? source = null);
     /// <summary>Prefix of the automation id a print-clone run carries to mark itself as a refreshable PAGEREF.</summary>
     public const string RunMarkerPrefix = "freew-pageref:";
 
@@ -21,7 +23,7 @@ public static class PrintPageReferencePlanner
     /// per top-level model block (the page index the paginator put its start on; negative = unknown).
     /// The returned function maps a PAGEREF instruction and its cached result to the text to display.
     /// </summary>
-    public static Func<string, string, string> Build(
+    public static Resolver Build(
         TextDocument document,
         IReadOnlyList<int> zeroBasedPageOfBlock,
         int pageCount)
@@ -38,8 +40,35 @@ public static class PrintPageReferencePlanner
             allowUnobservedFirstPageFallback: false);
         var pageOf = resolution.PageNumberAtBlock;
         var pageTextOf = pageOf is null ? null : PageNumberFormatDialogPlanner.BuildBlockPageReferenceResolver(document, pageOf);
-        return (instruction, cached) =>
-            ComplexFieldEngine.ResolvePageRefDisplay(document, instruction, cached, pageOf, pageTextOf);
+        return (instruction, cached, source) =>
+        {
+            if (!ComplexFieldEngine.HasSwitch(instruction, 'p'))
+                return ComplexFieldEngine.ResolvePageRefDisplay(document, instruction, cached, pageOf, pageTextOf);
+            if (source is null || pageOf is null || source.Block < 0 || source.Block >= document.Blocks.Count)
+                return cached;
+            var stories = DocumentFieldStories.Enumerate(document).Where(s => s.BodyBlockIndex == source.Block).ToArray();
+            if (source.Paragraph < 0 || source.Paragraph >= stories.Length) return cached;
+            var origin = stories[source.Paragraph];
+            if (source.Run < 0 || source.Run >= origin.Paragraph.Runs.Count) return cached;
+            var name = ComplexFieldEngine.Argument(instruction);
+            if (BookmarkPageResolution.Find(document, name) is not { BlockIndex: >= 0 } target) return cached;
+            var from = Page(source.Block, origin.TableRowIndex);
+            var to = Page(target.BlockIndex, target.TableRowIndex);
+            if (from is null || to is null) return cached;
+            if (from != to)
+                return "on page " + BookmarkPageResolution.ResolvePageText(document, target, pageOf, pageTextOf);
+            return CrossReferences.ResolveField(document,
+                new CrossReferenceField(CrossRefFieldKind.Ref, name, CrossRefInsertAs.AboveBelow, false),
+                cached, source.Block, sourceRunIndex: source.Run, sourceParagraph: origin.Paragraph);
+
+            int? Page(int block, int? row)
+            {
+                var page = pageOf(block);
+                if (page is > 0 && row is { } index && document.Blocks[block] is Table table)
+                    page += BookmarkPageResolution.PageBreaksBeforeTableRow(table, index);
+                return page;
+            }
+        };
     }
 
     /// <summary>The marker a rendered PAGEREF run carries, or null when the field must keep its cached text.</summary>
@@ -51,9 +80,36 @@ public static class PrintPageReferencePlanner
             : null;
     }
 
+    public static string? MarkerFor(ComplexField field, TextDocument document, Run run, int block)
+    {
+        var marker = MarkerFor(field);
+        if (marker is null || block < 0 || !ComplexFieldEngine.HasSwitch(field.Instruction, 'p')) return marker;
+        var paragraphs = DocumentFieldStories.Enumerate(document).Where(s => s.BodyBlockIndex == block).ToArray();
+        for (var p = 0; p < paragraphs.Length; p++)
+        {
+            var index = paragraphs[p].Paragraph.Runs.FindIndex(r => ReferenceEquals(r, run));
+            if (index >= 0) return RunMarkerPrefix + $"@{block},{p},{index}:" + field.Instruction;
+        }
+        return marker;
+    }
+
     /// <summary>The instruction a <see cref="MarkerFor"/> marker carries, or null when it is not one.</summary>
-    public static string? InstructionOf(string? marker) =>
-        marker is not null && marker.StartsWith(RunMarkerPrefix, StringComparison.Ordinal)
-            ? marker[RunMarkerPrefix.Length..]
-            : null;
+    public static string? InstructionOf(string? marker)
+    {
+        if (marker is null || !marker.StartsWith(RunMarkerPrefix, StringComparison.Ordinal)) return null;
+        var body = marker[RunMarkerPrefix.Length..];
+        var colon = body.IndexOf(':');
+        return SourceOf(marker) is not null ? body[(colon + 1)..] : body;
+    }
+
+    public static Source? SourceOf(string? marker)
+    {
+        if (marker is null || !marker.StartsWith(RunMarkerPrefix + "@", StringComparison.Ordinal)) return null;
+        var body = marker[(RunMarkerPrefix.Length + 1)..];
+        var colon = body.IndexOf(':');
+        if (colon < 0) return null;
+        var parts = body[..colon].Split(',');
+        return parts.Length == 3 && int.TryParse(parts[0], out var b) && int.TryParse(parts[1], out var p)
+            && int.TryParse(parts[2], out var r) ? new Source(b, p, r) : null;
+    }
 }
