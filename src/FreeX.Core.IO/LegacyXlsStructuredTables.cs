@@ -77,16 +77,39 @@ internal static class LegacyXlsStructuredTables
             }
 
             var firstRow = table.Range.Start.Row + (table.HeaderRowCount is 0 ? 0u : 1u);
+            var lastRow = table.TotalsRowShown && table.TotalsRowCount is not 0 && table.Range.End.Row > firstRow
+                ? table.Range.End.Row - 1
+                : table.Range.End.Row;
             for (var index = 0; index < table.Columns.Count; index++)
             {
                 var column = table.Columns[index];
                 if (!calculated.Contains(column.Id) || !string.IsNullOrEmpty(column.CalculatedColumnFormula))
                     continue;
-                var cell = sheet.GetCell(new CellAddress(sheet.Id, firstRow, table.Range.Start.Col + (uint)index));
-                if (cell is { HasFormula: true, FormulaText: { Length: > 0 } formula })
+                if (ColumnFormula(sheet, table.Range.Start.Col + (uint)index, firstRow, lastRow) is { } formula)
                     table.Columns[index] = column with { CalculatedColumnFormula = formula };
             }
         }
+    }
+
+    // The column's formula: the one most of its data rows hold, compared in R1C1 form, as it reads in
+    // the first data row. A row changed by hand (a value, or another formula) is an
+    // exception to the column, as in Excel, and does not give the new rows its formula; a tie goes to
+    // the higher row.
+    private static string? ColumnFormula(Sheet sheet, uint col, uint firstRow, uint lastRow)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        string? best = null;
+        for (var row = firstRow; row <= lastRow; row++)
+        {
+            if (sheet.GetCell(new CellAddress(sheet.Id, row, col)) is not { HasFormula: true, FormulaText: { Length: > 0 } formula })
+                continue;
+            var key = R1C1FormulaConverter.ToR1C1(formula, row, col);
+            var count = counts[key] = counts.GetValueOrDefault(key) + 1;
+            if (best is null || count > counts[best])
+                best = key;
+        }
+
+        return best is null ? null : R1C1FormulaConverter.ToA1(best, firstRow, col);
     }
 
     /// <summary>

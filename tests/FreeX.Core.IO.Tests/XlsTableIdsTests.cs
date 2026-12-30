@@ -47,6 +47,47 @@ public sealed class XlsTableIdsTests
         NextIds(saved).Should().Equal(7u, 7u);
     }
 
+    [Theory]
+    [InlineData("formula")]
+    [InlineData("value")]
+    public void CalculatedColumn_WithAFirstRowChangedByHand_KeepsTheColumnsFormula(string firstRow)
+    {
+        var workbook = new Workbook("t");
+        var sheet = workbook.AddSheet("Sheet1");
+        string[] headers = ["Item", "Qty", "Total"];
+        for (var col = 1u; col <= 3; col++)
+            sheet.SetCell(new CellAddress(sheet.Id, 1, col), new TextValue(headers[col - 1]));
+        for (var row = 2u; row <= 5; row++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new TextValue("a" + row));
+            sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(row));
+            sheet.SetFormula(new CellAddress(sheet.Id, row, 3), $"B{row}*2");
+        }
+
+        // An exception in the first data row, as when it is typed over in Excel.
+        if (firstRow == "formula")
+            sheet.SetFormula(new CellAddress(sheet.Id, 2, 3), "B2+100");
+        else
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new NumberValue(7));
+
+        var table = new StructuredTableModel
+        {
+            Id = 1,
+            Name = "T",
+            DisplayName = "T",
+            Range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 3)),
+            HasAutoFilter = true,
+            StyleName = "TableStyleMedium2",
+        };
+        table.Columns.Add(new StructuredTableColumnModel(1, "Item"));
+        table.Columns.Add(new StructuredTableColumnModel(2, "Qty"));
+        table.Columns.Add(new StructuredTableColumnModel(3, "Total") with { CalculatedColumnFormula = "B2*2" });
+        sheet.StructuredTables.Add(table);
+
+        Load(Save(workbook)).Sheets[0].StructuredTables.Single().Columns[2].CalculatedColumnFormula
+            .Should().Be("B2*2");
+    }
+
     private static void AddTable(Sheet sheet, string name, int id)
     {
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Item"));
