@@ -7,6 +7,27 @@ public interface ITableCellBorderRenderSink
     void Render(ResolvedOutline outline, LayoutPoint start, LayoutPoint end);
 }
 
+public interface ITableGeometryRenderSink
+{
+    void Fill(TableCellOp cell);
+    void Borders(TableCellOp cell);
+}
+
+public static class TableGeometryRenderSequence
+{
+    public static void Dispatch<TSink>(IReadOnlyList<TableCellOp> cells, ref TSink sink)
+        where TSink : struct, ITableGeometryRenderSink
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+
+        // Later cell fills must not erase the stroke of an adjacent cell.
+        foreach (var cell in cells)
+            sink.Fill(cell);
+        foreach (var cell in cells)
+            sink.Borders(cell);
+    }
+}
+
 public static class TableCellBorderRenderSequence
 {
     public static void Dispatch<TSink>(TableCellOp cell, ref TSink sink)
