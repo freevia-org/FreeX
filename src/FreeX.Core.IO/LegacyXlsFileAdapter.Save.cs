@@ -256,7 +256,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             ? !string.Equals(before, pair.Value, StringComparison.Ordinal)
             : !string.Equals(pair.Value, NativeJsonAdapter.EmptyLegacyUnmodeledFeatureFingerprint, StringComparison.Ordinal));
 
-    private sealed class BiffWorkbookWriter
+    private sealed partial class BiffWorkbookWriter
     {
         private readonly HSSFWorkbook _hssf;
         private readonly Workbook _workbook;
@@ -890,6 +890,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            WriteSheetView(modelSheet, target);
             _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, _tableIds, out var filtersDropped);
             _tableFiltersDropped += filtersDropped;
             if (HasUnsavedSheetFilter(modelSheet, target))
