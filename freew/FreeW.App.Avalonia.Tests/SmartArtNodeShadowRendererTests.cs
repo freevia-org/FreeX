@@ -57,6 +57,28 @@ public sealed class SmartArtNodeShadowRendererTests
         ran.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task OutlineShadow_DoesNotFillTransparentShapes()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var geometry = new RectangleGeometry(new Rect(10, 10, 40, 30), 4, 4);
+            var empty = new DrawingGroup();
+            using (var context = empty.Open())
+                SmartArtNodeShadowRenderer.DrawOutline(context, geometry, 0.6, 12, 8, 0);
+            empty.Children.Should().BeEmpty();
+
+            var outline = new DrawingGroup();
+            using (var context = outline.Open())
+                SmartArtNodeShadowRenderer.DrawOutline(context, geometry, 0.6, 12, 8, 2);
+            var drawings = GeometryDrawings(outline).ToList();
+            drawings.Should().NotBeEmpty();
+            drawings.Should().OnlyContain(d => d.Brush == null && d.Pen != null);
+            drawings.Select(d => d.Pen!.Thickness).Distinct().Count().Should().BeGreaterThan(1);
+        });
+        ran.Should().BeTrue();
+    }
+
     private static IEnumerable<GeometryDrawing> GeometryDrawings(DrawingGroup group)
     {
         foreach (var drawing in group.Children)

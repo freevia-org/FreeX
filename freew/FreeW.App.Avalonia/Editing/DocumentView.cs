@@ -38840,9 +38840,14 @@ public sealed partial class DocumentView : Control
         var radius = plan?.CornerRadius ?? 0;
 
         var shape = new RoundedRect(nodeRect, radius);
-        var shadows = plan is { ShadowOpacity: > 0 }
-            ? SmartArtNodeShadowRenderer.BoxShadow(plan.ShadowOpacity, plan.ShadowBlur, plan.ShadowDepth)
+        var fillOpacity = plan is null || plan.NoFill ? 0 : plan.FillOpacity;
+        var shadows = plan is { ShadowOpacity: > 0 } && fillOpacity > 0
+            ? SmartArtNodeShadowRenderer.BoxShadow(plan.ShadowOpacity * fillOpacity, plan.ShadowBlur, plan.ShadowDepth)
             : default;
+        if (plan is { ShadowOpacity: > 0, BorderThickness: > 0, BorderOpacity: > 0 } && fillOpacity <= 0)
+            SmartArtNodeShadowRenderer.DrawOutline(context, new RectangleGeometry(nodeRect, radius, radius),
+                plan.ShadowOpacity * plan.BorderOpacity, plan.ShadowBlur, plan.ShadowDepth, plan.BorderThickness);
+
         context.DrawRectangle(fill, borderPen, shape, shadows);
     }
 
@@ -38861,7 +38866,14 @@ public sealed partial class DocumentView : Control
 
         var geometry = BuildSmartArtPolygonGeometry(points);
         if (plan is { ShadowOpacity: > 0 })
-            SmartArtNodeShadowRenderer.DrawPolygon(context, geometry, plan.ShadowOpacity, plan.ShadowBlur, plan.ShadowDepth);
+        {
+            var fillOpacity = plan.NoFill ? 0 : plan.FillOpacity;
+            if (fillOpacity > 0)
+                SmartArtNodeShadowRenderer.DrawPolygon(context, geometry, plan.ShadowOpacity * fillOpacity, plan.ShadowBlur, plan.ShadowDepth);
+            else if (plan.BorderThickness > 0 && plan.BorderOpacity > 0)
+                SmartArtNodeShadowRenderer.DrawOutline(context, geometry, plan.ShadowOpacity * plan.BorderOpacity,
+                    plan.ShadowBlur, plan.ShadowDepth, plan.BorderThickness);
+        }
 
         context.DrawGeometry(fill, borderPen, geometry);
     }
