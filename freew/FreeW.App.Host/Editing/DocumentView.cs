@@ -6256,6 +6256,8 @@ public sealed partial class DocumentView : RichTextBox
         Render();
     }
 
+    private bool _tableFormulaReadbackPending;
+
     protected override void OnTextChanged(System.Windows.Controls.TextChangedEventArgs e)
     {
         // Any change that did not come from a render makes the recorded units stale.
@@ -6265,6 +6267,18 @@ public sealed partial class DocumentView : RichTextBox
             _unsignedBodyUnits = null;
         }
         base.OnTextChanged(e);
+
+        if (!_bodyRenderInProgress && !_tableFormulaReadbackPending && IsLoaded
+            && ExternalEditingSurface is null && CaretPosition?.Paragraph?.Parent is System.Windows.Documents.TableCell
+            && TableFormulaStories.Enumerate(_model).Any())
+        {
+            _tableFormulaReadbackPending = true;
+            try
+            {
+                CommitToModel();
+            }
+            finally { _tableFormulaReadbackPending = false; }
+        }
     }
 
     private List<RenderedBodyUnit>? SignBodyUnits(List<RenderedBodyUnit> units)
@@ -10204,6 +10218,7 @@ public sealed partial class DocumentView : RichTextBox
         // Read the (visible) FlowDocument blocks back into a fresh list first. When outline collapse is
         // active the view only holds the visible blocks, so the hidden model blocks are spliced back in
         // afterwards (see MergeHiddenBlocks) to keep the model document complete.
+        var formulaSnapshot = TableFormulaRefresh.Capture(_model);
         var visible = new List<ModelBlock>();
         ReadRenderedBlocksInto(Document.Blocks, visible, _model);
 
@@ -10220,6 +10235,33 @@ public sealed partial class DocumentView : RichTextBox
 
         if (_model.Blocks.Count == 0)
             _model.Blocks.Add(new ModelParagraph());
+
+        var refreshed = TableFormulaRefresh.Refresh(_model, formulaSnapshot);
+        if (refreshed.Count > 0)
+            UpdateTableFormulaReadbackCache(refreshed);
+    }
+
+    private void UpdateTableFormulaReadbackCache(IReadOnlyList<(ModelRun Run, string Previous)> refreshed)
+    {
+        var results = new Dictionary<TableFormulaField, string>(ReferenceEqualityComparer.Instance);
+        foreach (var (run, _) in refreshed)
+            if (run.TableFormula is { } formula)
+                results[formula] = run.Text;
+
+        for (var pointer = Document.ContentStart; pointer is not null && pointer.CompareTo(Document.ContentEnd) < 0;)
+        {
+            if (pointer.GetAdjacentElement(LogicalDirection.Forward) is WpfRun
+                { Tag: TableFormulaMarker marker } field
+                && results.TryGetValue(marker.Formula, out var result))
+            {
+                field.Tag = marker with { Cached = result };
+                if (!marker.ShowCode && field.Text != result)
+                    field.Text = result;
+                pointer = field.ElementEnd;
+            }
+            else
+                pointer = pointer.GetNextContextPosition(LogicalDirection.Forward);
+        }
     }
 
     private static void ReadRenderedBlocksInto(
@@ -10612,7 +10654,7 @@ public sealed partial class DocumentView : RichTextBox
             case WpfRun { Tag: TableFormulaMarker formulaMarker } formulaRun:
                 // A table-cell formula field round-trips its formula (expression + number format); the run's
                 // visible text is the last-computed result, kept as the cached fallback.
-                modelParagraph.Runs.Add(new ModelRun(formulaMarker.ShowCode || formulaMarker.Locked ? formulaMarker.Cached : formulaRun.Text, ReadRunFormatting(formulaRun))
+                modelParagraph.Runs.Add(new ModelRun(formulaMarker.Cached, ReadRunFormatting(formulaRun))
                 {
                     TableFormula = formulaMarker.Formula,
                     FieldLocked = formulaMarker.Locked,
