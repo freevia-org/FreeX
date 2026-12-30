@@ -82,7 +82,7 @@ public sealed partial class DocumentView : Control
     private const double SuperSubScale = 0.583;
     // Match WPF's imported Word line advance. Shared provenance policy keeps authored
     // line-spacing rules separate from this native font-metric calibration.
-    private const double ImportedWordApplicationLineHeightScale = 1.015;
+    private double WordApplicationLineHeightScale => _doc.IsWordPackageImport ? 1.015 : 0.94;
     // SuperYRaiseFraction: superscript baseline sits at ~33% from the top of the line box.
     private const double SuperYRaiseFraction = 0.15;
     // SubYLowerFraction: subscript top sits at ~33% from the top of the line box so the shrunk
@@ -13197,7 +13197,7 @@ public sealed partial class DocumentView : Control
             var nextAvailableWidth = Math.Max(60, textWidth - nextIndentLeft - nextIndentRight);
             var nextNaturalLineHeightScale = ImportedWordLineSpacingPlanner
                 .UsesApplicationDefaultRunLineHeightCalibration(_doc, nextPf)
-                ? ImportedWordApplicationLineHeightScale
+                ? WordApplicationLineHeightScale
                 : 1.0;
 
             var reviewPolicy = CurrentReviewDisplayPolicy;
@@ -13681,7 +13681,7 @@ public sealed partial class DocumentView : Control
         var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
             .UsesApplicationDefaultRunLineHeightCalibration(_doc, pf)
-            ? ImportedWordApplicationLineHeightScale
+            ? WordApplicationLineHeightScale
             : 1.0;
 
         // Paragraph indents: left/right reduce available width; first-line applies only to line 0.
