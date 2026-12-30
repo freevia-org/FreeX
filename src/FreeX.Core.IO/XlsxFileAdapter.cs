@@ -1268,7 +1268,9 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
             try
             {
                 XlsxConditionalFormatClosedXmlMapper.Load(
-                    xlSheet, sheet, workbook.Theme, XlsxClosedXmlCellMapper.MapStyle,
+                    xlSheet, sheet, workbook.Theme,
+                    // With the workbook's indexed palette: a rule's indexed colors follow a custom one.
+                    (xlStyle, theme) => XlsxClosedXmlCellMapper.MapStyle(xlStyle, theme, indexedColors),
                     xmlLayout?.ClassicConditionalFormatPriorities,
                     xmlLayout?.ClassicConditionalFormatContainerAttributes);
                 if (xmlLayout is { ClassicConditionalFormatStylesByPriority.Count: > 0 })

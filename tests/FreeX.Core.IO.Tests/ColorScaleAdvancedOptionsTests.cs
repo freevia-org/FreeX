@@ -305,7 +305,8 @@ public sealed class ColorScaleAdvancedOptionsTests
                             new XElement(MainNs + "cfvo", new XAttribute("type", "num"), new XAttribute("val", "100")),
                             // OOXML indexed=N maps to WorkbookIndexedColorPalette's 1-based ColorIndex via N-7
                             // (see XlsxColorReader.TryReadIndexedColor), so indexed=12/13/14 below hit the same
-                            // ColorIndex 5/6/7 authored overrides as ReplaceIndexedColors sets up further down.
+                            // ColorIndex 5/6/7 authored overrides as ReplaceIndexedColors sets up further down
+                            // (rgbColor[12..14], after the eight fixed colors, as Excel lays the palette out).
                             new XElement(MainNs + "color", new XAttribute("indexed", "12"), new XAttribute("tint", "-0.25")),
                             new XElement(MainNs + "color", new XAttribute("indexed", "13")),
                             new XElement(MainNs + "color", new XAttribute("indexed", "14"), new XAttribute("tint", "0.2"))))));
@@ -315,6 +316,14 @@ public sealed class ColorScaleAdvancedOptionsTests
         sourcePackage.CopyTo(package);
         ReplaceIndexedColors(
             package,
+            "FF000000",
+            "FFFFFFFF",
+            "FFFF0000",
+            "FF00FF00",
+            "FF0000FF",
+            "FFFFFF00",
+            "FFFF00FF",
+            "FF00FFFF",
             "FF000000",
             "FF000000",
             "FF000000",

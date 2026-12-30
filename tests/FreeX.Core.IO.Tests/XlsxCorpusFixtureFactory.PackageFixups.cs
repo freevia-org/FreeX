@@ -1621,6 +1621,9 @@ internal static partial class XlsxCorpusFixtureFactory
                 workbookNs + "colors",
                 new XElement(
                     workbookNs + "indexedColors",
+                    // The eight fixed colors, then ColorIndex 1 (indexed 8), as Excel lays the palette out.
+                    new[] { "FF000000", "FFFFFFFF", "FFFF0000", "FF00FF00", "FF0000FF", "FFFFFF00", "FFFF00FF", "FF00FFFF" }
+                        .Select(rgb => new XElement(workbookNs + "rgbColor", new XAttribute("rgb", rgb))),
                     new XElement(workbookNs + "rgbColor", new XAttribute("rgb", "FF010203")))),
             new XElement(
                 workbookNs + "dxfs",
