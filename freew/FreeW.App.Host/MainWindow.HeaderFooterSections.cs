@@ -1,6 +1,7 @@
 using System.Windows;
 using FreeW.App.Localization;
 using FreeW.App.Presentation.Ribbon;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Host;
@@ -42,19 +43,8 @@ public sealed partial class MainWindow
             "HeaderFooter_Editing_Status_Format",
             HeaderFooterSectionLinkPlanner.BuildEditingLabel(view));
 
-        // Wrapper document — seeded with the main doc's DefaultRun so fonts match. Paragraphs are cloned
-        // so unapplied edits never leak into a header/footer other sections may be sharing.
-        var wrapper = TextDocument.CreateEmpty();
-        wrapper.DefaultRun = _editor.Model.DefaultRun;
-        wrapper.DefaultParagraph = _editor.Model.DefaultParagraph;
-        wrapper.Blocks.Clear();
-        if (view.Content is not null)
-        {
-            foreach (var paragraph in view.Content.Paragraphs)
-                wrapper.Blocks.Add(DocumentMerge.CloneBlock(paragraph));
-        }
-        if (wrapper.Blocks.Count == 0)
-            wrapper.Blocks.Add(new Paragraph());
+        // The pane edits an independent projection, including the authored layout table.
+        var wrapper = HeaderFooterPaneProjection.CreateDocument(view.Content, _editor.Model);
 
         _hfEditorLoading = true;
         try
@@ -81,22 +71,17 @@ public sealed partial class MainWindow
         if (_hfActiveSlot is not { } slot || !_hfEditPending)
             return false;
 
-        _hfEditPending = false;
         _hfSubEditor.CommitToModel();
-        var content = new HeaderFooter();
-        foreach (var paragraph in _hfSubEditor.Model.Blocks.OfType<Paragraph>())
-            content.Paragraphs.Add((Paragraph)DocumentMerge.CloneBlock(paragraph));
-
         _editor.CommitToModel();
-        HeaderFooterSectionLinkPlanner.CommitSlotContent(
-            _editor.Model.Sections,
-            _hfActiveSectionIndex,
-            slot,
-            content);
+        var sections = _editor.Model.Sections;
+        var original = HeaderFooterSectionLinkPlanner.Describe(sections, _hfActiveSectionIndex, slot).Content;
+        if (!HeaderFooterPaneProjection.TryCreateStory(_hfSubEditor.Model, original, out var content))
+            return false;
 
-        // Re-render the main editor (no-op page-settings commit triggers CommitToModel + Render inside
-        // ApplyPageSettings without changing any setting).
-        _editor.ApplyPageSettings(_ => { });
+        _hfEditPending = false;
+        _editor.Commands.Execute(new CommitHeaderFooterPaneCommand(sections, _hfActiveSectionIndex, slot, content));
+
+        _editor.RefreshFromModel();
         MarkDirtyOutsideBodyUndo();
         return true;
     }

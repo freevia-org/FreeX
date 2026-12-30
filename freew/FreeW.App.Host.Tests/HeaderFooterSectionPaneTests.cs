@@ -12,6 +12,50 @@ namespace FreeW.App.Host.Tests;
 public sealed class HeaderFooterSectionPaneTests
 {
     [StaFact]
+    public void LinkedPaneEdit_PreservesLayoutTableWatermarkAndUndo()
+    {
+        Run(window =>
+        {
+            var body = window.BodyEditorForTests;
+            var document = ThreeSections(firstHeader: null, finalHeader: null);
+            var paragraph = new Paragraph("cell");
+            var cell = new TableCell { WidthPt = 120, ShadingColorHex = "#123456" };
+            cell.Paragraphs.Add(paragraph);
+            var row = new TableRow();
+            row.Cells.Add(cell);
+            var table = new Table { PreferredWidthPt = 120, Formatting = new TableFormatting { Borders = false } };
+            table.ColumnWidthsPt.Add(120);
+            table.Rows.Add(row);
+            var original = new HeaderFooter { Table = table, WatermarkOptions = new WatermarkOptions("draft") };
+            original.Paragraphs.Add(paragraph);
+            original.Paragraphs.Add(new Paragraph("after"));
+            document.Sections[0].HeadersFooters.Header = original;
+            body.LoadModel(document);
+            body.MoveCaretToBlockForTest(1, 0);
+            window.OpenHeaderFooterPaneForTests("header");
+            window.HeaderFooterSubEditorForTests.Model.Blocks.OfType<Table>().Should().ContainSingle();
+            var pane = window.HeaderFooterSubEditorForTests;
+            var flowTable = pane.Document.Blocks.OfType<System.Windows.Documents.Table>().Single();
+            var flowCell = flowTable.RowGroups[0].Rows[0].Cells[0];
+            flowCell.Blocks.OfType<System.Windows.Documents.Paragraph>().Single().ContentEnd.InsertTextInRun("!");
+            window.CloseHeaderFooterPaneForTests();
+
+            var edited = body.Model.Sections[0].HeadersFooters.Header!;
+            edited.Table.Should().NotBeNull();
+            edited.Table!.ColumnWidthsPt.Should().Equal(120);
+            edited.Table.Rows[0].Cells[0].ShadingColorHex.Should().Be("#123456");
+            edited.Table.Rows[0].Cells[0].PlainText.Should().Be("cell!");
+            edited.Table.Rows[0].Cells[0].Paragraphs[0].Should().BeSameAs(edited.Paragraphs[0]);
+            edited.WatermarkOptions!.Text.Should().Be("draft");
+            body.Model.Sections[1].HeadersFooters.Header.Should().BeNull();
+            body.Commands.Undo().Should().BeTrue();
+            body.Model.Sections[0].HeadersFooters.Header.Should().BeSameAs(original);
+            body.Commands.Redo().Should().BeTrue();
+            body.Model.Sections[0].HeadersFooters.Header.Should().BeSameAs(edited);
+        });
+    }
+
+    [StaFact]
     public void Pane_TargetsTheSectionContainingTheCaret_NotTheFinalSection()
     {
         Run(window =>

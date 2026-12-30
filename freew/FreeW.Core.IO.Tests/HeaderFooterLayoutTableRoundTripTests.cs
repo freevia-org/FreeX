@@ -91,6 +91,28 @@ public class HeaderFooterLayoutTableRoundTripTests
                     hf.Paragraphs.Add(paragraph);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Pane_edit_preserves_layout_table_after_save(bool footer)
+    {
+        var document = new TextDocument();
+        document.Blocks.Add(new Paragraph("Body"));
+        var original = new HeaderFooter();
+        SetLayoutTable(original, "Left", "Center", "Right");
+        var pane = HeaderFooterPaneProjection.CreateDocument(original, document);
+        var table = pane.Blocks.OfType<Table>().Single();
+        table.Rows[0].Cells[1].Paragraphs[0].Runs[0].Text = "Edited";
+        HeaderFooterPaneProjection.TryCreateStory(pane, original, out var edited).Should().BeTrue();
+        if (footer) document.Footer = edited;
+        else document.Header = edited;
+
+        var read = RoundTrip(document);
+        var result = footer ? read.Footer : read.Header;
+        result!.Table!.Rows[0].Cells.Select(cell => cell.PlainText).Should().Equal("Left", "Edited", "Right");
+        original.Paragraphs.Select(paragraph => paragraph.PlainText).Should().Equal("Left", "Center", "Right");
+    }
+
     // ── The bug: a header whose sole content is a Left/Center/Right layout table must NOT flatten ──
 
     [Fact]
