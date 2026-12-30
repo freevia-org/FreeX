@@ -69,6 +69,57 @@ public sealed class DocumentViewHeaderFooterHyperlinkTests
         }));
     }
 
+    [Theory]
+    [InlineData("inserted")]
+    [InlineData("format")]
+    [InlineData("nested")]
+    [InlineData("move")]
+    public async Task Replacing_tracked_story_text_leaves_revision_untouched(string kind)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, story) = Create(false);
+            var run = story.Paragraphs[0].Runs[0];
+            switch (kind)
+            {
+                case "inserted": run.Revision = RevisionKind.Inserted; break;
+                case "format": run.FormatRevision = new FormatRevision(RunFormatting.Default, "Reviewer", null); break;
+                case "nested": run.NestedRevision = new NestedRevisionInfo(RevisionKind.Deleted, "Reviewer", null); break;
+                case "move": run.MoveRevisionId = 42; break;
+            }
+            Select(view, false, false);
+            view.InsertHyperlink("replacement", "https://example.test/");
+            Assert.Same(run, Assert.Single(story.Paragraphs[0].Runs));
+            Assert.Equal("abcdef", run.Text);
+            Assert.Null(run.HyperlinkUrl);
+        }));
+    }
+
+    [Fact]
+    public async Task Linking_placeholder_clears_the_entire_control_and_undo_restores_it()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, story) = Create(false);
+            var paragraph = story.Paragraphs[0];
+            var control = new ContentControl(ContentControlKind.PlainText,
+                WordMetadata: new ContentControlWordMetadata(ShowingPlaceholder: true));
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("abc") { Control = control });
+            paragraph.Runs.Add(new Run("def") { Control = control });
+            Select(view, false, false);
+            view.InsertHyperlink("link", "https://example.test/");
+            Assert.Equal("alinkef", paragraph.PlainText);
+            var controls = paragraph.Runs.Select(run => run.Control).ToArray();
+            Assert.All(controls, item => Assert.False(item!.WordMetadata!.ShowingPlaceholder));
+            Assert.All(controls, item => Assert.Same(controls[0], item));
+            view.Undo();
+            Assert.Equal("abcdef", paragraph.PlainText);
+            Assert.All(paragraph.Runs, run => Assert.Same(control, run.Control));
+            Assert.True(control.WordMetadata!.ShowingPlaceholder);
+        }));
+    }
+
     private static void Select(DocumentView view, bool footer, bool reverse)
     {
         view.PlaceCaretInHeaderFooter(footer, 0, reverse ? 4 : 1);

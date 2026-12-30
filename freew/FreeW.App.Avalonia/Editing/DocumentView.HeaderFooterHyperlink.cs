@@ -27,9 +27,13 @@ public sealed partial class DocumentView
         foreach (var run in paragraph?.Runs ?? [])
         {
             var next = position + run.Text.Length;
-            if (HeaderFooterTextEditPlanner.IsAtomicRun(run)
-                && (start == end ? start > position && start < next
-                    : start < next && end > position))
+            var intersects = start == end ? start > position && start < next
+                : start < next && end > position;
+            // Splitting or relinking a tracked run would change its revision ownership.
+            if (intersects && (HeaderFooterTextEditPlanner.IsAtomicRun(run)
+                || run.Revision != RevisionKind.None || run.FormatRevision is not null
+                || run.NestedRevision is not null || run.MoveRevisionId is not null
+                || run.RevisionAuthor is not null || run.RevisionDateXml is not null))
                 return;
             position = next;
         }
@@ -42,6 +46,15 @@ public sealed partial class DocumentView
         HfEditParagraphModel(target, p =>
         {
             var result = new List<Run>();
+            var placeholders = new Dictionary<ContentControl, ContentControl>(ReferenceEqualityComparer.Instance);
+
+            void MarkPlaceholder(ContentControl? control)
+            {
+                if (control?.WordMetadata is { ShowingPlaceholder: true } metadata
+                    && !placeholders.ContainsKey(control))
+                    placeholders.Add(control, control with { WordMetadata = metadata with { ShowingPlaceholder = false } });
+            }
+
             var offset = 0;
             var inserted = false;
             var atoms = HfAtoms(p);
@@ -60,6 +73,7 @@ public sealed partial class DocumentView
                 run.HyperlinkUrl = link.Url;
                 run.HyperlinkAnchor = link.Anchor;
                 run.HyperlinkTooltip = link.Tooltip;
+                MarkPlaceholder(run.Control);
                 if (run.Text.Length > 0) result.Add(run);
             }
 
@@ -77,6 +91,11 @@ public sealed partial class DocumentView
                 void AddSlice(int from, int to, bool linked)
                 {
                     if (to <= from) return;
+                    if (!linked && from == 0 && to == run.Text.Length)
+                    {
+                        result.Add(run);
+                        return;
+                    }
                     var slice = DocumentModelCloner.CloneRun(run, RevisionClonePolicy.Preserve);
                     slice.Text = run.Text.Substring(from, to - from);
                     if (linked)
@@ -84,6 +103,7 @@ public sealed partial class DocumentView
                         slice.HyperlinkUrl = link.Url;
                         slice.HyperlinkAnchor = link.Anchor;
                         slice.HyperlinkTooltip = link.Tooltip;
+                        MarkPlaceholder(slice.Control);
                     }
                     result.Add(slice);
                 }
@@ -98,6 +118,18 @@ public sealed partial class DocumentView
                 offset = next;
             }
             if (replace && !inserted) InsertReplacement(null);
+            // All runs in the same control share the cleared metadata. Clone before
+            // changing it so the command's undo snapshot remains untouched.
+            for (var i = 0; i < result.Count; i++)
+            {
+                var run = result[i];
+                if (run.Control is not { } oldControl || !placeholders.TryGetValue(oldControl, out var cleared))
+                    continue;
+                var copy = DocumentModelCloner.CloneRun(run, RevisionClonePolicy.Preserve);
+                copy.NestedRevision = run.NestedRevision;
+                copy.Control = cleared;
+                result[i] = copy;
+            }
             p.Runs.Clear();
             p.Runs.AddRange(result);
         }, newOffset);
