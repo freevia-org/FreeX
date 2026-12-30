@@ -123,7 +123,10 @@ public class R90_FilterCommandColorFilterDxfTests
 
         var dxfs = stylesXml.Root!.Element(WorksheetNs + "dxfs")!.Elements(WorksheetNs + "dxf").ToArray();
         var dxfIndex = int.Parse(dxfIdText!);
-        var fontColorXml = dxfs[dxfIndex].Element(WorksheetNs + "font")!.Element(WorksheetNs + "color")!;
+        // Excel keeps a font-color filter's color in the dxf's fill and reads a font-only dxf as
+        // the automatic font color.
+        dxfs[dxfIndex].Element(WorksheetNs + "font").Should().BeNull();
+        var fontColorXml = dxfs[dxfIndex].Element(WorksheetNs + "fill")!.Element(WorksheetNs + "patternFill")!.Element(WorksheetNs + "fgColor")!;
         fontColorXml.Attribute("rgb")!.Value.Should().Be("FF0000FF", "the dxf allocated for a real command-driven font-colour filter must carry the exact picked colour");
 
         var loadedFilterColumn = loaded.GetSheetAt(0).AutoFilter!.FilterColumns.Should().ContainSingle().Subject;

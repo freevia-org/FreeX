@@ -227,6 +227,34 @@ public sealed class SlideShowMediaPlaybackSessionTests
     }
 
     [Fact]
+    public void PauseAndResume_PreserveFullScreenVideoUntilPlaybackEnds()
+    {
+        var session = new SlideShowMediaPlaybackSession();
+        var port = new FakePlaybackPort { Duration = TimeSpan.FromSeconds(10) };
+        var handle = session.Register(7, new MediaInfo
+        {
+            IsVideo = true,
+            PlayFullScreen = true,
+            ShowWhenStopped = false,
+            PlaybackStartMode = MediaPlaybackStartMode.Automatically,
+        }, port);
+
+        session.TryHandleClick(7, out var paused).Should().BeTrue();
+        paused!.IsPlaying.Should().BeFalse();
+        paused.ShowVisual.Should().BeTrue();
+        paused.UseFullScreen.Should().BeTrue();
+        session.Snapshot(handle).UseFullScreen.Should().BeTrue();
+
+        session.TryHandleClick(7, out var resumed).Should().BeTrue();
+        resumed!.IsPlaying.Should().BeTrue();
+        resumed.UseFullScreen.Should().BeTrue();
+
+        var ended = session.HandleEnded(handle);
+        ended.ShowVisual.Should().BeFalse();
+        ended.UseFullScreen.Should().BeFalse();
+    }
+
+    [Fact]
     public void EnterSlide_RetainsOnlyContiguousMultiSlideAudio()
     {
         var session = new SlideShowMediaPlaybackSession();

@@ -223,6 +223,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             LoadSheetLayout(sourceSheet, sheet, palette);
             LoadMergedRegions(sourceSheet, sheet);
             LoadCells(hssf, sourceSheet, workbook, sheet, styleCache);
+            if (sourceSheet is HSSFSheet tableSheet)
+                LegacyXlsStructuredTables.LoadCalculatedColumns(tableSheet, sheet);
             LoadDrawingObjects(hssf, workbook, sourceSheet, sheet);
             LoadLegacyPivotTables(workbook, sourceSheet, sheet);
         }
@@ -233,6 +235,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadConditionalFormats(hssf, workbook);
         LoadDataValidations(hssf, workbook);
         LoadDefinedNames(hssf, workbook);
+        LoadTableFilterRows(workbook);
 
         // R92-io-legacy-format-read-5-3: legacy BIFF embedded charts are anchored via internal
         // "_xlchart.N" defined names (see IsExcelReservedDefinedName below, which exists only to
@@ -2411,6 +2414,27 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
 
         return true;
+    }
+
+    // A table's filter criteria hide its rows, as for .xlsx; while a filter is applied every hidden
+    // row of the table's data belongs to it, as for a sheet filter (see TryLoadAutoFilterDefinedName).
+    private static void LoadTableFilterRows(Workbook workbook)
+    {
+        foreach (var sheet in workbook.Sheets)
+        {
+            foreach (var table in sheet.StructuredTables.Where(table => table.FilterColumns.Count > 0))
+            {
+                XlsxStructuredTableModelMapper.MaterializeFilters(sheet, table, workbook);
+                var lastRow = table.TotalsRowShown && table.Range.End.Row > table.Range.Start.Row
+                    ? table.Range.End.Row - 1
+                    : table.Range.End.Row;
+                for (var row = table.Range.Start.Row + (table.HeaderRowCount is 0 ? 0u : 1u); row <= lastRow; row++)
+                {
+                    if (sheet.HiddenRows.Remove(row))
+                        sheet.FilterHiddenRows.Add(row);
+                }
+            }
+        }
     }
 
     private static bool TryLoadPrintDefinedName(Workbook workbook, IName definedName)

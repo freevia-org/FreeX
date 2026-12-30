@@ -17,6 +17,28 @@ public sealed class DocumentSemanticAutomationPeerTests
     private static Task Dispatch(Action action) => Session.Dispatch(action, CancellationToken.None);
 
     [Fact]
+    public async Task Body_selection_can_extend_across_adjacent_paragraphs()
+    {
+        await Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("first"));
+            document.Blocks.Add(new Paragraph("second"));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var root = ControlAutomationPeer.CreatePeerForElement(view);
+            var paragraphs = root.GetChildren();
+            var first = paragraphs[0].GetProvider<ISelectionItemProvider>()!;
+            var second = paragraphs[1].GetProvider<ISelectionItemProvider>()!;
+            second.Select();
+            first.AddToSelection();
+            var snapshot = view.AutomationSnapshot();
+            snapshot.GetText(snapshot.Selection!).Should().Be("first\nsecond");
+        });
+    }
+
+    [Fact]
     public async Task Body_text_selection_pattern_selects_real_text_and_rejects_disjoint_ranges()
     {
         await Dispatch(() =>

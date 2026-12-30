@@ -205,6 +205,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
         private int _tablesNotSaved;
+        private readonly HashSet<uint> _tableIds = [];
         private int _tableFiltersDropped;
         private int _sheetFiltersDropped;
 
@@ -238,6 +239,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteAutoFilter(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
+            }
+
+            if (_tableIds.Count > 0)
+            {
+                foreach (var target in targetSheets)
+                    LegacyXlsStructuredTables.SetNextId((HSSFSheet)target, _tableIds.Max() + 1);
             }
 
             RemoveDeletedNames();
@@ -688,7 +695,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
-            _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, out var filtersDropped);
+            _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, _tableIds, out var filtersDropped);
             _tableFiltersDropped += filtersDropped;
             if (HasUnsavedSheetFilter(modelSheet, target))
                 _sheetFiltersDropped++;
@@ -1568,7 +1575,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[xls-limits]: {_tableFiltersDropped:N0} filtered table{(_tableFiltersDropped == 1 ? " was" : "s were")} changed, and FreeX cannot save the filter settings of a changed table in the Excel 97-2003 format. The rows it hid stay hidden, with no filter showing why."));
+                    $"[xls-limits]: {_tableFiltersDropped:N0} table filter{(_tableFiltersDropped == 1 ? "" : "s")} use criteria the Excel 97-2003 format cannot hold (such as date groups or icons). The rows {(_tableFiltersDropped == 1 ? "it" : "they")} hid stay hidden, with no filter showing why."));
             }
 
             if (_sheetFiltersDropped > 0)

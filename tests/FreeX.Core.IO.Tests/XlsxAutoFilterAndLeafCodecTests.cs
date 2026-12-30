@@ -96,7 +96,7 @@ public sealed class XlsxAutoFilterXmlCodecTests
         var styles = new[]
         {
             new CellStyle(),
-            new CellStyle { FillColor = fill, FontColor = font },
+            new CellStyle { FillColor = fill, FontColor = font, DxfFontColor = font },
         };
         var element = new XElement(
             SpreadsheetNs + "colorFilter",
@@ -110,6 +110,8 @@ public sealed class XlsxAutoFilterXmlCodecTests
         model.DifferentialFormatIdRaw.Should().Be("01");
         model.CellColor.Should().Be(cellColor);
         model.CellColorRaw.Should().Be(cellColor ? "1" : "0");
+        // A dxf's own font color wins for a font-color filter; Excel writes the color as the fill
+        // (see XlsxFilterGapsTests).
         model.Color.Should().Be(cellColor ? fill : font);
         model.NativeAttributes.Should().Contain((nativeNs + "flag").ToString(), "keep");
     }

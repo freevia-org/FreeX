@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 using Free.Shared.Shell.Avalonia;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -32,6 +33,82 @@ public sealed class R136_FillSeriesGroupedSheetTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task GroupedAutoFill_ProtectedDestination_RollsBackActiveSheet()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var active = window.Session.ActiveSheet;
+                var other = window.Session.Workbook.AddSheet("Other");
+                active.SetCell(new CellAddress(active.Id, 1, 1), new NumberValue(1));
+                other.IsProtected = true;
+                var source = new GridRange(new CellAddress(active.Id, 1, 1), new CellAddress(active.Id, 1, 1));
+                var destination = new GridRange(new CellAddress(active.Id, 2, 1), new CellAddress(active.Id, 3, 1));
+                var result = window.Session.ExecuteReviewCommand(new GroupedAutofillCommand(
+                    active.Id, [active.Id, other.Id], [(source, destination)]));
+
+                result.Success.Should().BeFalse();
+                active.GetCell(new CellAddress(active.Id, 2, 1)).Should().BeNull();
+                other.GetCell(new CellAddress(other.Id, 2, 1)).Should().BeNull();
+            }
+            finally
+            {
+                CloseWindowAndOwnedDialogs(window);
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FillSeries_GroupedAutoFill_CopiesShiftedFormulasAndFormattingFromActiveSheet()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var active = window.Session.ActiveSheet;
+                var other = window.Session.Workbook.AddSheet("Other");
+                var style = window.Session.Workbook.RegisterStyle(new CellStyle { Bold = true });
+                var seed = Cell.FromFormula("B1*2");
+                seed.StyleId = style;
+                active.SetCell(new CellAddress(active.Id, 1, 1), seed);
+                window.Session.SelectAllVisibleSheets();
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(active.Id, 1, 1), new CellAddress(active.Id, 3, 1)));
+
+                var task = window.ShowFillSeriesDialogForTestAsync();
+                await DrainInputAsync();
+                var dialog = window.OwnedWindows.OfType<Window>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesDialog");
+                dialog.GetVisualDescendants().OfType<RadioButton>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesAutoFillButton").IsChecked = true;
+                dialog.GetVisualDescendants().OfType<Button>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesOkButton")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainInputAsync();
+                await task;
+
+                var copied = other.GetCell(new CellAddress(other.Id, 3, 1))!;
+                copied.FormulaText.Should().Be("B3*2");
+                copied.StyleId.Should().Be(style);
+                other.GetCell(new CellAddress(other.Id, 1, 1)).Should().BeNull();
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                other.GetCell(new CellAddress(other.Id, 3, 1)).Should().BeNull();
+                active.GetCell(new CellAddress(active.Id, 3, 1)).Should().BeNull();
+            }
+            finally
+            {
+                CloseWindowAndOwnedDialogs(window);
+            }
+            return true;
+        }, CancellationToken.None);
+    }
 
     [Fact]
     public async Task FillSeries_GroupedAutoFill_UsesActiveSheetSeedForEverySheet()

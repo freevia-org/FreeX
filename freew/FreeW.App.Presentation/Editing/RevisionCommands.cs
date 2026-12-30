@@ -22,6 +22,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
         RevisionKind Revision,
         string? Author,
         string? DateXml,
+        int? MoveId,
         FormatRevision? FormatRevision,
         RunFormatting Formatting);
 
@@ -51,8 +52,13 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
     private List<ListSnapshot<TableRow>>? _rowListSnapshots;
     private List<ListSnapshot<Paragraph>>? _paragraphListSnapshots;
     private List<(TableCell Cell, List<int> Offsets)>? _cellOffsetSnapshots;
+    private HashSet<Paragraph>? _capturedParagraphs;
+    private HashSet<IList<Paragraph>>? _capturedContainers;
+    private HashSet<Table>? _capturedTables;
+    private int _estimatedBytes = 256;
 
     public abstract string Label { get; }
+    public int EstimatedBytes => _estimatedBytes;
 
     /// <summary>
     /// Single-entry resolution (<see cref="ResolveOneRevisionCommand"/>) only ever mutates the paragraph(s)
@@ -77,6 +83,9 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
         _rowListSnapshots = [];
         _paragraphListSnapshots = [];
         _cellOffsetSnapshots = [];
+        _capturedParagraphs = new(ReferenceEqualityComparer.Instance);
+        _capturedContainers = new(ReferenceEqualityComparer.Instance);
+        _capturedTables = new(ReferenceEqualityComparer.Instance);
 
         var document = context.Document;
         if (TargetParagraphs(document) is { } targetParagraphs)
@@ -103,8 +112,20 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
                 CaptureParagraphContainer(endnote.Content);
         }
 
+        // Count each captured paragraph once, including recursively captured shape text.
+        var bytes = 128L
+            + _paragraphSnapshots.Sum(p => 128L + p.Runs.Sum(r => 128L + r.Text.Length * 2L)
+                + p.Bookmarks.Count * 32L + p.BookmarkNames.Count * 16L)
+            + _paragraphListSnapshots.Sum(s => 32L + s.OriginalContents.Count * 16L)
+            + _blockListSnapshots.Sum(s => 32L + s.OriginalContents.Count * 16L)
+            + _rowListSnapshots.Sum(s => 32L + s.OriginalContents.Count * 16L)
+            + _rowSnapshots.Count * 128L;
+        _estimatedBytes = (int)Math.Min(int.MaxValue, bytes);
         if (!Resolve(document))
+        {
+            _estimatedBytes = 256;
             ClearSnapshots();
+        }
     }
 
     public void Revert(IDocumentCommandContext context)
@@ -140,6 +161,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
                 run.Revision = marks.Revision;
                 run.RevisionAuthor = marks.Author;
                 run.RevisionDateXml = marks.DateXml;
+                run.MoveRevisionId = marks.MoveId;
                 run.FormatRevision = marks.FormatRevision;
                 run.Formatting = marks.Formatting;
             }
@@ -173,6 +195,9 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
         _rowListSnapshots = null;
         _paragraphListSnapshots = null;
         _cellOffsetSnapshots = null;
+        _capturedParagraphs = null;
+        _capturedContainers = null;
+        _capturedTables = null;
     }
 
     private void CaptureBlockList(IList<Block> blocks)
@@ -189,6 +214,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
 
     private void CaptureTable(Table table)
     {
+        if (!_capturedTables!.Add(table))
+            return;
         _rowListSnapshots!.Add(new ListSnapshot<TableRow>(table.Rows, table.Rows.ToList()));
         foreach (var row in table.Rows)
         {
@@ -215,6 +242,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
 
     private void CaptureParagraphContainer(IList<Paragraph> paragraphs)
     {
+        if (!_capturedContainers!.Add(paragraphs))
+            return;
         _paragraphListSnapshots!.Add(new ListSnapshot<Paragraph>(paragraphs, paragraphs.ToList()));
         foreach (var paragraph in paragraphs)
             CaptureParagraph(paragraph);
@@ -222,6 +251,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
 
     private void CaptureParagraph(Paragraph paragraph)
     {
+        if (!_capturedParagraphs!.Add(paragraph))
+            return;
         _paragraphSnapshots!.Add(new ParagraphSnapshot(
             paragraph,
             paragraph.Runs.ToList(),
@@ -229,6 +260,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
                 run.Revision,
                 run.RevisionAuthor,
                 run.RevisionDateXml,
+                run.MoveRevisionId,
                 run.FormatRevision,
                 run.Formatting)).ToList(),
             paragraph.BookmarkBoundaries.ToList(),
@@ -238,6 +270,14 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
             paragraph.MarkRevision,
             paragraph.MarkRevisionAuthor,
             paragraph.MarkRevisionDateXml));
+        foreach (var run in paragraph.Runs)
+        {
+            if (run.Shape is { } shape)
+                CaptureParagraphContainer(shape.TextParagraphs);
+            if (run.DrawingGroup is { } group)
+                foreach (var child in group.Children.OfType<Shape>())
+                    CaptureParagraphContainer(child.TextParagraphs);
+        }
     }
 }
 
