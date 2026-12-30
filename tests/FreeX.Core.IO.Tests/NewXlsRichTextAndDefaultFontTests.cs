@@ -67,6 +67,53 @@ public sealed class NewXlsRichTextAndDefaultFontTests
         hssf.GetFontAt(0).FontName.Should().NotBe("Arial");
     }
 
+    [Theory]
+    [InlineData("kept")]
+    [InlineData("cleared")]
+    [InlineData("changed")]
+    public void AnOpenedXls_SavesTheRunsTheModelHas(string edit)
+    {
+        var source = new HSSFWorkbook();
+        var boldFont = source.CreateFont();
+        boldFont.IsBold = true;
+        var sourceText = new HSSFRichTextString("abc");
+        sourceText.ApplyFont(1, 2, boldFont);
+        source.CreateSheet("S").CreateRow(0).CreateCell(0).SetCellValue(sourceText);
+        var opened = new MemoryStream();
+        source.Write(opened);
+        opened.Position = 0;
+        var workbook = new LegacyXlsFileAdapter().Load(opened);
+        var sheet = workbook.GetSheetAt(0);
+        var address = new ModelCellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(new ModelCellAddress(sheet.Id, 3, 3), new NumberValue(5)); // some edit, so the file is rewritten
+        if (edit == "cleared")
+            sheet.RichTextRuns.Remove(address);
+        else if (edit == "changed")
+            sheet.RichTextRuns[address] =
+            [
+                new CellTextRun("a", null, null, null, null, null, null, null),
+                new CellTextRun("bc", null, true, null, null, null, null, null),
+            ];
+
+        var reloaded = new LegacyXlsFileAdapter().Load(Save(workbook));
+
+        var reloadedSheet = reloaded.GetSheetAt(0);
+        reloadedSheet.RichTextRuns.TryGetValue(new ModelCellAddress(reloadedSheet.Id, 1, 1), out var runs);
+        switch (edit)
+        {
+            case "kept":
+                runs!.Single(run => run.Text == "b").Bold.Should().BeTrue();
+                break;
+            case "cleared":
+                runs.Should().BeNull("the formatting was cleared in FreeX");
+                break;
+            default:
+                runs!.Single(run => run.Text == "bc").Italic.Should().BeTrue();
+                runs.Should().NotContain(run => run.Bold == true);
+                break;
+        }
+    }
+
     private static IFont FontAt(HSSFWorkbook hssf, HSSFRichTextString rich, int index)
     {
         short fontIndex = 0;

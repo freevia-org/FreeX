@@ -1104,10 +1104,21 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // font is the cell's own with the run's properties over it, as Excel draws it.
         private void WriteRichTextRuns(Sheet modelSheet, CellAddress address, Cell modelCell, ICell cell)
         {
-            if (modelCell.Value is not TextValue text ||
-                !modelSheet.RichTextRuns.TryGetValue(address, out var runs) || runs.Count == 0 ||
-                cell.CellType != CellType.String ||
-                cell.RichStringCellValue is HSSFRichTextString { NumFormattingRuns: > 0 } ||
+            if (modelCell.Value is not TextValue text || cell.CellType != CellType.String)
+                return;
+
+            modelSheet.RichTextRuns.TryGetValue(address, out var runs);
+            // The source file's runs went back in when the text is unchanged. They stay only while
+            // the model still has the same runs: ones changed or cleared in FreeX replace them.
+            if (cell.RichStringCellValue is HSSFRichTextString { NumFormattingRuns: > 0 } sourceRich)
+            {
+                var sourceRuns = ReadRichTextRuns(_hssf, sourceRich);
+                if (runs is null ? sourceRuns is null : sourceRuns is not null && runs.SequenceEqual(sourceRuns))
+                    return;
+                cell.SetCellValue(TruncateText(text.Value));
+            }
+
+            if (runs is null || runs.Count == 0 ||
                 !string.Equals(string.Concat(runs.Select(run => run.Text)), text.Value, StringComparison.Ordinal) ||
                 text.Value.Length > BiffMaxTextLength)
             {
