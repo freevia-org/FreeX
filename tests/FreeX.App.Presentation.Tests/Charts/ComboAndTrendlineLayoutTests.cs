@@ -7,6 +7,23 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ComboAndTrendlineLayoutTests
 {
+    [Fact]
+    public void Percent_stacked_columns_exclude_combo_line_from_percentage_totals()
+    {
+        var chart = Chart(ChartType.PercentStackedColumn, c =>
+        {
+            c.UseComboLineForSecondarySeries = true;
+            c.ComboLineSeriesIndexes = [1];
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A"],
+            [Series(0, "North", 10), Series(1, "Line", 80), Series(2, "South", 30)]));
+
+        var scale = layout.ValueAxis!.Scale;
+        layout.Series[0].Bars.Single().Rect.Top.Should().BeApproximately(scale.Transform(25), 1e-6);
+        layout.Series[2].Bars.Single().Rect.Top.Should().BeApproximately(scale.Transform(100), 1e-6);
+        layout.Series[1].Points.Single().DataY.Should().Be(80);
+    }
+
     // ---- Secondary value axis -------------------------------------------------------------
 
     [Fact]

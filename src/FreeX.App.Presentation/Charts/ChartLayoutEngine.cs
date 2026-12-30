@@ -3251,11 +3251,12 @@ public static class ChartLayoutEngine
         var max = double.NegativeInfinity;
         foreach (var series in request.Series)
         {
+            var overlay = ChartRenderPolicyPlanner.IsComboLineSeries(request.Chart, series.SeriesIndex);
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
                 if (series.Values[i] is not { } v || double.IsNaN(v))
                     continue;
-                var top = v >= 0 ? (posRun[i] += v) : (negRun[i] += v);
+                var top = overlay ? v : v >= 0 ? (posRun[i] += v) : (negRun[i] += v);
                 min = Math.Min(min, top);
                 max = Math.Max(max, top);
             }
@@ -3289,13 +3290,14 @@ public static class ChartLayoutEngine
         var max = double.NegativeInfinity;
         foreach (var series in request.Series)
         {
+            var overlay = ChartRenderPolicyPlanner.IsComboLineSeries(request.Chart, series.SeriesIndex);
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
                 if (series.Values[i] is not { } v || double.IsNaN(v))
                     continue;
-                run[i] += v;
-                min = Math.Min(min, run[i]);
-                max = Math.Max(max, run[i]);
+                var top = overlay ? v : (run[i] += v);
+                min = Math.Min(min, top);
+                max = Math.Max(max, top);
             }
         }
 
@@ -3381,6 +3383,8 @@ public static class ChartLayoutEngine
         var neg = new double[categoryCount];
         foreach (var series in request.Series)
         {
+            if (ChartRenderPolicyPlanner.IsComboLineSeries(request.Chart, series.SeriesIndex))
+                continue;
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
                 if (series.Values[i] is not { } v)
