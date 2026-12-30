@@ -495,9 +495,9 @@ public static class TableFormulaEvaluator
             {
                 if (TryReadBookmarkedReference(out var referenced, out var first, out var last))
                 {
-                    if (first != last || first.Row is not { } row || first.Column is not { } column)
+                    if (first != last || first.Row is not { } targetRow || first.Column is not { } targetColumn)
                         throw new FormatException("Expected a bookmarked cell reference.");
-                    return referenced.ReadCell(row, column) ?? 0;
+                    return referenced.ReadCell(targetRow, targetColumn) ?? 0;
                 }
                 if (_document is not null)
                 {
