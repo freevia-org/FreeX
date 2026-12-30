@@ -225,7 +225,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
 
             WriteWorkbookView();
-            WriteNewDefinedNames();
+            WriteDefinedNames();
+            WritePrintNames();
             CollectWarnings();
         }
 
@@ -310,38 +311,216 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 _hssf.FirstVisibleTab = active;
         }
 
-        // Adds workbook-scoped named ranges created in FreeX. Names already in the file are left as
-        // they are; edits to existing names are not written by this first version.
-        private void WriteNewDefinedNames()
+        // Writes the model's defined names, workbook and sheet scoped, ranges and formulas. A name
+        // added in FreeX is created; one whose target changed (a range moved by an insert, a name
+        // over deleted cells turned into #REF!) gets its new target. A name FreeX does not load
+        // (built-in, reserved, a function name) is left alone, and so is a name deleted in FreeX:
+        // removing a NAME record would shift the indexes other records refer to names by.
+        private void WriteDefinedNames()
         {
-            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var existing = new Dictionary<(string Name, int Sheet), IName>(DefinedNameKeyComparer.Instance);
             for (var index = 0; index < _hssf.NumberOfNames; index++)
             {
                 var name = _hssf.GetNameAt(index);
-                if (!string.IsNullOrEmpty(name.NameName))
-                    existing.Add(name.NameName);
+                if (name is not null && !string.IsNullOrEmpty(name.NameName))
+                    existing.TryAdd((name.NameName, ScopeIndex(name.SheetIndex)), name);
             }
 
             foreach (var (name, range) in _workbook.NamedRanges)
+                WriteDefinedName(existing, name, -1, range, null);
+            foreach (var ((name, sheetId), range) in _workbook.ScopedNamedRanges)
+                WriteDefinedName(existing, name, SheetIndexOf(sheetId), range, null);
+            foreach (var (name, formula) in _workbook.NamedFormulas)
+                WriteDefinedName(existing, name, -1, null, formula);
+            foreach (var ((name, sheetId), formula) in _workbook.ScopedNamedFormulas)
+                WriteDefinedName(existing, name, SheetIndexOf(sheetId), null, formula);
+        }
+
+        private void WriteDefinedName(
+            Dictionary<(string Name, int Sheet), IName> existing, string name, int scope, GridRange? range, string? formula)
+        {
+            if (IsExcelReservedDefinedName(name) || scope < -1)
+                return;
+
+            string refersTo;
+            if (range is { } target)
             {
-                if (existing.Contains(name) || IsExcelReservedDefinedName(name))
-                    continue;
+                var sheet = _workbook.GetSheet(target.Start.Sheet);
+                if (sheet is null || target.End.Row > BiffMaxRows || target.End.Col > BiffMaxColumns)
+                    return;
+                refersTo = $"{QuoteSheetName(sheet.Name)}!{ToAbsoluteA1(target)}";
+            }
+            else
+            {
+                refersTo = NormalizeFormula(formula ?? "").Trim();
+                if (refersTo.Length == 0)
+                    return;
+            }
 
-                var sheet = _workbook.GetSheet(range.Start.Sheet);
-                if (sheet is null || range.End.Row > BiffMaxRows || range.End.Col > BiffMaxColumns)
-                    continue;
-
+            if (existing.TryGetValue((name, scope), out var definedName))
+            {
+                if (definedName.IsFunctionName || IsUnchanged(definedName, range, refersTo))
+                    return;
+                var previous = definedName.RefersToFormula;
                 try
                 {
-                    var definedName = _hssf.CreateName();
-                    definedName.NameName = name;
-                    definedName.RefersToFormula = $"{QuoteSheetName(sheet.Name)}!{ToAbsoluteA1(range)}";
+                    definedName.RefersToFormula = refersTo;
                 }
-                catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException)
+                catch (Exception exception) when (IsNameWriteFailure(exception))
                 {
-                    Warnings.Add($"[names]: The defined name \"{name}\" could not be written to the Excel 97-2003 format.");
+                    definedName.RefersToFormula = previous;
+                    Warnings.Add($"[names]: The defined name \"{name}\" could not be updated in the Excel 97-2003 format.");
+                }
+                return;
+            }
+
+            IName? created = null;
+            try
+            {
+                created = _hssf.CreateName();
+                if (scope >= 0)
+                    created.SheetIndex = scope;
+                created.NameName = name;
+                created.RefersToFormula = refersTo;
+            }
+            catch (Exception exception) when (IsNameWriteFailure(exception))
+            {
+                if (created is not null)
+                    _hssf.RemoveName(created);
+                Warnings.Add($"[names]: The defined name \"{name}\" could not be written to the Excel 97-2003 format.");
+            }
+        }
+
+        // Print areas and print titles are the built-in Print_Area and Print_Titles names. They
+        // were never written, so an insert above them, or setting them in FreeX, was lost. A sheet
+        // whose areas and titles are as the file has them keeps its records untouched.
+        private void WritePrintNames()
+        {
+            for (var index = 0; index < _workbook.Sheets.Count && index < _hssf.NumberOfSheets; index++)
+            {
+                var sheet = _workbook.Sheets[index];
+                var target = _hssf.GetSheetAt(index);
+                try
+                {
+                    WritePrintArea(sheet, index);
+                    WritePrintTitles(sheet, target, index);
+                }
+                catch (Exception exception) when (IsNameWriteFailure(exception))
+                {
+                    Warnings.Add($"[{sheet.Name}]: The print area or print titles could not be written to the Excel 97-2003 format.");
                 }
             }
+        }
+
+        private void WritePrintArea(Sheet sheet, int index)
+        {
+            var areas = sheet.PrintAreas
+                .Where(area => area.End.Row <= BiffMaxRows && area.End.Col <= BiffMaxColumns)
+                .ToList();
+            var current = new List<GridRange>();
+            if (_hssf.GetPrintArea(index) is { Length: > 0 } text)
+            {
+                foreach (var reference in SplitFormulaReferences(NormalizeFormula(text)))
+                {
+                    if (TryParseNamedRangeRefersTo(_workbook, reference, out var area))
+                        current.Add(area);
+                }
+            }
+
+            if (current.SequenceEqual(areas))
+                return;
+            if (areas.Count == 0)
+                RemoveBuiltInNames(index, IsPrintAreaDefinedName);
+            else
+                _hssf.SetPrintArea(index, string.Join(",", areas.Select(ToAbsoluteA1)));
+        }
+
+        private void WritePrintTitles(Sheet sheet, ISheet target, int index)
+        {
+            var rows = sheet.PrintTitleRows is { } r && r.End <= BiffMaxRows ? r : (WorksheetRepeatRange?)null;
+            var columns = sheet.PrintTitleColumns is { } c && c.End <= BiffMaxColumns ? c : (WorksheetRepeatRange?)null;
+            var currentRows = target.RepeatingRows is { } cr ? new WorksheetRepeatRange((uint)cr.FirstRow + 1, (uint)cr.LastRow + 1) : (WorksheetRepeatRange?)null;
+            var currentColumns = target.RepeatingColumns is { } cc ? new WorksheetRepeatRange((uint)cc.FirstColumn + 1, (uint)cc.LastColumn + 1) : (WorksheetRepeatRange?)null;
+            if (rows == currentRows && columns == currentColumns)
+                return;
+
+            if (rows is null && columns is null)
+            {
+                RemoveBuiltInNames(index, IsPrintTitlesDefinedName);
+                return;
+            }
+
+            // NPOI's setters write rows as $A$1:$IV$1 and, setting both, add a second
+            // Print_Titles record. Make sure the sheet has one, then write it as Excel does:
+            // columns, then rows.
+            if (currentRows is null && currentColumns is null)
+                target.RepeatingRows = new CellRangeAddress(0, 0, -1, -1);
+            var titles = BuiltInNames(index, IsPrintTitlesDefinedName);
+            if (titles.Count == 0)
+                throw new InvalidOperationException("No Print_Titles record.");
+
+            var sheetName = QuoteSheetName(sheet.Name);
+            var parts = new List<string>();
+            if (columns is { } col)
+                parts.Add($"{sheetName}!${ColumnLetters(col.Start)}:${ColumnLetters(col.End)}");
+            if (rows is { } row)
+                parts.Add($"{sheetName}!${row.Start}:${row.End}");
+            titles[0].RefersToFormula = string.Join(",", parts);
+            for (var extra = titles.Count - 1; extra > 0; extra--)
+                _hssf.RemoveName(titles[extra]);
+        }
+
+        private List<IName> BuiltInNames(int sheetIndex, Func<string?, bool> isName)
+        {
+            var names = new List<IName>();
+            for (var nameIndex = 0; nameIndex < _hssf.NumberOfNames; nameIndex++)
+            {
+                if (_hssf.GetNameAt(nameIndex) is { } name && name.SheetIndex == sheetIndex && isName(name.NameName))
+                    names.Add(name);
+            }
+            return names;
+        }
+
+        // NPOI's RemovePrintArea and null title setters leave records behind; remove the names.
+        private void RemoveBuiltInNames(int sheetIndex, Func<string?, bool> isName)
+        {
+            foreach (var name in BuiltInNames(sheetIndex, isName))
+                _hssf.RemoveName(name);
+        }
+
+        private static string ColumnLetters(uint column) => CellReference.ConvertNumToColString((int)column - 1);
+
+        // A name keeps its record when the model still has what the file had: the same range, or
+        // the same formula text as the loader read it.
+        private bool IsUnchanged(IName definedName, GridRange? range, string refersTo) =>
+            range is { } target
+                ? TryParseNamedRangeRefersTo(_workbook, definedName.RefersToFormula, out var current) && current == target
+                : string.Equals(NormalizeFormula(definedName.RefersToFormula ?? "").Trim(), refersTo, StringComparison.Ordinal);
+
+        private static bool IsNameWriteFailure(Exception exception) =>
+            exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException;
+
+        private int SheetIndexOf(SheetId sheetId)
+        {
+            for (var index = 0; index < _workbook.Sheets.Count; index++)
+            {
+                if (_workbook.Sheets[index].Id == sheetId)
+                    return index;
+            }
+            return -2;
+        }
+
+        private static int ScopeIndex(int sheetIndex) => sheetIndex < 0 ? -1 : sheetIndex;
+
+        private sealed class DefinedNameKeyComparer : IEqualityComparer<(string Name, int Sheet)>
+        {
+            public static readonly DefinedNameKeyComparer Instance = new();
+
+            public bool Equals((string Name, int Sheet) x, (string Name, int Sheet) y) =>
+                x.Sheet == y.Sheet && string.Equals(x.Name, y.Name, StringComparison.OrdinalIgnoreCase);
+
+            public int GetHashCode((string Name, int Sheet) key) =>
+                HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.Sheet);
         }
 
         private static string QuoteSheetName(string name) =>
