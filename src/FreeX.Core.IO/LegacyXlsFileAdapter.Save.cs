@@ -362,6 +362,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var annotations = CaptureLegacyAnnotations(target);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
+            ReplacePageBreaks(modelSheet, target);
             WriteColumns(modelSheet, target);
             WriteRows(modelSheet, target);
             WriteStyleOnlyCells(modelSheet, target);
@@ -423,6 +424,21 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     row.RemoveCell(cell);
                 target.RemoveRow(row);
             }
+        }
+
+        // The sheet's manual page breaks are the model's: one added, moved or removed in FreeX is
+        // saved so, not the ones the file was opened with.
+        private static void ReplacePageBreaks(Sheet modelSheet, HSSFSheet target)
+        {
+            foreach (var rowBreak in target.RowBreaks.ToArray())
+                target.RemoveRowBreak(rowBreak);
+            foreach (var columnBreak in target.ColumnBreaks.ToArray())
+                target.RemoveColumnBreak(columnBreak);
+
+            foreach (var row in modelSheet.RowPageBreaks.Where(row => row is >= 2 and <= BiffMaxRows).Order())
+                target.SetRowBreak(PageBreakToNpoi(row));
+            foreach (var column in modelSheet.ColumnPageBreaks.Where(column => column is >= 2 and <= BiffMaxColumns).Order())
+                target.SetColumnBreak(PageBreakToNpoi(column));
         }
 
         private static void ReplaceMergedRegions(Sheet modelSheet, HSSFSheet target)

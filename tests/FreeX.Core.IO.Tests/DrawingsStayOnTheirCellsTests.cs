@@ -391,6 +391,11 @@ public sealed class DrawingsStayOnTheirCellsTests
         "group rows 2:3, collapse, insert row 1, delete col 2, expand",
         "hide cols 4:4, hide cols 7:8, insert col 1, show cols 5:9, delete col 2",
         "hide rows 1:2, delete row 1, insert row 6, show rows 1:3",
+        // A loaded shape that ends up at its loaded size with other cells under it: saved re-measured.
+        "hide rows 1:2, delete row 1, insert row 2, show rows 1:3",
+        "hide cols 3:4, delete col 3, insert col 4, show cols 3:5",
+        "hide cols 1:7, show cols 1:7",
+        "hide rows 1:7, show rows 1:7",
         "hide row 4, delete row 3, hide cols 9:9, insert col 8, show rows 3:3",
     };
 

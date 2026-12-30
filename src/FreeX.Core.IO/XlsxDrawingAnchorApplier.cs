@@ -221,6 +221,13 @@ internal static class XlsxDrawingAnchorApplier
         // prefer the xfrm values so the shape renders as a flat line rather than a diagonal.
         double width, height;
         var isLineLike = DrawingShapeKindSupport.IsLineLike(shape.Kind);
+        if (anchor.Kind == ChartDrawingAnchorKind.TwoCell)
+        {
+            var (markerWidth, markerHeight) = GetAnchorSize(anchor, sheet);
+            shape.SourceLoadedMarkerWidthPixels = markerWidth;
+            shape.SourceLoadedMarkerHeightPixels = markerHeight;
+        }
+
         if (xfrmWidthPixels.HasValue && xfrmHeightPixels.HasValue &&
             (xfrmWidthPixels is > 0 || isLineLike) &&
             (xfrmHeightPixels is > 0 || isLineLike))

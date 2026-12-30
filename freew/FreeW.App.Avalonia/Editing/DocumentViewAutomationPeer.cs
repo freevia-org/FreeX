@@ -56,8 +56,8 @@ namespace FreeW.App.Avalonia.Editing;
 /// headings, paragraphs, table rows/cells, hyperlinks, pictures, shapes/text boxes, charts, WordArt,
 /// SmartArt, drawing groups, and embedded objects. The shared layer owns roles, names, values, and
 /// structural identity; this renderer supplies layout bounds, focus/selection, and invocation only.
-/// Actual floating-object selection is exposed through Selection/SelectionItem patterns; text selection
-/// deliberately is not, because Avalonia's SelectionPattern represents selected child elements, not ranges.
+/// Floating objects and selectable body text elements are exposed through Selection/SelectionItem.
+/// Arbitrary body selections are projected as a selected virtual child, not a native text range.
 /// </description></item>
 /// <item><description>
 /// Raises change notifications: <see cref="NotifySelectionChanged"/> fires an
@@ -93,6 +93,7 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
     private Dictionary<string, string?> _parentIds;
     private readonly Dictionary<string, DocumentVirtualAutomationPeer> _nodePeers = new(StringComparer.Ordinal);
     private IReadOnlyList<string> _lastSelectedNodeIds = [];
+    private DocumentAccessibilityNode? _lastTextSelectionNode;
 
     public DocumentViewAutomationPeer(DocumentView owner)
         : base(owner)
@@ -110,8 +111,13 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
 
     protected override string? GetItemStatusCore() => _owner.AutomationSelectionStatus();
 
-    protected override IReadOnlyList<AutomationPeer> GetChildrenCore() =>
-        _semanticTree.Children.Select(GetOrCreateNodePeer).Cast<AutomationPeer>().ToArray();
+    protected override IReadOnlyList<AutomationPeer> GetChildrenCore()
+    {
+        var children = _semanticTree.Children.Select(GetOrCreateNodePeer).Cast<AutomationPeer>().ToList();
+        if (UnrepresentedTextSelection() is { } selection)
+            children.Add(GetOrCreateNodePeer(selection));
+        return children;
+    }
 
     // IValueProvider: the closest Avalonia equivalent to WPF ITextProvider's document-text exposure
     // (Avalonia 12.0.4 has no ITextProvider/ITextRangeProvider). Read-only: see class remarks.
@@ -128,7 +134,7 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
     public bool IsSelectionRequired => false;
 
     public IReadOnlyList<AutomationPeer> GetSelection() =>
-        SelectedObjectNodes().Select(GetOrCreateNodePeer).Cast<AutomationPeer>().ToArray();
+        SelectedNodes().Select(GetOrCreateNodePeer).Cast<AutomationPeer>().ToArray();
 
     /// <summary>Raises the automation Value-changed event. Called by <see cref="DocumentView"/> on every <see cref="DocumentView.DocumentChanged"/>.</summary>
     internal void NotifyValueChanged(string? oldValue, string? newValue) =>
@@ -172,7 +178,8 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
     }
 
     internal DocumentAccessibilityNode? ResolveNode(string id) =>
-        _semanticTree.ById.TryGetValue(id, out var node) ? node : null;
+        id == DocumentView.AutomationTextSelectionId ? UnrepresentedTextSelection()
+        : _semanticTree.ById.TryGetValue(id, out var node) ? node : null;
 
     internal IReadOnlyList<AutomationPeer> GetNodeChildren(string id) =>
         ResolveNode(id)?.SemanticChildren.Select(GetOrCreateNodePeer).Cast<AutomationPeer>().ToArray()
@@ -198,13 +205,29 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
             throw new InvalidOperationException("The semantic node is no longer an invokable hyperlink.");
     }
 
-    internal bool IsNodeSelected(DocumentAccessibilityNode node) => _owner.AutomationNodeIsSelected(node);
+    internal bool IsNodeSelected(DocumentAccessibilityNode node) =>
+        node.Id == DocumentView.AutomationTextSelectionId ? UnrepresentedTextSelection() is not null
+        : node.IsFloatingObject ? _owner.AutomationNodeIsSelected(node) : _owner.IsAutomationTextNodeSelected(node);
 
-    internal void SelectNode(DocumentAccessibilityNode node, bool addToSelection) =>
-        _owner.AutomationSelectNode(node, addToSelection);
+    internal void SelectNode(DocumentAccessibilityNode node, bool addToSelection)
+    {
+        if (node.Id == DocumentView.AutomationTextSelectionId)
+            return; // The projected selection is already active.
+        if (node.IsFloatingObject)
+            _owner.AutomationSelectNode(node, addToSelection);
+        else
+            _owner.SelectAutomationTextNode(node, addToSelection, remove: false);
+    }
 
-    internal void RemoveNodeFromSelection(DocumentAccessibilityNode node) =>
-        _owner.AutomationRemoveNodeFromSelection(node);
+    internal void RemoveNodeFromSelection(DocumentAccessibilityNode node)
+    {
+        if (node.Id == DocumentView.AutomationTextSelectionId)
+            _owner.CollapseAutomationTextSelection();
+        else if (node.IsFloatingObject)
+            _owner.AutomationRemoveNodeFromSelection(node);
+        else
+            _owner.SelectAutomationTextNode(node, add: false, remove: true);
+    }
 
     /// <summary>
     /// Toggles the check-box field a node describes, through the editor's own interaction path — the
@@ -222,7 +245,14 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
 
     internal void NotifyObjectSelectionChanged()
     {
-        var current = SelectedObjectNodes().Select(node => node.Id).ToArray();
+        var textSelection = UnrepresentedTextSelection();
+        if ((_lastTextSelectionNode is null) != (textSelection is null))
+            InvalidateChildren();
+        else if (_lastTextSelectionNode is { } previousText && textSelection is { } currentText
+            && _nodePeers.TryGetValue(DocumentView.AutomationTextSelectionId, out var textPeer))
+            textPeer.NotifyNodeChanged(previousText, currentText);
+        _lastTextSelectionNode = textSelection;
+        var current = SelectedNodes().Select(node => node.Id).ToArray();
         var previous = _lastSelectedNodeIds;
         _lastSelectedNodeIds = current;
         foreach (var removedId in previous.Except(current, StringComparer.Ordinal))
@@ -232,16 +262,40 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
         }
         foreach (var addedId in current.Except(previous, StringComparer.Ordinal))
         {
-            var addedPeer = GetOrCreateNodePeer(_semanticTree.ById[addedId]);
+            var addedPeer = GetOrCreateNodePeer(ResolveNode(addedId)!);
             addedPeer.RaiseSelectionChanged(false, true);
         }
     }
 
-    private IReadOnlyList<DocumentAccessibilityNode> SelectedObjectNodes() =>
-        _semanticTree.ById.Values
+    private IReadOnlyList<DocumentAccessibilityNode> SelectedNodes()
+    {
+        var selected = _semanticTree.ById.Values
             .Where(node => node.IsFloatingObject && IsNodeSelected(node))
             .OrderBy(node => node.Id, StringComparer.Ordinal)
-            .ToArray();
+            .ToList();
+        // A paragraph and its sole run can describe the same range. Prefer the paragraph
+        // so the selection container does not report the same text twice.
+        if (_owner.AutomationBodyTextSelection is not null)
+        {
+            var textNode = _semanticTree.ById.Values
+                .Where(node => !node.IsFloatingObject && _owner.IsAutomationTextNodeSelected(node))
+                .OrderBy(node => node.Kind == DocumentAccessibilityNodeKind.TextRun ? 1 : 0)
+                .FirstOrDefault();
+            if (textNode is not null)
+                selected.Add(textNode);
+        }
+        if (UnrepresentedTextSelection() is { } selection)
+            selected.Add(selection);
+        return selected;
+    }
+
+    private DocumentAccessibilityNode? UnrepresentedTextSelection()
+    {
+        if (_owner.AutomationBodyTextSelection is not null
+            && _semanticTree.ById.Values.Any(_owner.IsAutomationTextNodeSelected))
+            return null;
+        return _owner.AutomationTextSelectionNode();
+    }
 
     private DocumentVirtualAutomationPeer GetOrCreateNodePeer(DocumentAccessibilityNode node)
     {
@@ -258,9 +312,9 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
             DocumentAccessibilityNodeKind.ListItem =>
                 new DocumentValueAutomationPeer(this, node.Id),
             DocumentAccessibilityNodeKind.TextRun =>
-                new DocumentValueAutomationPeer(this, node.Id),
+                CreateTextPeer(node),
             DocumentAccessibilityNodeKind.Paragraph or DocumentAccessibilityNodeKind.Heading =>
-                new DocumentValueAutomationPeer(this, node.Id),
+                CreateTextPeer(node),
             DocumentAccessibilityNodeKind.TableCell => new DocumentValueAutomationPeer(this, node.Id),
             DocumentAccessibilityNodeKind.Hyperlink => new DocumentHyperlinkAutomationPeer(this, node.Id),
             DocumentAccessibilityNodeKind.ContentControl =>
@@ -276,6 +330,11 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
         _nodePeers[node.Id] = peer;
         return peer;
     }
+
+    private DocumentValueAutomationPeer CreateTextPeer(DocumentAccessibilityNode node) =>
+        node.Id == DocumentView.AutomationTextSelectionId || _owner.CanSelectAutomationTextNode(node)
+            ? new DocumentTextSelectionAutomationPeer(this, node.Id)
+            : new DocumentValueAutomationPeer(this, node.Id);
 
     private static bool IsDrawingObjectNode(DocumentAccessibilityNodeKind kind) =>
         kind is DocumentAccessibilityNodeKind.Image
@@ -566,6 +625,21 @@ internal sealed class DocumentDrawingObjectAutomationPeer : DocumentValueAutomat
 
     public void AddToSelection() => _root.SelectNode(Node, addToSelection: true);
 
+    public void RemoveFromSelection() => _root.RemoveNodeFromSelection(Node);
+}
+
+/// <summary>Selectable body text elements on platforms without a native text-range provider.</summary>
+internal sealed class DocumentTextSelectionAutomationPeer : DocumentValueAutomationPeer, ISelectionItemProvider
+{
+    private readonly DocumentViewAutomationPeer _root;
+
+    public DocumentTextSelectionAutomationPeer(DocumentViewAutomationPeer root, string nodeId)
+        : base(root, nodeId) => _root = root;
+
+    public bool IsSelected => _root.IsNodeSelected(Node);
+    public ISelectionProvider SelectionContainer => _root;
+    public void Select() => _root.SelectNode(Node, addToSelection: false);
+    public void AddToSelection() => _root.SelectNode(Node, addToSelection: true);
     public void RemoveFromSelection() => _root.RemoveNodeFromSelection(Node);
 }
 

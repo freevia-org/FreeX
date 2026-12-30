@@ -936,6 +936,14 @@ internal static class XlsxWorksheetChartWriter
     {
         var from = ToAnchorMarker(sheet, chart.Left, chart.Top, hiddenColumnsAtStart: chart.HiddenColumnsAtLeftEdge, hiddenRowsAtStart: chart.HiddenRowsAtTopEdge);
         var to = ToAnchorMarker(sheet, chart.Left + chart.Width, chart.Top + chart.Height, chart.HiddenColumnsAtRightEdge, chart.HiddenRowsAtBottomEdge);
+
+        // A chart on hidden columns (rows) only is zero wide (high), and its count is its whole
+        // span: its to marker is that many cells after its from marker, wherever the hidden run
+        // around it starts and ends.
+        if (chart.Width <= 0.01)
+            to = to with { ColumnAxis = new MarkerAxis(from.Column + chart.HiddenColumnsAtRightEdge, 0) };
+        if (chart.Height <= 0.01)
+            to = to with { RowAxis = new MarkerAxis(from.Row + chart.HiddenRowsAtBottomEdge, 0) };
         return new XElement(spreadsheetDrawingNs + "twoCellAnchor",
             chart.DrawingAnchorEditAs is { } editAs ? new XAttribute("editAs", editAs switch
             {
