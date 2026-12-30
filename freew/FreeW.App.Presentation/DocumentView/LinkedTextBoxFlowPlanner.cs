@@ -88,6 +88,12 @@ public static class LinkedTextBoxFlowPlanner
         Func<string, RunFormatting, double> measure, Func<RunFormatting, double> lineHeight,
         double defaultFontSizePt)
     {
+        if (story.Paragraphs.Count == 0)
+            story = story with
+            {
+                Paragraphs = [new DrawingObjectTextParagraphPlan(TextAlignment.Left,
+                    [new DrawingObjectTextRunPlan(story.Text, RunFormatting.Default, 0, 0)])]
+            };
         var cursor = new SourcePosition(0, 0, 0);
         var inset = DrawingObjectTextLayoutPlanner.TextInsetDip;
         for (var index = 0; index <= frame.FrameIndex && cursor.Paragraph < story.Paragraphs.Count; index++)
