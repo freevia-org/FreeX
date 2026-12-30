@@ -29,9 +29,9 @@ public static class PresentationPortablePrintPreparation
         cancellationToken.ThrowIfCancellationRequested();
         selection.Validate();
         if (selection.SelectionOnly || selection.DestinationKind != PrintDestinationKind.Printer ||
-            selection.Orientation != PrintOrientation.Document || selection.Sides != PrintSides.PrinterDefault ||
+            selection.Sides != PrintSides.PrinterDefault ||
             selection.PrinterOptions is not null)
-            throw new NotSupportedException("The PDF print handoff supports document orientation and size only, without additional printer overrides.");
+            throw new NotSupportedException("The PDF print handoff does not support additional printer overrides.");
         if (request.ColorMode != PresentationPrintColorMode.Color ||
             (request.FrameSlides && request.Layout != PresentationPrintLayoutKind.Handouts))
             throw new NotSupportedException("The selected color or frame setting is not supported by this PDF print layout.");
@@ -41,7 +41,10 @@ public static class PresentationPortablePrintPreparation
         if (!plan.CanBuildPackage || plan.PageCount < 1)
             throw new InvalidOperationException(plan.DisabledReason ?? "No printable pages are available.");
 
-        var prepared = request with { Copies = selection.Copies, Collate = selection.Collate };
+        var prepared = request with { Copies = selection.Copies, Collate = selection.Collate,
+            Orientation = selection.Orientation == PrintOrientation.Document ? request.Orientation : selection.Orientation,
+            Paper = selection.Paper is { } paper ? new(paper.WidthPoints, paper.HeightPoints) : request.Paper,
+            Scaling = selection.Scaling == PrintPageScaling.ActualSize ? PresentationPrintScaling.ActualSize : request.Scaling };
         if (selection.EffectivePageRange.Kind == PrintPageRangeKind.All)
             return prepared;
 

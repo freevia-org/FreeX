@@ -43,6 +43,8 @@ public static class PortablePrintSelectionHandoffPlanner
                 {
                     PageRange = PrintPageRange.All,
                     Orientation = PrintOrientation.Document,
+                    Scaling = selection.Paper is not null
+                        ? PrintPageScaling.ActualSize : selection.Scaling,
                     SelectionOnly = false,
                 })
             : new PortablePrintSelectionHandoff(

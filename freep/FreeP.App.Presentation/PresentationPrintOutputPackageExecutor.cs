@@ -287,7 +287,7 @@ public static class PresentationPrintOutputPackageExecutor
         if (!plan.CanBuildPackage)
             return new PresentationPrintOutputPackage(plan, []);
 
-        var normalizedRequest = ToPrintRequest(plan.PrintPlan) with { OutputPageRange = request?.OutputPageRange };
+        var normalizedRequest = WithPageOptions(ToPrintRequest(plan.PrintPlan), request);
         var bytes = BuildPackageBytes(
             plan,
             presentation,
@@ -319,7 +319,7 @@ public static class PresentationPrintOutputPackageExecutor
         if (!plan.CanBuildPackage)
             return new PresentationPrintOutputPackage(plan, []);
 
-        var normalizedRequest = ToPrintRequest(plan.PrintPlan) with { OutputPageRange = request?.OutputPageRange };
+        var normalizedRequest = WithPageOptions(ToPrintRequest(plan.PrintPlan), request);
         using var capture = SlideImageRenderDiagnostics.Capture(imageDiagnostics);
         var bytes = BuildPackageBytes(
             plan,
@@ -332,6 +332,15 @@ public static class PresentationPrintOutputPackageExecutor
         return new PresentationPrintOutputPackage(plan, bytes);
     }
 
+    private static PresentationPrintRequest WithPageOptions(PresentationPrintRequest normalized, PresentationPrintRequest? request) =>
+        normalized with
+        {
+            OutputPageRange = request?.OutputPageRange,
+            Paper = request?.Paper,
+            Orientation = request?.Orientation ?? Free.Shared.AppServices.Printing.PrintOrientation.Document,
+            Scaling = request?.Scaling ?? PresentationPrintScaling.Fit
+        };
+
     private static byte[] BuildPackageBytes(
         PresentationPrintOutputPackagePlan plan,
         Presentation presentation,
@@ -342,8 +351,9 @@ public static class PresentationPrintOutputPackageExecutor
         PresentationSlideImageRendererWithPrintMarkup? renderSlideWithMarkup) => plan.Route switch
         {
             PresentationPrintOutputPackageRoute.FullPageSlidesRasterPdf =>
-                PresentationRasterPdfExporter.ExportToBytes(
+                WriteSlides(
                     presentation,
+                    normalizedRequest,
                     // R137: thread the "Print hidden slides" toggle through -- without it the
                     // FullPageSlides raster route always fell back to PrintHiddenSlides's default
                     // (false), which happened to match the common case but silently ignored the
@@ -353,6 +363,7 @@ public static class PresentationPrintOutputPackageExecutor
                         PrintHiddenSlides: normalizedRequest.PrintHiddenSlides),
                     renderSlideToPng,
                     writeRasterPdf,
+                    writeVectorPdf,
                     normalizedRequest.IncludeCommentsAndInkMarkup ? renderSlideWithMarkup : null),
             PresentationPrintOutputPackageRoute.NotesPagePdf => WriteSelectedDocument(
                 PresentationNotesPagePdfExporter.BuildDocument(presentation, new(normalizedRequest)),
@@ -363,10 +374,26 @@ public static class PresentationPrintOutputPackageExecutor
             _ => throw new ArgumentOutOfRangeException(nameof(plan), plan.Route, "Unsupported print output route."),
         };
 
+    private static byte[] WriteSlides(Presentation presentation, PresentationPrintRequest request,
+        PresentationRasterPdfExportRequest rasterRequest, PresentationSlideImageRenderer render,
+        PresentationRasterPdfWriter rasterWriter, PresentationPdfContentWriter? vectorWriter,
+        PresentationSlideImageRendererWithPrintMarkup? markup)
+    {
+        var document = PresentationRasterPdfExporter.BuildDocument(presentation, rasterRequest, render, markup);
+        if (request.Paper is null && request.Orientation == Free.Shared.AppServices.Printing.PrintOrientation.Document)
+            return rasterWriter(document);
+
+        var pages = document.Pages.Select(page => new PdfContentPage(page.WidthPoints, page.HeightPoints,
+            [new PdfImage(0, 0, page.WidthPoints, page.HeightPoints, page.ImageBytes, "image/png")],
+            page.LinkOverlays)).ToArray();
+        return WriteSelectedDocument(new PdfContentDocument(pages), request, vectorWriter, "FreeP slides PDF");
+    }
+
     private static byte[] WriteSelectedDocument(PdfContentDocument document, PresentationPrintRequest request,
         PresentationPdfContentWriter? writer, string title)
     {
-        var selected = PresentationPrintOutputPages.Select(document, request.OutputPageRange);
+        var selected = PresentationPrintPageLayout.Apply(
+            PresentationPrintOutputPages.Select(document, request.OutputPageRange), request);
         return writer is null ? PortablePdfWriter.WriteToBytes(selected, title) : writer(selected);
     }
 

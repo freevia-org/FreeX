@@ -103,7 +103,8 @@ public static class SlideShowWordFadePlanner
             }
             if (animation.HasCharacterRange) letterCount = lastOffset - firstOffset + 1;
         }
-        var matches = Regex.Matches(text, letters ? "[A-Za-z]" : "[^ \\n]+").Cast<Match>().Where(match =>
+        // The text guard admits only single UTF-16 code-unit Latin letters for letter iteration.
+        var matches = Regex.Matches(text, letters ? "[A-Za-z\\u00C0-\\u024F]" : "[^ \\n]+").Cast<Match>().Where(match =>
         {
             int last = match.Index + match.Length - 1;
             return match.Index <= lastOffset && last >= firstOffset;
