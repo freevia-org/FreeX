@@ -129,6 +129,37 @@ public sealed class XlsFileSharingTests
         result.Warnings.Should().Contain(warning => warning.Contains("password to modify", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("edited", true)]
+    [InlineData("changed", false)]
+    [InlineData("cleared", false)]
+    public void AnXlsxPasswordToModifyHash_IsKeptOnlyWhileThePasswordIsUnchanged(string edit, bool kept)
+    {
+        using var xlsx = new MemoryStream();
+        new XlsxFileAdapter().Save(NewWorkbook(), xlsx);
+        var package = WithFileSharing(xlsx.ToArray(),
+            "<fileSharing userName=\"u\" algorithmName=\"SHA-512\" hashValue=\"AAAA\" saltValue=\"BBBB\" spinCount=\"100000\"/>");
+        var workbook = new XlsxFileAdapter().Load(new MemoryStream(package));
+        var sheet = workbook.Sheets[0];
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 3), new Cell { Value = new NumberValue(2) });
+        if (edit == "changed")
+            workbook.FileSharing!.ReservationPassword = "CF6F";
+        if (edit == "cleared")
+            workbook.FileSharing!.NativeAttributes.Clear();
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(saved.ToArray()));
+        var root = System.Xml.Linq.XDocument.Load(archive.GetEntry("xl/workbook.xml")!.Open()).Root!;
+        var fileSharing = root.Element(root.Name.Namespace + "fileSharing")!;
+
+        (fileSharing.Attribute("hashValue")?.Value).Should().Be(kept ? "AAAA" : null);
+        (fileSharing.Attribute("saltValue")?.Value).Should().Be(kept ? "BBBB" : null);
+        fileSharing.Attributes().Select(attribute => attribute.Name).Should().OnlyHaveUniqueItems();
+        if (edit == "changed")
+            fileSharing.Attribute("reservationPassword")!.Value.Should().Be("CF6F");
+    }
+
     private static byte[] WithFileSharing(byte[] xlsx, string fileSharing)
     {
         using var stream = new MemoryStream();
