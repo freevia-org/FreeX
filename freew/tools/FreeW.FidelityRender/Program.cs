@@ -262,6 +262,25 @@ static void RenderDocumentComposite(
             {
                 if (flowBlocks[bi + 1] is System.Windows.Documents.Paragraph nextWpf)
                     nextWpf.BreakPageBefore = true;
+                else if (flowBlocks[bi + 1] is System.Windows.Documents.Table table)
+                {
+                    // WPF's paginator ignores Table.BreakPageBefore. Match the app's
+                    // display-only section wrapper used for a break before a table.
+                    var previous = table.PreviousBlock;
+                    flow.Blocks.Remove(table);
+                    var wrapper = new System.Windows.Documents.Section(table)
+                    {
+                        BreakPageBefore = true,
+                        Margin = new Thickness(0),
+                        Padding = new Thickness(0)
+                    };
+                    if (previous is not null)
+                        flow.Blocks.InsertAfter(previous, wrapper);
+                    else if (flow.Blocks.FirstBlock is { } first)
+                        flow.Blocks.InsertBefore(first, wrapper);
+                    else
+                        flow.Blocks.Add(wrapper);
+                }
             }
         }
     }

@@ -1300,6 +1300,21 @@ public class ComplexFieldEngineTests
         ComplexFieldEngine.Recompute(doc, 2, 0).Should().Be(expected);
     }
 
+    [Fact]
+    public void StyleRef_RSwitch_UsesRelativeHeadingContext()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("Chapter") { StyleId = "Heading1" });
+        doc.Blocks.Add(new Paragraph("First section") { StyleId = "Heading2" });
+        var field = Run.ComplexFieldRun(@" STYLEREF 2 \r ", "cached");
+        var second = new Paragraph { StyleId = "Heading2" };
+        second.Runs.Add(field);
+        doc.Blocks.Add(second);
+
+        ComplexFieldEngine.Recompute(doc, 2, field).Should().Be("1");
+    }
+
     // Sibling: without the \n switch, STYLEREF must still resolve the matched paragraph's TEXT (the
     // pre-existing, unaffected behavior) rather than accidentally switching to a number.
     [Fact]

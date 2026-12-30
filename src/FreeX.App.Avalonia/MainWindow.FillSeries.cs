@@ -208,7 +208,11 @@ public sealed partial class MainWindow
 
             IWorkbookCommand command;
             var targetSheetIds = _session.GetCurrentGroupedEditSheetIds();
-            if (options.Type == FillSeriesType.AutoFill)
+            // The series planner produces values. Keep the autofill command for formulas and
+            // formatted seeds so it can shift references and copy their formatting.
+            var needsCellCopy = options.Type == FillSeriesType.AutoFill && range.AllCells().Any(address =>
+                sheet.GetCell(address) is { } cell && (cell.HasFormula || cell.StyleId != StyleId.Default));
+            if (options.Type == FillSeriesType.AutoFill && (targetSheetIds.Count == 1 || needsCellCopy))
             {
                 var ranges = FillSeriesPlanner.PlanAutoFillRanges(sheet, range, options.SeriesIn);
                 if (ranges.Count == 0)
@@ -232,6 +236,8 @@ public sealed partial class MainWindow
             }
             else
             {
+                // Grouped sheets use the active sheet's calculated series, as in the Windows
+                // host. Planning independently on each sheet would miss sheets without seeds.
                 // A single selected seed with a Stop value extends in the chosen direction.
                 var fillRange = FillSeriesPlanner.ExtendSingleCellToStopValue(range, options);
                 var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, fillRange, options, _session.Workbook.Uses1904DateSystem);
