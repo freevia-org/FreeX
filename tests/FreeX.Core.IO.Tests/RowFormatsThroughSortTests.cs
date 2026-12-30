@@ -126,6 +126,106 @@ public sealed class RowFormatsThroughSortTests
         Shown(loadedSheet, loaded, 1, 3).Should().Be((true, false), "an empty cell shows its row's format");
     }
 
+    [Fact]
+    public void PlainCellsInAWorkbookWhoseNormalIsArial10_StayArial10_ThroughLoadSortSaveAndReopen()
+    {
+        // A file whose Normal style is Arial 10 (older Excel files, other locales, LibreOffice),
+        // column B bold and row 2 bold. B1 has no s, A2 and C2 have s="0", A3 none: Excel shows all
+        // four in Arial 10, plain.
+        var source = SaveArialWorkbookWithFormattedRowAndColumn();
+        var workbook = new XlsxFileAdapter().Load(source);
+        var sheet = workbook.GetSheetAt(0);
+        foreach (var (row, col) in new (uint, uint)[] { (1, 1), (1, 2), (2, 1), (2, 3), (3, 1) })
+            Font(sheet, workbook, row, col).Should().Be(("Arial", 10, false), $"R{row}C{col} is plain");
+
+        // Sorting A2:A3 descending moves 1 from plain A3 into the bold row, and 3 from A2 out of it.
+        var bus = new CommandBus(_ => new TestCommandContext(workbook));
+        bus.Execute(workbook.Id, new SortCommand(sheet.Id, GridRange.Parse("A2:A3", sheet.Id), 0, ascending: true)).Success.Should().BeTrue();
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 1))!.Value.Should().Be(new NumberValue(1));
+        Font(sheet, workbook, 2, 1).Should().Be(("Arial", 10, false));
+        Font(sheet, workbook, 3, 1).Should().Be(("Arial", 10, false));
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        saved.Position = 0;
+        using (var archive = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            // The plain cells are saved with format 0, and format 0 is Arial 10.
+            XDocument Part(string path)
+            {
+                using var stream = archive.GetEntry(path)!.Open();
+                return XDocument.Load(stream);
+            }
+
+            var cells = Part("xl/worksheets/sheet1.xml").Descendants(Main + "c")
+                .ToDictionary(c => c.Attribute("r")!.Value, c => c.Attribute("s")?.Value ?? "0");
+            cells["A2"].Should().Be("0");
+            cells["B1"].Should().Be("0");
+            cells["C2"].Should().Be("0");
+            var styles = Part("xl/styles.xml");
+            var fontId = int.Parse(styles.Descendants(Main + "cellXfs").Single().Elements(Main + "xf").First().Attribute("fontId")!.Value);
+            styles.Descendants(Main + "fonts").Single().Elements(Main + "font").ElementAt(fontId)
+                .Element(Main + "name")!.Attribute("val")!.Value.Should().Be("Arial");
+        }
+
+        saved.Position = 0;
+        var reopened = new XlsxFileAdapter().Load(saved);
+        var reopenedSheet = reopened.GetSheetAt(0);
+        foreach (var (row, col) in new (uint, uint)[] { (1, 1), (1, 2), (2, 1), (2, 3), (3, 1) })
+            Font(reopenedSheet, reopened, row, col).Should().Be(("Arial", 10, false), $"R{row}C{col} is plain after a reopen");
+        Font(reopenedSheet, reopened, 2, 2).Should().Be(("Arial", 10, true), "B2 has the bold format");
+    }
+
+    private static MemoryStream SaveArialWorkbookWithFormattedRowAndColumn()
+    {
+        var workbook = new Workbook("Arial", new CellStyle { FontName = "Arial", FontSize = 10 });
+        var sheet = workbook.AddSheet("Sheet1");
+        var bold = workbook.RegisterStyle(new CellStyle { FontName = "Arial", FontSize = 10, Bold = true });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(9));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(8));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(3));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(7));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new NumberValue(6));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(1));
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 2))!.StyleId = bold;
+        var source = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, source);
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = archive.GetEntry("xl/worksheets/sheet1.xml")!;
+            XDocument document;
+            using (var stream = entry.Open())
+                document = XDocument.Load(stream);
+            var cells = document.Descendants(Main + "c").ToDictionary(c => c.Attribute("r")!.Value);
+            var boldIndex = cells["B2"].Attribute("s")!.Value;
+            foreach (var cell in cells.Values)
+                cell.Attribute("s")?.Remove();
+            cells["B2"].SetAttributeValue("s", boldIndex);
+            cells["A2"].SetAttributeValue("s", "0");
+            cells["C2"].SetAttributeValue("s", "0");
+            var row2 = document.Descendants(Main + "row").Single(r => r.Attribute("r")!.Value == "2");
+            row2.SetAttributeValue("s", boldIndex);
+            row2.SetAttributeValue("customFormat", "1");
+            var sheetData = document.Root!.Element(Main + "sheetData")!;
+            sheetData.AddBeforeSelf(new XElement(Main + "cols",
+                new XElement(Main + "col", new XAttribute("min", "2"), new XAttribute("max", "2"),
+                    new XAttribute("width", "9.140625"), new XAttribute("style", boldIndex))));
+            document.Root.Elements(Main + "cols").Skip(1).Remove();
+            entry.Delete();
+            using var writer = archive.CreateEntry("xl/worksheets/sheet1.xml").Open();
+            document.Save(writer);
+        }
+
+        source.Position = 0;
+        return source;
+    }
+
+    private static (string Name, double Size, bool Bold) Font(Sheet sheet, Workbook workbook, uint row, uint col)
+    {
+        var style = workbook.GetStyle(sheet.GetEffectiveStyleId(row, col));
+        return (style.FontName, style.FontSize, style.Bold);
+    }
+
     private static (bool Bold, bool Italic) Shown(Sheet sheet, Workbook workbook, uint row, uint col)
     {
         var style = workbook.GetStyle(sheet.GetEffectiveStyleId(row, col));

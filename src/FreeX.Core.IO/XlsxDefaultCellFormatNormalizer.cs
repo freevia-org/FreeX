@@ -102,9 +102,33 @@ internal static class XlsxDefaultCellFormatNormalizer
         foreach (var (path, xml) in worksheets)
         {
             var root = xml.Root!;
+
+            // Format 0 is now the carrier's format, so what uses the carrier uses format 0, as
+            // Excel writes it: a cell without s, a formatted row or column with s="0". A plain
+            // cell in a formatted row or column (no s in Excel) is one of these.
+            var rewritten = false;
+            foreach (var row in root.Element(Ns + "sheetData")?.Elements(Ns + "row") ?? [])
+            {
+                if ((string?)row.Attribute("s") == carrierStyle)
+                {
+                    row.SetAttributeValue("s", "0");
+                    rewritten = true;
+                }
+
+                foreach (var cell in row.Elements(Ns + "c").Where(cell => (string?)cell.Attribute("s") == carrierStyle))
+                {
+                    cell.Attribute("s")!.Remove();
+                    rewritten = true;
+                }
+            }
+
             var cols = root.Element(Ns + "cols");
             if (cols is null)
+            {
+                if (rewritten)
+                    XlsxPackageXmlEditor.ReplaceXml(archive, path, xml);
                 continue;
+            }
 
             var removed = false;
             var pieces = CarrierPieces(root);
@@ -119,7 +143,7 @@ internal static class XlsxDefaultCellFormatNormalizer
                 removed = true;
             }
 
-            if (!removed)
+            if (!removed && !rewritten)
                 continue;
             if (!cols.HasElements)
                 cols.Remove();
@@ -130,29 +154,30 @@ internal static class XlsxDefaultCellFormatNormalizer
     private static IEnumerable<XElement> Columns(XElement root) =>
         root.Element(Ns + "cols")?.Elements(Ns + "col") ?? [];
 
-    // ClosedXML's carrier: one format on columns that together cover the whole sheet. ClosedXML
-    // splits it around a column with a format of its own, and the column width writer may already
-    // have split it per column. The plain pieces (no width of their own, or ClosedXML's fixed
-    // width) are the carrier; a grouped, hidden or sized column with that format stays.
+    // ClosedXML's carrier: one format on columns that, with the columns that have a format of
+    // their own (ClosedXML splits it around those), cover the whole sheet up to its last column.
+    // The column width writer may already have split it per column. The plain pieces (no width of
+    // their own, or ClosedXML's fixed width) are the carrier; a grouped, hidden or sized column
+    // with that format stays.
     private static List<XElement> CarrierPieces(XElement root)
     {
-        foreach (var group in Columns(root).Where(col => col.Attribute("style") is not null)
-                     .GroupBy(col => (string?)col.Attribute("style")))
+        var styled = Columns(root).Where(col => col.Attribute("style") is not null).ToList();
+        var next = 1L;
+        foreach (var (min, max) in styled
+                     .Select(col => (Min: ParseColumn(col.Attribute("min")), Max: ParseColumn(col.Attribute("max"))))
+                     .OrderBy(range => range.Min))
         {
-            var next = 1L;
-            foreach (var (min, max) in group
-                         .Select(col => (Min: ParseColumn(col.Attribute("min")), Max: ParseColumn(col.Attribute("max"))))
-                         .OrderBy(range => range.Min))
-            {
-                if (min != next || max < min)
-                {
-                    next = -1;
-                    break;
-                }
-                next = max + 1;
-            }
+            if (min != next || max < min)
+                return [];
+            next = max + 1;
+        }
 
-            if (next != 16385)
+        if (next != 16385)
+            return [];
+
+        foreach (var group in styled.GroupBy(col => (string?)col.Attribute("style")))
+        {
+            if (!group.Any(col => ParseColumn(col.Attribute("max")) == 16384))
                 continue;
 
             return group.Where(col => IsPlain(col) &&
