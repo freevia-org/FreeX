@@ -153,6 +153,7 @@ public sealed partial class MainWindow
             IsThreeState = true,
         };
         ApplyPivotFilterCheckBoxChrome(selectAll);
+        AutomationProperties.SetAutomationId(selectAll, "PivotItemFilterSelectAll");
         var updatingSelection = false;
         void UpdateSelectAllState()
         {
@@ -162,11 +163,11 @@ public sealed partial class MainWindow
                     .Select(box => box.IsChecked == true)
                     .ToList());
         }
-        selectAll.IsCheckedChanged += (_, _) =>
+        // Click distinguishes user input from the state changes made by UpdateSelectAllState.
+        // A three-state checkbox can enter the indeterminate state when clicked while checked.
+        selectAll.Click += (_, _) =>
         {
-            if (updatingSelection || selectAll.IsChecked is not { } value)
-                return;
-
+            var value = selectAll.IsChecked == true;
             updatingSelection = true;
             foreach (var box in checkBoxes)
                 if (box.IsVisible)
