@@ -1509,7 +1509,8 @@ public static class ChartLayoutEngine
         AxisScale valueScale,
         List<DataLabelBox> dataLabels,
         bool emitGapBreakPoint = true,
-        double[]? categoryPositions = null)
+        double[]? categoryPositions = null,
+        bool omitBlankPoints = false)
     {
         var chart = request.Chart;
         var points = new List<SeriesPoint>();
@@ -1522,6 +1523,10 @@ public static class ChartLayoutEngine
             if (series.Values[i] is { } actual)
             {
                 v = actual;
+            }
+            else if (omitBlankPoints)
+            {
+                continue;
             }
             else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
             {
@@ -1587,7 +1592,8 @@ public static class ChartLayoutEngine
         List<DataLabelBox> dataLabels,
         double[]? categoryPositions = null)
     {
-        var line = LayoutLineSeries(request, series, categoryScale, valueScale, dataLabels, emitGapBreakPoint: false, categoryPositions: categoryPositions);
+        var line = LayoutLineSeries(request, series, categoryScale, valueScale, dataLabels,
+            emitGapBreakPoint: false, categoryPositions: categoryPositions, omitBlankPoints: true);
         return new SeriesLayout
         {
             SeriesIndex = series.SeriesIndex,
