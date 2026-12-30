@@ -81,6 +81,30 @@ public sealed class ExcelWorksheetNavigationProtectedSheetTests
         resolved.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(ExcelWorksheetNavigationKey.Down, 5, 4, 6, 4)]
+    [InlineData(ExcelWorksheetNavigationKey.Up, 3, 4, 2, 4)]
+    [InlineData(ExcelWorksheetNavigationKey.Right, 4, 5, 4, 6)]
+    [InlineData(ExcelWorksheetNavigationKey.Left, 4, 3, 4, 2)]
+    public void ResolveProtectedSheetTarget_SkipsHiddenUnlockedCellsAfterLockedTarget(
+        ExcelWorksheetNavigationKey key, uint hiddenRow, uint hiddenCol, uint expectedRow, uint expectedCol)
+    {
+        var (workbook, sheet, unlockedStyleId) = CreateProtectedWorkbook();
+        var lockedTarget = new CellAddress(sheet.Id, 4, 4);
+        var hidden = new CellAddress(sheet.Id, hiddenRow, hiddenCol);
+        var expected = new CellAddress(sheet.Id, expectedRow, expectedCol);
+        sheet.SetStyleOnly(hidden.Row, hidden.Col, unlockedStyleId);
+        sheet.SetStyleOnly(expected.Row, expected.Col, unlockedStyleId);
+        if (hiddenRow != lockedTarget.Row)
+            sheet.FilterHiddenRows.Add(hiddenRow);
+        else
+            sheet.GroupHiddenCols.Add(hiddenCol);
+
+        ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
+                workbook, sheet, lockedTarget, key, shiftHeld: false)
+            .Should().Be(expected);
+    }
+
     [Fact]
     public void ResolveProtectedSheetTarget_ReturnsNullAtSheetEdgeWhenNothingIsSelectable_ForHome()
     {
