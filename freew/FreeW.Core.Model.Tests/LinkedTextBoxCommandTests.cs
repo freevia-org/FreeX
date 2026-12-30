@@ -8,6 +8,35 @@ public sealed class LinkedTextBoxCommandTests
     }
 
     [Fact]
+    public void ExplicitZeroId_ResolvesAndAppendsAlongsideUnnumberedTextBoxes()
+    {
+        var doc = new TextDocument();
+        var paragraph = new Paragraph();
+        var owner = Shape.TextBoxWith("story", 100, 40);
+        owner.TextBoxStoryId = 0;
+        var next = new Shape(ShapeKind.TextBox, 100, 40) { LinkedTextBox = new(0, 1) };
+        var target = Shape.TextBoxWith("", 100, 40);
+        var unrelated = Shape.TextBoxWith("other", 100, 40);
+        foreach (var shape in new[] { owner, next, target, unrelated })
+        {
+            shape.Placement = new() { Wrapping = ImageWrapping.Square };
+            paragraph.Runs.Add(Run.FromShape(shape));
+        }
+        doc.Blocks.Add(paragraph);
+        LinkedTextBoxStory.Resolve(doc, unrelated).Should().BeNull();
+        LinkedTextBoxStory.Resolve(doc, next)!.Select(f => f.Shape).Should().Equal(owner, next);
+        var bus = new DocumentCommandBus(new Context(doc));
+        bus.Execute(new LinkTextBoxesCommand(0, 1, 0, 2));
+        LinkedTextBoxStory.Resolve(doc, target)!.Select(f => f.Shape).Should().Equal(owner, next, target);
+        bus.Undo().Should().BeTrue();
+        target.TextParagraphs.Should().ContainSingle();
+        bus.Execute(new LinkTextBoxesCommand(0, 3, 0, 2));
+        unrelated.TextBoxStoryId.Should().NotBe(0);
+        LinkedTextBoxStory.Resolve(doc, target)!.Select(f => f.Shape).Should().Equal(unrelated, target);
+        LinkedTextBoxStory.Resolve(doc, next)!.Select(f => f.Shape).Should().Equal(owner, next);
+    }
+
+    [Fact]
     public void Link_AppendUndoRedoAndRejectOccupiedTargets()
     {
         var doc = new TextDocument();
