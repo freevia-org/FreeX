@@ -66,13 +66,15 @@ public class NumberingLevelIndentReaderTests
     }
 
     [Fact]
-    public void PreservedListItem_CapturesItsLevelIndentToo()
+    public void IndependentListItem_CapturesItsLevelIndentToo()
     {
-        // numId 2 is a second independent multilevel definition, so FreeW preserves rather than maps it.
+        // numId 2 is a second independent multilevel definition.
         var doc = Read(Item(1, 0, "a") + Item(2, 0, "b"));
         var preserved = doc.Blocks.OfType<Paragraph>().Last();
 
-        Assert.Equal(ListKind.None, preserved.Formatting.ListKind);
+        Assert.Equal(ListKind.MultiLevel, preserved.Formatting.ListKind);
+        Assert.NotNull(preserved.Formatting.ImportedMultiLevelList);
+        Assert.Equal(2, preserved.PreservedNumbering?.NumId);
         Assert.Equal(54, preserved.Formatting.ListLevelIndentLeftPt);
         Assert.Equal(-27, preserved.Formatting.ListLevelFirstLineIndentPt);
     }

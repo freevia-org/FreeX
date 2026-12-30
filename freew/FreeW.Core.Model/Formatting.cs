@@ -613,6 +613,7 @@ public sealed record ParagraphFormatting
     public double? ListLevelFirstLineIndentPt { get; init; }
     public ListKind ListKind { get; init; } = ListKind.None;
     public int ListLevel { get; init; }
+    public ImportedMultiLevelList? ImportedMultiLevelList { get; init; }
 
     /// <summary>
     /// When set, this paragraph restarts its list counter at the given value (1-based, Word's "Restart
