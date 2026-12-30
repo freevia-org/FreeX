@@ -1051,6 +1051,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             ApplyBorder(style.BorderRight, theme, value => target.BorderRight = value, value => target.RightBorderColor = value);
             ApplyBorder(style.BorderBottom, theme, value => target.BorderBottom = value, value => target.BottomBorderColor = value);
             ApplyBorder(style.BorderLeft, theme, value => target.BorderLeft = value, value => target.LeftBorderColor = value);
+            ApplyDiagonalBorders(style, theme, target);
 
             target.SetFont(ResolveFont(style, theme));
         }
@@ -1061,6 +1062,21 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             setStyle(npoiStyle);
             if (npoiStyle != NPOI.SS.UserModel.BorderStyle.None)
                 setColor(PaletteIndex(border.ResolveColor(theme)));
+        }
+
+        // BIFF keeps one diagonal line style and color, drawn down, up or both ways (Backward is
+        // the down diagonal, from the top-left corner). When both are set, the down one's wins.
+        private void ApplyDiagonalBorders(ModelCellStyle style, WorkbookTheme theme, ICellStyle target)
+        {
+            var down = style.BorderDiagonalDown.Style != ModelBorderStyle.None;
+            var up = style.BorderDiagonalUp.Style != ModelBorderStyle.None;
+            if (!down && !up)
+                return;
+
+            var border = down ? style.BorderDiagonalDown : style.BorderDiagonalUp;
+            target.BorderDiagonal = down && up ? BorderDiagonal.Both : down ? BorderDiagonal.Backward : BorderDiagonal.Forward;
+            target.BorderDiagonalLineStyle = ToNpoiBorderStyle(border.Style);
+            target.BorderDiagonalColor = PaletteIndex(border.ResolveColor(theme));
         }
 
         private IFont ResolveFont(ModelCellStyle style, WorkbookTheme theme)
@@ -1230,25 +1246,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             };
 
         private static FillPattern ToNpoiFillPattern(CellFillPatternStyle pattern, bool hasFillColor) =>
-            pattern switch
-            {
-                CellFillPatternStyle.Solid => FillPattern.SolidForeground,
-                CellFillPatternStyle.Gray125 => FillPattern.FineDots,
-                CellFillPatternStyle.Gray0625 => FillPattern.SparseDots,
-                CellFillPatternStyle.DarkHorizontal => FillPattern.ThickHorizontalBands,
-                CellFillPatternStyle.DarkVertical => FillPattern.ThickVerticalBands,
-                CellFillPatternStyle.DarkUp => FillPattern.ThickBackwardDiagonals,
-                CellFillPatternStyle.DarkDown => FillPattern.ThickForwardDiagonals,
-                CellFillPatternStyle.LightGray => FillPattern.BigSpots,
-                CellFillPatternStyle.LightTrellis => FillPattern.Bricks,
-                CellFillPatternStyle.LightHorizontal => FillPattern.ThinHorizontalBands,
-                CellFillPatternStyle.LightVertical => FillPattern.ThinVerticalBands,
-                CellFillPatternStyle.LightUp => FillPattern.ThinBackwardDiagonals,
-                CellFillPatternStyle.LightDown => FillPattern.ThinForwardDiagonals,
-                CellFillPatternStyle.LightGrid => FillPattern.Squares,
-                CellFillPatternStyle.None when hasFillColor => FillPattern.SolidForeground,
-                _ => FillPattern.NoFill
-            };
+            pattern == CellFillPatternStyle.None
+                ? hasFillColor ? FillPattern.SolidForeground : FillPattern.NoFill
+                : (FillPattern)Math.Max(0, Array.IndexOf(BiffFillPatterns, pattern));
     }
 }
 
