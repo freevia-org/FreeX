@@ -10,6 +10,11 @@ on:
         required: true
         default: "0.1.0"
         type: string
+      visual_parity:
+        description: Compare Linux page captures with WPF for checked-in DOCX fixtures
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -313,3 +318,70 @@ jobs:
             artifacts/freew-${{ matrix.runtime }}-linux-screenshot.png
           if-no-files-found: warn
           retention-days: 14
+
+  visual-wpf-reference:
+    if: ${{ inputs.visual_parity }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.400
+      - name: Render WPF reference pages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = 'freew/tools/FreeW.FidelityRender/FreeW.FidelityRender.csproj'
+          dotnet build $project -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'WPF renderer build failed' }
+          foreach ($fixture in Get-Content freew/tests/visual-parity-fixtures.txt) {
+            $stem = [IO.Path]::GetFileNameWithoutExtension($fixture)
+            $dest = "artifacts/visual-reference/$stem"
+            dotnet run --project $project -c Release --no-build -- $fixture $dest 1 --composite
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$dest/${stem}_p1.png")) { throw "Missing WPF page: $stem" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: freew-visual-wpf-reference
+          path: artifacts/visual-reference/**/*.png
+          retention-days: 1
+          if-no-files-found: error
+
+  visual-linux-comparison:
+    if: ${{ inputs.visual_parity }}
+    needs: visual-wpf-reference
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.400
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: freew-visual-wpf-reference
+          path: ${{ runner.temp }}/visual-reference
+      - name: Render and compare Linux pages
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth python3-pil fontconfig fonts-liberation fonts-noto-core
+          root="$RUNNER_TEMP/freew-visual-linux"
+          mkdir -p "$root"
+          project=freew/tools/FreeW.PageLayoutShot/FreeW.PageLayoutShot.csproj
+          dotnet build "$project" -c Release
+          while IFS= read -r fixture; do
+            stem=$(basename "$fixture" .docx)
+            xvfb-run -a dotnet run --project "$project" -c Release --no-build -- \
+              "$root/$stem" --input-docx "$fixture" --input-page-count 1
+          done < freew/tests/visual-parity-fixtures.txt
+          /usr/bin/python3 freew/tests/compare-visual-pages.py \
+            "$RUNNER_TEMP/visual-reference" "$root" | tee -a "$GITHUB_STEP_SUMMARY"
