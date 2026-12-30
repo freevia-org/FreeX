@@ -5807,7 +5807,7 @@ public static partial class DocxWriter
 
         // wps:bodyPr: required by the schema; carries text-direction attributes for text-box shapes.
         var bodyPr = new XElement(Wps + "bodyPr");
-        if (shape.HasText && shape.TextDirection != ShapeTextDirection.Horizontal)
+        if ((shape.HasText || shape.LinkedTextBox is not null) && shape.TextDirection != ShapeTextDirection.Horizontal)
         {
             // vert="eaVert" + rot: rot is in 1/60000-degree units (5400000 = 90°, -5400000 = 270°).
             bodyPr.Add(new XAttribute("vert", "eaVert"));
