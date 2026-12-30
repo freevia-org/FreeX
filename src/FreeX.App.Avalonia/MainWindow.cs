@@ -14984,6 +14984,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var targetSheetId = GetAdjacentSheetTabId(_session.ActiveSheet.Id, direction);
         if (targetSheetId is null)
             return false;
+        if (targetSheetId.Value == _session.ActiveSheet.Id)
+            return true;
 
         // Worksheet shortcuts keep keyboard focus in the worksheet. Tab-key navigation
         // uses SelectSheetTabFromKeyboard to move focus between the tabs themselves.
@@ -14993,7 +14995,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void SelectSheetTabFromKeyboard(SheetId sheetId, bool selectRange)
     {
-        SelectSheet(sheetId, selectRange, toggle: false);
+        if (sheetId != _session.ActiveSheet.Id)
+            SelectSheet(sheetId, selectRange, toggle: false);
 
         FocusActiveSheetTab();
     }
@@ -30881,8 +30884,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             !IsTextEditingEventSource(e) && !_formulaBox.IsFocused)
         {
             e.Handled = true;
-            if (GetAdjacentSheetTabId(_session.ActiveSheet.Id, sheetDirection) is { } sheetId)
-                SelectSheet(sheetId);
+            SelectAdjacentVisibleSheetFromKeyboard(sheetDirection, selectRange: false);
             return;
         }
 
