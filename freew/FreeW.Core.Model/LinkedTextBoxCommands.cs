@@ -19,7 +19,7 @@ public sealed class BreakTextBoxLinkCommand(int block, int run) : IDocumentComma
             f.Shape.TextParagraphs.ToArray())).ToList();
         var first = chain[split].Shape;
         first.LinkedTextBox = null;
-        first.TextBoxStoryId = split + 1 < chain.Count ? id : null;
+        first.TextBoxStoryId = id;
         first.TextParagraphs.Add(new Paragraph());
         for (var i = split + 1; i < chain.Count; i++)
             chain[i].Shape.LinkedTextBox = new(id, (ushort)(i - split));
@@ -51,7 +51,6 @@ public sealed class BreakTextBoxLinkCommand(int block, int run) : IDocumentComma
         for (var i = 0; i < chain.Count; i++)
             if (ReferenceEquals(chain[i].Shape, shape)) { split = i + 1; break; }
         if (split < 1 || split >= chain.Count) return false;
-        if (split + 1 == chain.Count) return true;
         var used = new HashSet<ushort>();
         foreach (var paragraph in document.Blocks.OfType<Paragraph>())
             foreach (var item in paragraph.Runs)
