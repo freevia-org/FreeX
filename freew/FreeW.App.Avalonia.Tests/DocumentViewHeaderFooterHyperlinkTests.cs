@@ -120,6 +120,23 @@ public sealed class DocumentViewHeaderFooterHyperlinkTests
         }));
     }
 
+    [Fact]
+    public async Task Linking_unchanged_placeholder_does_not_mark_it_as_entered()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, story) = Create(false);
+            var control = new ContentControl(ContentControlKind.PlainText,
+                WordMetadata: new ContentControlWordMetadata(ShowingPlaceholder: true));
+            story.Paragraphs[0].Runs[0].Control = control;
+            Select(view, false, false);
+            view.InsertHyperlink("bcd", "https://example.test/");
+            Assert.Equal("abcdef", story.Paragraphs[0].PlainText);
+            Assert.Contains(story.Paragraphs[0].Runs, run => run.HyperlinkUrl == "https://example.test/");
+            Assert.All(story.Paragraphs[0].Runs, run => Assert.True(run.Control!.WordMetadata!.ShowingPlaceholder));
+        }));
+    }
+
     private static void Select(DocumentView view, bool footer, bool reverse)
     {
         view.PlaceCaretInHeaderFooter(footer, 0, reverse ? 4 : 1);

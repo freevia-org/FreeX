@@ -103,7 +103,6 @@ public sealed partial class DocumentView
                         slice.HyperlinkUrl = link.Url;
                         slice.HyperlinkAnchor = link.Anchor;
                         slice.HyperlinkTooltip = link.Tooltip;
-                        MarkPlaceholder(slice.Control);
                     }
                     result.Add(slice);
                 }
