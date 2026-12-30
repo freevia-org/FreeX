@@ -1465,15 +1465,24 @@ public sealed class LegacyXlsFileAdapterTests
 
             if (sheet is HSSFSheet hssfSheet)
             {
-                var sheetHyperlinks = hssfSheet.GetHyperlinkList();
+                // Every cell a link covers follows it, as in Excel.
+                var sheetHyperlinks = hssfSheet.GetHyperlinkList()
+                    .Where(link => !string.IsNullOrWhiteSpace(GetSourceHyperlinkTarget(link)))
+                    .SelectMany(link =>
+                        from row in Enumerable.Range(link.FirstRow, link.LastRow - link.FirstRow + 1)
+                        from col in Enumerable.Range(link.FirstColumn, link.LastColumn - link.FirstColumn + 1)
+                        select (Row: row, Col: col, Target: GetSourceHyperlinkTarget(link)))
+                    .GroupBy(cell => (cell.Row, cell.Col))
+                    .Select(cells => cells.Last())
+                    .ToList();
                 hyperlinks += sheetHyperlinks.Count;
                 hyperlinkFingerprints.AddRange(sheetHyperlinks
                     .Select(link => CreateAddressedFingerprint(
                         sheetIndex,
                         sheet.SheetName,
-                        (uint)link.FirstRow + 1,
-                        (uint)link.FirstColumn + 1,
-                        GetSourceHyperlinkTarget(link))));
+                        (uint)link.Row + 1,
+                        (uint)link.Col + 1,
+                        link.Target)));
 
                 var sheetComments = hssfSheet.GetCellComments();
                 comments += sheetComments.Count;
@@ -4516,18 +4525,12 @@ public sealed class LegacyXlsFileAdapterTests
     private static string NormalizeFormulaText(string formula) =>
         formula.StartsWith('=') ? formula[1..] : formula;
 
-    private static string GetSourceHyperlinkTarget(IHyperlink hyperlink)
-    {
-        var address = hyperlink.Address ?? "";
-        if (hyperlink is HSSFHyperlink hssfHyperlink &&
-            hyperlink.Type == HyperlinkType.Document &&
-            !string.IsNullOrWhiteSpace(hssfHyperlink.TextMark))
-        {
-            return string.IsNullOrWhiteSpace(address) ? hssfHyperlink.TextMark : $"{address}#{hssfHyperlink.TextMark}";
-        }
-
-        return address;
-    }
+    // A link to a place in the workbook goes to its text mark; any other link to its address.
+    private static string GetSourceHyperlinkTarget(IHyperlink hyperlink) =>
+        hyperlink is HSSFHyperlink { Type: HyperlinkType.Document } document &&
+        !string.IsNullOrWhiteSpace(document.TextMark)
+            ? document.TextMark
+            : hyperlink.Address ?? "";
 
     private static bool IsSourceContentCell(ICell cell)
     {
