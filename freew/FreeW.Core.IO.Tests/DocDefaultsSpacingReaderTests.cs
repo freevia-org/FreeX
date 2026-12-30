@@ -90,6 +90,7 @@ public class DocDefaultsSpacingReaderTests
         var doc = Read("<w:p><w:r><w:t>body</w:t></w:r></w:p>");
         var formatting = FirstFormatting(doc);
 
+        doc.IsWordPackageImport.Should().BeTrue();
         doc.UseWordApplicationDefaultLineSpacing.Should().BeTrue();
         formatting.LineSpacing.Should().Be(1.15);
         formatting.LineSpacingIsSet.Should().BeFalse();

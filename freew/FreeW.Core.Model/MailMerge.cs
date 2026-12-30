@@ -2106,6 +2106,7 @@ public static class MailMerge
             DefaultParagraph = template.DefaultParagraph,
             UseWordApplicationDefaultLineSpacing = template.UseWordApplicationDefaultLineSpacing,
             UseWordApplicationDefaultRunFormatting = template.UseWordApplicationDefaultRunFormatting,
+            IsWordPackageImport = template.IsWordPackageImport,
             Protection = template.Protection,
             DoNotDisplayPageBoundaries = template.DoNotDisplayPageBoundaries,
             RemovePersonalInformation = template.RemovePersonalInformation,

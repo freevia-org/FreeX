@@ -1309,8 +1309,8 @@ public sealed partial class SlideCanvas : FrameworkElement
         if (!transform.IsIdentity)
             dc.PushTransform(ToWpfTransform(transform));
 
-        foreach (var cell in tableOp.Cells)
-            RenderTableCellGeometry(dc, cell);
+        var geometrySink = new TableGeometrySink(dc);
+        TableGeometryRenderSequence.Dispatch(tableOp.Cells, ref geometrySink);
 
         if (!transform.IsIdentity)
             dc.Pop();
@@ -1347,18 +1347,21 @@ public sealed partial class SlideCanvas : FrameworkElement
             dc.Pop();
     }
 
-    private static void RenderTableCellGeometry(DrawingContext dc, TableCellOp cell)
+    private readonly struct TableGeometrySink(DrawingContext dc) : ITableGeometryRenderSink
     {
-        var rect = new Rect(cell.BoundsDip.X, cell.BoundsDip.Y, cell.BoundsDip.Width, cell.BoundsDip.Height);
+        public void Fill(TableCellOp cell)
+        {
+            var rect = new Rect(cell.BoundsDip.X, cell.BoundsDip.Y, cell.BoundsDip.Width, cell.BoundsDip.Height);
+            var fillBrush = MakeBrush(cell.Fill, cell.BoundsDip);
+            if (fillBrush is not null)
+                dc.DrawRectangle(fillBrush, null, rect);
+        }
 
-        // Fill
-        var fillBrush = MakeBrush(cell.Fill, cell.BoundsDip);
-        if (fillBrush is not null)
-            dc.DrawRectangle(fillBrush, null, rect);
-
-        // Per-side borders draw as single-pixel lines along each edge to avoid overlap issues.
-        var borderSink = new TableCellBorderRenderSink(dc);
-        TableCellBorderRenderSequence.Dispatch(cell, ref borderSink);
+        public void Borders(TableCellOp cell)
+        {
+            var borderSink = new TableCellBorderRenderSink(dc);
+            TableCellBorderRenderSequence.Dispatch(cell, ref borderSink);
+        }
     }
 
     private readonly struct TableCellBorderRenderSink(DrawingContext drawingContext) :
