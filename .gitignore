@@ -40,7 +40,12 @@ fidelity-corpus/oracle-generated/
 
 # On-demand real-world DOCX fidelity corpus for FreeW. Only the manifest + downloader
 # are committed; downloaded/local documents and generated run outputs stay private.
-freew-fidelity-corpus/files/
+freew-fidelity-corpus/files/*
+!freew-fidelity-corpus/files/section-note-reference/
+freew-fidelity-corpus/files/section-note-reference/*
+!freew-fidelity-corpus/files/section-note-reference/mixed-section-geometry.docx
+!freew-fidelity-corpus/files/section-note-reference/nested-table-footnotes.docx
+!freew-fidelity-corpus/files/section-note-reference/mixed-section-nested-notes.docx
 freew-fidelity-corpus/runs/
 
 # Local Excel/FreeX UX parity run artifacts.

@@ -68,6 +68,7 @@ public static partial class DataValidationService
             !Equals(sheet.GetValue(address), value))
         {
             var original = sheet.GetCell(address)?.Clone();
+            var originalStyle = sheet.CaptureStyleOnlyState(address.Row, address.Col);
             var spill = sheet.CaptureSpillForRelocate(address);
             try
             {
@@ -80,6 +81,7 @@ public static partial class DataValidationService
                     sheet.ClearCell(address);
                 else
                     sheet.SetCell(address, original);
+                sheet.RestoreStyleOnlyState(address.Row, address.Col, originalStyle);
                 if (spill is not null)
                     sheet.SetSpillRange(address, spill);
             }
@@ -629,6 +631,7 @@ public static partial class DataValidationService
             return null;
 
         var original = sheet.GetCell(address)?.Clone();
+        var originalStyle = sheet.CaptureStyleOnlyState(address.Row, address.Col);
         // Sheet.SetCell always tears down any live spill rooted at this address as a side effect
         // (ClearSpillRange), so capture the spill payload BEFORE staging the candidate value and
         // replay it in the finally block, mirroring CaptureSpillForRelocate's documented contract.
@@ -673,6 +676,7 @@ public static partial class DataValidationService
             else
                 sheet.SetCell(address, original);
 
+            sheet.RestoreStyleOnlyState(address.Row, address.Col, originalStyle);
             if (capturedSpill is not null)
                 sheet.SetSpillRange(address, capturedSpill);
         }

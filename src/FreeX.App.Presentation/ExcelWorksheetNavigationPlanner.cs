@@ -469,13 +469,22 @@ public static class ExcelWorksheetNavigationPlanner
 
         if (!sheet.IsProtected ||
             GetProtectedNavigationStep(ResolveSheetDirectionKey(sheet, key), shiftHeld, enterDirection) is not { } step ||
-            CommandGuards.CanSelectCell(workbook, sheet, target))
+            (!sheet.IsRowEffectivelyHidden(target.Row) && !sheet.IsColEffectivelyHidden(target.Col) &&
+             CommandGuards.CanSelectCell(workbook, sheet, target)))
         {
             return target;
         }
 
         var candidate = target;
-        while (!CommandGuards.CanSelectCell(workbook, sheet, candidate))
+        // The direction of travel cannot escape a hidden perpendicular dimension.
+        if ((step.RowStep == 0 && sheet.IsRowEffectivelyHidden(candidate.Row)) ||
+            (step.ColStep == 0 && sheet.IsColEffectivelyHidden(candidate.Col)))
+            return null;
+
+        // A locked cell can be followed by an unlocked cell in a hidden or filtered
+        // dimension. Such a cell is still unreachable by keyboard navigation.
+        while (sheet.IsRowEffectivelyHidden(candidate.Row) || sheet.IsColEffectivelyHidden(candidate.Col) ||
+               !CommandGuards.CanSelectCell(workbook, sheet, candidate))
         {
             var nextRow = (long)candidate.Row + step.RowStep;
             var nextCol = (long)candidate.Col + step.ColStep;

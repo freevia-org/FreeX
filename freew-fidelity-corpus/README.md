@@ -6,8 +6,7 @@ binaries are downloaded into an ignored `files/` folder and are never redistribu
 Curated repo-generated fixtures may also live under `files/` when each tracked DOCX has a manifest
 row with `source=local` and a `local://files/...` provenance URL.
 
-Current status as of 2026-07-01: `manifest.csv` has 157 rows: 134 redistributable on-demand rows
-plus 23 repo-generated local fixtures under `files/review/` and `files/tables/`. The manifest is
+`manifest.csv` lists redistributable on-demand rows and repo-generated local fixtures. The manifest is
 guarded by `freew/FreeW.Core.IO.Tests/FreeWFidelityCorpusManifestTests.cs`.
 The seed corpus focuses on Microsoft Word / WordprocessingML features FreeW needs to learn to open,
 preserve, render, and eventually edit:
@@ -31,7 +30,8 @@ referenced by a direct raw GitHub URL in `manifest.csv`.
 
 - **Committed:** `manifest.csv`, `tools/Fetch-FreeWFidelityCorpus.ps1`, and visual-runner scripts.
 - **Committed local fixtures:** repo-generated DOCX files under `freew-fidelity-corpus/files/review/`
-  and `freew-fidelity-corpus/files/tables/`, each covered by a `source=local` manifest row.
+  `freew-fidelity-corpus/files/tables/`, and `freew-fidelity-corpus/files/section-note-reference/`,
+  each covered by a `source=local` manifest row.
 - **Not committed:** downloaded third-party DOCX binaries in `freew-fidelity-corpus/files/` and future
   run output under `freew-fidelity-corpus/runs/`, including generated F2 DOCX fixtures, PNG/PDF
   captures, raw visual manifests with machine-local absolute paths, and comparison scratch files.
@@ -59,6 +59,40 @@ Run the commands from the repository root; `tools/Fetch-FreeWFidelityCorpus.ps1`
   `document-background`, `page-layout`, and `stress`.
 
 ## Fidelity runs
+
+### Section and note reference fixtures
+
+`files/section-note-reference/` contains three synthetic, MIT-licensed DOCX packages:
+portrait-to-landscape sections with separate headers, body and nested-table footnotes, and
+the combination. They contain no personal document properties or external content. The generator
+uses fixed package parts and timestamps; `-Check` compares uncompressed parts so ZIP compression
+differences do not invalidate the check. These are inputs, not Word-certified visual baselines.
+
+From the repository root:
+
+```powershell
+pwsh -NoProfile -File freew-fidelity-corpus/tools/New-FreeWSectionNoteReferenceFixtures.ps1 -Check
+pwsh -NoProfile -File tools/Invoke-Throttled.ps1 -Kind Test -- dotnet test freew/FreeW.Core.IO.Tests/FreeW.Core.IO.Tests.csproj --configuration Release --filter FullyQualifiedName~FreeWFidelityCorpusManifestTests
+```
+
+For host captures on Windows, run each renderer against the same input (repeat for the other
+two filenames). Use separate output directories and retain the evidence locally:
+
+```powershell
+$doc = 'freew-fidelity-corpus/files/section-note-reference/mixed-section-nested-notes.docx'
+pwsh -NoProfile -File tools/Invoke-Throttled.ps1 -Kind Test -- dotnet run --project freew/tools/FreeW.FidelityRender --configuration Release -- $doc freew-fidelity-corpus/runs/section-note-wpf 4 --composite
+pwsh -NoProfile -File tools/Invoke-Throttled.ps1 -Kind Test -- dotnet run --project freew/tools/FreeW.PageLayoutShot --configuration Release -- freew-fidelity-corpus/runs/section-note-avalonia --input-docx $doc --input-page-count 4
+```
+
+The requested capture count is not a page-count assertion: the renderers may emit fewer pages or
+repeat empty surfaces. The structural tests assert package relationships and anchors, not page placement. Inspect both
+hosts' page images for orientation, section headers, note placement and nested-cell content.
+For a Word comparison, capture the same DOCX files on a Word-equipped machine using the baseline
+tools and record Word version, fonts and capture settings alongside the local results. The existing
+`Export-WordPdf.ps1` readiness timeout does not bound a blocked COM call; use a separately supervised
+owned instance before attempting unattended Word capture. No Word
+baseline or visual equivalence is asserted by these tests. Do not commit raw captures or manifests
+with machine-local paths.
 
 **Round-trip (no Word needed):** the corpus-gated test
 `freew/FreeW.Core.IO.Tests/FreeWFidelityCorpusRoundTripTests.cs` opens + round-trips every `files/` doc and
