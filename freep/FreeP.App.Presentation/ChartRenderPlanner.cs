@@ -7673,7 +7673,6 @@ public static partial class ChartRenderPlanner
             BuildAxisLabelFormatPlan(chart.CategoryAxis),
             BuildAxisLabelFormatPlan(chart.ValueAxis),
             UsesImportedSmoothScatterDefaults(chart),
-            chart.ValueAxis.HasMajorGridlines,
             chart.ValueAxis.ReverseOrder,
             chart.CategoryAxis.ReverseOrder);
 
@@ -7892,7 +7891,6 @@ public static partial class ChartRenderPlanner
             BuildAxisLabelFormatPlan(chart.CategoryAxis),
             BuildAxisLabelFormatPlan(chart.ValueAxis),
             importedMinorValueGridlines: false,
-            includeXGridlines: chart.ValueAxis.HasMajorGridlines,
             reverseValueAxis: chart.ValueAxis.ReverseOrder,
             reverseXAxis: chart.CategoryAxis.ReverseOrder);
 
@@ -9848,10 +9846,15 @@ public static partial class ChartRenderPlanner
             ChartAxisLabelFormatPlan? xAxisLabelFormat,
         ChartAxisLabelFormatPlan? yAxisLabelFormat,
         bool importedMinorValueGridlines = false,
-        bool includeXGridlines = true,
         bool reverseValueAxis = false,
         bool reverseXAxis = false)
     {
+        // Single XY imports can retain the horizontal valAx as ValueAxis and
+        // the vertical valAx as SecondaryValueAxis, in document order.
+        var (xAxis, yAxis) = chart.ValueAxis.AxisPosition is "b" or "t" &&
+            chart.SecondaryValueAxis is { AxisPosition: "l" or "r" } verticalAxis
+            ? (chart.ValueAxis, verticalAxis)
+            : (chart.CategoryAxis, chart.ValueAxis);
         double xSteps = xRange / xUnit;
         double ySteps = yRange / yUnit;
         if (xSteps <= 0 || ySteps <= 0)
@@ -9871,7 +9874,7 @@ public static partial class ChartRenderPlanner
         {
             double fraction = tickIndex / xSteps;
             double x = plot.X + plot.Width * (reverseXAxis ? 1 - fraction : fraction);
-            if (includeXGridlines)
+            if (xAxis.HasMajorGridlines)
             {
                 gridLines.Add(new ChartGridLinePlan(
                     new ChartPlanPoint(x, plot.Y),
@@ -9894,9 +9897,12 @@ public static partial class ChartRenderPlanner
                 tickIndex / (double)yGridTickCount,
                 plot,
                 reverseValueAxis);
-            gridLines.Add(new ChartGridLinePlan(
-                new ChartPlanPoint(plot.X, y),
-                new ChartPlanPoint(plot.Right, y)));
+            if (yAxis.HasMajorGridlines)
+            {
+                gridLines.Add(new ChartGridLinePlan(
+                    new ChartPlanPoint(plot.X, y),
+                    new ChartPlanPoint(plot.Right, y)));
+            }
 
             if (!importedMinorValueGridlines || tickIndex % 2 == 0)
             {

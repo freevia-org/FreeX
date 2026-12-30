@@ -423,6 +423,12 @@ public static class TextBodyModelCloner
                 MarginLeftEmu = source.MarginLeftEmu,
                 IndentEmu = source.IndentEmu,
                 DefaultTabSizeEmu = source.DefaultTabSizeEmu,
+                TabStops = source.TabStops?.Select(tab => new TabStop
+                {
+                    PositionEmu = tab.PositionEmu,
+                    Alignment = tab.Alignment,
+                    Leader = tab.Leader
+                }).ToList(),
                 SpaceBeforePt = source.SpaceBeforePt,
                 SpaceBeforePercent = source.SpaceBeforePercent,
                 SpaceAfterPt = source.SpaceAfterPt,

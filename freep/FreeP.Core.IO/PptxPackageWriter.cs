@@ -3799,6 +3799,22 @@ public static class PptxPackageWriter
                     new XAttribute("type", PptxAutoNumberTypeCodec.Format(level.AutoNumType)))); break;
         }
 
+        if (level.TabStops is { } tabs)
+        {
+            var tabList = new XElement(A + "tabLst");
+            foreach (var tab in tabs)
+                tabList.Add(new XElement(A + "tab",
+                    new XAttribute("pos", tab.PositionEmu),
+                    new XAttribute("algn", tab.Alignment switch
+                    {
+                        TabStopAlignment.Center => "ctr",
+                        TabStopAlignment.Right => "r",
+                        TabStopAlignment.Decimal => "dec",
+                        _ => "l"
+                    })));
+            el.Add(tabList);
+        }
+
         // a:defRPr
         bool hasRPr = level.FontSizePt.HasValue || level.Bold.HasValue || level.Italic.HasValue
                    || level.Color is not null || level.LatinFont is not null;

@@ -22,6 +22,9 @@ public sealed class TextStyleLevel
     /// <summary>Default tab interval in EMU, or null to inherit.</summary>
     public long? DefaultTabSizeEmu { get; set; }
 
+    /// <summary>Authored tab list, or null to inherit the list from a lower style layer.</summary>
+    public List<TabStop>? TabStops { get; set; }
+
     // ── Paragraph spacing (a:spcBef / a:spcAft / a:lnSpc) ──────────────────────
     // PowerPoint's stock body placeholder carries spcBef at this level, so a deck that
     // authors spacing only in its master/layout depends entirely on these being inherited.

@@ -1261,18 +1261,19 @@ public class ComplexFieldEngineTests
         ComplexFieldEngine.Recompute(doc, 3, 0).Should().Be("2");
     }
 
-    // Multi-level outline: STYLEREF \n on a Heading2 must return the full dotted number ("1.1"), matching
-    // CrossReferences' REF \n/\w "Insert as Heading number" — the two features share HeadingNumberAt.
-    [Fact]
-    public void StyleRef_NSwitch_ResolvesMultiLevelDottedOutlineNumber()
+    // The current-level switch differs from the full-context switch on a nested heading.
+    [Theory]
+    [InlineData("n", "1")]
+    [InlineData("w", "1.1")]
+    public void StyleRef_NumberSwitch_ResolvesRequestedOutlineContext(string numberSwitch, string expected)
     {
         var doc = TextDocument.CreateEmpty();
         doc.Blocks.Clear();
         doc.Blocks.Add(new Paragraph("Chapter One") { StyleId = "Heading1" });
         doc.Blocks.Add(new Paragraph("Section Alpha") { StyleId = "Heading2" });
-        AddField(doc, " STYLEREF 2 \\n ", cached: "stale");
+        AddField(doc, $" STYLEREF 2 \\{numberSwitch} ", cached: "stale");
 
-        ComplexFieldEngine.Recompute(doc, 2, 0).Should().Be("1.1");
+        ComplexFieldEngine.Recompute(doc, 2, 0).Should().Be(expected);
     }
 
     // Sibling: without the \n switch, STYLEREF must still resolve the matched paragraph's TEXT (the
