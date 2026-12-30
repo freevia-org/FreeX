@@ -1485,6 +1485,16 @@ internal static class XlsxSourceDrawingGeometryRewriter
             var measureRows = !(sourceLoadedHeightPixels is { } baselineHeight && ApproximatelyEqualsPixels(baselineHeight, heightPixels)) ||
                 rowOffsetChanged || (absolute && rowDelta != 0);
 
+            // An object the same size as on load can still be on other cells: a delete or insert
+            // under it changed which of its cells are shown (say its hidden first row was deleted and
+            // a row inserted inside it). Its to-marker moved by the from-marker's delta then no longer
+            // spans its size, so it is measured again. Up to a pixel and a half apart still counts as
+            // the same: Excel sizes objects in points over rows it draws in whole pixels.
+            measureColumns |= !measureColumns && !TranslatedSpanFits(to, "col", colDelta, MaxColumnIndex, desiredFromCol, offsetXPixels, widthPixels,
+                (first, count) => WorksheetMetricSpanCalculator.SumColumnPixels(sheet, first, count));
+            measureRows |= !measureRows && !TranslatedSpanFits(to, "row", rowDelta, MaxRowIndex, desiredFromRow, offsetYPixels, heightPixels,
+                (first, count) => WorksheetMetricSpanCalculator.SumRowPixels(sheet, first, count));
+
             if (!measureColumns)
                 changed |= TranslateMarkerIndex(to, "col", colDelta, MaxColumnIndex);
             else
@@ -1493,14 +1503,16 @@ internal static class XlsxSourceDrawingGeometryRewriter
                 // width, using the same column-width walk the model writer uses for charts
                 // (XlsxWorksheetChartWriter.ToAnchorMarker) so a save-then-reload measures the resize
                 // identically to how XlsxDrawingAnchorApplier/GetAnchorSize measured it on load.
-                var fromLeft = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, fromCol) + offsetXPixels;
+                // The walk starts at the from cell, so hidden columns before it (it may be one of
+                // them) are not taken for the object's own.
                 var (toCol, toColOffset) = ToMarkerIndex(
-                    fromLeft + widthPixels,
+                    offsetXPixels + widthPixels,
                     ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth),
                     MaxColumnIndex,
                     column => sheet.IsColEffectivelyHidden(column),
                     column => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth)),
-                    hiddenEdge?.HiddenColumnsAtRightEdge);
+                    hiddenEdge?.HiddenColumnsAtRightEdge,
+                    fromCol);
                 changed |= SetIndexElement(to, "col", toCol);
                 changed |= SetOffsetElement(to, "colOff", toColOffset);
             }
@@ -1509,14 +1521,14 @@ internal static class XlsxSourceDrawingGeometryRewriter
                 changed |= TranslateMarkerIndex(to, "row", rowDelta, MaxRowIndex);
             else
             {
-                var fromTop = WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, fromRow) + offsetYPixels;
                 var (toRow, toRowOffset) = ToMarkerIndex(
-                    fromTop + heightPixels,
+                    offsetYPixels + heightPixels,
                     sheet.DefaultRowHeight,
                     MaxRowIndex,
                     row => sheet.IsRowEffectivelyHidden(row),
                     row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight),
-                    hiddenEdge?.HiddenRowsAtBottomEdge);
+                    hiddenEdge?.HiddenRowsAtBottomEdge,
+                    fromRow);
                 changed |= SetIndexElement(to, "row", toRow);
                 changed |= SetOffsetElement(to, "rowOff", toRowOffset);
             }
@@ -1801,6 +1813,33 @@ internal static class XlsxSourceDrawingGeometryRewriter
     /// without the object being resized. A zero delta (the overwhelmingly common case -- nothing moved)
     /// short-circuits so an untouched anchor is not even parsed.
     /// </summary>
+    // Whether the to-marker, moved by `delta`, spans `extent` pixels from a from-marker at `fromIndex`
+    // (zero-based) and `fromOffset` under the sheet's current sizes.
+    private static bool TranslatedSpanFits(
+        XElement to, string elementName, long delta, uint maxIndex, uint fromIndex, double fromOffset, double extent,
+        Func<uint, uint, double> sumPixels)
+    {
+        if (!TryGetIndexElement(to, elementName, out var current))
+            return true;
+
+        var toIndex = (uint)Math.Clamp(current + delta, 0, maxIndex - 1);
+        if (toIndex < fromIndex)
+            return true;
+
+        var offsetElement = to.Element(SpreadsheetDrawingNs + (elementName == "col" ? "colOff" : "rowOff"));
+        if (!long.TryParse(offsetElement?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var toOffsetEmu))
+            return true;
+
+        // Every cell it spans up to its last one is hidden: the sheet says nothing about its size,
+        // so the marker stays.
+        var cellsBeforeLast = sumPixels(fromIndex + 1, toIndex - fromIndex);
+        if (cellsBeforeLast == 0 && toIndex > fromIndex)
+            return true;
+
+        var span = cellsBeforeLast + toOffsetEmu / 9525.0 - fromOffset;
+        return Math.Abs(span - extent) <= 1.5;
+    }
+
     private static bool TranslateMarkerIndex(XElement marker, string elementName, long delta, uint maxIndex)
     {
         if (delta == 0 || !TryGetIndexElement(marker, elementName, out var current))
@@ -1873,10 +1912,13 @@ internal static class XlsxSourceDrawingGeometryRewriter
         uint maxIndex,
         Func<uint, bool> isHidden,
         Func<uint, double> getSize,
-        uint? hiddenAtEnd = null)
+        uint? hiddenAtEnd = null,
+        uint? startIndex = null)
     {
+        // With a start index, `pixels` runs from that cell's start, and the hidden cells from there
+        // on are counted even for a zero size (an object on hidden cells only).
         var remaining = Math.Max(0, pixels);
-        var index = 0u;
+        var index = startIndex ?? 0u;
         var hiddenTakenAtEnd = 0u;
         while (index < maxIndex)
         {
@@ -1886,7 +1928,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
             {
                 // Reached the far edge exactly: the hidden cells after it belong to the object only
                 // as far as it spans them.
-                if (hiddenAtEnd is { } spanned && remaining <= HiddenEdgeTolerancePixels && pixels > 0)
+                if (hiddenAtEnd is { } spanned && remaining <= HiddenEdgeTolerancePixels && (pixels > 0 || startIndex is not null))
                 {
                     if (hiddenTakenAtEnd >= spanned)
                         return (index, 0);

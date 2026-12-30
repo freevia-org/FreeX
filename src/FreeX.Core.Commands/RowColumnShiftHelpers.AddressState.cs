@@ -1632,14 +1632,31 @@ internal static partial class RowColumnShiftHelpers
     /// positions this method actually measures), at the cost of being approximate when the shifted
     /// band itself contains custom-sized rows/columns.
     /// </summary>
+    // Pixels over the shown cells from `first` up to (not including) `end`, counted no further
+    // than `cap`.
+    private static double ShownSpan(uint first, uint end, double cap, Func<uint, bool> isHidden, Func<uint, double> size)
+    {
+        double total = 0;
+        for (var index = first; index < end && total < cap; index++)
+        {
+            if (!isHidden(index))
+                total += size(index);
+        }
+
+        return total;
+    }
+
     private static double ResizeSpanForShift(Sheet sheet, CellAddress anchor, double currentSize, AddressShift shift)
     {
+        // Distances are over the shown rows and columns, as the object is drawn: a hidden first
+        // row or column is zero wide, so a band inserted at the first shown cell after it is inside
+        // the object, not past its far edge.
         if (shift.Axis == AddressShiftAxis.Rows)
         {
             if (shift.Start <= anchor.Row) return currentSize; // anchor itself moves wholesale
-            var anchorTop = CumulativeRowTop(sheet, anchor.Row);
-            var anchorBottom = anchorTop + currentSize;
-            var shiftTop = CumulativeRowTop(sheet, shift.Start);
+            var shiftTop = ShownSpan(anchor.Row, shift.Start, currentSize, sheet.IsRowEffectivelyHidden,
+                row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight));
+            var anchorBottom = currentSize;
             if (shiftTop >= anchorBottom) return currentSize; // shift entirely past the far edge
 
             var delta = shift.Count * sheet.DefaultRowHeight;
@@ -1650,9 +1667,9 @@ internal static partial class RowColumnShiftHelpers
         else
         {
             if (shift.Start <= anchor.Col) return currentSize;
-            var anchorLeft = CumulativeColumnLeft(sheet, anchor.Col);
-            var anchorRight = anchorLeft + currentSize;
-            var shiftLeft = CumulativeColumnLeft(sheet, shift.Start);
+            var shiftLeft = ShownSpan(anchor.Col, shift.Start, currentSize, sheet.IsColEffectivelyHidden,
+                col => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth)));
+            var anchorRight = currentSize;
             if (shiftLeft >= anchorRight) return currentSize;
 
             var delta = shift.Count * ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth);

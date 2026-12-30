@@ -116,13 +116,18 @@ internal sealed record CellAnchoredSpan(
             return (anchorIndex, offset, sizesWithCells ? size - inside : size);
         }
 
-        // The band covers the object's first row or column.
-        if (bottom <= bandBottom + 0.001)
+        // The band covers the object's first row or column. Up to a pixel past the band still
+        // counts as covered: an object Excel sized to rows 2:4 (43.5 pt, 58 px) is drawn over rows
+        // Excel rounds to whole pixels (19 px each), so its size ends a pixel past the cells its to
+        // marker is on. Checked in Excel: deleting rows 2:4 deletes it.
+        if (bottom <= bandBottom + WholePixelTolerance)
             return sizesWithCells ? null : (start, 0, size);
 
         var cut = Math.Max(0, bandBottom - offset);
         return (start, 0, sizesWithCells ? size - cut : size);
     }
+
+    private const double WholePixelTolerance = 1.0;
 
     // Pixels from the start of cell `anchorIndex` to the start of cell `index` (index >= anchorIndex).
     private static double Position(double[] sizes, uint anchorIndex, uint index)
