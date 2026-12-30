@@ -185,7 +185,7 @@ public static class ComplexFieldEngine
             "SEQ" => ResolveSeq(document, field, run, nestedOwner),
             "CITATION" => Citations.ResolveCitationField(document, field, run.Text),
             "BIBLIOGRAPHY" => Citations.ResolveBibliographyField(document, field, run.Text),
-            "STYLEREF" => ResolveStyleRef(document, field, blockIndex, run.Text),
+            "STYLEREF" => ResolveStyleRef(document, field, blockIndex, nestedOwner ?? run, run.Text),
             "IF" => ResolveIf(document, FieldForIfEvaluation(field), run.Text),
             "DOCPROPERTY" => ResolveDocProperty(document, field, run.Text),
             "DOCVARIABLE" => ResolveDocVariable(document, field, run.Text),
@@ -1461,11 +1461,38 @@ public static class ComplexFieldEngine
     // match when none precedes it. The \n switch returns that paragraph's outline number (e.g. "1.2")
     // instead of its text (e.g. Word's "Include chapter number" caption numbering, "{ STYLEREF 1 \n }").
     // Page-aware/header-footer behavior and other switches remain cached.
-    private static string ResolveStyleRef(TextDocument document, ComplexField field, int blockIndex, string cached)
+    private static string ResolveStyleRef(TextDocument document, ComplexField field, int blockIndex, Run owner, string cached)
     {
         var argument = Argument(field.Instruction);
         if (argument.Length == 0)
             return cached;
+
+        if (HasSwitch(field.Instruction, 'p'))
+            return ResolveStyleRefPosition(document, argument, owner, cached);
+
+        if (CharacterStyleReferences.StyleId(document, argument) is { } characterStyle)
+        {
+            string? preceding = null;
+            string? following = null;
+            var foundOwner = false;
+            foreach (var location in DocumentBodyParagraphs.Enumerate(document))
+            {
+                var paragraph = location.Paragraph;
+                var ownerIndex = paragraph.Runs.FindIndex(run => ReferenceEquals(run, owner));
+                if (ownerIndex >= 0)
+                    foundOwner = true;
+                foreach (var match in CharacterStyleReferences.Matches(paragraph, characterStyle))
+                {
+                    if (ownerIndex >= match.FirstRun && ownerIndex <= match.LastRun)
+                        continue;
+                    if (!foundOwner || (ownerIndex >= 0 && match.LastRun < ownerIndex))
+                        preceding = match.Text;
+                    else
+                        following ??= match.Text;
+                }
+            }
+            return foundOwner ? preceding ?? following ?? cached : cached;
+        }
 
         var headingStyleId = argument.Length == 1 && argument[0] is >= '1' and <= '9'
             ? "Heading" + argument
@@ -1491,6 +1518,42 @@ public static class ComplexFieldEngine
         }
 
         return cached;
+    }
+
+    private static string ResolveStyleRefPosition(TextDocument document, string argument, Run owner, string cached)
+    {
+        var characterStyle = CharacterStyleReferences.StyleId(document, argument);
+        var headingStyleId = argument.Length == 1 && argument[0] is >= '1' and <= '9'
+            ? "Heading" + argument : null;
+        var foundOwner = false;
+        var preceding = false;
+        var following = false;
+        foreach (var location in DocumentBodyParagraphs.Enumerate(document))
+        {
+            var paragraph = location.Paragraph;
+            var ownerIndex = paragraph.Runs.FindIndex(run => ReferenceEquals(run, owner));
+            if (ownerIndex >= 0)
+                foundOwner = true;
+            if (characterStyle is not null)
+            {
+                foreach (var match in CharacterStyleReferences.Matches(paragraph, characterStyle))
+                {
+                    if (ownerIndex >= match.FirstRun && ownerIndex <= match.LastRun)
+                        continue;
+                    if (!foundOwner || (ownerIndex >= 0 && match.LastRun < ownerIndex))
+                        preceding = true;
+                    else
+                        following = true;
+                }
+            }
+            else if (ownerIndex < 0 && StyleRefMatches(document, paragraph, argument, headingStyleId))
+            {
+                if (foundOwner) following = true;
+                else preceding = true;
+            }
+        }
+        // STYLEREF searches backward first, then forward. Do not guess for detached fields.
+        return !foundOwner ? cached : preceding ? "above" : following ? "below" : cached;
     }
 
     // The STYLEREF result for a matched paragraph: its outline number when \n was requested and the
