@@ -25,28 +25,58 @@ public sealed class StructuredReferenceSaveScope : IDisposable
     {
         ArgumentNullException.ThrowIfNull(workbook);
         var scope = new StructuredReferenceSaveScope(workbook);
+        try
+        {
+            scope.LowerAll();
+        }
+        catch
+        {
+            // Put back what was lowered before the failure: the open workbook must keep its
+            // structured references whatever happens to the save.
+            scope.Dispose();
+            throw;
+        }
+
+        return scope;
+    }
+
+    private void LowerAll()
+    {
+        var workbook = _workbook;
+        var scope = this;
         foreach (var sheet in workbook.Sheets)
         {
             foreach (var table in sheet.StructuredTables.ToList())
             {
                 // Each table's pass sees the text the passes before it left; only the first
                 // (original) text of a formula is kept to restore.
+                // Merged in finally, so a failure part way still restores what was lowered.
                 var formulas = new Dictionary<CellAddress, string>();
-                ConvertToRangeStructuredReferenceLowering.LowerAllFormulas(workbook, sheet, table, formulas);
-                Merge(scope._formulas, formulas);
+                try
+                {
+                    ConvertToRangeStructuredReferenceLowering.LowerAllFormulas(workbook, sheet, table, formulas);
+                }
+                finally
+                {
+                    Merge(scope._formulas, formulas);
+                }
 
                 var conditionalFormats = new Dictionary<Guid, string?>();
                 var thresholds = new Dictionary<(Guid Id, int Slot), string?>();
                 var validations = new Dictionary<(Guid Id, int Slot), string?>();
-                ConvertToRangeStructuredReferenceLowering.LowerRuleFormulas(
-                    workbook, sheet, table, conditionalFormats, thresholds, validations);
-                Merge(scope._conditionalFormats, conditionalFormats);
-                Merge(scope._conditionalFormatThresholds, thresholds);
-                Merge(scope._dataValidations, validations);
+                try
+                {
+                    ConvertToRangeStructuredReferenceLowering.LowerRuleFormulas(
+                        workbook, sheet, table, conditionalFormats, thresholds, validations);
+                }
+                finally
+                {
+                    Merge(scope._conditionalFormats, conditionalFormats);
+                    Merge(scope._conditionalFormatThresholds, thresholds);
+                    Merge(scope._dataValidations, validations);
+                }
             }
         }
-
-        return scope;
     }
 
     public void Dispose()
