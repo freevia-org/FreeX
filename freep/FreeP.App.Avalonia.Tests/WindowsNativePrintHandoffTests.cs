@@ -100,7 +100,7 @@ public sealed class WindowsNativePrintHandoffTests
             new FakeWindowsRecordingDeviceCatalog());
 
         capability.CanMuxTimedCaptions.Should().BeTrue();
-        capability.Reason.Should().Contain("Plain WebVTT captions are muxed natively");
+        capability.Reason.Should().Contain("inline bold, italic and underline are muxed natively");
         capability.Reason.Should().Contain("unsupported captions require ffmpeg");
     }
 
