@@ -250,6 +250,16 @@ public sealed class DrawingShapeModel : IDrawingHiddenEdgeSpan
     /// <summary>See <see cref="SourceLoadedWidthPixels"/>; the same baseline for <see cref="Height"/>.</summary>
     public double? SourceLoadedHeightPixels { get; set; }
 
+    /// <summary>
+    /// The width (height) the shape's from and to markers spanned on load. A shape's size comes from
+    /// its <c>xfrm</c> extent, which other tools often leave stale or zero; Excel places it by its
+    /// markers. A save that keeps the shape's size checks its markers against this, not the size.
+    /// </summary>
+    public double? SourceLoadedMarkerWidthPixels { get; set; }
+
+    /// <summary>See <see cref="SourceLoadedMarkerWidthPixels"/>.</summary>
+    public double? SourceLoadedMarkerHeightPixels { get; set; }
+
     /// <inheritdoc />
     public uint HiddenColumnsAtRightEdge { get; set; }
 

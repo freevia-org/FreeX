@@ -24,6 +24,18 @@ internal sealed record CellAnchoredSpan(
     double[] ColumnSizes,
     double[] RowSizes)
 {
+    /// <summary>
+    /// How far the object's cells reach, when that is not its size: a shape loaded with its size
+    /// from its xfrm extent, which can be a pixel or more off its markers (Excel sizes it in points
+    /// over rows it draws in whole pixels). Whether a delete covers it goes by its markers, as in
+    /// Excel: a shape on rows 2:4 whose extent is a pixel past them is deleted with rows 2:4, and
+    /// one whose to marker is a pixel into row 5 is kept.
+    /// </summary>
+    public double? CoverWidth { get; init; }
+
+    /// <summary>See <see cref="CoverWidth"/>.</summary>
+    public double? CoverHeight { get; init; }
+
     /// <summary>The object's <see cref="IDrawingHiddenEdgeSpan.HiddenColumnsAtRightEdge"/> before the edit.</summary>
     public uint HiddenColumnsAtEdge { get; init; }
 
@@ -116,8 +128,10 @@ internal sealed record CellAnchoredSpan(
             return (anchorIndex, offset, sizesWithCells ? size - inside : size);
         }
 
-        // The band covers the object's first row or column.
-        if (bottom <= bandBottom + 0.001)
+        // The band covers the object's first row or column, and all of it when its cells end
+        // within the band (see CoverWidth).
+        var cover = columns ? CoverWidth : CoverHeight;
+        if (offset + (cover ?? size) <= bandBottom + 0.01)
             return sizesWithCells ? null : (start, 0, size);
 
         var cut = Math.Max(0, bandBottom - offset);
