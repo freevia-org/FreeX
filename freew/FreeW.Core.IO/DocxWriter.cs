@@ -148,7 +148,8 @@ public static partial class DocxWriter
 
         // Emit a numbering part when a paragraph is decorated as a list or a chapter-numbered
         // section needs the linked heading-list definition.
-        var hasLists = EnumerateStoryParagraphs(document).Any(p => p.Formatting.ListKind != ListKind.None);
+        var hasLists = EnumerateStoryParagraphs(document).Any(p => p.Formatting.ListKind != ListKind.None
+            && p.InheritedNumbering?.Matches(p) != true);
         var includeFreeWNumbering = hasLists || chapterPageNumberingLevels.Count > 0;
 
         // Preserved numbering FreeW does not model: when the source carried a numbering.xml AND at least one
@@ -4078,7 +4079,7 @@ public static partial class DocxWriter
         else if (f.WidowControlIsSet)
             pPr.Add(new XElement(W + "widowControl", new XAttribute(W + "val", "0")));
         // numPr — list numbering (CT_PPrBase order: after widowControl, before suppressLineNumbers).
-        if (f.ListKind != ListKind.None)
+        if (f.ListKind != ListKind.None && paragraph.InheritedNumbering?.Matches(paragraph) != true)
         {
             var baseNumId = f.ListKind switch
             {
@@ -4102,6 +4103,16 @@ public static partial class DocxWriter
         // numbering definition FreeW could not represent. Re-emit it pointing at the preserved definition's
         // REMAPPED numId (disjoint from FreeW's fixed ids), keeping the original ilvl. Only when a merge plan
         // exists and it actually remapped this numId (a numPr referencing a missing w:num is dropped, as before).
+        else if (f.ListKind == ListKind.None && paragraph.InheritedNumbering is { } inherited
+            && paragraph.StyleId == inherited.StyleId)
+        {
+            pPr.Add(new XElement(W + "numPr", new XElement(W + "numId", new XAttribute(W + "val", 0))));
+        }
+        else if (f.ListKind == ListKind.None && paragraph.PreservedNumbering is { NumId: 0 })
+        {
+            // numId=0 explicitly cancels numbering inherited from a paragraph style.
+            pPr.Add(new XElement(W + "numPr", new XElement(W + "numId", new XAttribute(W + "val", 0))));
+        }
         else if (preservedNumbering is not null
             && paragraph.PreservedNumbering is { } pn
             && preservedNumbering.NumIdRemap.TryGetValue(pn.NumId, out var mappedNumId))
@@ -9598,6 +9609,7 @@ public static partial class DocxWriter
         var nextMarkerAbstractId = PreservedAbstractNumIdStart + (preserved?.AbstractNums.Count ?? 0);
         foreach (var paragraph in EnumerateStoryParagraphs(document))
         {
+            if (paragraph.InheritedNumbering?.Matches(paragraph) == true) continue;
             var f = paragraph.Formatting;
 
             if (f.ListKind is ListKind.Bullet or ListKind.Number)

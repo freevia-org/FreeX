@@ -209,6 +209,8 @@ public class PreservedNumberingRoundTripTests
                 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
                   <w:body>
                     <w:p><w:pPr><w:pStyle w:val="ListNum"/></w:pPr><w:r><w:t>Numbered via style</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:pStyle w:val="DerivedList"/></w:pPr><w:r><w:t>Inherited number</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:pStyle w:val="DerivedList"/><w:numPr><w:numId w:val="0"/></w:numPr></w:pPr><w:r><w:t>Suppressed</w:t></w:r></w:p>
                     <w:sectPr/>
                   </w:body>
                 </w:document>
@@ -222,6 +224,9 @@ public class PreservedNumberingRoundTripTests
                   <w:style w:type="paragraph" w:styleId="ListNum">
                     <w:name w:val="List Number"/>
                     <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>
+                  </w:style>
+                  <w:style w:type="paragraph" w:styleId="DerivedList">
+                    <w:name w:val="Derived List"/><w:basedOn w:val="ListNum"/>
                   </w:style>
                 </w:styles>
                 """);
@@ -259,12 +264,24 @@ public class PreservedNumberingRoundTripTests
         style.PreservedNumbering.Should().NotBeNull();
         style.PreservedNumbering!.Value.NumId.Should().Be(2);
         style.PreservedNumbering!.Value.Ilvl.Should().Be(0);
-        // The body paragraph has no direct numbering of its own.
+        // The editor resolves numbering through the style without making it direct formatting.
         var bodyPara = read.Blocks.OfType<Paragraph>().First();
-        bodyPara.Formatting.ListKind.Should().Be(ListKind.None);
+        bodyPara.Formatting.ListKind.Should().Be(ListKind.MultiLevel);
+        bodyPara.InheritedNumbering.Should().NotBeNull();
+        read.Blocks.OfType<Paragraph>().ElementAt(1).Formatting.ListKind.Should().Be(ListKind.MultiLevel);
+        read.Blocks.OfType<Paragraph>().Last().Formatting.ListKind.Should().Be(ListKind.None);
         bodyPara.PreservedNumbering.Should().BeNull();
 
         var rewritten = WriteBytes(read);
+        EntryXml(rewritten, "word/document.xml").Descendants(W + "pPr")
+            .Where(p => p.Element(W + "pStyle")?.Attribute(W + "val")?.Value == "ListNum"
+                || (p.Element(W + "pStyle")?.Attribute(W + "val")?.Value == "DerivedList" && p.Element(W + "numPr") is null))
+            .Should().OnlyContain(p => p.Element(W + "numPr") == null);
+        var reread = ReadDoc(rewritten).Blocks.OfType<Paragraph>().ToArray();
+        reread[1].Formatting.ListKind.Should().Be(ListKind.MultiLevel);
+        reread[2].Formatting.ListKind.Should().Be(ListKind.None);
+        EntryXml(rewritten, "word/document.xml").Descendants(W + "numId").Attributes(W + "val")
+            .Select(a => a.Value).Should().Contain("0");
 
         // numbering.xml survives, carrying the rich formatting (upperRoman, custom level text).
         HasEntry(rewritten, "word/numbering.xml").Should().BeTrue();

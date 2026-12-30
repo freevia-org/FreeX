@@ -3124,7 +3124,8 @@ public static class ChartLayoutEngine
                         values.Add(actual);
                         pointIndexes.Add(i);
                     }
-                    else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
+                    else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+                             !ChartRenderPolicyPlanner.IsComboScatterSeries(chart, series.SeriesIndex))
                     {
                         values.Add(0);
                         pointIndexes.Add(i);
@@ -3368,6 +3369,7 @@ public static class ChartLayoutEngine
                 if (series.Values[i] is { } actual && double.IsFinite(actual))
                     raw = actual;
                 else if (request.Chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+                         !ChartRenderPolicyPlanner.IsComboScatterSeries(request.Chart, series.SeriesIndex) &&
                          (overlay || request.Chart.Type is ChartType.Line or ChartType.ThreeDLine or ChartType.StackedArea or ChartType.PercentStackedArea))
                     raw = 0;
                 else
@@ -3763,7 +3765,8 @@ public static class ChartLayoutEngine
                 double v;
                 if (series.Values[i] is { } actual && double.IsFinite(actual))
                     v = actual;
-                else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
+                else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+                         !ChartRenderPolicyPlanner.IsComboScatterSeries(chart, series.SeriesIndex))
                     v = 0;
                 else
                     continue;
