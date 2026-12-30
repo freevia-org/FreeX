@@ -142,6 +142,39 @@ public sealed class LineAreaScatterLayoutTests
         layout.Series[0].Points.Select(p => p.DataX).Should().Equal(0, 1, 2);
     }
 
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void Scatter_and_bubble_axes_ignore_unplottable_coordinate_pairs(ChartType type)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.ShowLinearTrendline = true;
+            c.TrendlineType = ChartTrendlineType.Linear;
+            c.ShowErrorBars = true;
+            c.ErrorBarKind = ChartErrorBarKind.FixedValue;
+            c.ErrorBarValue = 2;
+        });
+        var valid = new ChartSeriesData { SeriesIndex = 0, Values = [10, 20], XValues = [1, 5] };
+        var withMissing = new ChartSeriesData
+        {
+            SeriesIndex = 0, Values = [10, null, 20, 9000], XValues = [1, 10000, 5, double.NaN]
+        };
+        var baseline = ChartLayoutEngine.Layout(Request(chart, [], [valid]));
+        var layout = ChartLayoutEngine.Layout(Request(chart, [], [withMissing]));
+
+        layout.CategoryAxis!.Scale.Minimum.Should().Be(baseline.CategoryAxis!.Scale.Minimum);
+        layout.CategoryAxis.Scale.Maximum.Should().Be(baseline.CategoryAxis.Scale.Maximum);
+        layout.ValueAxis!.Scale.Minimum.Should().Be(baseline.ValueAxis!.Scale.Minimum);
+        layout.ValueAxis.Scale.Maximum.Should().Be(baseline.ValueAxis.Scale.Maximum);
+        if (type == ChartType.Scatter)
+            layout.Series[0].Points.Select(point => point.PointIndex).Should().Equal(0, 2);
+        else
+            layout.Series[0].Bubbles.Select(point => point.PointIndex).Should().Equal(0, 2);
+        layout.Series[0].ErrorBars!.Whiskers.Select(whisker => whisker.PointIndex).Should().Equal(0, 2);
+        layout.Series[0].Trendline!.Points.Should().Equal(baseline.Series[0].Trendline!.Points);
+    }
+
     [Fact]
     public void Multiple_line_series_share_the_same_axes()
     {
