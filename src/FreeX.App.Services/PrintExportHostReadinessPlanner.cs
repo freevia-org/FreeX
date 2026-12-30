@@ -41,10 +41,11 @@ public sealed record PrintExportHostCapabilities(
 
     public static PrintExportHostCapabilities AvaloniaPortable(
         bool canSubmitToPlatformPrinter = false,
-        bool hasPrinterDestination = false) =>
+        bool hasPrinterDestination = false,
+        WorkbookExportPrintSurface? surface = null) =>
         new(
             "Avalonia portable",
-            WorkbookExportPrintSurface.MacOs,
+            surface ?? WorkbookExportPrintSurface.MacOs,
             SupportsNativePrintDialog: false,
             CanSubmitToPlatformPrinter: canSubmitToPlatformPrinter,
             HasPrinterDestination: hasPrinterDestination);
