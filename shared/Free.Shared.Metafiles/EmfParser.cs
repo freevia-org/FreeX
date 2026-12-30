@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 
-namespace FreeX.App.Presentation.Drawing.Metafile;
+namespace Free.Shared.Metafiles;
 
 /// <summary>
 /// Decodes the GDI records of an Enhanced Metafile (EMF) into a host-neutral
@@ -12,7 +12,7 @@ namespace FreeX.App.Presentation.Drawing.Metafile;
 /// copy/mask, and EMF+-only records are ignored. Parsing never throws: a malformed or unsupported
 /// stream yields <see langword="null"/> or a partial drawing.
 /// </summary>
-public static class EmfParser
+public static partial class EmfParser
 {
     private const uint EmfSignature = 0x464D4520; // " EMF"
     private const int MaxRecords = 500_000;

@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace FreeX.App.Presentation.Drawing.Metafile;
+namespace Free.Shared.Metafiles;
 
 /// <summary>
 /// Decodes a device-independent bitmap (a BITMAPINFO header plus its pixel bits, as embedded in EMF

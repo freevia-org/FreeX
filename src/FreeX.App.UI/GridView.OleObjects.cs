@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FreeX.App.Presentation.Drawing;
-using FreeX.App.Presentation.Drawing.Metafile;
+using Free.Shared.Metafiles;
 using FreeX.Core.Model;
 
 namespace FreeX.App.UI;
