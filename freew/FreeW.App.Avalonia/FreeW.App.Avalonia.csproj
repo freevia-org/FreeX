@@ -87,6 +87,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../shared/Free.Shared.Metafiles.Avalonia/Free.Shared.Metafiles.Avalonia.csproj" />
     <ProjectReference Include="../../shared/Free.Shared.Drawing/Free.Shared.Drawing.csproj" />
     <ProjectReference Include="../../shared/Free.Shared.Drawing.Avalonia/Free.Shared.Drawing.Avalonia.csproj" />
     <ProjectReference Include="../FreeW.Core.Model/FreeW.Core.Model.csproj" />
