@@ -11421,7 +11421,7 @@ public sealed partial class DocumentView : Control
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
                     : Build("Ag", span.Format).Height);
             }
-            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf);
+            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf, useApplicationDefault: false);
             lineH = baseLineHeight;
             var lineRubyInset = 0.0;
             var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
@@ -14803,15 +14803,16 @@ public sealed partial class DocumentView : Control
     /// baseline (Avalonia <see cref="FormattedText.Height"/> already includes leading). The
     /// multiplier is applied on top of that.
     /// </summary>
-    private static double ApplyLineSpacing(double naturalHeight, ParagraphFormatting pf)
+    private double ApplyLineSpacing(double naturalHeight, ParagraphFormatting pf, bool useApplicationDefault = true)
     {
         return pf.LineRule switch
         {
             LineSpacingRule.Exact   => Math.Max(1, pf.LineHeightPt  * PxPerPoint),
             LineSpacingRule.AtLeast => Math.Max(naturalHeight, pf.LineHeightPt * PxPerPoint),
-            // A missing w:spacing/@w:line uses Word's natural single-line height. The model carries
-            // 1.15 as a convenience default, but it is not an explicit OOXML line-spacing instruction.
-            _ => (pf.LineSpacingIsSet || Math.Abs(pf.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001)
+            // Match the WPF host's application default when the document omits a line rule.
+            // An explicit document default or paragraph rule still takes precedence.
+            _ => (useApplicationDefault && ImportedWordLineSpacingPlanner.UsesApplicationDefaultLineSpacing(_doc, pf)
+                  || pf.LineSpacingIsSet || Math.Abs(pf.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001)
                 ? naturalHeight * (pf.LineSpacing > 0 ? pf.LineSpacing : 1.15)
                 : naturalHeight,
         };
