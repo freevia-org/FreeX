@@ -690,24 +690,42 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
         }
 
+        // COLINFO stores a width as .xlsx does (1/256 of a character, with the cell padding
+        // included), so 20 is stored as 20.71; written as 20 it showed as 19.36 in Excel.
+        private const short StandardWidthSid = 0x99;
+
+        internal static int ToBiffColumnWidth(double width) =>
+            Math.Clamp((int)Math.Round(ExcelColumnWidthConverter.ColumnWidthToFileWidth(width) * 256), 0, 255 * 256);
+
+        // DEFCOLWIDTH is a whole number of characters without the padding, which Excel widens to a
+        // multiple of 8 px: 8 is the familiar 8.43.
+        internal static int ToBiffDefaultColumnWidth(double width) =>
+            Math.Clamp((int)Math.Round((ExcelColumnWidthConverter.ColumnWidthToPixels(width) - 5) / 7.0), 1, 255);
+
         private void WriteColumns(Sheet modelSheet, HSSFSheet target)
         {
             if (_source is null && modelSheet.DefaultColumnWidth > 0)
-                target.DefaultColumnWidth = Math.Clamp((int)Math.Round(modelSheet.DefaultColumnWidth), 1, 255);
+                target.DefaultColumnWidth = ToBiffDefaultColumnWidth(modelSheet.DefaultColumnWidth);
             if (modelSheet.DefaultRowHeight > 0)
                 target.DefaultRowHeightInPoints = (float)PixelsToPoints(modelSheet.DefaultRowHeight);
 
-            var defaultWidth = target.DefaultColumnWidth * 256;
+            // A column with no width of its own is drawn at the sheet's default. DEFCOLWIDTH can
+            // only hold whole characters, so for any other default (one Excel keeps in a
+            // STANDARDWIDTH record) every such column gets it as its own width, as Excel writes.
+            var defaultWidth = ToBiffColumnWidth(modelSheet.DefaultColumnWidth);
+            var defaultNeedsColumns = target.Sheet.FindFirstRecordBySid(StandardWidthSid) is null &&
+                Math.Abs(LegacyXlsFileAdapter.FromBiffDefaultColumnWidth(target.DefaultColumnWidth) - modelSheet.DefaultColumnWidth) > 0.005;
             for (var columnIndex = 0; columnIndex < BiffMaxColumns; columnIndex++)
             {
                 var columnNumber = (uint)columnIndex + 1;
                 if (modelSheet.ColumnWidths.TryGetValue(columnNumber, out var width) && width > 0)
                 {
-                    var units = Math.Clamp((int)Math.Round(width * 256), 0, 255 * 256);
+                    var units = ToBiffColumnWidth(width);
                     if (target.GetColumnWidth(columnIndex) != units)
                         target.SetColumnWidth(columnIndex, units);
                 }
-                else if (target.GetColumnWidth(columnIndex) != defaultWidth)
+                else if ((defaultNeedsColumns || target.Sheet.ColumnInfos.FindColumnInfo(columnIndex) is not null) &&
+                         target.GetColumnWidth(columnIndex) != defaultWidth)
                 {
                     target.SetColumnWidth(columnIndex, defaultWidth);
                 }
