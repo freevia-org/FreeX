@@ -12,6 +12,13 @@ public enum ListNumberFormat
     UpperRoman
 }
 
+/// <summary>One imported numbering instance whose levels differ from the document's default outline.</summary>
+public sealed class ImportedMultiLevelList(IReadOnlyList<ListNumberFormat> formats, IReadOnlyList<string?> texts)
+{
+    public IReadOnlyList<ListNumberFormat> Formats { get; } = formats.ToArray();
+    public IReadOnlyList<string?> Texts { get; } = texts.ToArray();
+}
+
 /// <summary>
 /// The single modelled FreeW multilevel-list definition. FreeW currently stores one outline definition
 /// per document, matching the fixed multilevel numbering definition emitted to DOCX.

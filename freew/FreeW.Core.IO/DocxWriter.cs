@@ -149,7 +149,7 @@ public static partial class DocxWriter
         // Emit a numbering part when a paragraph is decorated as a list or a chapter-numbered
         // section needs the linked heading-list definition.
         var hasLists = EnumerateStoryParagraphs(document).Any(p => p.Formatting.ListKind != ListKind.None
-            && p.InheritedNumbering?.Matches(p) != true);
+            && p.InheritedNumbering?.Matches(p) != true && !UsesImportedList(p));
         var includeFreeWNumbering = hasLists || chapterPageNumberingLevels.Count > 0;
 
         // Preserved numbering FreeW does not model: when the source carried a numbering.xml AND at least one
@@ -4079,7 +4079,8 @@ public static partial class DocxWriter
         else if (f.WidowControlIsSet)
             pPr.Add(new XElement(W + "widowControl", new XAttribute(W + "val", "0")));
         // numPr — list numbering (CT_PPrBase order: after widowControl, before suppressLineNumbers).
-        if (f.ListKind != ListKind.None && paragraph.InheritedNumbering?.Matches(paragraph) != true)
+        if (f.ListKind != ListKind.None && paragraph.InheritedNumbering?.Matches(paragraph) != true
+            && !UsesImportedList(paragraph))
         {
             var baseNumId = f.ListKind switch
             {
@@ -4118,7 +4119,7 @@ public static partial class DocxWriter
             && preservedNumbering.NumIdRemap.TryGetValue(pn.NumId, out var mappedNumId))
         {
             pPr.Add(new XElement(W + "numPr",
-                new XElement(W + "ilvl", new XAttribute(W + "val", pn.Ilvl)),
+                new XElement(W + "ilvl", new XAttribute(W + "val", UsesImportedList(paragraph) ? f.ListLevel : pn.Ilvl)),
                 new XElement(W + "numId", new XAttribute(W + "val", mappedNumId))));
         }
         // An explicit off token is significant: it cancels a suppressing paragraph style.
@@ -9597,6 +9598,10 @@ public static partial class DocxWriter
     /// </para>
     /// Returns an empty state (never null) so callers always have a valid lookup.
     /// </summary>
+    private static bool UsesImportedList(Paragraph paragraph) =>
+        paragraph.Formatting.ListKind == ListKind.MultiLevel
+        && paragraph.Formatting.ImportedMultiLevelList is not null && paragraph.PreservedNumbering is not null;
+
     private static RestartNumbering BuildRestartOverrides(
         TextDocument document, PreservedNumberingPlan? preserved)
     {
@@ -9609,7 +9614,7 @@ public static partial class DocxWriter
         var nextMarkerAbstractId = PreservedAbstractNumIdStart + (preserved?.AbstractNums.Count ?? 0);
         foreach (var paragraph in EnumerateStoryParagraphs(document))
         {
-            if (paragraph.InheritedNumbering?.Matches(paragraph) == true) continue;
+            if (paragraph.InheritedNumbering?.Matches(paragraph) == true || UsesImportedList(paragraph)) continue;
             var f = paragraph.Formatting;
 
             if (f.ListKind is ListKind.Bullet or ListKind.Number)
