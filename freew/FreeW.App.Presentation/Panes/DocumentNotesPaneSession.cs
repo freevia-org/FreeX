@@ -237,6 +237,7 @@ public sealed class DocumentNotesPaneSession
         wrapper.DefaultParagraph = document.DefaultParagraph;
         wrapper.UseWordApplicationDefaultLineSpacing = document.UseWordApplicationDefaultLineSpacing;
         wrapper.UseWordApplicationDefaultRunFormatting = document.UseWordApplicationDefaultRunFormatting;
+        wrapper.IsWordPackageImport = document.IsWordPackageImport;
         wrapper.Theme = document.Theme;
         wrapper.ThemeScriptFonts = document.ThemeScriptFonts;
         wrapper.Properties.ApplyCoreProperties(document.Properties.ToCoreProperties());

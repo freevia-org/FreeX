@@ -671,6 +671,30 @@ public sealed class DocumentViewHeadlessTests
     }
 
     [Fact]
+    public async Task Imported_word_default_lines_use_the_docx_metric_without_changing_authored_lines()
+    {
+        double authored = 0, imported = 0;
+        var ran = await OnUiThread(() =>
+        {
+            double Measure(bool fromPackage)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.IsWordPackageImport = fromPackage;
+                doc.Blocks.Add(new Paragraph("First body paragraph."));
+                doc.Blocks.Add(new Paragraph("Second body paragraph."));
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(960, 1200));
+                return view.GetPlacedForBlock(1).First().Y - view.GetPlacedForBlock(0).First().Y;
+            }
+            authored = Measure(false);
+            imported = Measure(true);
+        });
+        if (ran) imported.Should().BeGreaterThan(authored);
+    }
+
+    [Fact]
     public async Task Typing_inserts_text_and_is_undoable()
     {
         string? after = null;
