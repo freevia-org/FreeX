@@ -1346,7 +1346,8 @@ public sealed class DocumentReferenceEditingCoordinator
                         item => item.Run, item => (item.Table, item.Row, item.Column));
                     if (!formulaLocations.TryGetValue(run, out var location))
                         continue;
-                    resolved = TableFormulaEvaluator.Evaluate(location.Table, location.Row, location.Column, formula);
+                    resolved = TableFormulaEvaluator.TryEvaluateDocument(fieldDocument, location.Table,
+                        location.Row, location.Column, formula, out var formulaResult) ? formulaResult : run.Text;
                 }
                 else if (run.CrossReference is { } crossReference)
                 {
