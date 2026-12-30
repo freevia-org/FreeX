@@ -91,8 +91,8 @@ public sealed class WordArtRibbonWorkflowTests
         editor.Should().Contain("TryHitTestInlineDrawingObject(")
             .And.Contain("_selectedInlineObject")
             .And.Contain("SelectedDrawingObjectInfo")
-            .And.Contain("ObjectEdits.SetWordArtStyle(")
-            .And.Contain("ObjectEdits.SetWordArtWarp(");
+            .And.Contain("MutationObjects.SetWordArtStyle(")
+            .And.Contain("MutationObjects.SetWordArtWarp(");
         context.Should().Contain("_editor.SelectedDrawingObjectInfo")
             .And.NotContain("_editor.SelectedFloatingInfo");
     }

@@ -102,6 +102,57 @@ public sealed class DocumentEditingSession
 
     public event Action? Changed;
 
+    // Renderers sharing a session identify the view initiating a synchronous mutation.
+    // Capture it for the entire notification so reads by another view cannot change it.
+    public object? ChangeOrigin { get; set; }
+    public object? NotifyingOrigin { get; private set; }
+    public bool HasSharedViews { get; private set; }
+    public void MarkShared() => HasSharedViews = true;
+    public event Action? PreviewInvalidated;
+    private object? _previewOwner;
+    private object? _lastMutationOrigin;
+    public bool OwnsPreview(object owner) => ReferenceEquals(_previewOwner, owner);
+
+    public void PreparePreview(object owner)
+    {
+        ChangeOrigin = owner;
+        if (ReferenceEquals(_previewOwner, owner)) return;
+        CancelTransientPreviews();
+        _previewOwner = owner;
+    }
+
+    public void BeginMutation(object owner)
+    {
+        // Preview changes are temporary model mutations. Restore them before an
+        // ordinary edit, even when it comes from the same view.
+        if (_previewOwner is not null) CancelTransientPreviews();
+        if (NotifyingOrigin is null && _lastMutationOrigin is not null
+            && !ReferenceEquals(_lastMutationOrigin, owner))
+        {
+            _commands.EndTypingGroup();
+            _lastMutationOrigin = null;
+        }
+        ChangeOrigin = owner;
+    }
+
+    public void ReleaseView(object owner)
+    {
+        if (ReferenceEquals(_previewOwner, owner)) CancelTransientPreviews();
+        if (ReferenceEquals(ChangeOrigin, owner)) ChangeOrigin = null;
+        if (ReferenceEquals(_lastMutationOrigin, owner)) _lastMutationOrigin = null;
+    }
+
+    public void CancelTransientPreviews()
+    {
+        _previewOwner = null;
+        var changed = Design.CancelPreview();
+        changed |= ParagraphStylePreview.Cancel() is not null;
+        changed |= TableStylePreview.Cancel() is not null;
+        changed |= ChartDesignPreview.Cancel() is not null;
+        changed |= SmartArtDesignPreview.Cancel() is not null;
+        if (changed) PreviewInvalidated?.Invoke();
+    }
+
     public TextDocument Document { get; private set; }
 
     public DocumentCommandBus Commands => _commands;
@@ -2843,7 +2894,19 @@ public sealed class DocumentEditingSession
     internal void ExecuteCommands(IReadOnlyList<IDocumentCommand> commands, string undoLabel) =>
         DocumentUndoGroupExecutor.Execute(_commands, commands, undoLabel);
 
-    internal void NotifyChanged() => Changed?.Invoke();
+    /// <summary>Notifies all attached views after a direct model mutation outside the command bus.</summary>
+    public void NotifyChanged()
+    {
+        var previous = NotifyingOrigin;
+        NotifyingOrigin = ChangeOrigin;
+        if (previous is null) _lastMutationOrigin = NotifyingOrigin;
+        try { Changed?.Invoke(); }
+        finally
+        {
+            NotifyingOrigin = previous;
+            ChangeOrigin = null;
+        }
+    }
 
     public string? RevisionDateXmlForEdit() => _revisionDateXml();
 
@@ -2854,7 +2917,7 @@ public sealed class DocumentEditingSession
         return commands;
     }
 
-    private void OnCommandsChanged() => Changed?.Invoke();
+    private void OnCommandsChanged() => NotifyChanged();
 
     private sealed class RunFormattingRangeCommand(
         int blockIndex,

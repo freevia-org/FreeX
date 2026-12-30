@@ -115,7 +115,7 @@ public sealed partial class DocumentView
     public void ReplaceEquation(Equation original, Equation replacement)
     {
         if (ReferenceEquals(original, replacement) || !CanEditEquation(original)) return;
-        _bus.Execute(new ReplaceEquationCommand(original, replacement));
+        MutationBus.Execute(new ReplaceEquationCommand(original, replacement));
         SelectEquation(replacement);
     }
 
@@ -162,13 +162,13 @@ public sealed partial class DocumentView
             var caret = _caret;
             var anchor = _selectionAnchor;
             if (_bus.IsUndoGroupOpen) return;
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
             try
             {
                 DeleteSelection();
                 if (NormalizedSelection() is not null || CurrentParagraph() is not { } target || !IsTextReplaceable(target))
                 {
-                    _bus.RollbackUndoGroup();
+                    MutationBus.RollbackUndoGroup();
                     _caret = caret;
                     _selectionAnchor = anchor;
                     return;
@@ -176,16 +176,16 @@ public sealed partial class DocumentView
                 InsertEquationAtCaret(equation);
                 if (EquationLocator.Find(_doc, equation) is null)
                 {
-                    _bus.RollbackUndoGroup();
+                    MutationBus.RollbackUndoGroup();
                     _caret = caret;
                     _selectionAnchor = anchor;
                     return;
                 }
-                _bus.CommitUndoGroup("Insert Equation");
+                MutationBus.CommitUndoGroup("Insert Equation");
             }
             catch
             {
-                if (_bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+                if (_bus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
                 _caret = caret;
                 _selectionAnchor = anchor;
                 throw;
@@ -196,14 +196,14 @@ public sealed partial class DocumentView
             && IsEditableCellParagraph(nestedParagraph) && IsNestedTextParagraph(nestedParagraph))
         {
             var nestedOffset = SnapEquationInsertionOffset(nestedParagraph, nested.Offset);
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
             try
             {
-                _bus.Execute(new ReplaceTableCellParagraphRunsCommand(nested.Block, nested.Address, target =>
+                MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(nested.Block, nested.Address, target =>
                     RevisionEditPlanner.InsertRunAtOffset(target, nestedOffset, Run.FromEquation(equation))));
-                if (equation.IsDisplayMath) _bus.Execute(new ReplaceEquationCommand(equation, equation));
+                if (equation.IsDisplayMath) MutationBus.Execute(new ReplaceEquationCommand(equation, equation));
             }
-            finally { _bus.CommitUndoGroup("Insert Equation"); }
+            finally { MutationBus.CommitUndoGroup("Insert Equation"); }
             SelectEquation(equation);
             return;
         }
@@ -217,15 +217,15 @@ public sealed partial class DocumentView
             if (ContentControlInteractionPlanner.IsBlockContentControlLocked(cellParagraph.BlockContentControl)
                 || HasLockedContentControl(cellParagraph)) return;
             var cellOffset = SnapEquationInsertionOffset(cellParagraph, cell.Offset);
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
             try
             {
-                _bus.Execute(new ReplaceTableCellParagraphRunsCommand(cell.TableBlock,
+                MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(cell.TableBlock,
                     new TableParagraphAddress(cell.Row, projected[0].CellIndex, cell.ParaIdx), target =>
                     RevisionEditPlanner.InsertRunAtOffset(target, cellOffset, Run.FromEquation(equation))));
-                if (equation.IsDisplayMath) _bus.Execute(new ReplaceEquationCommand(equation, equation));
+                if (equation.IsDisplayMath) MutationBus.Execute(new ReplaceEquationCommand(equation, equation));
             }
-            finally { _bus.CommitUndoGroup("Insert Equation"); }
+            finally { MutationBus.CommitUndoGroup("Insert Equation"); }
             SelectEquation(equation);
             return;
         }
@@ -241,17 +241,17 @@ public sealed partial class DocumentView
         var offset = SnapEquationInsertionOffset(paragraph, _caret.Offset);
 
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
-            _bus.Execute(new ReplaceParagraphRunsCommand(index, target =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(index, target =>
                 RevisionEditPlanner.InsertRunAtOffset(target, offset, Run.FromEquation(equation))));
-            if (equation.IsDisplayMath) _bus.Execute(new ReplaceEquationCommand(equation, equation));
-            if (ownsGroup) _bus.CommitUndoGroup("Insert Equation");
+            if (equation.IsDisplayMath) MutationBus.Execute(new ReplaceEquationCommand(equation, equation));
+            if (ownsGroup) MutationBus.CommitUndoGroup("Insert Equation");
         }
         catch
         {
-            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            if (ownsGroup && _bus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
             throw;
         }
         SelectEquation(equation);

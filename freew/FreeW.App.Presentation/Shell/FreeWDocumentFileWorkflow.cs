@@ -306,8 +306,9 @@ public sealed class FreeWDocumentFileWorkflow
                 ? _currentFileSourceLastWriteTimeUtc
                 : null;
 
+        var document = _ports.GetDocument();
         var result = await _execution.SaveAsync(new DocumentSaveExecutionRequest(
-            _ports.GetDocument(),
+            document,
             target,
             kind,
             PrepareDocumentAsync: _ports.PrepareDocumentAsync,
@@ -316,7 +317,11 @@ public sealed class FreeWDocumentFileWorkflow
             ConfirmExternallyModifiedOverwriteAsync: _ports.ConfirmExternallyModifiedOverwriteAsync,
             CompleteSaveAsync: (savedTarget, _) =>
             {
-                PublishSavedDocument(savedTarget.Path);
+                // A picker or overwrite/compatibility prompt can yield while another
+                // document is loaded. The old document was saved, but its path must
+                // never become the identity of the replacement document.
+                if (ReferenceEquals(document, _ports.GetDocument()))
+                    PublishSavedDocument(savedTarget.Path);
                 return ValueTask.CompletedTask;
             }), cancellationToken);
 
@@ -345,6 +350,14 @@ public sealed class FreeWDocumentFileWorkflow
         // and never runs Open, so re-probe the path it was handed instead of leaving the clone
         // editable (and its Save silently failing) on a read-only source.
         _readOnlySourcePath = FileWriteRestrictionProbe.IsWriteRestricted(path) ? path : null;
+    }
+
+    /// <summary>Copies the save guard and write restrictions between views of the same document.</summary>
+    public void CopyWindowStateFrom(FreeWDocumentFileWorkflow source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _currentFileSourceLastWriteTimeUtc = source._currentFileSourceLastWriteTimeUtc;
+        _readOnlySourcePath = source._readOnlySourcePath;
     }
 
     private void PublishOpenedDocument(DocumentOpenResult result, bool suppressRecentFiles)

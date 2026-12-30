@@ -305,15 +305,15 @@ public sealed class DocumentParagraphFormattingOwnershipTests
         foreach (var source in sources)
         {
             source.Should().Contain("DocumentParagraphFormattingCoordinator ParagraphEdits");
-            source.Should().Contain("ParagraphEdits.ToggleKeepWithNext");
-            source.Should().Contain("ParagraphEdits.ToggleKeepLinesTogether");
-            source.Should().Contain("ParagraphEdits.ToggleWidowControl");
-            source.Should().Contain("ParagraphEdits.ToggleListKind");
-            source.Should().Contain("ParagraphEdits.ToggleBorder");
-            source.Should().Contain("ParagraphEdits.ToggleShading");
-            source.Should().Contain("ParagraphEdits.SetTabStops");
-            source.Should().Contain("ParagraphEdits.ApplyDialogFormatting");
-            source.Should().Contain("_editingSession.TryApplyProofingLanguage(");
+            source.Should().Contain(source == sources[1] ? "MutationParagraphs.ToggleKeepWithNext" : "ParagraphEdits.ToggleKeepWithNext");
+            source.Should().Contain(source == sources[1] ? "MutationParagraphs.ToggleKeepLinesTogether" : "ParagraphEdits.ToggleKeepLinesTogether");
+            source.Should().Contain(source == sources[1] ? "MutationParagraphs.ToggleWidowControl" : "ParagraphEdits.ToggleWidowControl");
+            source.Should().Contain(source == sources[1] ? "MutationParagraphs.ToggleListKind" : "ParagraphEdits.ToggleListKind");
+            source.Should().Contain(source == sources[1] ? "MutationParagraphs.ToggleBorder" : "ParagraphEdits.ToggleBorder");
+            source.Should().Contain(source == sources[1] ? "MutationParagraphs.ToggleShading" : "ParagraphEdits.ToggleShading");
+            source.Should().Contain(source == sources[1] ? "MutationParagraphs.SetTabStops" : "ParagraphEdits.SetTabStops");
+            source.Should().Contain(source == sources[1] ? "MutationParagraphs.ApplyDialogFormatting" : "ParagraphEdits.ApplyDialogFormatting");
+            source.Should().Contain(source == sources[1] ? "MutationSession.TryApplyProofingLanguage(" : "_editingSession.TryApplyProofingLanguage(");
             source.Should().NotContain("var ranges = plan.Ranges");
             source.Should().NotContain("formatting => formatting with { LanguageTag = plan.LanguageTag }");
             source.Should().NotContain(".Any(p => !p.Formatting.KeepWithNext)");

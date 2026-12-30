@@ -41,7 +41,7 @@ public sealed partial class DocumentView
         if (!RestrictEditingPolicy.Allows(RestrictEditingOperationKind.FormFieldEdit))
             return;
 
-        _bus.Execute(new ResetLegacyFormFieldsCommand());
+        MutationBus.Execute(new ResetLegacyFormFieldsCommand());
         InvalidateVisual();
     }
 
@@ -72,7 +72,7 @@ public sealed partial class DocumentView
                     return true;
 
                 var command = new SetLegacyFormFieldCommand(target, text, updated);
-                _bus.Execute(command);
+                MutationBus.Execute(command);
                 if (command.AppliedField is null)
                     return false;
 

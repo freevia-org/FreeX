@@ -32,9 +32,10 @@ public sealed class SourceCloneOwnershipTests
         var wpf = ReadSource("freew", "FreeW.App.Host", "Editing", "DocumentView.cs");
         var avalonia = ReadSource("freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs");
 
+        wpf.Should().Contain("ReferenceEdits.ReplaceSources(sources)");
+        avalonia.Should().Contain("MutationReferences.ReplaceSources(sources)");
         foreach (var renderer in new[] { wpf, avalonia })
         {
-            renderer.Should().Contain("ReferenceEdits.ReplaceSources(sources)");
             renderer.Should().NotContain("new ReplaceSourcesCommand(");
             renderer.Should().NotContain("private static Source CloneSource(");
         }

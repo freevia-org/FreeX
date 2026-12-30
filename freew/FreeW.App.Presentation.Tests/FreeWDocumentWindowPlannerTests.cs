@@ -11,9 +11,9 @@ public sealed class FreeWDocumentWindowPlannerTests
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeW.slnx");
         var source = File.ReadAllText(Path.Combine(root, "freew", "FreeW.App.Avalonia", "MainWindow.cs"));
 
-        source.Should().Contain("_documentWindowPlanner.CreateNext(");
+        source.Should().Contain("_documentWindowPlanner.AllocateNextWindowNumber(");
         source.Should().Contain("documentWindowPlanner: _documentWindowPlanner");
-        source.Should().Contain("_fileWorkflow.Workflow.ApplyDocumentState(plan.CurrentPath, plan.IsDirty)");
+        source.Should().Contain("second._fileWorkflow.ApplyDocumentState(_fileWorkflow.CurrentPath, _fileWorkflow.IsDirty)");
         source.Should().Contain("ApplicationWindowTitlePolicy.Compose(");
         source.Should().Contain("FreeWDocumentWindowPlanner.FormatWindowSuffix(_documentWindowNumber)");
     }

@@ -39,13 +39,16 @@ public sealed class FreeWDocumentWindowPlanner
         // The new window saves to the same file, so it must keep encrypting it.
         snapshot.EncryptionPassword = document.EncryptionPassword;
 
-        var windowNumber = Interlocked.Increment(ref _lastWindowNumber);
+        var windowNumber = AllocateNextWindowNumber();
         return new FreeWDocumentWindowPlan(
             snapshot,
             string.IsNullOrWhiteSpace(currentPath) ? null : currentPath,
             isDirty,
             windowNumber);
     }
+
+    /// <summary>Allocates a view number when the host shares the live document instead of cloning it.</summary>
+    public int AllocateNextWindowNumber() => Interlocked.Increment(ref _lastWindowNumber);
 
     public static string FormatWindowSuffix(int windowNumber)
     {

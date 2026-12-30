@@ -792,15 +792,15 @@ public sealed class DocumentEditingSessionSourceOwnershipTests
         foreach (var source in new[] { wpf, avalonia })
         {
             source.Should().Contain("DocumentEditingSession _editingSession");
-            source.Should().Contain("_editingSession.LoadDocument(document)");
-            source.Should().Contain("_editingSession.InsertBlockAfter(");
-            source.Should().Contain("_editingSession.InsertBlocksAfter(");
-            source.Should().Contain("_editingSession.InsertDocumentAfter(");
-            source.Should().Contain("_editingSession.RemoveBookmark(name)");
+            source.Should().Contain(source == avalonia ? "session.LoadDocument(document)" : "_editingSession.LoadDocument(document)");
+            source.Should().Contain(source == avalonia ? "MutationSession.InsertBlockAfter(" : "_editingSession.InsertBlockAfter(");
+            source.Should().Contain(source == avalonia ? "MutationSession.InsertBlocksAfter(" : "_editingSession.InsertBlocksAfter(");
+            source.Should().Contain(source == avalonia ? "MutationSession.InsertDocumentAfter(" : "_editingSession.InsertDocumentAfter(");
+            source.Should().Contain(source == avalonia ? "MutationSession.RemoveBookmark(name)" : "_editingSession.RemoveBookmark(name)");
             source.Should().Contain("new DocumentTextPosition(");
-            source.Should().Contain("_editingSession.Body.TryApplyTextInput(");
-            source.Should().Contain("_editingSession.Body.TryApplyDeletion(");
-            source.Should().Contain("_editingSession.Body.TryApplyParagraphBreak(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Body.TryApplyTextInput(" : "_editingSession.Body.TryApplyTextInput(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Body.TryApplyDeletion(" : "_editingSession.Body.TryApplyDeletion(");
+            source.Should().Contain(source == avalonia ? "MutationSession.Body.TryApplyParagraphBreak(" : "_editingSession.Body.TryApplyParagraphBreak(");
             source.Should().NotContain("_editingSession.TryDeleteTrackedBodyText(");
             source.Should().NotContain("_editingSession.TryReplaceTrackedBodyText(");
             source.Should().NotContain("_editingSession.TryReplaceBodyText(");

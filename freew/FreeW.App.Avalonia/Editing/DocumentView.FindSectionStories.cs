@@ -64,7 +64,7 @@ public sealed partial class DocumentView
                     ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit()) : null;
                 if (FindReplaceStoryPlanner.PlanReplacement(_doc, match, request, tracked) is { Command: { } command } replacement)
                 {
-                    _bus.Execute(command);
+                    MutationBus.Execute(command);
                     var offset = replacement.Resume().Offset;
                     if (FindReplaceBodyPlanner.HasObjectMarks(paragraph, search.ToCriteria()))
                         offset = FindReplaceBodyPlanner.HaystackToPlain(_doc, paragraph, search.ToCriteria(), offset);

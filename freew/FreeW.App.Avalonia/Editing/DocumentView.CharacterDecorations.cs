@@ -41,7 +41,7 @@ public sealed partial class DocumentView
             ApplyDecorationGroup(() =>
             {
                 foreach (var edit in edits.Where(e => e.End > e.Start))
-                    _bus.Execute(new FreeW.Core.Model.EditHeaderFooterParagraphCommand(target.SectionIndex, target.UseFinalSectionStore,
+                    MutationBus.Execute(new FreeW.Core.Model.EditHeaderFooterParagraphCommand(target.SectionIndex, target.UseFinalSectionStore,
                         HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot), edit.Paragraph,
                         p => RevisionEditPlanner.ApplyFormattingRange(p, edit.Start, edit.End, transform)));
             });
@@ -80,30 +80,30 @@ public sealed partial class DocumentView
             ApplyDecorationGroup(() =>
             {
                 foreach (var edit in edits.Where(e => e.End > e.Start))
-                    _bus.Execute(new ReplaceCellParagraphRunsCommand(edit.Cell.TableBlock, edit.Cell.Row, edit.Cell.Col,
+                    MutationBus.Execute(new ReplaceCellParagraphRunsCommand(edit.Cell.TableBlock, edit.Cell.Row, edit.Cell.Col,
                         edit.Paragraph, p => RevisionEditPlanner.ApplyFormattingRange(p, edit.Start, edit.End, transform)));
             });
             return;
         }
 
         if (NormalizedSelection() is { } selection)
-            _editingSession.TryApplyRunFormatting(BodyTextRanges(selection), transform);
+            MutationSession.TryApplyRunFormatting(BodyTextRanges(selection), transform);
         else
-            _editingSession.FormatParagraphRuns(SelectedParagraphIndices(), transform);
+            MutationSession.FormatParagraphRuns(SelectedParagraphIndices(), transform);
     }
 
     private void ApplyDecorationGroup(Action action)
     {
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             action();
-            if (ownsGroup) _bus.CommitUndoGroup("Character Formatting");
+            if (ownsGroup) MutationBus.CommitUndoGroup("Character Formatting");
         }
         catch
         {
-            if (ownsGroup) _bus.RollbackUndoGroup();
+            if (ownsGroup) MutationBus.RollbackUndoGroup();
             throw;
         }
         InvalidateLayoutAndVisual();
