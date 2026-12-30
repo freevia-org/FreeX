@@ -1244,6 +1244,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.AutoPageBreaks = sourceSheet.Autobreaks;
         sheet.PageHeader = ToWorksheetHeaderFooter(sourceSheet.Header);
         sheet.PageFooter = ToWorksheetHeaderFooter(sourceSheet.Footer);
+        LoadHeaderFooterOptions(sourceSheet, sheet);
 
         LoadManualPageBreaks(sourceSheet, sheet);
         LoadPrintSetup(sourceSheet.PrintSetup, sheet);
@@ -1536,7 +1537,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.PageOrientation = printSetup.Landscape
             ? WorksheetPageOrientation.Landscape
             : WorksheetPageOrientation.Portrait;
-        sheet.PaperSize = MapPaperSize(printSetup.PaperSize);
+        // An exotic paper size keeps its code, as on opening an .xlsx.
+        sheet.PaperSizeCode = printSetup.PaperSize > 0 ? printSetup.PaperSize : PaperSizeCodes.DefaultCode;
+        sheet.PaperSize = PaperSizeCodes.TryGetEnum(sheet.PaperSizeCode, out var paperSize) ? paperSize : MapPaperSize(printSetup.PaperSize);
         sheet.HeaderMargin = ValidMarginOrDefault(printSetup.HeaderMargin, sheet.HeaderMargin);
         sheet.FooterMargin = ValidMarginOrDefault(printSetup.FooterMargin, sheet.FooterMargin);
         sheet.PageOrder = printSetup.LeftToRight
@@ -1552,9 +1555,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.PrintQualityVerticalDpi = printSetup.VResolution > 0 && printSetup.VResolution != printSetup.HResolution
             ? printSetup.VResolution
             : null;
-        sheet.PrintComments = printSetup.Notes
-            ? WorksheetPrintComments.AtEnd
-            : WorksheetPrintComments.None;
+        sheet.PrintComments = ReadPrintComments(printSetup);
 
         // The fit sizes count only when the sheet is set to fit to pages: Excel keeps 1 by 1 in
         // every sheet's setup, and a sheet that doesn't fit prints at its scale.
@@ -1601,6 +1602,14 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         for (var index = 0; index < rawText.Length; index++)
         {
+            if (rawText[index] == '&' && index + 1 < rawText.Length && rawText[index + 1] == '&')
+            {
+                // A literal ampersand, written twice.
+                current.Append("&&");
+                index++;
+                continue;
+            }
+
             if (rawText[index] == '&' && index + 1 < rawText.Length)
             {
                 current = rawText[index + 1] switch
@@ -1621,7 +1630,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             current.Append(rawText[index]);
         }
 
-        return new WorksheetHeaderFooter(left.ToString(), center.ToString(), right.ToString());
+        // The model writes the codes as Excel shows them in its dialog (&[Page] for &P), as on
+        // opening an .xlsx.
+        return new WorksheetHeaderFooter(
+            XlsxWorksheetPageSetupMapper.FromHeaderFooterText(left.ToString()),
+            XlsxWorksheetPageSetupMapper.FromHeaderFooterText(center.ToString()),
+            XlsxWorksheetPageSetupMapper.FromHeaderFooterText(right.ToString()));
     }
 
     private static void LoadMergedRegions(ISheet sourceSheet, Sheet sheet)
