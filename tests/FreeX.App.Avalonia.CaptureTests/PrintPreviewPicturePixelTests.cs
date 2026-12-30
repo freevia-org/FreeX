@@ -1798,7 +1798,8 @@ public sealed class PrintPreviewPicturePixelTests
             DataRange = GridRange.Parse("A1:C5", sheet.Id),
             Left = 160,
             Top = 100,
-            Width = 360,
+            // Stays inside the A1:H20 print area (8 columns x 64px = 512px) so the chart is not clipped.
+            Width = 340,
             Height = 240,
             ShowLegend = false,
             DataTable = new ChartDataTableModel { ShowLegendKeys = true, ShowOutline = true },
