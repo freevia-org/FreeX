@@ -7,6 +7,36 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartErrorBarAnchorTests
 {
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.StackedColumn)]
+    [InlineData(ChartType.PercentStackedColumn)]
+    [InlineData(ChartType.StackedArea)]
+    public void Combo_scatter_error_bars_omit_blank_points_even_when_blanks_display_as_zero(ChartType type)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.ComboScatterSeriesIndexes = [1];
+            c.BlankDisplayMode = ChartBlankDisplayMode.Zero;
+            c.ShowErrorBars = true;
+            c.ErrorBarKind = ChartErrorBarKind.FixedValue;
+            c.ErrorBarValue = 2;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"],
+            [Series(0, "Stack", 10, 20, 30), Series(1, "Markers", 5, null, 8)]));
+        var scatter = layout.Series[1];
+        scatter.Points.Select(point => point.PointIndex).Should().Equal(0, 2);
+        scatter.ErrorBars!.Whiskers.Select(whisker => whisker.PointIndex).Should().Equal(0, 2);
+        foreach (var whisker in scatter.ErrorBars.Whiskers)
+            whisker.Center.Should().Be(scatter.Points.Single(point => point.PointIndex == whisker.PointIndex).Position);
+
+        chart.BlankDisplayMode = ChartBlankDisplayMode.Gap;
+        var gapLayout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"],
+            [Series(0, "Stack", 10, 20, 30), Series(1, "Markers", 5, null, 8)]));
+        layout.ValueAxis!.Scale.Minimum.Should().Be(gapLayout.ValueAxis!.Scale.Minimum);
+        layout.ValueAxis.Scale.Maximum.Should().Be(gapLayout.ValueAxis.Scale.Maximum);
+    }
+
     [Fact]
     public void Clustered_horizontal_bars_use_each_bars_category_slot()
     {

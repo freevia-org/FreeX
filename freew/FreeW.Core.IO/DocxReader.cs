@@ -2237,6 +2237,18 @@ public static partial class DocxReader
         }
     }
 
+    private static PreservedNumbering? FindStyleNumbering(TextDocument? document, string? styleId)
+    {
+        if (document is null) return null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (styleId is not null && seen.Add(styleId) && document.Styles.TryGetValue(styleId, out var style))
+        {
+            if (style.PreservedNumbering is { } numbering) return numbering;
+            styleId = style.BasedOnStyleId;
+        }
+        return null;
+    }
+
     private static Paragraph ReadParagraph(
         XElement p,
         ZipArchive archive,
@@ -2258,7 +2270,20 @@ public static partial class DocxReader
         if (pPr is not null)
         {
             paragraph.StyleId = pPr.Element(W + "pStyle")?.Attribute(W + "val")?.Value;
-            paragraph.Formatting = ReadParagraphFormatting(pPr, numbering, docDefaults, startOverrides);
+            var inheritedNumbering = pPr.Element(W + "numPr") is null
+                ? FindStyleNumbering(preservedDrawingTarget, paragraph.StyleId) : null;
+            var effectivePPr = pPr;
+            if (inheritedNumbering is { } inherited && numbering.ContainsKey(inherited.NumId))
+            {
+                effectivePPr = new XElement(pPr);
+                effectivePPr.Add(new XElement(W + "numPr",
+                    new XElement(W + "ilvl", new XAttribute(W + "val", inherited.Ilvl)),
+                    new XElement(W + "numId", new XAttribute(W + "val", inherited.NumId))));
+            }
+            paragraph.Formatting = ReadParagraphFormatting(effectivePPr, numbering, docDefaults, startOverrides);
+            if (!ReferenceEquals(effectivePPr, pPr) && paragraph.Formatting.ListKind != ListKind.None
+                && paragraph.StyleId is { } styleId)
+                paragraph.InheritedNumbering = new(styleId, paragraph.Formatting);
             paragraph.DropCap = ReadDropCapIntent(pPr);
             paragraph.FrameHorizontalAlignment = ReadFrameHorizontalAlignment(pPr);
             paragraph.Frame = paragraph.DropCap is null ? ReadParagraphFrame(pPr) : null;
@@ -2271,7 +2296,8 @@ public static partial class DocxReader
             // When the paragraph carries a w:numPr that FreeW did NOT map to one of its own ListKinds, keep
             // the original numId+ilvl so the writer can re-emit it against the preserved numbering.xml (only
             // for every Word story that has an ordinary paragraph modelled here).
-            if (capturePreservedNumbering && paragraph.Formatting.ListKind == ListKind.None)
+            if (capturePreservedNumbering && (paragraph.Formatting.ListKind == ListKind.None
+                || (paragraph.Formatting.ImportedMultiLevelList is not null && pPr.Element(W + "numPr") is not null)))
                 paragraph.PreservedNumbering = ReadPreservedNumbering(pPr);
             // A paragraph carrying a w:pPr/w:sectPr ends a non-final section; recover that section's page
             // setup + break kind + own header/footer references onto the paragraph (the body-level final
@@ -8262,6 +8288,7 @@ public static partial class DocxReader
         int? listStartOverride = null;
         string? listMarkerText = null;
         var listNumberFormat = ListNumberFormat.Decimal;
+        ImportedMultiLevelList? importedList = null;
         double? levelIndentLeft = null, levelIndentFirst = null;
         var numPr = pPr.Element(W + "numPr");
         if (numPr is not null)
@@ -8284,6 +8311,7 @@ public static partial class DocxReader
                 // marker/format — matching this method's behavior before ListMarkerText/ListNumberFormat existed.
                 if (numbering is NumberingLookup lookup)
                 {
+                    importedList = lookup.ImportedLists.GetValueOrDefault(numId);
                     listMarkerText = lookup.MarkerTextByNumId.GetValueOrDefault(numId);
                     listNumberFormat = lookup.NumberFormatByNumId.GetValueOrDefault(numId, ListNumberFormat.Decimal);
                 }
@@ -8409,6 +8437,7 @@ public static partial class DocxReader
             ListStartOverride = listStartOverride,
             ListMarkerText = listMarkerText,
             ListNumberFormat = listNumberFormat,
+            ImportedMultiLevelList = importedList,
             ListLevelIndentLeftPt = levelIndentLeft,
             ListLevelFirstLineIndentPt = levelIndentFirst,
             TabStops = ReadTabStops(pPr.Element(W + "tabs"))
@@ -8789,6 +8818,7 @@ public static partial class DocxReader
     /// </summary>
     private sealed class NumberingLookup : Dictionary<int, ListKind>
     {
+        public Dictionary<int, ImportedMultiLevelList> ImportedLists { get; } = [];
         public Dictionary<int, string?> MarkerTextByNumId { get; } = [];
         public Dictionary<int, ListNumberFormat> NumberFormatByNumId { get; } = [];
 
@@ -8857,6 +8887,7 @@ public static partial class DocxReader
         // abstractNumId -> ListKind, taken from the format of its lowest level.
         var abstractKinds = new Dictionary<int, ListKind>();
         var abstractMultiLevelFormats = new Dictionary<int, IReadOnlyList<ListNumberFormat>>();
+        var editableMultiLevel = new HashSet<int>();
         // abstractNumId -> per-level lvlText pattern (e.g. "%1)", "%1.%2:"), captured alongside the number
         // formats above so a document's actual outline separator/prefix/suffix survives instead of being
         // discarded in favor of a hardcoded dotted "N.N.N." pattern (see MultiLevelListMarkerState).
@@ -8888,6 +8919,10 @@ public static partial class DocxReader
             {
                 abstractMultiLevelFormats[abstractNumId] = ReadMultiLevelNumberFormats(levels);
                 abstractMultiLevelLevelTexts[abstractNumId] = ReadMultiLevelLevelTexts(levels);
+                if (levels.All(level => (level.Element(W + "numFmt")?.Attribute(W + "val")?.Value ?? "decimal")
+                        is "decimal" or "lowerLetter" or "upperLetter" or "lowerRoman" or "upperRoman"
+                    && level.Element(W + "rPr")?.Element(W + "rFonts") is null))
+                    editableMultiLevel.Add(abstractNumId);
             }
             else
             {
@@ -8932,24 +8967,19 @@ public static partial class DocxReader
             }
             if (abstractKinds.TryGetValue(abstractNumId, out var kind))
             {
-                // A document can define more than one INDEPENDENT multilevel/outline numbering
-                // definition — e.g. a decimal legal outline and a separately-authored lettered outline,
-                // each its own w:abstractNum. FreeW's native model has exactly one global
-                // MultiLevelListFormat, so only the first distinct multilevel abstractNumId encountered
-                // maps onto it (handled below, keyed on abstractNumId identity — not on paragraph order
-                // or count, so a later list sharing no paragraphs with the first is still routed
-                // correctly). Every OTHER, distinct multilevel abstractNumId is left OUT of `map`
-                // entirely: ReadParagraphFormatting's numId lookup then misses, ListKind falls back to
-                // None, and the paragraph is routed to the Paragraph.PreservedNumbering /
-                // PreservedParts.OriginalNumbering path instead (see DocxReader's capturePreservedNumbering
-                // call sites and DocxWriter.BuildPreservedNumberingPlan) — keeping that list's own format
-                // and its own counter intact through a round trip instead of silently merging it into the
-                // first list's format and running count (freew-styles-numbering F1).
+                // Keep later definitions separate from the document's default outline. Their original
+                // numbering remains available to the writer while the editor sequences each instance.
                 var isAdditionalMultiLevelDefinition = kind == ListKind.MultiLevel
                     && primaryMultiLevelAbstractNumId is { } primaryAbstractNumId
                     && abstractNumId != primaryAbstractNumId;
-                if (isAdditionalMultiLevelDefinition)
+                // Keep unsupported glyph formats and marker fonts on the display-only preservation path.
+                if (isAdditionalMultiLevelDefinition && (!editableMultiLevel.Contains(abstractNumId)
+                    || num.Elements(W + "lvlOverride").Any(o => o.Element(W + "lvl") is not null)))
                     continue;
+                if (isAdditionalMultiLevelDefinition
+                    && abstractMultiLevelFormats.TryGetValue(abstractNumId, out var additionalFormats)
+                    && abstractMultiLevelLevelTexts.TryGetValue(abstractNumId, out var additionalTexts))
+                    map.ImportedLists[numId] = new ImportedMultiLevelList(additionalFormats, additionalTexts);
 
                 map[numId] = kind;
                 if (kind == ListKind.MultiLevel

@@ -168,7 +168,7 @@ public sealed class StructuredTableStyleSaveScope : IDisposable
     {
         foreach (var candidate in workbook.StructuredTableStyles)
         {
-            if (candidate.AppliesToTables && string.Equals(candidate.Name, styleName, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(candidate.Name, styleName, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
 

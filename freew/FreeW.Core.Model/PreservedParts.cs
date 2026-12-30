@@ -95,6 +95,18 @@ public sealed record PreservedWebExtensions(string Xml, IReadOnlyList<PreservedD
 /// <param name="Ilvl">The original <c>w:numPr/w:ilvl/@w:val</c> (0 when absent).</param>
 public readonly record struct PreservedNumbering(int NumId, int Ilvl);
 
+/// <summary>Numbering resolved from a paragraph style, retained until the list is directly edited.</summary>
+public sealed record InheritedParagraphNumbering(string StyleId, ParagraphFormatting Formatting)
+{
+    public bool Matches(Paragraph paragraph)
+    {
+        var current = paragraph.Formatting;
+        return paragraph.StyleId == StyleId && current.ListKind == Formatting.ListKind
+            && current.ListLevel == Formatting.ListLevel && current.ListStartOverride == Formatting.ListStartOverride
+            && current.ListMarkerText == Formatting.ListMarkerText && current.ListNumberFormat == Formatting.ListNumberFormat;
+    }
+}
+
 /// <summary>
 /// The package parts FreeW preserves but does not model, captured on read so they survive a write
 /// (preserve-and-re-emit / pass-through). Empty (the default) for a document FreeW authored from scratch, so

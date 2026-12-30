@@ -198,10 +198,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private readonly Dictionary<string, short> _paletteIndexByColor = new(StringComparer.Ordinal);
         private Stack<short>? _freePaletteSlots;
         private int _cellsOutsideGrid;
+        private int _breaksOutsideGrid;
+        private int _breaksOverLimit;
         private int _formulasStoredAsValues;
         private int _textTruncated;
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
+        private int _tablesNotSaved;
+        private int _tableFiltersDropped;
 
         // Rich text (formatting runs inside one cell) of the sheet being written, captured before
         // its cells are cleared. FreeX does not model runs, so a cell whose text is unchanged gets
@@ -232,6 +236,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = 0; index < targetSheets.Count; index++)
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
 
+            RemoveDeletedNames();
             WriteWorkbookView();
             CollectWarnings();
         }
@@ -320,8 +325,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // Writes the model's defined names, workbook and sheet scoped, ranges and formulas. A name
         // added in FreeX is created; one whose target changed (a range moved by an insert, a name
         // over deleted cells turned into #REF!) gets its new target. A name FreeX does not load
-        // (built-in, reserved, a function name) is left alone, and so is a name deleted in FreeX:
-        // removing a NAME record would shift the indexes other records refer to names by.
+        // (built-in, reserved, a function name) is left alone. A name deleted in FreeX is hidden
+        // and pointed at #NAME?: removing its NAME record would shift, or for the last one leave
+        // dangling, the indexes the formulas kept from the file refer to names by. Excel's Name
+        // Manager does not list a hidden name and FreeX does not load one at #NAME?, so it is gone
+        // from both, and a formula that used it shows #NAME?, as after a delete in Excel.
         private void WriteDefinedNames()
         {
             var existing = new Dictionary<(string Name, int Sheet), IName>(DefinedNameKeyComparer.Instance);
@@ -365,6 +373,56 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             Warnings.AddRange(warnings);
         }
 
+        private NPOI.HSSF.Record.NameRecord? FindNameRecord(IName name)
+        {
+            for (var index = 0; index < _hssf.NumberOfNames; index++)
+            {
+                if (ReferenceEquals(_hssf.GetNameAt(index), name))
+                    return _hssf.Workbook.GetNameRecord(index);
+            }
+
+            return null;
+        }
+
+        // After the cells: a formula FreeX writes that still uses the name is written against it.
+        private void RemoveDeletedNames()
+        {
+            if (_source is null)
+                return;
+
+            var existing = new Dictionary<(string Name, int Sheet), IName>(DefinedNameKeyComparer.Instance);
+            for (var index = 0; index < _hssf.NumberOfNames; index++)
+            {
+                if (_hssf.GetNameAt(index) is { } name && !string.IsNullOrEmpty(name.NameName))
+                    existing.TryAdd((name.NameName, ScopeIndex(name.SheetIndex)), name);
+            }
+
+            var kept = new HashSet<(string Name, int Sheet)>(DefinedNameKeyComparer.Instance);
+            foreach (var name in _workbook.NamedRanges.Keys)
+                kept.Add((name, -1));
+            foreach (var (name, sheetId) in _workbook.ScopedNamedRanges.Keys)
+                kept.Add((name, SheetIndexOf(sheetId)));
+            foreach (var name in _workbook.NamedFormulas.Keys)
+                kept.Add((name, -1));
+            foreach (var (name, sheetId) in _workbook.ScopedNamedFormulas.Keys)
+                kept.Add((name, SheetIndexOf(sheetId)));
+
+            for (var index = _hssf.NumberOfNames - 1; index >= 0; index--)
+            {
+                if (_hssf.GetNameAt(index) is not { } name ||
+                    !existing.TryGetValue((name.NameName, ScopeIndex(name.SheetIndex)), out var original) ||
+                    !ReferenceEquals(original, name) ||
+                    kept.Contains((name.NameName, ScopeIndex(name.SheetIndex))) ||
+                    !LegacyXlsFileAdapter.IsLoadedDefinedName(_workbook, name))
+                {
+                    continue;
+                }
+
+                name.RefersToFormula = "#NAME?";
+                _hssf.Workbook.GetNameRecord(index).IsHiddenName = true;
+            }
+        }
+
         // Writes one name; returns the warning when it could not be written, null otherwise.
         private string? WriteDefinedName(
             Dictionary<(string Name, int Sheet), IName> existing, string name, int scope, GridRange? range, string? formula)
@@ -396,6 +454,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 try
                 {
                     definedName.RefersToFormula = refersTo;
+                    // A name deleted in an earlier FreeX save and defined again is shown again.
+                    if (FindNameRecord(definedName) is { IsHiddenName: true } record &&
+                        string.Equals(NormalizeFormula(previous ?? "").Trim(), "#NAME?", StringComparison.Ordinal))
+                    {
+                        record.IsHiddenName = false;
+                    }
                 }
                 catch (Exception exception) when (IsNameWriteFailure(exception))
                 {
@@ -529,7 +593,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (nameIndex == _hssf.NumberOfNames - 1)
                     _hssf.RemoveName(nameIndex);
                 else
-                    name.RefersToFormula = "#REF!";
+                    name.RefersToFormula = "#NAME?";
             }
         }
 
@@ -595,12 +659,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var annotations = CaptureLegacyAnnotations(target);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
-            ReplacePageBreaks(modelSheet, target);
+            var (outsideGrid, overLimit) = ReplacePageBreaks(modelSheet, target);
+            _breaksOutsideGrid += outsideGrid;
+            _breaksOverLimit += overLimit;
             WriteColumns(modelSheet, target);
             WriteRows(modelSheet, target);
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, out var filtersDropped);
+            _tableFiltersDropped += filtersDropped;
         }
 
         private static Dictionary<(int Row, int Col), HSSFRichTextString> CaptureRichText(HSSFSheet target)
@@ -660,18 +728,56 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         }
 
         // The sheet's manual page breaks are the model's: one added, moved or removed in FreeX is
-        // saved so, not the ones the file was opened with.
-        private static void ReplacePageBreaks(Sheet modelSheet, HSSFSheet target)
+        // saved so, not the ones the file was opened with. A break set inside a print area spans
+        // only its columns (or rows) in Excel; that span, kept as the break's min and max as .xlsx
+        // keeps it, is written back rather than the whole sheet. Returns the breaks past the
+        // format's last row or column, which cannot be written.
+        private static (int OutsideGrid, int OverLimit) ReplacePageBreaks(Sheet modelSheet, HSSFSheet target)
         {
             foreach (var rowBreak in target.RowBreaks.ToArray())
                 target.RemoveRowBreak(rowBreak);
             foreach (var columnBreak in target.ColumnBreaks.ToArray())
                 target.RemoveColumnBreak(columnBreak);
 
-            foreach (var row in modelSheet.RowPageBreaks.Where(row => row is >= 2 and <= BiffMaxRows).Order())
-                target.SetRowBreak(PageBreakToNpoi(row));
-            foreach (var column in modelSheet.ColumnPageBreaks.Where(column => column is >= 2 and <= BiffMaxColumns).Order())
-                target.SetColumnBreak(PageBreakToNpoi(column));
+            // Checked in Excel: an .xls with 1,027 row breaks does not open; 1,026 does.
+            var pageSettings = target.Sheet.PageSettings;
+            foreach (var row in modelSheet.RowPageBreaks.Where(row => row is >= 2 and <= BiffMaxRows).Order().Take(BiffMaxPageBreaks))
+            {
+                var (from, to) = PageBreakSpan(modelSheet.RowPageBreaksMetadata, row, BiffMaxColumns - 1);
+                pageSettings.SetRowBreak(PageBreakToNpoi(row), (short)from, (short)to);
+            }
+
+            foreach (var column in modelSheet.ColumnPageBreaks.Where(column => column is >= 2 and <= BiffMaxColumns).Order().Take(BiffMaxPageBreaks))
+            {
+                var (from, to) = PageBreakSpan(modelSheet.ColumnPageBreaksMetadata, column, BiffMaxRows - 1);
+                pageSettings.SetColumnBreak(PageBreakToNpoi(column), from, to);
+            }
+
+            return (
+                modelSheet.RowPageBreaks.Count(row => row > BiffMaxRows) +
+                modelSheet.ColumnPageBreaks.Count(column => column > BiffMaxColumns),
+                Math.Max(0, modelSheet.RowPageBreaks.Count(row => row is >= 2 and <= BiffMaxRows) - BiffMaxPageBreaks) +
+                Math.Max(0, modelSheet.ColumnPageBreaks.Count(column => column is >= 2 and <= BiffMaxColumns) - BiffMaxPageBreaks));
+        }
+
+        private const int BiffMaxPageBreaks = 1026;
+
+        // The zero-based first and last column (or row) a break spans; the whole sheet unless the
+        // break keeps a min or max.
+        private static (int From, int To) PageBreakSpan(WorksheetPageBreaksMetadataModel? metadata, uint modelBreak, int last)
+        {
+            if (metadata?.BreakNativeAttributes.TryGetValue(modelBreak, out var attributes) is not true)
+                return (0, last);
+
+            var from = attributes.TryGetValue("min", out var minText) &&
+                       int.TryParse(minText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var min)
+                ? Math.Clamp(min, 0, last)
+                : 0;
+            var to = attributes.TryGetValue("max", out var maxText) &&
+                     int.TryParse(maxText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var max)
+                ? Math.Clamp(max, from, last)
+                : last;
+            return (from, to);
         }
 
         private static void ReplaceMergedRegions(Sheet modelSheet, HSSFSheet target)
@@ -1348,11 +1454,21 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         private void CollectWarnings()
         {
-            if (_cellsOutsideGrid > 0)
+            if (_cellsOutsideGrid > 0 || _breaksOutsideGrid > 0)
+            {
+                var cells = _cellsOutsideGrid > 0 ? $"{_cellsOutsideGrid:N0} cell{(_cellsOutsideGrid == 1 ? "" : "s")}" : null;
+                var breaks = _breaksOutsideGrid > 0 ? $"{_breaksOutsideGrid:N0} page break{(_breaksOutsideGrid == 1 ? "" : "s")}" : null;
+                var what = cells is not null && breaks is not null ? $"{cells} and {breaks}" : cells ?? breaks;
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {what} beyond row 65,536 or column IV could not be saved in the Excel 97-2003 format."));
+            }
+
+            if (_breaksOverLimit > 0)
             {
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[xls-limits]: {_cellsOutsideGrid:N0} cell{(_cellsOutsideGrid == 1 ? "" : "s")} beyond row 65,536 or column IV could not be saved in the Excel 97-2003 format."));
+                    $"[xls-limits]: A sheet can have 1,026 page breaks each way in the Excel 97-2003 format; {_breaksOverLimit:N0} more {(_breaksOverLimit == 1 ? "was" : "were")} not saved."));
             }
 
             if (_formulasStoredAsValues > 0)
@@ -1367,6 +1483,20 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
                     $"[xls-limits]: {_textTruncated:N0} cell{(_textTruncated == 1 ? "" : "s")} had text longer than 32,767 characters and {(_textTruncated == 1 ? "was" : "were")} shortened."));
+            }
+
+            if (_tablesNotSaved > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_tablesNotSaved:N0} table{(_tablesNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_tablesNotSaved == 1 ? "has" : "have")} column names the Excel 97-2003 format cannot hold; the cells were saved without the table."));
+            }
+
+            if (_tableFiltersDropped > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_tableFiltersDropped:N0} filtered table{(_tableFiltersDropped == 1 ? " was" : "s were")} changed, and FreeX cannot save the filter settings of a changed table in the Excel 97-2003 format. The rows it hid stay hidden, with no filter showing why."));
             }
 
             if (_runFontsOverLimit > 0)
