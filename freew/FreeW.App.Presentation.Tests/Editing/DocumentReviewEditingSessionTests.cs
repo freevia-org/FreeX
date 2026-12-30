@@ -325,6 +325,79 @@ public sealed class DocumentReviewEditingSessionTests
         cellParagraph.Runs.Should().Contain(run => run.Revision == RevisionKind.Deleted);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RevisionResolution_RestoresNestedShapeStoryThroughReviewWorkflow(bool bulk)
+    {
+        var document = new TextDocument();
+        var shape = new Shape(ShapeKind.TextBox, 100, 50);
+        var first = new Paragraph("first") { MarkRevision = RevisionKind.Deleted };
+        var second = new Paragraph();
+        var inserted = new Run("inserted") { Revision = RevisionKind.Inserted };
+        second.Runs.Add(inserted);
+        shape.TextParagraphs.Add(first);
+        shape.TextParagraphs.Add(second);
+        var host = new Paragraph();
+        host.Runs.Add(Run.FromShape(shape));
+        var note = new Footnote(1);
+        note.Content.Add(host);
+        document.Footnotes[1] = note;
+        var session = DeterministicSession();
+        session.LoadDocument(document);
+
+        if (bulk)
+            session.Review.TryResolveAllRevisions(RevisionResolutionAction.Accept).Should().BeTrue();
+        else
+        {
+            var entry = session.Review.ListRevisions().Single(e => ReferenceEquals(e.Run, inserted));
+            var target = session.Review.ResolveRevisionTarget(entry)!;
+            session.Review.TryResolveRevision(target, RevisionResolutionAction.Accept).Should().BeTrue();
+            session.Review.TryResolveRevision(target, RevisionResolutionAction.Accept).Should().BeFalse();
+        }
+
+        session.Commands.Undo().Should().BeTrue();
+        shape.TextParagraphs.Should().Equal(first, second);
+        first.MarkRevision.Should().Be(RevisionKind.Deleted);
+        second.Runs.Should().Contain(inserted);
+        inserted.Revision.Should().Be(RevisionKind.Inserted);
+        session.Commands.Redo().Should().BeTrue();
+        inserted.Revision.Should().Be(RevisionKind.None);
+    }
+
+    [Theory]
+    [InlineData(RevisionResolutionAction.Accept)]
+    [InlineData(RevisionResolutionAction.Reject)]
+    public void RevisionResolution_MoveBetweenHeaderAndEndnote_RestoresBothHalves(RevisionResolutionAction action)
+    {
+        var document = new TextDocument { Header = new HeaderFooter() };
+        var source = new Paragraph();
+        var destination = new Paragraph();
+        var from = new Run("move") { Revision = RevisionKind.Deleted, MoveRevisionId = 7 };
+        var to = new Run("move") { Revision = RevisionKind.Inserted, MoveRevisionId = 7 };
+        source.Runs.Add(from);
+        destination.Runs.Add(to);
+        document.Header.Paragraphs.Add(source);
+        var note = new Endnote(1);
+        note.Content.Add(destination);
+        document.Endnotes[1] = note;
+        var session = DeterministicSession();
+        session.LoadDocument(document);
+        var entry = session.Review.ListRevisions().Single(e => ReferenceEquals(e.Run, from));
+        var target = session.Review.ResolveRevisionTarget(entry)!;
+
+        session.Review.TryResolveRevision(target, action).Should().BeTrue();
+        TrackChanges.HasRevisions(document).Should().BeFalse();
+        session.Commands.Undo().Should().BeTrue();
+        source.Runs.Should().Contain(from);
+        destination.Runs.Should().Contain(to);
+        from.Revision.Should().Be(RevisionKind.Deleted);
+        to.Revision.Should().Be(RevisionKind.Inserted);
+        session.Commands.Redo().Should().BeTrue();
+        TrackChanges.HasRevisions(document).Should().BeFalse();
+        session.Review.TryResolveRevision(target, action).Should().BeFalse();
+    }
+
     [Fact]
     public void AcceptAll_UndoRestoresParagraphMergedAwayByTrackedParagraphMark_ByteIdenticalToBeforeAccept()
     {

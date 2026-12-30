@@ -205,6 +205,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
         private int _tablesNotSaved;
+        private readonly HashSet<uint> _tableIds = [];
         private int _tableFiltersDropped;
         private int _sheetFiltersDropped;
 
@@ -238,6 +239,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteAutoFilter(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
+            }
+
+            if (_tableIds.Count > 0)
+            {
+                foreach (var target in targetSheets)
+                    LegacyXlsStructuredTables.SetNextId((HSSFSheet)target, _tableIds.Max() + 1);
             }
 
             RemoveDeletedNames();
@@ -688,7 +695,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
-            _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, out var filtersDropped);
+            _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, _tableIds, out var filtersDropped);
             _tableFiltersDropped += filtersDropped;
             if (HasUnsavedSheetFilter(modelSheet, target))
                 _sheetFiltersDropped++;
