@@ -454,7 +454,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             windowProtect.Protect;
 
         workbook.IsStructureProtected = isStructureProtected;
-        if (isStructureProtected &&
+        if ((isStructureProtected || isWindowProtected) &&
             sourceWorkbook.Workbook.FindFirstRecordBySid(PasswordRecord.sid) is PasswordRecord { Password: not 0 } password)
             workbook.StructureProtectionPassword = ((ushort)password.Password).ToString("X4", CultureInfo.InvariantCulture);
 
