@@ -1,7 +1,7 @@
 using System.Text;
 using FluentAssertions;
 using FreeX.App.Presentation.Drawing;
-using FreeX.App.Presentation.Drawing.Metafile;
+using Free.Shared.Metafiles;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Tests.Drawing;
@@ -14,6 +14,51 @@ public sealed class EmfParserTests
         EmfParser.TryParse(null).Should().BeNull();
         EmfParser.TryParse([1, 2, 3]).Should().BeNull();
         EmfParser.TryParse(new byte[200]).Should().BeNull();
+    }
+
+    [Fact]
+    public void SupportedRecords_RejectsUnknownStateAndMalformedEnvelopes()
+    {
+        var supported = new EmfBuilder(100, 100);
+        supported.Rectangle(0, 0, 50, 50);
+        var valid = supported.Build();
+        EmfParser.TryParseSupportedRecords(valid).Should().NotBeNull();
+
+        var clipped = new EmfBuilder(100, 100);
+        clipped.Rectangle(0, 0, 50, 50);
+        clipped.Record(67, new byte[4]); // SELECTCLIPPATH is not rendered.
+        var unsupported = clipped.Build();
+        EmfParser.TryParse(unsupported).Should().NotBeNull(); // Existing best-effort behavior.
+        EmfParser.TryParseSupportedRecords(unsupported).Should().BeNull();
+
+        var truncated = valid[..^4];
+        EmfParser.TryParseSupportedRecords(truncated).Should().BeNull();
+        var invalidSize = (byte[])valid.Clone();
+        BitConverter.GetBytes(4).CopyTo(invalidSize, 92);
+        EmfParser.TryParseSupportedRecords(invalidSize).Should().BeNull();
+        var wrongCount = (byte[])valid.Clone();
+        BitConverter.GetBytes(1).CopyTo(wrongCount, 52);
+        EmfParser.TryParseSupportedRecords(wrongCount).Should().BeNull();
+    }
+
+    [Fact]
+    public void SupportedRecords_AcceptsHandledTextPathsAndDibs()
+    {
+        var emf = new EmfBuilder(100, 100);
+        emf.CreateFont(1, -12, 400, "Arial");
+        emf.Select(1);
+        emf.TextOut(10, 20, "Hello");
+        emf.Record(59);
+        emf.MoveTo(0, 0);
+        emf.LineTo(20, 20);
+        emf.Record(60);
+        emf.Record(64, new byte[16]);
+        emf.StretchDiBits(0, 0, 10, 10, Dib24(1, 1, [(255, 0, 0)]), 0x00CC0020);
+        var drawing = EmfParser.TryParseSupportedRecords(emf.Build());
+        drawing.Should().NotBeNull();
+        drawing!.Commands.OfType<MetafileTextCommand>().Should().ContainSingle();
+        drawing.Commands.OfType<MetafilePathCommand>().Should().ContainSingle();
+        drawing.Commands.OfType<MetafileImageCommand>().Should().ContainSingle();
     }
 
     [Fact]
@@ -283,6 +328,7 @@ public sealed class EmfParserTests
                 all.AddRange(record);
             var bytes = all.ToArray();
             BitConverter.GetBytes(bytes.Length).CopyTo(bytes, 48);
+            BitConverter.GetBytes(_records.Count + 1).CopyTo(bytes, 52);
             return bytes;
         }
     }
