@@ -992,3 +992,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2027-01-03: Stacked chart layouts exclude combo line overlays from percentage totals and cumulative ranges. Focused checks cover percent-stacked columns and areas and the raw line range. Native Windows comparison remains open. No WPF tests ran.
 
 - 2027-01-03: Stacked charts render imported scatter overlays as markers above the stack and exclude them from percentage totals and axis accumulation. Focused layout and Avalonia rendering checks cover mixed series order. Native Windows comparison remains open. No WPF tests ran.
+
+- 2027-01-03: Keyboard navigation at the first or last visible worksheet preserves grouped sheets. Focused Avalonia checks cover both edges, group extension and tab focus. No WPF tests ran.
