@@ -1,0 +1,68 @@
+using FreeX.Core.Model;
+
+namespace FreeX.Core.Commands;
+
+/// <summary>
+/// The Excel 97-2003 format has no structured references. Excel saves a formula such as
+/// <c>=SUM(Sales[Qty])</c> or <c>=[@Qty]*2</c> as the cells it names (<c>=SUM(Sheet1!$B$2:$B$4)</c>,
+/// <c>=Sheet1!$B3*2</c>), as Convert to Range does; FreeX's .xls writer could not parse them and
+/// saved the cached value instead of the formula. For the length of a save this scope lowers every
+/// structured reference in cell, conditional format and data validation formulas to A1 references,
+/// the same way <see cref="ConvertStructuredTableToRangeCommand"/> does, and disposing it puts the
+/// formulas back.
+/// </summary>
+public sealed class StructuredReferenceSaveScope : IDisposable
+{
+    private readonly Workbook _workbook;
+    private readonly Dictionary<CellAddress, string> _formulas = [];
+    private readonly Dictionary<Guid, string?> _conditionalFormats = [];
+    private readonly Dictionary<(Guid Id, int Slot), string?> _conditionalFormatThresholds = [];
+    private readonly Dictionary<(Guid Id, int Slot), string?> _dataValidations = [];
+
+    private StructuredReferenceSaveScope(Workbook workbook) => _workbook = workbook;
+
+    public static StructuredReferenceSaveScope LowerForLegacyFormat(Workbook workbook)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        var scope = new StructuredReferenceSaveScope(workbook);
+        foreach (var sheet in workbook.Sheets)
+        {
+            foreach (var table in sheet.StructuredTables.ToList())
+            {
+                // Each table's pass sees the text the passes before it left; only the first
+                // (original) text of a formula is kept to restore.
+                var formulas = new Dictionary<CellAddress, string>();
+                ConvertToRangeStructuredReferenceLowering.LowerAllFormulas(workbook, sheet, table, formulas);
+                Merge(scope._formulas, formulas);
+
+                var conditionalFormats = new Dictionary<Guid, string?>();
+                var thresholds = new Dictionary<(Guid Id, int Slot), string?>();
+                var validations = new Dictionary<(Guid Id, int Slot), string?>();
+                ConvertToRangeStructuredReferenceLowering.LowerRuleFormulas(
+                    workbook, sheet, table, conditionalFormats, thresholds, validations);
+                Merge(scope._conditionalFormats, conditionalFormats);
+                Merge(scope._conditionalFormatThresholds, thresholds);
+                Merge(scope._dataValidations, validations);
+            }
+        }
+
+        return scope;
+    }
+
+    public void Dispose()
+    {
+        RowColumnShiftHelpers.RestoreFormulas(_workbook, _formulas);
+        RowColumnShiftHelpers.RestoreRuleFormulas(_workbook, _conditionalFormats, _conditionalFormatThresholds, _dataValidations);
+        _formulas.Clear();
+        _conditionalFormats.Clear();
+        _conditionalFormatThresholds.Clear();
+        _dataValidations.Clear();
+    }
+
+    private static void Merge<TKey, TValue>(Dictionary<TKey, TValue> into, Dictionary<TKey, TValue> from)
+        where TKey : notnull
+    {
+        foreach (var (key, value) in from)
+            into.TryAdd(key, value);
+    }
+}
