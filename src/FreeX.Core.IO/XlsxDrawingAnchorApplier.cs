@@ -205,7 +205,8 @@ internal static class XlsxDrawingAnchorApplier
         XlsxDrawingAnchor? anchor,
         Sheet sheet,
         double? xfrmWidthPixels = null,
-        double? xfrmHeightPixels = null)
+        double? xfrmHeightPixels = null,
+        bool isGroupMember = false)
     {
         if (anchor is null)
             return;
@@ -221,14 +222,28 @@ internal static class XlsxDrawingAnchorApplier
         // prefer the xfrm values so the shape renders as a flat line rather than a diagonal.
         double width, height;
         var isLineLike = DrawingShapeKindSupport.IsLineLike(shape.Kind);
+        double markerWidth = 0, markerHeight = 0;
         if (anchor.Kind == ChartDrawingAnchorKind.TwoCell)
         {
-            var (markerWidth, markerHeight) = GetAnchorSize(anchor, sheet);
+            (markerWidth, markerHeight) = GetAnchorSize(anchor, sheet);
             shape.SourceLoadedMarkerWidthPixels = markerWidth;
             shape.SourceLoadedMarkerHeightPixels = markerHeight;
         }
 
-        if (xfrmWidthPixels.HasValue && xfrmHeightPixels.HasValue &&
+        // Excel draws a two-cell anchored shape over the cells its markers span, whatever its
+        // <a:ext> says (a stale ext is common in files other programs wrote), so a later change to
+        // those cells resizes it from the size it is shown at. Checked in Excel: up to 45 degrees of
+        // rotation (and from 135 to 225) the markers span the unrotated shape, flipped or not.
+        // Between, Excel anchors the bounding box of the quarter-turned shape, whose position FreeX
+        // does not model yet, so those keep their ext; so does a shape inside a group, whose anchor is
+        // the group's. A hidden span (zero) keeps the ext too.
+        if (anchor.Kind == ChartDrawingAnchorKind.TwoCell && !isGroupMember && !IsQuarterTurned(shape.RotationDegrees) &&
+            markerWidth > 0 && (markerHeight > 0 || isLineLike && xfrmHeightPixels is 0))
+        {
+            width = markerWidth;
+            height = markerHeight;
+        }
+        else if (xfrmWidthPixels.HasValue && xfrmHeightPixels.HasValue &&
             (xfrmWidthPixels is > 0 || isLineLike) &&
             (xfrmHeightPixels is > 0 || isLineLike))
         {
@@ -240,8 +255,10 @@ internal static class XlsxDrawingAnchorApplier
             (width, height) = GetAnchorSize(anchor, sheet);
         }
 
-        if (width > 0)
-            shape.Width = width;
+        // A vertical line is zero wide, as a flat one is zero high: without this it kept the default
+        // width, which a save then wrote into its markers.
+        if (width > 0 || isLineLike && xfrmWidthPixels is 0)
+            shape.Width = Math.Max(0, width);
         if (isLineLike)
         {
             shape.Height = Math.Max(0, height);   // allow flat (zero-height) lines
@@ -265,6 +282,14 @@ internal static class XlsxDrawingAnchorApplier
         // (pixel (0,0)), so the absolute pixel position doubles as the correct sub-cell offset.
         shape.AnchorOffsetX = anchor.AbsoluteLeft ?? anchor.FromColumnOffset;
         shape.AnchorOffsetY = anchor.AbsoluteTop ?? anchor.FromRowOffset;
+    }
+
+    // Excel anchors a shape rotated by 45 to 135 degrees (or 225 to 315) by the bounding box of the
+    // shape turned a quarter: the markers then span its height across and its width down.
+    private static bool IsQuarterTurned(double rotationDegrees)
+    {
+        var rotation = ((rotationDegrees % 180) + 180) % 180;
+        return rotation is >= 45 and < 135;
     }
 
     /// <summary>
