@@ -16,9 +16,8 @@ public static class TableFormulaRefresh
         {
             if (run.FieldLocked || run.TableFormula is not { } formula)
                 continue;
-            var result = TableFormulaEvaluator.Evaluate(table, row, column, formula);
             // Unknown instructions must keep their imported cached display text.
-            if (result != "!Syntax Error")
+            if (TableFormulaEvaluator.TryEvaluateDocument(document, table, row, column, formula, out var result))
                 snapshot.Results[formula] = result;
         }
         return snapshot;
@@ -34,8 +33,8 @@ public static class TableFormulaRefresh
             if (run.FieldLocked || run.TableFormula is not { } formula
                 || !before.Results.TryGetValue(formula, out var previousResult))
                 continue;
-            var result = TableFormulaEvaluator.Evaluate(table, row, column, formula);
-            if (result == "!Syntax Error" || result == previousResult || result == run.Text)
+            if (!TableFormulaEvaluator.TryEvaluateDocument(document, table, row, column, formula, out var result)
+                || result == previousResult || result == run.Text)
                 continue;
             changes.Add((run, run.Text));
             run.Text = result;
