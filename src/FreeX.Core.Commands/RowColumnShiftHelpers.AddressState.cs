@@ -107,7 +107,14 @@ internal static partial class RowColumnShiftHelpers
         foreach (var shape in sheet.DrawingShapes)
             snapshots.Add(new DrawingShapeAddressSnapshot(shape, shape.Anchor, shape.Width, shape.Height, shape.Hyperlink,
                 FreeFloatingPosition.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY),
-                CellAnchoredSpan.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Width, shape.Height, shape)));
+                CellAnchoredSpan.Capture(sheet, shape.DrawingAnchorKind, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Width, shape.Height, shape) is { } span
+                    ? span with
+                    {
+                        // Until it is resized, a loaded shape's cells are those its markers were on.
+                        CoverWidth = shape.Width == shape.SourceLoadedWidthPixels && shape.SourceLoadedMarkerWidthPixels is > 0 ? shape.SourceLoadedMarkerWidthPixels : null,
+                        CoverHeight = shape.Height == shape.SourceLoadedHeightPixels && shape.SourceLoadedMarkerHeightPixels is > 0 ? shape.SourceLoadedMarkerHeightPixels : null,
+                    }
+                    : null));
 
         return snapshots;
     }

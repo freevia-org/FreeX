@@ -1394,6 +1394,11 @@ internal static class XlsxSourceDrawingGeometryRewriter
         double? sourceLoadedHeightPixels = null,
         IDrawingHiddenEdgeSpan? hiddenEdge = null)
     {
+        // A shape's size comes from its xfrm extent, which may not match its markers; its markers'
+        // span on load is what a kept size is checked against.
+        var markerWidthAtLoad = (hiddenEdge as DrawingShapeModel)?.SourceLoadedMarkerWidthPixels;
+        var markerHeightAtLoad = (hiddenEdge as DrawingShapeModel)?.SourceLoadedMarkerHeightPixels;
+
         // R72-io-drawing-anchors-4-2: an absoluteAnchor has xdr:pos/xdr:ext, never xdr:from/xdr:to, so it
         // must be handled independently of (and before) the from-null guard below -- that guard is only
         // meaningful for the twoCellAnchor path, which genuinely needs from/to markers.
@@ -1490,9 +1495,9 @@ internal static class XlsxSourceDrawingGeometryRewriter
             // a row inserted inside it). Its to-marker moved by the from-marker's delta then no longer
             // spans its size, so it is measured again. Up to a pixel and a half apart still counts as
             // the same: Excel sizes objects in points over rows it draws in whole pixels.
-            measureColumns |= !measureColumns && !TranslatedSpanFits(to, "col", colDelta, MaxColumnIndex, desiredFromCol, offsetXPixels, widthPixels,
+            measureColumns |= !measureColumns && !TranslatedSpanFits(to, "col", colDelta, MaxColumnIndex, desiredFromCol, offsetXPixels, markerWidthAtLoad is > 0 ? markerWidthAtLoad.Value : widthPixels,
                 (first, count) => WorksheetMetricSpanCalculator.SumColumnPixels(sheet, first, count));
-            measureRows |= !measureRows && !TranslatedSpanFits(to, "row", rowDelta, MaxRowIndex, desiredFromRow, offsetYPixels, heightPixels,
+            measureRows |= !measureRows && !TranslatedSpanFits(to, "row", rowDelta, MaxRowIndex, desiredFromRow, offsetYPixels, markerHeightAtLoad is > 0 ? markerHeightAtLoad.Value : heightPixels,
                 (first, count) => WorksheetMetricSpanCalculator.SumRowPixels(sheet, first, count));
 
             if (!measureColumns)
