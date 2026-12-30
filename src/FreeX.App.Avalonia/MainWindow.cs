@@ -1644,6 +1644,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     [FreeXRibbonCommandIds.PageLayoutThemeOffice] = () => ApplyWorkbookTheme(WorkbookThemeCatalog.OfficeThemePreset.CreateTheme()),
                     [FreeXRibbonCommandIds.PageLayoutThemeColorful] = () => ApplyWorkbookTheme(WorkbookThemeCatalog.FreeXColorfulThemePreset.CreateTheme()),
                     [FreeXRibbonCommandIds.PageLayoutThemeGrayscale] = () => ApplyWorkbookTheme(WorkbookThemeCatalog.GrayscaleThemePreset.CreateTheme()),
+                    [FreeXRibbonCommandIds.PageLayoutThemeBrowse] = () => RunGuarded(BrowseWorkbookThemeAsync),
                     [FreeXRibbonCommandIds.PageLayoutThemeCustomize] = () => RunGuarded(ShowThemesGalleryAsync),
                     [FreeXRibbonCommandIds.PageLayoutThemeColorsOffice] = () => ApplyWorkbookThemeColorPreset(WorkbookThemeCatalog.OfficeColorPreset),
                     [FreeXRibbonCommandIds.PageLayoutThemeColorsColorful] = () => ApplyWorkbookThemeColorPreset(WorkbookThemeCatalog.FreeXColorfulColorPreset),
