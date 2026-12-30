@@ -1397,18 +1397,25 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
     }
 
+    // NPOI gives a break as the zero-based row (column) before it; the model keeps the one-based
+    // first row (column) of the new page. Checked in Excel: a break Excel shows at row 6 and
+    // columns C and F comes through NPOI as 4, and 1 and 4.
+    internal static uint PageBreakToModel(int npoiBreak) => (uint)npoiBreak + 2;
+
+    internal static int PageBreakToNpoi(uint modelBreak) => (int)modelBreak - 2;
+
     private static void LoadManualPageBreaks(ISheet sourceSheet, Sheet sheet)
     {
         foreach (var rowBreak in sourceSheet.RowBreaks)
         {
-            var modelRow = ToModelIndex(rowBreak);
+            var modelRow = PageBreakToModel(rowBreak);
             if (modelRow is >= 2 and <= ModelCellAddress.MaxRow)
                 sheet.RowPageBreaks.Add(modelRow);
         }
 
         foreach (var columnBreak in sourceSheet.ColumnBreaks)
         {
-            var modelColumn = ToModelIndex(columnBreak);
+            var modelColumn = PageBreakToModel(columnBreak);
             if (modelColumn is >= 2 and <= ModelCellAddress.MaxCol)
                 sheet.ColumnPageBreaks.Add(modelColumn);
         }
