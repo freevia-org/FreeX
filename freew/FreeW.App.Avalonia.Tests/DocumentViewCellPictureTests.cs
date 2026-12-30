@@ -1,0 +1,76 @@
+using Avalonia;
+using FreeW.App.Avalonia.Editing;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Tests;
+
+public sealed class DocumentViewCellPictureTests
+{
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Picture_targets_cell_and_undo_restores_selection_text(bool selection, bool reverse)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, table) = Create();
+            var start = reverse ? 4 : 1;
+            var end = reverse ? 1 : 4;
+            if (selection)
+                view.SetCellTextSelectionForTest(1, 0, 0, 0, start, 0, 0, 0, end);
+            else
+                view.PlaceCaretInCell(1, 0, 0, 0, 2);
+
+            var image = Picture();
+            view.InsertInlineImage(image);
+            var cell = table.Rows[0].Cells[0].Paragraphs[0];
+            Assert.Equal("body", ((Paragraph)document.Blocks[0]).PlainText);
+            Assert.Equal(selection ? "aef" : "abcdef", cell.PlainText);
+            Assert.Contains(cell.Runs, run => ReferenceEquals(run.Image, image));
+            Assert.DoesNotContain(((Paragraph)document.Blocks[0]).Runs, run => run.Image is not null);
+            view.Undo();
+            Assert.Equal("abcdef", table.Rows[0].Cells[0].PlainText);
+            Assert.DoesNotContain(table.Rows[0].Cells[0].Paragraphs[0].Runs, run => run.Image is not null);
+            view.Redo();
+            Assert.Contains(table.Rows[0].Cells[0].Paragraphs[0].Runs, run => run.Image is not null);
+        }));
+    }
+
+    [Fact]
+    public async Task Cross_cell_selection_and_protection_do_not_insert_in_body()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, table) = Create();
+            view.SetCellTextSelectionForTest(1, 0, 0, 0, 1, 0, 1, 0, 2);
+            view.InsertInlineImage(Picture());
+            view.SetProtection(ProtectionMode.ReadOnly);
+            view.PlaceCaretInCell(1, 0, 0, 0, 1);
+            view.InsertInlineImage(Picture());
+            Assert.Equal("body", ((Paragraph)document.Blocks[0]).PlainText);
+            Assert.Equal("abcdef", table.Rows[0].Cells[0].PlainText);
+            Assert.Equal("other", table.Rows[0].Cells[1].PlainText);
+            Assert.DoesNotContain(table.Rows[0].Cells.SelectMany(c => c.Paragraphs).SelectMany(p => p.Runs),
+                run => run.Image is not null);
+        }));
+    }
+
+    private static InlineImage Picture() => new(
+        Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="), 24, 24);
+
+    private static (DocumentView, TextDocument, Table) Create()
+    {
+        var table = Table.Create(1, 2);
+        table.Rows[0].Cells[0] = new TableCell("abcdef");
+        table.Rows[0].Cells[1] = new TableCell("other");
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("body"));
+        document.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.Measure(new Size(800, 2000));
+        return (view, document, table);
+    }
+}

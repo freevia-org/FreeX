@@ -33075,6 +33075,13 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked || _hfCaret is not null)
             return;
 
+        if (_cellCaret is not null)
+        {
+            if (run.Image is not null)
+                InsertCellPicture(run);
+            return;
+        }
+
         // Resolve a body paragraph to host the object. Prefer the caret's block; otherwise the first
         // editable body paragraph; otherwise append a fresh empty paragraph and target that.
         var index = _caret.Block;
