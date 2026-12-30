@@ -387,7 +387,8 @@ public sealed class DocumentReviewEditingSession
                 && ReferenceEquals(current.Run, entry.Run)
                 && current.Kind == entry.Kind)
             {
-                return BuildRevisionTarget(index, current);
+                // Non-body revisions can be resolved even when there is no body block to navigate to.
+                return new RevisionTargetDecision(index, TopLevelBlockIndexOf(current.Paragraph), current);
             }
         }
 
