@@ -15,9 +15,34 @@ namespace Free.Shared.Pdf.Skia;
 /// </summary>
 public static class SkiaTypefaceResolver
 {
-    public static SKTypeface Resolve(string? fontFamily, SKFontStyleWeight weight, SKFontStyleSlant slant)
+    private static readonly Lazy<HashSet<string>> InstalledFamilies = new(() =>
+        new HashSet<string>(SKFontManager.Default.FontFamilies, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Choose an installed metric substitute only when the requested Office face is absent.</summary>
+    public static string? ResolveFamilyName(string? fontFamily) =>
+        SelectFamily(fontFamily, InstalledFamilies.Value);
+
+    public static string? SelectFamily(string? fontFamily, IReadOnlySet<string> installed)
     {
         var family = string.IsNullOrWhiteSpace(fontFamily) ? null : fontFamily.Trim();
+        if (family is null || installed.Contains(family))
+            return family;
+
+        string[] substitutes = family.ToUpperInvariant() switch
+        {
+            "CALIBRI" or "CALIBRI LIGHT" or "APTOS" or "APTOS DISPLAY" => ["Carlito", "Liberation Sans"],
+            "CAMBRIA" => ["Caladea", "Liberation Serif"],
+            "ARIAL" => ["Liberation Sans"],
+            "TIMES NEW ROMAN" => ["Liberation Serif"],
+            "COURIER NEW" => ["Liberation Mono"],
+            _ => []
+        };
+        return substitutes.FirstOrDefault(installed.Contains) ?? family;
+    }
+
+    public static SKTypeface Resolve(string? fontFamily, SKFontStyleWeight weight, SKFontStyleSlant slant)
+    {
+        var family = ResolveFamilyName(fontFamily);
         var typeface = SKTypeface.FromFamilyName(family, weight, SKFontStyleWidth.Normal, slant)
             ?? SKTypeface.FromFamilyName(null, weight, SKFontStyleWidth.Normal, slant)
             ?? SKTypeface.Default;

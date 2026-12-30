@@ -6539,7 +6539,7 @@ public sealed partial class DocumentView : Control
             : Color.FromRgb(0x80, 0x80, 0x80);
         var brush = new SolidColorBrush(color);
         var typeface = new Typeface(
-            watermark.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+            DocumentFontFamily.Resolve(watermark.FontFamily),
             FontStyle.Normal,
             FontWeight.Normal);
         var unitText = new FormattedText(
@@ -7484,9 +7484,9 @@ public sealed partial class DocumentView : Control
     private TextLayout LayoutSmartArtLabel(string text, RunFormatting format, double width,
         IReadOnlyList<SmartArtLabelEmphasis>? emphasis = null)
     {
-        var family = format.FontFamily is { Length: > 0 } name ? new FontFamily(name) : FontFamily.Default;
+        var family = DocumentFontFamily.Resolve(format.FontFamily);
         var spans = emphasis?.Select(span => new ValueSpan<TextRunProperties>(span.Start, span.Length,
-            new GenericTextRunProperties(new Typeface(span.FontFamilyName is { Length: > 0 } runFamily ? new FontFamily(runFamily) : FontFamily.Default,
+            new GenericTextRunProperties(new Typeface(DocumentFontFamily.Resolve(span.FontFamilyName),
                 span.Italic ? FontStyle.Italic : FontStyle.Normal,
                 span.Bold ? FontWeight.Bold : FontWeight.Normal),
                 Math.Max(1, FontSizePx(format) * span.FontScale), foregroundBrush: BrushFor(span.ColorHex ?? format.ColorHex),
@@ -17546,7 +17546,7 @@ public sealed partial class DocumentView : Control
 
         // The shared planner preserves Word's VML text-path footprint and fitshape sizing.
         var typeface = new Typeface(
-            wm.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+            DocumentFontFamily.Resolve(wm.FontFamily),
             FontStyle.Normal, FontWeight.Normal);
         var unitText = new FormattedText(
             wm.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 1, brush);
@@ -36719,7 +36719,7 @@ public sealed partial class DocumentView : Control
     internal FormattedText Build(string text, RunFormatting fmt)
     {
         var typeface = new Typeface(
-            fmt.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+            DocumentFontFamily.Resolve(fmt.FontFamily),
             fmt.Italic ? FontStyle.Italic : FontStyle.Normal,
             fmt.Bold ? FontWeight.Bold : FontWeight.Normal);
 
@@ -37909,7 +37909,7 @@ public sealed partial class DocumentView : Control
     internal FormattedText BuildChartSceneText(ChartSceneText text)
     {
         var typeface = new Typeface(
-            new FontFamily(text.Kind == ChartSceneTextKind.Title ? "Aptos" : "Calibri"),
+            DocumentFontFamily.Resolve(text.Kind == ChartSceneTextKind.Title ? "Aptos" : "Calibri"),
             FontStyle.Normal,
             FontWeight.Normal);
         return new FormattedText(
