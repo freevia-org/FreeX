@@ -114,6 +114,36 @@ public sealed class NewXlsRichTextAndDefaultFontTests
         }
     }
 
+    // Checked in Excel: 700 run fonts show as written, but text in a font past about the 1,024th
+    // shows in the default font. Runs that would need more keep the cell's font, with a warning.
+    [Fact]
+    public void RunsPastTheFontLimit_KeepTheCellsFont_AndWarn()
+    {
+        var workbook = new Workbook("fonts");
+        var sheet = workbook.AddSheet("S");
+        for (var row = 1u; row <= 1100; row++)
+        {
+            var address = new ModelCellAddress(sheet.Id, row, 1);
+            sheet.SetCell(address, new TextValue("ab"));
+            sheet.RichTextRuns[address] =
+            [
+                new CellTextRun("a", null, null, null, null, null, null, null),
+                new CellTextRun("b", null, null, null, null, "Arial", 6 + row / 4.0, null),
+            ];
+        }
+
+        var stream = new MemoryStream();
+        var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream);
+        stream.Position = 0;
+        var hssf = new HSSFWorkbook(stream);
+
+        hssf.NumberOfFonts.Should().BeLessThanOrEqualTo(1000);
+        var early = (HSSFRichTextString)hssf.GetSheetAt(0).GetRow(9).GetCell(0).RichStringCellValue;
+        FontAt(hssf, early, 1).FontHeightInPoints.Should().Be(6 + 10 / 4.0);
+        hssf.GetSheetAt(0).GetRow(1099).GetCell(0).RichStringCellValue.NumFormattingRuns.Should().Be(0);
+        result.Warnings.Should().ContainSingle(warning => warning.Contains("fonts", StringComparison.Ordinal));
+    }
+
     private static IFont FontAt(HSSFWorkbook hssf, HSSFRichTextString rich, int index)
     {
         short fontIndex = 0;

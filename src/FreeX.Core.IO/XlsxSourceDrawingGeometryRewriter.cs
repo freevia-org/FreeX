@@ -1394,9 +1394,15 @@ internal static class XlsxSourceDrawingGeometryRewriter
         double? sourceLoadedHeightPixels = null,
         IDrawingHiddenEdgeSpan? hiddenEdge = null)
     {
-        // A shape turned 45 to 135 degrees is anchored by its box turned a quarter (DrawingQuarterTurn),
+        // A shape or picture turned 45 to 135 degrees is anchored by its box turned a quarter (DrawingQuarterTurn),
         // so its markers are measured from that box; the load turned it the other way.
-        if (hiddenEdge is DrawingShapeModel { } turnedShape && DrawingQuarterTurn.Applies(turnedShape.RotationDegrees) &&
+        var rotation = hiddenEdge switch
+        {
+            DrawingShapeModel shape => shape.RotationDegrees,
+            PictureModel picture => picture.RotationDegrees,
+            _ => 0,
+        };
+        if (DrawingQuarterTurn.Applies(rotation) &&
             widthPixels > 0 && heightPixels > 0)
         {
             if (anchor.Name == SpreadsheetDrawingNs + "absoluteAnchor")

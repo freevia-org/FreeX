@@ -45,6 +45,7 @@ internal sealed class XlsbStylesReader
         var cellStyles = new XElement(M("cellStyles"));
         var dxfs = new XElement(M("dxfs"));
         XElement? tableStyles = null;
+        XElement? tableStyle = null;
         XElement? indexedColors = null;
         var inCellXfs = false;
 
@@ -107,6 +108,38 @@ internal sealed class XlsbStylesReader
                     tableStyles = new XElement(M("tableStyles"), new XAttribute("count", 0),
                         new XAttribute("defaultTableStyle", r.WideString()),
                         new XAttribute("defaultPivotStyle", r.WideString()));
+                    break;
+                case XlsbRecordType.BeginTableStyle when tableStyles is not null:
+                {
+                    var flags = r.U16();
+                    r.U32();
+                    tableStyle = new XElement(M("tableStyle"), new XAttribute("name", r.WideString()));
+                    if ((flags & XlsbTableStyles.IsPivotFlag) == 0)
+                        tableStyle.SetAttributeValue("pivot", "0");
+                    if ((flags & XlsbTableStyles.IsTableFlag) == 0)
+                        tableStyle.SetAttributeValue("table", "0");
+                    tableStyles.Add(tableStyle);
+                    tableStyles.SetAttributeValue("count", tableStyles.Elements(M("tableStyle")).Count());
+                    break;
+                }
+                case XlsbRecordType.TableStyleElement when tableStyle is not null:
+                {
+                    var type = r.I32();
+                    var size = r.I32();
+                    var dxfId = r.I32();
+                    if (XlsbTableStyles.ElementName(type) is not { } name)
+                        break;
+                    var element = new XElement(M("tableStyleElement"), new XAttribute("type", name));
+                    if (XlsbTableStyles.HasStripeSize(type) && size > 1)
+                        element.SetAttributeValue("size", size);
+                    if (dxfId >= 0)
+                        element.SetAttributeValue("dxfId", dxfId);
+                    tableStyle.Add(element);
+                    tableStyle.SetAttributeValue("count", tableStyle.Elements().Count());
+                    break;
+                }
+                case XlsbRecordType.EndTableStyle:
+                    tableStyle = null;
                     break;
                 case XlsbRecordType.IndexedColor:
                 {

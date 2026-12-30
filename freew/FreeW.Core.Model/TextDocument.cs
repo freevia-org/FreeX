@@ -2823,6 +2823,7 @@ public sealed class Paragraph : Block
     /// </para>
     /// </summary>
     public PreservedNumbering? PreservedNumbering { get; set; }
+    public InheritedParagraphNumbering? InheritedNumbering { get; set; }
 
     /// <summary>
     /// A tracked paragraph-<em>formatting</em> change on this paragraph (Word's w:pPrChange), or null

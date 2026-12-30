@@ -1564,9 +1564,9 @@ public static class ComplexFieldEngine
         var fullNumber = HasSwitch(instruction, 'w');
         if (fullNumber || HasSwitch(instruction, 'n'))
         {
-            var number = CrossReferences.HeadingNumberAt(document, blockIndex);
+            var number = CrossReferences.HeadingNumberAt(document, blockIndex, currentLevelOnly: !fullNumber);
             if (number.Length > 0)
-                return fullNumber ? number : number[(number.LastIndexOf('.') + 1)..];
+                return number;
         }
 
         var text = paragraph.PlainText.TrimEnd();

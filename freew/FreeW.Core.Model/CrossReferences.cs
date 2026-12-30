@@ -616,7 +616,7 @@ public static class CrossReferences
     // The outline number of the heading at blockIndex (e.g. "2.1"): one segment per outline level, each
     // counting same-or-deeper-level resets among the preceding headings. Empty when not a heading.
     // Internal so ComplexFieldEngine's STYLEREF \n switch can reuse the same outline-number computation.
-    internal static string HeadingNumberAt(TextDocument doc, int? blockIndex)
+    internal static string HeadingNumberAt(TextDocument doc, int? blockIndex, bool currentLevelOnly = false)
     {
         if (blockIndex is not { } target)
             return string.Empty;
@@ -632,9 +632,34 @@ public static class CrossReferences
             counters[level - 1]++;
 
             if (entry.BlockIndex == target)
-                return string.Join('.', counters);
+                return AuthoredHeadingNumber(doc, target, currentLevelOnly)
+                    ?? (currentLevelOnly ? counters[level - 1].ToString(CultureInfo.InvariantCulture) : string.Join('.', counters));
         }
         return string.Empty;
+    }
+
+    private static string? AuthoredHeadingNumber(TextDocument doc, int target, bool currentLevelOnly)
+    {
+        var multi = new MultiLevelListMarkerState(doc.MultiLevelList.NumberFormats, doc.MultiLevelList.LevelTexts);
+        var flat = new int[MultiLevelListFormat.LevelCount];
+        for (var i = 0; i <= target && i < doc.Blocks.Count; i++)
+        {
+            if (doc.Blocks[i] is not Paragraph paragraph) continue;
+            var format = paragraph.Formatting;
+            var level = Math.Clamp(format.ListLevel, 0, MultiLevelListFormat.LevelCount - 1);
+            if (format.ListKind == ListKind.MultiLevel)
+            {
+                multi.Advance(level, format.ListStartOverride);
+                if (i == target) return multi.NumberAt(level, currentLevelOnly);
+            }
+            else if (format.ListKind == ListKind.Number)
+            {
+                flat[level] = ListRestartCounter.NextCount(flat[level], format.ListStartOverride);
+                Array.Clear(flat, level + 1, flat.Length - level - 1);
+                if (i == target) return MultiLevelListMarkerFormatter.FormatNumber(flat[level], format.ListNumberFormat);
+            }
+        }
+        return null;
     }
 
     // The 1-based ordinal of the numbered-list paragraph at blockIndex among the run of numbered items it

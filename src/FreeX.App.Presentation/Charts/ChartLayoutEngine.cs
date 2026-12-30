@@ -1509,7 +1509,8 @@ public static class ChartLayoutEngine
         AxisScale valueScale,
         List<DataLabelBox> dataLabels,
         bool emitGapBreakPoint = true,
-        double[]? categoryPositions = null)
+        double[]? categoryPositions = null,
+        bool omitBlankPoints = false)
     {
         var chart = request.Chart;
         var points = new List<SeriesPoint>();
@@ -1522,6 +1523,10 @@ public static class ChartLayoutEngine
             if (series.Values[i] is { } actual)
             {
                 v = actual;
+            }
+            else if (omitBlankPoints)
+            {
+                continue;
             }
             else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
             {
@@ -1587,7 +1592,8 @@ public static class ChartLayoutEngine
         List<DataLabelBox> dataLabels,
         double[]? categoryPositions = null)
     {
-        var line = LayoutLineSeries(request, series, categoryScale, valueScale, dataLabels, emitGapBreakPoint: false, categoryPositions: categoryPositions);
+        var line = LayoutLineSeries(request, series, categoryScale, valueScale, dataLabels,
+            emitGapBreakPoint: false, categoryPositions: categoryPositions, omitBlankPoints: true);
         return new SeriesLayout
         {
             SeriesIndex = series.SeriesIndex,
@@ -3118,7 +3124,8 @@ public static class ChartLayoutEngine
                         values.Add(actual);
                         pointIndexes.Add(i);
                     }
-                    else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
+                    else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+                             !ChartRenderPolicyPlanner.IsComboScatterSeries(chart, series.SeriesIndex))
                     {
                         values.Add(0);
                         pointIndexes.Add(i);
@@ -3362,6 +3369,7 @@ public static class ChartLayoutEngine
                 if (series.Values[i] is { } actual && double.IsFinite(actual))
                     raw = actual;
                 else if (request.Chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+                         !ChartRenderPolicyPlanner.IsComboScatterSeries(request.Chart, series.SeriesIndex) &&
                          (overlay || request.Chart.Type is ChartType.Line or ChartType.ThreeDLine or ChartType.StackedArea or ChartType.PercentStackedArea))
                     raw = 0;
                 else
@@ -3757,7 +3765,8 @@ public static class ChartLayoutEngine
                 double v;
                 if (series.Values[i] is { } actual && double.IsFinite(actual))
                     v = actual;
-                else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
+                else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+                         !ChartRenderPolicyPlanner.IsComboScatterSeries(chart, series.SeriesIndex))
                     v = 0;
                 else
                     continue;

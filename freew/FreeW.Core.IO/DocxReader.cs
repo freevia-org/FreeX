@@ -2237,6 +2237,18 @@ public static partial class DocxReader
         }
     }
 
+    private static PreservedNumbering? FindStyleNumbering(TextDocument? document, string? styleId)
+    {
+        if (document is null) return null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (styleId is not null && seen.Add(styleId) && document.Styles.TryGetValue(styleId, out var style))
+        {
+            if (style.PreservedNumbering is { } numbering) return numbering;
+            styleId = style.BasedOnStyleId;
+        }
+        return null;
+    }
+
     private static Paragraph ReadParagraph(
         XElement p,
         ZipArchive archive,
@@ -2258,7 +2270,20 @@ public static partial class DocxReader
         if (pPr is not null)
         {
             paragraph.StyleId = pPr.Element(W + "pStyle")?.Attribute(W + "val")?.Value;
-            paragraph.Formatting = ReadParagraphFormatting(pPr, numbering, docDefaults, startOverrides);
+            var inheritedNumbering = pPr.Element(W + "numPr") is null
+                ? FindStyleNumbering(preservedDrawingTarget, paragraph.StyleId) : null;
+            var effectivePPr = pPr;
+            if (inheritedNumbering is { } inherited && numbering.ContainsKey(inherited.NumId))
+            {
+                effectivePPr = new XElement(pPr);
+                effectivePPr.Add(new XElement(W + "numPr",
+                    new XElement(W + "ilvl", new XAttribute(W + "val", inherited.Ilvl)),
+                    new XElement(W + "numId", new XAttribute(W + "val", inherited.NumId))));
+            }
+            paragraph.Formatting = ReadParagraphFormatting(effectivePPr, numbering, docDefaults, startOverrides);
+            if (!ReferenceEquals(effectivePPr, pPr) && paragraph.Formatting.ListKind != ListKind.None
+                && paragraph.StyleId is { } styleId)
+                paragraph.InheritedNumbering = new(styleId, paragraph.Formatting);
             paragraph.DropCap = ReadDropCapIntent(pPr);
             paragraph.FrameHorizontalAlignment = ReadFrameHorizontalAlignment(pPr);
             paragraph.Frame = paragraph.DropCap is null ? ReadParagraphFrame(pPr) : null;

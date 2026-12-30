@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml.Linq;
 using static FreeX.Core.IO.Xlsb.XlsbXml;
 
@@ -126,10 +127,36 @@ internal sealed class XlsbStylesWriter
         writer.Write(XlsbRecordType.EndDxfs);
 
         var tableStyles = _root?.Element(M("tableStyles"));
+        var customTableStyles = tableStyles?.Elements(M("tableStyle"))
+            .Where(style => !string.IsNullOrEmpty(style.Attr("name")))
+            .ToList() ?? [];
         writer.Write(XlsbRecordType.BeginTableStyles, b.Clear()
-            .I32(0)
+            .I32(customTableStyles.Count)
             .WideString(tableStyles?.Attr("defaultTableStyle") ?? "TableStyleMedium2")
             .WideString(tableStyles?.Attr("defaultPivotStyle") ?? "PivotStyleLight16"));
+        foreach (var style in customTableStyles)
+        {
+            var elements = style.Elements(M("tableStyleElement"))
+                .Select(element => (Element: element, Type: XlsbTableStyles.ElementType(element.Attr("type"))))
+                .Where(entry => entry.Type >= 0)
+                .ToList();
+            var flags = (style.Attr("pivot") is "0" or "false" ? 0 : XlsbTableStyles.IsPivotFlag) |
+                        (style.Attr("table") is "0" or "false" ? 0 : XlsbTableStyles.IsTableFlag);
+            writer.Write(XlsbRecordType.BeginTableStyle, b.Clear()
+                .U16(flags)
+                .I32(elements.Count)
+                .WideString(style.Attr("name")));
+            foreach (var (element, type) in elements)
+            {
+                writer.Write(XlsbRecordType.TableStyleElement, b.Clear()
+                    .I32(type)
+                    .I32(int.TryParse(element.Attr("size"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var size) && size > 0 ? size : 1)
+                    .I32(int.TryParse(element.Attr("dxfId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var dxfId) ? dxfId : -1));
+            }
+
+            writer.Write(XlsbRecordType.EndTableStyle);
+        }
+
         writer.Write(XlsbRecordType.EndTableStyles);
 
         var indexedColors = _root?.Element(M("colors"))?.Element(M("indexedColors"))?.Elements(M("rgbColor")).ToList();

@@ -28,7 +28,8 @@ internal static class XlsxPivotTableStyleMetadataReader
                 if (string.IsNullOrWhiteSpace(name))
                     continue;
 
-                var appliesToPivotTables = XlsxXmlAttributeReader.ReadBoolAttribute(styleElement, "pivot");
+                // Both flags default to true (CT_TableStyle); Excel leaves them out when they are.
+                var appliesToPivotTables = XlsxXmlAttributeReader.ReadBoolAttribute(styleElement, "pivot", defaultValue: true);
                 if (!appliesToPivotTables)
                     continue;
 
@@ -36,7 +37,7 @@ internal static class XlsxPivotTableStyleMetadataReader
                 {
                     Name = name,
                     AppliesToPivotTables = true,
-                    AppliesToTables = XlsxXmlAttributeReader.ReadBoolAttribute(styleElement, "table")
+                    AppliesToTables = XlsxXmlAttributeReader.ReadBoolAttribute(styleElement, "table", defaultValue: true)
                 };
                 foreach (var element in styleElement.Elements(workbookNs + "tableStyleElement"))
                 {
