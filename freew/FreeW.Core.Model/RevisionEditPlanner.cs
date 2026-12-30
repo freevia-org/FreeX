@@ -564,6 +564,7 @@ public static class RevisionEditPlanner
             MarkFormatting = paragraph.MarkFormatting,
             SectionBreak = paragraph.SectionBreak,
             PreservedNumbering = paragraph.PreservedNumbering,
+            InheritedNumbering = paragraph.InheritedNumbering,
         };
         paragraph.SectionBreak = null;
 

@@ -193,7 +193,8 @@ public static class StructuredTableStyleService
 
     /// <summary>
     /// True when <paramref name="styleName"/> matches a workbook-registered custom table style
-    /// (an entry in <see cref="Workbook.StructuredTableStyles"/> with <c>AppliesToTables</c> set) —
+    /// (an entry in <see cref="Workbook.StructuredTableStyles"/>; Excel draws a table in it whether or
+    /// not its table flag offers it in the gallery) —
     /// i.e. one XlsxStructuredTableModelMapper.MaterializeStyle already painted onto this table's
     /// cells at load time, using the exact dxf-defined formatting from the workbook's own styles.xml.
     /// Mirrors that mapper's own lookup (case-insensitive name match).
@@ -205,7 +206,7 @@ public static class StructuredTableStyleService
 
         foreach (var candidate in workbook.StructuredTableStyles)
         {
-            if (candidate.AppliesToTables && string.Equals(candidate.Name, styleName, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(candidate.Name, styleName, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
 

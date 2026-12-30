@@ -42,6 +42,9 @@ internal static class XlsbRecordType
     public const int Dxf = 0x01FB;
     public const int BeginTableStyles = 0x01FC;
     public const int EndTableStyles = 0x01FD;
+    public const int BeginTableStyle = 0x01FE;
+    public const int EndTableStyle = 0x01FF;
+    public const int TableStyleElement = 0x0200;
     public const int BeginIndexedColors = 0x0235;
     public const int EndIndexedColors = 0x0236;
     public const int BeginMruColors = 0x0239;

@@ -47,18 +47,21 @@ internal static class XlsxStructuredTableStyleMetadataReader
                 if (string.IsNullOrWhiteSpace(name))
                     continue;
 
-                var appliesToTables = XlsxXmlAttributeReader.ReadBoolAttribute(styleElement, "table");
-                var appliesToPivotTables = XlsxXmlAttributeReader.ReadBoolAttribute(styleElement, "pivot");
-                // Skip pivot-only styles (pivot="1", table="0"/absent). Load table styles and
-                // dual-use styles (table="1", pivot="1") — Excel itself allows a custom style to
-                // apply to both; dropping it on load causes data loss on round-trip.
-                if (!appliesToTables)
+                // Both flags default to true (CT_TableStyle), and Excel leaves them out when they
+                // are: a style made in Excel's New Table Style dialog has neither, and was skipped
+                // as pivot-only, so its tables were drawn in FreeX's default look. The flags only
+                // say which gallery offers the style; Excel draws a table that names a style with
+                // table="0" (as TableStyles.Add makes it) in that style too. Only pivot-only
+                // styles (pivot on, table off) are left to the PivotTable styles.
+                var appliesToTables = XlsxXmlAttributeReader.ReadBoolAttribute(styleElement, "table", defaultValue: true);
+                var appliesToPivotTables = XlsxXmlAttributeReader.ReadBoolAttribute(styleElement, "pivot", defaultValue: true);
+                if (!appliesToTables && appliesToPivotTables)
                     continue;
 
                 var style = new StructuredTableStyleModel
                 {
                     Name = name,
-                    AppliesToTables = true,
+                    AppliesToTables = appliesToTables,
                     AppliesToPivotTables = appliesToPivotTables,
                     NativeXml = styleElement.ToString(SaveOptions.DisableFormatting)
                 };
