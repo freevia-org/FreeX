@@ -45,14 +45,11 @@ public static class ChartComboPlanner
     public static ChartComboInput Read(ChartModel chart)
     {
         var count = GetSeriesCount(chart);
-        var lineSet = new HashSet<int>(chart.ComboLineSeriesIndexes);
-        var secondarySet = new HashSet<int>(chart.SecondaryAxisSeriesIndexes);
-
         var rows = new List<ChartComboSeriesInput>(count);
         for (var index = 0; index < count; index++)
         {
-            var asLine = lineSet.Contains(index);
-            var onSecondary = secondarySet.Contains(index);
+            var asLine = ChartRenderPolicyPlanner.IsComboLineSeries(chart, index);
+            var onSecondary = ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, index);
             rows.Add(new ChartComboSeriesInput(index, asLine, onSecondary));
         }
 

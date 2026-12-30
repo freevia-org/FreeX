@@ -371,7 +371,8 @@ public static class FreeWClipboardApplicationWorkflow
 
     public static TextDocument? BuildSelectionNativeDocument(
         TextDocument source, IReadOnlyList<DocumentFormattingTextRange>? ranges,
-        bool wholeBody, bool preserveSectionBreaks, bool preserveParagraphLayout = false)
+        bool wholeBody, bool preserveSectionBreaks, bool preserveParagraphLayout = false,
+        Action<Paragraph, Paragraph>? paragraphCloned = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (wholeBody)
@@ -415,7 +416,11 @@ public static class FreeWClipboardApplicationWorkflow
                         && ReferenceEquals(item.Range.WholeTable, wholeTable)
                         && item.Range.StartOffset == 0 && item.Range.EndOffset == item.Paragraph.PlainText.Length))
             {
-                document.Blocks.Add(DocumentModelCloner.CloneBlock(wholeTable, RevisionClonePolicy.Preserve));
+                var clonedTable = (Table)DocumentModelCloner.CloneBlock(wholeTable, RevisionClonePolicy.Preserve);
+                document.Blocks.Add(clonedTable);
+                if (paragraphCloned is not null)
+                    foreach (var (original, copy) in tableParagraphs.Zip(TableContentProjection.Paragraphs(clonedTable)))
+                        paragraphCloned(original, copy);
                 wroteAnyContent = true;
                 rangeIndex += tableParagraphs.Length - 1;
                 continue;
@@ -507,6 +512,7 @@ public static class FreeWClipboardApplicationWorkflow
                 }
 
                 document.Blocks.Add(sliced);
+                paragraphCloned?.Invoke(paragraph, sliced);
             }
         }
 

@@ -101,6 +101,9 @@ public sealed record PresentationPrintRequest(
     PresentationHandoutOrder HandoutOrder = PresentationHandoutOrder.Horizontal)
 {
     public Free.Shared.AppServices.Printing.PrintPageRange? OutputPageRange { get; init; }
+    public PresentationPrintPaper? Paper { get; init; }
+    public Free.Shared.AppServices.Printing.PrintOrientation Orientation { get; init; }
+    public PresentationPrintScaling Scaling { get; init; } = PresentationPrintScaling.Fit;
 }
 
 public sealed record PresentationSlideRangePlan(

@@ -41,6 +41,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
     private List<KeyValuePair<uint, double>>? _rowHeightSnapshot;
     private List<uint>? _autoFitRowsSnapshot;
     private List<KeyValuePair<uint, uint>>? _deletedLoadedRowNumbers;
+    private List<KeyValuePair<uint, uint>>? _deletedAutoFitHeightLoadedRows;
     // R136-io-worksheet-props-col-row-default-style-shift: see InsertRowsCommand's identical field
     // -- must shift/drop the same way RowHeights does on row delete.
     private List<KeyValuePair<uint, StyleId>>? _rowStyleSnapshot;
@@ -173,6 +174,10 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             .Where(entry => entry.Key >= _startRow && entry.Key < _startRow + _count)
             .ToList();
         RowColumnShiftHelpers.ShiftIndexesDown(sheet.LoadedRowNumbers, _startRow, _count);
+        _deletedAutoFitHeightLoadedRows = sheet.AutoFitHeightLoadedRows
+            .Where(entry => entry.Key >= _startRow && entry.Key < _startRow + _count)
+            .ToList();
+        RowColumnShiftHelpers.ShiftIndexesDown(sheet.AutoFitHeightLoadedRows, _startRow, _count);
 
         // R136-io-worksheet-props-col-row-default-style-shift: same key-space as RowHeights -- must
         // shift/drop entries the same way, or a row deleted (or lying after the deletion point)
@@ -443,6 +448,9 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         RowColumnShiftHelpers.ShiftIndexesUp(sheet.LoadedRowNumbers, _startRow, _count);
         foreach (var (row, loadedRow) in _deletedLoadedRowNumbers ?? [])
             sheet.LoadedRowNumbers[row] = loadedRow;
+        RowColumnShiftHelpers.ShiftIndexesUp(sheet.AutoFitHeightLoadedRows, _startRow, _count);
+        foreach (var (row, loadedRow) in _deletedAutoFitHeightLoadedRows ?? [])
+            sheet.AutoFitHeightLoadedRows[row] = loadedRow;
         RowColumnShiftHelpers.RestoreDictionary(sheet.RowStyles, _rowStyleSnapshot);
         RowColumnShiftHelpers.RestoreSet(sheet.HiddenRows, _hiddenRowsSnapshot);
         RowColumnShiftHelpers.RestoreSet(sheet.FilterHiddenRows, _filterHiddenRowsSnapshot);
