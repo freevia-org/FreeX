@@ -501,6 +501,14 @@ public class ProtectionGuardCoverageTests
                     [(addr, Cell.FromValue(new TextValue("x")))]);
             },
 
+            ["GroupedAutofillCommand"] = (wb, sheet) =>
+            {
+                var seed = new CellAddress(sheet.Id, 1, 1);
+                var target = new CellAddress(sheet.Id, 3, 1);
+                return new GroupedAutofillCommand(sheet.Id, [sheet.Id],
+                    [(new GridRange(seed, seed), new GridRange(target, target))]);
+            },
+
             ["ClearContentsCommand"] = (wb, sheet) =>
                 new ClearContentsCommand(sheet.Id, new GridRange(
                     new CellAddress(sheet.Id, 1, 1),
