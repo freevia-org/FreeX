@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using FreeW.App.Presentation.Dialogs;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 using FreeW.App.Presentation.Ribbon;
 
@@ -3431,6 +3432,38 @@ public static class FreeWVisualEvidencePlanner
 
         if (document.Blocks.Count == 0)
             document.Blocks.Add(new Paragraph());
+
+        // Isolated section captures must retain only their referenced notes, while
+        // preserving the numbering those references have in the full document.
+        CopySurfaceNotes(true);
+        CopySurfaceNotes(false);
+
+        void CopySurfaceNotes(bool footnote)
+        {
+            IEnumerable<int> sourceIds = footnote ? source.Footnotes.Keys : source.Endnotes.Keys;
+            var sourceNotes = sourceIds.ToHashSet();
+            var ids = sourceBlockIndexes.Where(index => index >= 0 && index < source.Blocks.Count)
+                .SelectMany(index => DocumentNoteAnchorPlanner.ReferencesInBlock(source.Blocks[index], index, footnote))
+                .Select(anchor => anchor.Id).Distinct().Where(sourceNotes.Contains).ToArray();
+            if (ids.Length == 0)
+                return;
+            var sequences = DocumentNoteRegionPlanner.ComputeSequenceById(source, footnote, ids);
+            var first = ids.FirstOrDefault(id => sequences.GetValueOrDefault(id) > 0);
+            var options = DocumentNoteRegionPlanner.ResolveNoteNumbering(source, footnote, first);
+            var targetOptions = footnote ? document.FootnoteNumbering : document.EndnoteNumbering;
+            targetOptions.NumberFormat = options.NumberFormat;
+            if (options.FormatSource is { } formatSource)
+                targetOptions.SetFormatSource(formatSource);
+            targetOptions.StartAt = Math.Max(1, sequences.GetValueOrDefault(first, options.StartAt));
+            targetOptions.NumberRestart = NoteNumberRestart.Continuous;
+            foreach (var id in ids)
+            {
+                if (footnote)
+                    document.Footnotes[id] = source.Footnotes[id];
+                else
+                    document.Endnotes[id] = source.Endnotes[id];
+            }
+        }
 
         return document;
     }
