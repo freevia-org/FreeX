@@ -153,6 +153,21 @@ public class TableFormulaEvaluatorTests
     }
 
     [Fact]
+    public void WordReferences_SupportCellsRangesRowsColumnsAndCurrentAxes()
+    {
+        var table = Grid(["1", "2", "3"], ["4", "5", "6"], ["7", "8", ""]);
+
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=R1C2+R2C3")).Should().Be("8");
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=SUM(R1C1:R2C2)")).Should().Be("12");
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=SUM(R2)")).Should().Be("15");
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=SUM(C2)")).Should().Be("15");
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=SUM(R)+SUM(C)")).Should().Be("24");
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=SUM(R1C1:R3C3)")).Should().Be("36");
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=SUM(A1:C3)")).Should().Be("36");
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=SUM(C1:C2)")).Should().Be("9");
+    }
+
+    [Fact]
     public void Average_Above_AveragesTheColumn()
     {
         var table = Grid(["2"], ["4"], ["6"], [""]);
