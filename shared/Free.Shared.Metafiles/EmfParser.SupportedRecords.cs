@@ -56,12 +56,45 @@ public static partial class EmfParser
                 114 => 108,
                 _ => 0
             };
-            if (minimum == 0 || size < minimum)
+            if (minimum == 0 || size < minimum || !HasSupportedParameters(type, bytes.Slice(offset, (int)size)))
                 return null;
             offset += (int)size;
         }
 
         return null;
+    }
+
+    // The permissive player approximates or skips some parameters of otherwise known records.
+    // Strict previews must reject those records rather than silently omit text or paint a
+    // patterned brush / destination-dependent raster operation as a solid source copy.
+    private static bool HasSupportedParameters(uint type, ReadOnlySpan<byte> record)
+    {
+        switch (type)
+        {
+            case 39: // CREATEBRUSHINDIRECT: BS_SOLID or BS_NULL only.
+                return ReadRecordUInt32(record, 12) is 0 or 1;
+            case 38: // CREATEPEN: solid or null; dash styles are not replayed.
+                return (ReadRecordUInt32(record, 12) & 0xF) is 0 or 5;
+            case 95: // EXTCREATEPEN: solid/null pen with solid/null brush.
+                return (ReadRecordUInt32(record, 28) & 0xF) is 0 or 5
+                    && ReadRecordUInt32(record, 36) is 0 or 1;
+            case 83:
+            case 84: // EXTTEXTOUT: ETO_OPAQUE is supported; clipping, glyph IDs and PDY are not.
+                return (ReadRecordUInt32(record, 52) & ~2u) == 0;
+            case 76:
+            case 77: // BITBLT / STRETCHBLT: only source copy or supported solid fills.
+                var rop = ReadRecordUInt32(record, 40);
+                return ReadRecordUInt32(record, 88) == 0
+                    ? rop is 0x00F00021 or 0x00000042 or 0x00FF0062
+                    : rop == 0x00CC0020;
+            case 81: // STRETCHDIBITS
+                return ReadRecordUInt32(record, 68) == 0x00CC0020;
+            case 114: // ALPHABLEND: AC_SRC_OVER, zero flags, optional AC_SRC_ALPHA.
+                var blend = ReadRecordUInt32(record, 40);
+                return (blend & 0xFF00FFFFu) is 0 or 0x01000000u;
+            default:
+                return true;
+        }
     }
 
     private static uint ReadRecordUInt32(ReadOnlySpan<byte> bytes, int offset) =>

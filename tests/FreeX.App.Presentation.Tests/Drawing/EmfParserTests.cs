@@ -61,6 +61,39 @@ public sealed class EmfParserTests
         drawing.Commands.OfType<MetafileImageCommand>().Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(0x04)] // ETO_CLIPPED
+    [InlineData(0x10)] // ETO_GLYPH_INDEX
+    [InlineData(0x2000)] // ETO_PDY
+    public void SupportedRecords_RejectsUnplayedTextOptions(int flags)
+    {
+        var emf = new EmfBuilder(100, 100);
+        emf.TextOut(10, 20, "Hello");
+        var bytes = emf.Build();
+        BitConverter.GetBytes(flags).CopyTo(bytes, 88 + 52);
+        EmfParser.TryParse(bytes).Should().NotBeNull();
+        EmfParser.TryParseSupportedRecords(bytes).Should().BeNull();
+    }
+
+    [Fact]
+    public void SupportedRecords_RejectsPatternBrushAndDestinationDependentRasterOp()
+    {
+        var brush = new EmfBuilder(100, 100);
+        brush.CreateBrush(1, 10, 20, 30);
+        brush.Select(1);
+        brush.Rectangle(0, 0, 50, 50);
+        var patterned = brush.Build();
+        BitConverter.GetBytes(2).CopyTo(patterned, 88 + 12); // BS_HATCHED
+        EmfParser.TryParse(patterned).Should().NotBeNull();
+        EmfParser.TryParseSupportedRecords(patterned).Should().BeNull();
+
+        var blit = new EmfBuilder(100, 100);
+        blit.StretchDiBits(0, 0, 10, 10, Dib24(1, 1, [(255, 0, 0)]), 0x00660046); // SRCINVERT
+        var xor = blit.Build();
+        EmfParser.TryParse(xor).Should().NotBeNull();
+        EmfParser.TryParseSupportedRecords(xor).Should().BeNull();
+    }
+
     [Fact]
     public void TryParse_MapsFrameToBoundsAndDrawsFilledRectangleWithSelectedPenAndBrush()
     {
