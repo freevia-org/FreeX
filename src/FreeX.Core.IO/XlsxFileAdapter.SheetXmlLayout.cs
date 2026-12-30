@@ -245,7 +245,8 @@ public sealed partial class XlsxFileAdapter
                 structuredTableMetadata = XlsxStructuredTableMetadataReader.Load(
                     archive,
                     worksheetPathsBySheetName,
-                    tableRelationshipIdsBySheetName);
+                    tableRelationshipIdsBySheetName,
+                    differentialStyles);
             }
         }
         catch (Exception ex)

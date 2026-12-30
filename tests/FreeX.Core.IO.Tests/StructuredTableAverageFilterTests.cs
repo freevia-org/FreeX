@@ -53,9 +53,10 @@ public sealed class StructuredTableAverageFilterTests
 
         XlsxStructuredTableModelMapper.MaterializeFilters(sheet, table, workbook);
 
-        // A saved visible row stays visible even when the recalculated average would exclude it.
-        Assert.Empty(sheet.FilterHiddenRows);
-        Assert.Contains(3u, sheet.HiddenRows);
+        // The saved hidden bits are the filtered state, even when the recalculated average disagrees:
+        // row 3 stays hidden, and belongs to the filter as in Excel, where clearing it shows the row.
+        Assert.Equal([3u], sheet.FilterHiddenRows);
+        Assert.Empty(sheet.HiddenRows);
     }
 
     [Fact]
