@@ -17,6 +17,7 @@ public sealed class AvaloniaProjectPortabilityGuardTests
         "FreeX.Core.Commands",
         "FreeX.Core.IO",
         "FreeX.Core.Model",
+        "Free.Shared.Metafiles.Avalonia",
         "Free.Shared.Drawing",
         "Free.Shared.Drawing.Avalonia",
         "Free.Shared.Localization",
