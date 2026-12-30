@@ -1556,7 +1556,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             ? WorksheetPrintComments.AtEnd
             : WorksheetPrintComments.None;
 
-        sheet.ScaleToFit = printSetup.FitWidth > 0 || printSetup.FitHeight > 0
+        // The fit sizes count only when the sheet is set to fit to pages: Excel keeps 1 by 1 in
+        // every sheet's setup, and a sheet that doesn't fit prints at its scale.
+        sheet.ScaleToFit = sheet.FitToPage == true && (printSetup.FitWidth > 0 || printSetup.FitHeight > 0)
             ? new WorksheetScaleToFit(null, PositiveOrNull(printSetup.FitWidth), PositiveOrNull(printSetup.FitHeight))
             : new WorksheetScaleToFit(PositiveOrDefault(printSetup.Scale, 100), null, null);
     }
