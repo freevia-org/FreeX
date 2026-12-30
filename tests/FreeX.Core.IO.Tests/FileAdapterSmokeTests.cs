@@ -1660,7 +1660,9 @@ public partial class FileAdapterSmokeTests
         adapter.Save(workbook, source);
         source.Position = 0;
         var imageBytes = MinimalPngBytes();
-        AddMinimalPicturePackage(source, imageBytes, rotationDegrees: 75);
+        // Under 45 degrees, so the anchor is the picture's own rectangle (from 45 to 135 it is the
+        // rectangle turned a quarter; see QuarterTurnedShapeAnchorTests).
+        AddMinimalPicturePackage(source, imageBytes, rotationDegrees: 30);
 
         source.Position = 0;
         var loaded = adapter.Load(source);
@@ -1672,7 +1674,7 @@ public partial class FileAdapterSmokeTests
         picture.ContentType.Should().Be("image/png");
         picture.Width.Should().Be(120);
         picture.Height.Should().Be(80);
-        picture.RotationDegrees.Should().Be(75);
+        picture.RotationDegrees.Should().Be(30);
         picture.Title.Should().Be("Native picture title");
         picture.AltText.Should().Be("Native picture");
     }

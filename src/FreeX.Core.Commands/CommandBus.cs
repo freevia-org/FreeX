@@ -102,9 +102,16 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
         try
         {
             RunBeforeMutation(workbookId, ctx);
+            // Turned objects go into their box form as Apply saw them; one the edit deleted comes back in
+            // that form, so every turned object present afterwards is turned back.
+            var turned = QuarterTurnedDrawingBoxes.IsRowColumnEdit(command);
+            if (turned)
+                QuarterTurnedDrawingBoxes.Turn(ctx.Workbook);
             command.Revert(ctx);
             if (_drawingAnchorKeepers.TryGetValue(command, out var keeper))
                 keeper.Restore();
+            if (turned)
+                QuarterTurnedDrawingBoxes.Turn(ctx.Workbook);
         }
         catch (Exception ex)
         {
@@ -205,6 +212,31 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
     /// columns are hidden (<see cref="IRowColumnLayoutCommand"/>), keeps drawing objects on their cells.
     /// </summary>
     private CommandOutcome ApplyKeepingDrawingAnchors(IWorkbookCommand command, ICommandContext ctx)
+    {
+        // A row or column edit moves and sizes a shape or picture turned 45 to 135 degrees by its
+        // turned box, as Excel anchors it; see QuarterTurnedDrawingBoxes.
+        var turned = TurnQuarterTurnedDrawings(command, ctx);
+        try
+        {
+            return ApplyKeepingDrawingAnchorsCore(command, ctx);
+        }
+        finally
+        {
+            if (turned)
+                QuarterTurnedDrawingBoxes.Turn(ctx.Workbook);
+        }
+    }
+
+    private static bool TurnQuarterTurnedDrawings(IWorkbookCommand command, ICommandContext ctx)
+    {
+        if (!QuarterTurnedDrawingBoxes.IsRowColumnEdit(command) || !QuarterTurnedDrawingBoxes.Applies(ctx.Workbook))
+            return false;
+
+        QuarterTurnedDrawingBoxes.Turn(ctx.Workbook);
+        return true;
+    }
+
+    private CommandOutcome ApplyKeepingDrawingAnchorsCore(IWorkbookCommand command, ICommandContext ctx)
     {
         if (RowColumnLayout(command) is not { } resizesCellAnchoredDrawings)
             return command.Apply(ctx);

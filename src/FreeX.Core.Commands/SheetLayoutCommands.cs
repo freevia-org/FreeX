@@ -334,9 +334,9 @@ internal static class DrawingAnchorResizeHelper
     /// <paramref name="width"/> (matching <c>SetColumnWidthCommand</c>'s own null/zero/value
     /// semantics). Must be called BEFORE the column widths are actually mutated on <paramref
     /// name="sheet"/> -- it measures each item's current pixel span using the sheet's still-live old
-    /// widths. An item that only partially overlaps a resized column is scaled by the fraction of
-    /// that column's old width it actually covers, so a shape anchored mid-column keeps its
-    /// unaffected portion accurate. A hidden column the item spans (inside it, under its anchor, or
+    /// widths. An item that only partially overlaps a resized column keeps its distance into it, as
+    /// Excel's markers do: it grows by all of the change of the column it starts in, and not at all
+    /// with the one it ends in (within the column's new width). A hidden column the item spans (inside it, under its anchor, or
     /// one of the <see cref="IDrawingHiddenEdgeSpan.HiddenColumnsAtRightEdge"/> at its right edge)
     /// widens it by the column's new width when shown again, and a column it spans to its right
     /// edge that is hidden is counted there, as Excel's to-marker keeps it. Returns the items
@@ -522,6 +522,7 @@ internal static class DrawingAnchorResizeHelper
                 var size = oldSize(index);
                 var isResized = index >= start && index <= end;
                 double fraction;
+                double overlapInCell = 0;
                 if (size > 0)
                 {
                     if (position >= itemEnd - EdgeTolerancePixels && (seenVisible || extent > 0))
@@ -535,6 +536,7 @@ internal static class DrawingAnchorResizeHelper
                     }
 
                     fraction = overlap / size;
+                    overlapInCell = overlap;
                 }
                 else if (position > itemStart + EdgeTolerancePixels && position < itemEnd - EdgeTolerancePixels)
                 {
@@ -555,8 +557,22 @@ internal static class DrawingAnchorResizeHelper
                 }
 
                 var resized = isResized ? newSize(index) : size;
-                if (isResized)
+                if (isResized && size > 0)
+                {
+                    // The markers hold their offsets into a cell as distances, which Excel keeps
+                    // (within the cell's new size): a cell the item starts in grows it by all the
+                    // cell grows, and one it ends in leaves it as it was. Checked in Excel: a shape
+                    // from 8.5 pt into column D to 5.25 pt into E grows by D's whole change, and not
+                    // at all with E's.
+                    var startInCell = Math.Max(0, itemStart - position);
+                    var newStart = Math.Min(startInCell, resized);
+                    var newEnd = itemEnd < position + size ? Math.Min(itemEnd - position, resized) : resized;
+                    totalDelta += Math.Max(0, newEnd - newStart) - overlapInCell;
+                }
+                else if (isResized)
+                {
                     totalDelta += (resized - size) * fraction;
+                }
                 if (fraction >= 1 - 1e-9)
                     fullySpanned.Add(resized);
                 else
