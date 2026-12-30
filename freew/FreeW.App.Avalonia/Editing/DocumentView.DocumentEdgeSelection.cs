@@ -675,6 +675,11 @@ public sealed partial class DocumentView
 
                     target.Paragraphs[i].Runs.AddRange(target.Paragraphs[i + 1].Runs);
                     target.Paragraphs.RemoveAt(i + 1);
+                    // Nested tables are positioned between paragraphs by index.
+                    // Removing the second paragraph shifts every later boundary.
+                    for (var n = 0; n < target.NestedTableParagraphOffsets.Count; n++)
+                        if (target.NestedTableParagraphOffsets[n] > i + 1)
+                            target.NestedTableParagraphOffsets[n]--;
                 }
             }
         }

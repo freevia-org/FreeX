@@ -97,6 +97,10 @@ public sealed class DocumentViewNestedPageSelectionTests
             var inner = Table.Create(1, 1);
             var cell = new TableCell("abc");
             cell.Paragraphs.Add(new Paragraph("def"));
+            var trailingTable = Table.Create(1, 1);
+            trailingTable.Rows[0].Cells[0] = new TableCell("nested");
+            cell.NestedTables.Add(trailingTable);
+            cell.NestedTableParagraphOffsets.Add(2);
             if (hasBookmark) cell.Paragraphs[1].BookmarkNames.Add("keep");
             inner.Rows[0].Cells[0] = cell;
             outer.Rows[0].Cells[0].NestedTables.Add(inner);
@@ -131,10 +135,13 @@ public sealed class DocumentViewNestedPageSelectionTests
                 return;
             }
             Assert.Equal("aXef", Assert.Single(result.Paragraphs).PlainText);
+            Assert.Equal(1, Assert.Single(result.NestedTableParagraphOffsets));
+            Assert.Equal("nested", Assert.Single(result.NestedTables).Rows[0].Cells[0].PlainText);
             view.Undo();
             var restored = Assert.IsType<Table>(document.Blocks[0]).Rows[0].Cells[0]
                 .NestedTables[0].Rows[0].Cells[0];
             Assert.Equal(new[] { "abc", "def" }, restored.Paragraphs.Select(p => p.PlainText));
+            Assert.Equal(2, Assert.Single(restored.NestedTableParagraphOffsets));
         });
         Assert.True(ran);
     }
