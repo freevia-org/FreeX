@@ -853,9 +853,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         // "allowed") when the source sheet did NOT protect it. Without this, a .xls whose Protect
         // Sheet dialog left Objects/Scenarios editable would always re-save as .xlsx with them
         // denied (Sheet.ProtectionPermissions defaults to just the two Select* entries).
-        if (!isObjectProtected)
+        // An unprotected sheet keeps the model's defaults, the options Excel's Protect Sheet dialog
+        // starts with, as XlsxSheetProtectionPermissionMapper.Read does for a sheet with no
+        // sheetProtection.
+        if (sheet.IsProtected && !isObjectProtected)
             sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditObjects);
-        if (!isScenarioProtected)
+        if (sheet.IsProtected && !isScenarioProtected)
             sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditScenarios);
 
         var nativeAttributes = new Dictionary<string, string>(StringComparer.Ordinal);
