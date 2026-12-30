@@ -162,7 +162,7 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         FormControlKind.CheckBox when _clickCallback is not null => new CheckBoxPeer(this),
         FormControlKind.DropDown when _clickCallback is not null => new PickerPeer(this),
         FormControlKind.OptionButton when _clickCallback is not null => new RadioPeer(this),
-        FormControlKind.ListBox when _clickCallback is not null => new ActionPeer(this),
+        FormControlKind.ListBox when _clickCallback is not null => new ListPeer(this),
         FormControlKind.Spinner or FormControlKind.ScrollBar
             when _clickCallback is not null => new RangePeer(this),
         _ => new FormControlPeer(this)
@@ -212,12 +212,91 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         public void RemoveFromSelection() => throw new InvalidOperationException("Select another option in the group.");
     }
 
-    private sealed class ActionPeer(FormControlVisual owner) : FormControlPeer(owner), IInvokeProvider, IValueProvider
+    private sealed class ListPeer(FormControlVisual owner) : FormControlPeer(owner), ISelectionProvider
     {
-        public void Invoke() => Visual.InvokeAutomation();
-        public bool IsReadOnly => true;
-        public string Value => Visual._control.SelectedText ?? string.Empty;
-        public void SetValue(string? value) => throw new InvalidOperationException("Select an item from the list.");
+        private readonly Dictionary<int, ListItemPeer> _items = [];
+        public bool CanSelectMultiple => false;
+        public bool IsSelectionRequired => false;
+        private ListItemPeer Item(int index)
+        {
+            if (!_items.TryGetValue(index, out var item))
+            {
+                if (_items.Count >= 512)
+                    _items.Clear();
+                _items[index] = item = new ListItemPeer(Visual, this, index);
+            }
+            return item;
+        }
+
+        public IReadOnlyList<AutomationPeer> GetSelection() =>
+            Visual._control.SelectedIndex is > 0 and var selected && selected <= (Visual._listItems?.Count ?? 0)
+                ? [Item(selected - 1)] : [];
+
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore()
+        {
+            var count = Visual._listItems?.Count ?? 0;
+            var first = Visual._listInitialized ? Visual._listFirstIndex :
+                Math.Clamp((Visual._control.SelectedIndex ?? 1) - Visual.VisibleListRows, 0,
+                    Math.Max(0, count - Visual.VisibleListRows));
+            var displayedRows = Math.Max(1, (int)Math.Ceiling(Math.Max(0, Visual.Bounds.Height - 1) /
+                (FormControlRenderPlanner.ListItemRowHeight * Visual._zoom)));
+            return Enumerable.Range(first, Math.Min(displayedRows, Math.Max(0, count - first)))
+                .Select(index => (AutomationPeer)Item(index)).ToArray();
+        }
+
+        internal void RefreshItems() => InvalidateChildren();
+    }
+
+    private sealed class ListItemPeer(FormControlVisual visual, ListPeer parent, int index)
+        : AutomationPeer, ISelectionItemProvider
+    {
+        public bool IsSelected => visual._control.SelectedIndex == index + 1;
+        public ISelectionProvider? SelectionContainer => parent;
+        public void Select()
+        {
+            if (!visual.IsEffectivelyEnabled || !visual.IsEffectivelyVisible ||
+                visual._listItems is not { } items || index >= items.Count)
+                return;
+            visual.EnsureListItemVisible(index + 1);
+            visual._clickCallback?.Invoke(visual._control, new(FormControlGesture.Body, index + 1));
+            visual.InvalidateVisual();
+            parent.RefreshItems();
+        }
+        public void AddToSelection() => Select();
+        public void RemoveFromSelection() => throw new InvalidOperationException("Select another list item.");
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ListItem;
+        protected override IReadOnlyList<AutomationPeer> GetOrCreateChildrenCore() => [];
+        protected override string GetClassNameCore() => "ListBoxItem";
+        protected override string GetLocalizedControlTypeCore() => "list item";
+        protected override string GetNameCore() => visual._listItems is { } items && index < items.Count
+            ? items[index]?.ToString() ?? string.Empty : string.Empty;
+        protected override string GetAutomationIdCore() => $"FormControlItem_{index + 1}";
+        protected override AutomationPeer GetParentCore() => parent;
+        protected override bool TrySetParent(AutomationPeer? value) => value is null || ReferenceEquals(value, parent);
+        protected override Rect GetBoundingRectangleCore()
+        {
+            var height = FormControlRenderPlanner.ListItemRowHeight * visual._zoom;
+            var first = visual._listInitialized ? visual._listFirstIndex :
+                Math.Clamp((visual._control.SelectedIndex ?? 1) - visual.VisibleListRows, 0,
+                    Math.Max(0, (visual._listItems?.Count ?? 0) - visual.VisibleListRows));
+            var row = new Rect(1, 1 + (index - first) * height, Math.Max(0, visual.Bounds.Width - 2), height);
+            if (index < first || row.Top >= visual.Bounds.Height - 1 ||
+                TopLevel.GetTopLevel(visual) is not { } root || visual.TransformToVisual(root) is not { } transform)
+                return default;
+            return row.Intersect(new Rect(visual.Bounds.Size)).TransformToAABB(transform);
+        }
+        protected override bool IsOffscreenCore() => !visual.IsEffectivelyVisible || GetBoundingRectangleCore().Size == default;
+        protected override bool IsEnabledCore() => visual.IsEffectivelyEnabled;
+        protected override bool IsControlElementCore() => true;
+        protected override bool IsContentElementCore() => true;
+        protected override bool IsKeyboardFocusableCore() => true;
+        protected override bool HasKeyboardFocusCore() => visual.IsFocused && IsSelected;
+        protected override void SetFocusCore() { visual.EnsureListItemVisible(index + 1); visual.Focus(); }
+        protected override void BringIntoViewCore() { visual.EnsureListItemVisible(index + 1); visual.InvalidateVisual(); }
+        protected override string GetAcceleratorKeyCore() => string.Empty;
+        protected override string GetAccessKeyCore() => string.Empty;
+        protected override AutomationPeer? GetLabeledByCore() => null;
+        protected override bool ShowContextMenuCore() => false;
     }
 
     private sealed class PickerPeer(FormControlVisual owner) : FormControlPeer(owner), IExpandCollapseProvider, IValueProvider
@@ -259,6 +338,12 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         InvalidateVisual();
     }
 
+    private void RefreshListAutomation()
+    {
+        if (ControlAutomationPeer.FromElement(this) is ListPeer peer)
+            peer.RefreshItems();
+    }
+
     private void EnsureListItemVisible(int oneBasedIndex)
     {
         if (_listItems is null || oneBasedIndex < 1 || oneBasedIndex > _listItems.Count)
@@ -276,6 +361,7 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             _listFirstIndex = index;
         else if (index >= _listFirstIndex + visible)
             _listFirstIndex = index - visible + 1;
+        RefreshListAutomation();
     }
 
     private int VisibleListRows =>
@@ -527,6 +613,7 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         if (next == _listFirstIndex)
             return;
         _listFirstIndex = next;
+        RefreshListAutomation();
         InvalidateVisual();
     }
 
