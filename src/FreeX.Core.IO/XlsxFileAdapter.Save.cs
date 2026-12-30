@@ -54,6 +54,39 @@ public sealed partial class XlsxFileAdapter
         return warnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(warnings.AsReadOnly());
     }
 
+    private const string PlainWorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+
+    // Workbook part types that a plain .xlsx must not carry: Excel will not open the file.
+    private static readonly string[] NonPlainWorkbookContentTypes =
+    [
+        "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
+        "application/vnd.ms-excel.template.macroEnabled.main+xml",
+        "application/vnd.ms-excel.addin.macroEnabled.main+xml",
+    ];
+
+    private static void SetPlainWorkbookContentType(Stream package)
+    {
+        package.Position = 0;
+        using var archive = new ZipArchive(package, ZipArchiveMode.Update, leaveOpen: true);
+        var entry = archive.GetEntry("[Content_Types].xml");
+        if (entry is null)
+            return;
+
+        var contentTypes = XlsxPackageXmlEditor.LoadXml(entry);
+        var retyped = false;
+        foreach (var contentType in contentTypes.Root?.Elements().Attributes("ContentType") ?? [])
+        {
+            if (!NonPlainWorkbookContentTypes.Contains(contentType.Value, StringComparer.OrdinalIgnoreCase))
+                continue;
+            contentType.Value = PlainWorkbookContentType;
+            retyped = true;
+        }
+
+        if (retyped)
+            XlsxPackageXmlEditor.ReplaceXml(archive, "[Content_Types].xml", contentTypes);
+    }
+
     private void SaveCore(Workbook workbook, Stream stream, List<string>? warnings, bool preserveVbaProject)
     {
         // Serialize with loads/other saves: the full-save path builds a ClosedXML XLWorkbook, which
@@ -84,9 +117,30 @@ public sealed partial class XlsxFileAdapter
         var mustDropVbaProject = !preserveVbaProject && hasSourcePackage && workbook.HasVbaProjectPackage;
         var modelUnchanged = hasSourcePackage && sourcePackage!.Matches(workbook, out currentModelFingerprint);
 
+        // A macro-enabled source with no VBA project (an .xlsm without macros, or an .xlsb, whose
+        // source package is kept as an .xlsm) still carries the macroEnabled workbook type, and so
+        // does a template. Replayed as-is into a plain .xlsx, Excel refuses to open the file
+        // ("the file format or file extension is not valid"), so the fast paths below give the
+        // workbook the plain type, as Excel's own Save As .xlsx does.
+        var mustRetypeWorkbook = !preserveVbaProject && hasSourcePackage;
+
         if (modelUnchanged && !mustDropVbaProject)
         {
-            sourcePackage!.CopyTo(stream);
+            if (mustRetypeWorkbook)
+            {
+                // Retype a copy: the target may be write-only or unseekable (a plain copy of the
+                // source never needed more), and a zip can only be updated in a seekable, readable stream.
+                using var copy = new MemoryStream();
+                sourcePackage!.CopyTo(copy);
+                SetPlainWorkbookContentType(copy);
+                copy.Position = 0;
+                copy.CopyTo(stream);
+            }
+            else
+            {
+                sourcePackage!.CopyTo(stream);
+            }
+
             LastSaveDiagnostics = XlsxSaveDiagnostics.SourceCopy("model_unchanged");
             return;
         }
@@ -125,6 +179,8 @@ public sealed partial class XlsxFileAdapter
             {
                 XlsxNamedRangeMapper.SaveToPackage(workbook, stream, warnings);
                 sourcePackage.RestoreWorkbookDefinedNames(stream, workbook);
+                if (mustRetypeWorkbook)
+                    SetPlainWorkbookContentType(stream);
                 LastSaveDiagnostics = patchDiagnostics;
                 return;
             }
@@ -844,6 +900,10 @@ public sealed partial class XlsxFileAdapter
             ApplyDynamicArrayCollapsedMetadataMarkers(package, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
             RestoreUnparsedFormulaText(package, unparsedFormulasBySheet);
             sourcePackage?.RestoreWorkbookDefinedNames(package, workbook);
+            // The source's template type is merged back like any other part's; a plain target
+            // must not keep it (or a macroEnabled one), or Excel will not open the .xlsx.
+            if (!preserveVbaProject && sourcePackage is not null)
+                SetPlainWorkbookContentType(package);
         }
     }
 
