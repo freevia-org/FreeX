@@ -8,6 +8,35 @@ public sealed class LinkedTextBoxCommandTests
     }
 
     [Fact]
+    public void Link_RequiresUnreferencedTargetIdentity_AndRestoresItOnUndo()
+    {
+        var doc = new TextDocument();
+        var paragraph = new Paragraph();
+        var owner = Shape.TextBoxWith("Story", 100, 40);
+        var target = Shape.TextBoxWith("", 100, 40);
+        target.TextBoxStoryId = 7;
+        var continuation = new Shape(ShapeKind.TextBox, 100, 40) { LinkedTextBox = new(7, 1) };
+        foreach (var shape in new[] { owner, target, continuation })
+        {
+            shape.Placement = new() { Wrapping = ImageWrapping.Square };
+            paragraph.Runs.Add(Run.FromShape(shape));
+        }
+        doc.Blocks.Add(paragraph);
+        var context = new Context(doc);
+        new LinkTextBoxesCommand(0, 0, 0, 1).HasEffect(context).Should().BeFalse();
+        continuation.LinkedTextBox = null;
+        var bus = new DocumentCommandBus(context);
+        bus.Execute(new LinkTextBoxesCommand(0, 0, 0, 1));
+        target.TextBoxStoryId.Should().BeNull();
+        LinkedTextBoxStory.Resolve(doc, target)!.Select(f => f.Shape).Should().Equal(owner, target);
+        bus.Undo().Should().BeTrue();
+        target.TextBoxStoryId.Should().Be(7);
+        target.TextParagraphs.Should().ContainSingle();
+        bus.Redo().Should().BeTrue();
+        LinkedTextBoxStory.Resolve(doc, target)!.Count.Should().Be(2);
+    }
+
+    [Fact]
     public void BreakLink_SplitsAndRenumbersSuffixWithoutDuplicatingStory_AndUndoRestores()
     {
         var doc = new TextDocument();

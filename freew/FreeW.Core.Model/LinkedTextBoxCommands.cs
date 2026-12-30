@@ -71,6 +71,7 @@ public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int tar
     private Shape? _owner;
     private Shape? _target;
     private ushort? _previousId;
+    private ushort? _previousTargetId;
     private Paragraph[] _previousParagraphs = [];
 
     public string Label => "Link Text Boxes";
@@ -83,9 +84,11 @@ public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int tar
         _owner = owner;
         _target = target;
         _previousId = owner.TextBoxStoryId;
+        _previousTargetId = target.TextBoxStoryId;
         _previousParagraphs = [.. target.TextParagraphs];
         owner.TextBoxStoryId = id;
         target.TextParagraphs.Clear();
+        target.TextBoxStoryId = null;
         target.LinkedTextBox = new(id, sequence);
     }
 
@@ -94,6 +97,7 @@ public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int tar
         if (_owner is null || _target is null) return;
         _owner.TextBoxStoryId = _previousId;
         _target.LinkedTextBox = null;
+        _target.TextBoxStoryId = _previousTargetId;
         _target.TextParagraphs.AddRange(_previousParagraphs);
         _owner = _target = null;
     }
@@ -114,7 +118,14 @@ public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int tar
                     }
         if (owner is null || target is null || ReferenceEquals(owner, target)
             || !Eligible(owner) || !Eligible(target) || target.LinkedTextBox is not null
-            || target.TextBoxStoryId is not null || target.TextParagraphs.Any(p => p.PlainText.Length != 0))
+            || target.TextParagraphs.Any(p => p.PlainText.Length != 0))
+            return false;
+
+        // An explicitly identified empty box may be linked only if it is not
+        // already the owner of another chain or sharing an explicit identity.
+        var targetShape = target;
+        if (target.TextBoxStoryId is { } targetId && frames.Any(frame => !ReferenceEquals(frame, targetShape)
+            && (frame.LinkedTextBox?.Id == targetId || frame.TextBoxStoryId == targetId)))
             return false;
 
         var chain = LinkedTextBoxStory.Resolve(document, owner);
