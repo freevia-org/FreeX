@@ -221,12 +221,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         public void Write()
         {
             var targetSheets = ReconcileSheets();
+
+            // Names first: cell formulas are parsed as they are written, and a formula that uses a
+            // name the file does not have yet was saved empty.
+            WriteDefinedNames();
+            WritePrintNames();
             for (var index = 0; index < targetSheets.Count; index++)
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
 
             WriteWorkbookView();
-            WriteDefinedNames();
-            WritePrintNames();
             CollectWarnings();
         }
 
@@ -362,22 +365,24 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (definedName.IsFunctionName || IsUnchanged(definedName, range, refersTo))
                     return;
                 var previous = definedName.RefersToFormula;
+                var namesBefore = _hssf.NumberOfNames;
                 try
                 {
                     definedName.RefersToFormula = refersTo;
                 }
                 catch (Exception exception) when (IsNameWriteFailure(exception))
                 {
+                    RemoveNamesFrom(namesBefore);
                     definedName.RefersToFormula = previous;
                     Warnings.Add($"[names]: The defined name \"{name}\" could not be updated in the Excel 97-2003 format.");
                 }
                 return;
             }
 
-            IName? created = null;
+            var countBefore = _hssf.NumberOfNames;
             try
             {
-                created = _hssf.CreateName();
+                var created = _hssf.CreateName();
                 if (scope >= 0)
                     created.SheetIndex = scope;
                 created.NameName = name;
@@ -385,8 +390,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
             catch (Exception exception) when (IsNameWriteFailure(exception))
             {
-                if (created is not null)
-                    _hssf.RemoveName(created);
+                RemoveNamesFrom(countBefore);
                 Warnings.Add($"[names]: The defined name \"{name}\" could not be written to the Excel 97-2003 format.");
             }
         }
@@ -430,7 +434,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (current.SequenceEqual(areas))
                 return;
             if (areas.Count == 0)
-                RemoveBuiltInNames(index, IsPrintAreaDefinedName);
+                ClearBuiltInNames(index, IsPrintAreaDefinedName);
             else
                 _hssf.SetPrintArea(index, string.Join(",", areas.Select(ToAbsoluteA1)));
         }
@@ -446,16 +450,19 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
             if (rows is null && columns is null)
             {
-                RemoveBuiltInNames(index, IsPrintTitlesDefinedName);
+                ClearBuiltInNames(index, IsPrintTitlesDefinedName);
                 return;
             }
 
             // NPOI's setters write rows as $A$1:$IV$1 and, setting both, add a second
             // Print_Titles record. Make sure the sheet has one, then write it as Excel does:
             // columns, then rows.
-            if (currentRows is null && currentColumns is null)
-                target.RepeatingRows = new CellRangeAddress(0, 0, -1, -1);
             var titles = BuiltInNames(index, IsPrintTitlesDefinedName);
+            if (titles.Count == 0)
+            {
+                target.RepeatingRows = new CellRangeAddress(0, 0, -1, -1);
+                titles = BuiltInNames(index, IsPrintTitlesDefinedName);
+            }
             if (titles.Count == 0)
                 throw new InvalidOperationException("No Print_Titles record.");
 
@@ -466,8 +473,6 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (rows is { } row)
                 parts.Add($"{sheetName}!${row.Start}:${row.End}");
             titles[0].RefersToFormula = string.Join(",", parts);
-            for (var extra = titles.Count - 1; extra > 0; extra--)
-                _hssf.RemoveName(titles[extra]);
         }
 
         private List<IName> BuiltInNames(int sheetIndex, Func<string?, bool> isName)
@@ -481,11 +486,32 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return names;
         }
 
-        // NPOI's RemovePrintArea and null title setters leave records behind; remove the names.
-        private void RemoveBuiltInNames(int sheetIndex, Func<string?, bool> isName)
+        // Clears a sheet's Print_Area or Print_Titles. NPOI's RemovePrintArea and null title
+        // setters leave records behind. Removing a NAME record would shift every later name's
+        // index, which the cell formulas, conditional formats, validations and charts kept from the
+        // file refer to names by, so only a record with no name after it is removed. One with
+        // names after it stays where it is, pointing at #REF!, which Excel reads as no print area
+        // or titles.
+        private void ClearBuiltInNames(int sheetIndex, Func<string?, bool> isName)
         {
-            foreach (var name in BuiltInNames(sheetIndex, isName))
-                _hssf.RemoveName(name);
+            for (var nameIndex = _hssf.NumberOfNames - 1; nameIndex >= 0; nameIndex--)
+            {
+                if (_hssf.GetNameAt(nameIndex) is not { } name || name.SheetIndex != sheetIndex || !isName(name.NameName))
+                    continue;
+                if (nameIndex == _hssf.NumberOfNames - 1)
+                    _hssf.RemoveName(nameIndex);
+                else
+                    name.RefersToFormula = "#REF!";
+            }
+        }
+
+        // Removes the NAME records added since the count was taken: a name that failed to write
+        // (and any function names its formula added, as LET does) is taken out again. They are the
+        // last records, so no other name moves.
+        private void RemoveNamesFrom(int count)
+        {
+            for (var nameIndex = _hssf.NumberOfNames - 1; nameIndex >= count; nameIndex--)
+                _hssf.RemoveName(nameIndex);
         }
 
         private static string ColumnLetters(uint column) => CellReference.ConvertNumToColString((int)column - 1);

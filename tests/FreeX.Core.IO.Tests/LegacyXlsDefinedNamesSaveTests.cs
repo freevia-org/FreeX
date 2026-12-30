@@ -126,6 +126,78 @@ public sealed class LegacyXlsDefinedNamesSaveTests
     }
 
     [Fact]
+    public void ClearingAPrintAreaBeforeOtherNames_KeepsTheirIndexes()
+    {
+        // Removing a NAME record would move every later name: =Later read as =Last. Checked in
+        // Excel on a file it saved (Print_Area and Print_Titles before Zlist, a validation list on
+        // =Zlist and a conditional format on =Later): after FreeX cleared both, Excel shows no
+        // print area or titles and every formula, list and format on the same names.
+        var workbook = new Workbook("print");
+        var main = workbook.AddSheet("Main");
+        main.SetCell(new CellAddress(main.Id, 1, 1), new NumberValue(1));
+        main.SetPrintAreas([Range(main, 1, 1, 20, 6)]);
+        main.PrintTitleRows = new WorksheetRepeatRange(1, 2);
+        var withPrintNames = SaveAndLoad(workbook, out _);
+        var sheet = withPrintNames.GetSheet("Main")!;
+        withPrintNames.NamedFormulas["Early"] = "10";
+        withPrintNames.NamedFormulas["Later"] = "20";
+        withPrintNames.NamedFormulas["Last"] = "30";
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), Cell.FromFormula("Later"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), Cell.FromFormula("Last*2"));
+        var namesAfter = SaveAndLoad(withPrintNames, out _);
+        var namesAfterSheet = namesAfter.GetSheet("Main")!;
+
+        namesAfterSheet.SetPrintAreas([]);
+        namesAfterSheet.PrintTitleRows = null;
+        namesAfterSheet.SetCell(new CellAddress(namesAfterSheet.Id, 3, 1), Cell.FromFormula("Early+1"));
+        var result = SaveAndLoad(namesAfter, out var warnings);
+
+        warnings.Should().BeEmpty();
+        var resultSheet = result.GetSheet("Main")!;
+        resultSheet.PrintAreas.Should().BeEmpty();
+        resultSheet.PrintTitleRows.Should().BeNull();
+        result.NamedFormulas.Should().Contain("Early", "10").And.Contain("Later", "20").And.Contain("Last", "30");
+        resultSheet.GetCell(new CellAddress(resultSheet.Id, 1, 1))!.FormulaText.Should().Be("Later");
+        resultSheet.GetCell(new CellAddress(resultSheet.Id, 2, 1))!.FormulaText.Should().Be("Last*2");
+        resultSheet.GetCell(new CellAddress(resultSheet.Id, 3, 1))!.FormulaText.Should().Be("Early+1");
+    }
+
+    [Fact]
+    public void ACellFormula_CanUseANameCreatedInFreeX()
+    {
+        // The names were written after the cells, so =Fresh*2 was saved with no formula.
+        var workbook = new Workbook("names");
+        var main = workbook.AddSheet("Main");
+        workbook.NamedFormulas["Fresh"] = "7";
+        main.SetCell(new CellAddress(main.Id, 1, 1), Cell.FromFormula("Fresh*2"));
+
+        var result = SaveAndLoad(workbook, out var warnings);
+
+        warnings.Should().BeEmpty();
+        var sheet = result.GetSheet("Main")!;
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 1))!.FormulaText.Should().Be("Fresh*2");
+    }
+
+    [Fact]
+    public void ANameThatCannotBeWritten_LeavesNoRecordBehind()
+    {
+        // NPOI adds a function-name record for LET before it gives up on the formula.
+        var workbook = new Workbook("names");
+        var main = workbook.AddSheet("Main");
+        main.SetCell(new CellAddress(main.Id, 1, 1), new NumberValue(1));
+        workbook.NamedFormulas["Letty"] = "LET(x,1,x+1)";
+        workbook.NamedFormulas["Fine"] = "1+1";
+
+        var adapter = new LegacyXlsFileAdapter();
+        using var saved = new MemoryStream();
+        adapter.SaveWithWarnings(workbook, saved).Warnings.Should().ContainSingle().Which.Should().Contain("\"Letty\"");
+
+        var biff = new NPOI.HSSF.UserModel.HSSFWorkbook(new MemoryStream(saved.ToArray()));
+        Enumerable.Range(0, biff.NumberOfNames).Select(index => biff.GetNameAt(index).NameName)
+            .Should().Equal("Fine");
+    }
+
+    [Fact]
     public void AnXlsSavedWithNoEdits_IsWrittenBackByteForByte()
     {
         var workbook = new Workbook("names");
