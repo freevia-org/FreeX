@@ -322,6 +322,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = 0; index < targetSheets.Count; index++)
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
             WriteWorkbookView();
+            WriteFileSharing();
+            PlacePalette();
             CollectWarnings();
         }
 
