@@ -130,6 +130,29 @@ public class TableFormulaEvaluatorTests
     }
 
     [Fact]
+    public void PositionalArguments_CanBeCombinedWithEachOtherAndExpressions()
+    {
+        var table = Grid(["10", "20", "30"], ["1", "2", "3"], ["4", "5", ""]);
+
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=SUM(LEFT, ABOVE)")).Should().Be("42");
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=SUM(left, 7, A1, ABOVE)")).Should().Be("59");
+        TableFormulaEvaluator.Evaluate(table, 2, 2, new("=COUNT(LEFT, ABOVE)")).Should().Be("4");
+    }
+
+    [Fact]
+    public void PositionalArguments_ExcludeContiguousRepeatingHeaderRows()
+    {
+        var table = Grid(["100", "200"], ["300", "400"], ["1", "2"], ["3", ""]);
+        table.Rows[0].IsRepeatingHeader = true;
+        table.Rows[1].IsRepeatingHeader = true;
+
+        TableFormulaEvaluator.Evaluate(table, 3, 1, new("=SUM(LEFT, ABOVE)")).Should().Be("5");
+        TableFormulaEvaluator.Evaluate(table, 0, 0, new("=SUM(BELOW)")).Should().Be("4");
+        TableFormulaEvaluator.Evaluate(table, 1, 1, new("=SUM(LEFT)")).Should().Be("0");
+        TableFormulaEvaluator.Evaluate(table, 3, 1, new("=SUM(A1:A3)")).Should().Be("401");
+    }
+
+    [Fact]
     public void Average_Above_AveragesTheColumn()
     {
         var table = Grid(["2"], ["4"], ["6"], [""]);
