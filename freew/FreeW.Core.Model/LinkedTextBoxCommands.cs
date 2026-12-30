@@ -1,0 +1,88 @@
+namespace FreeW.Core.Model;
+
+/// <summary>Append an empty floating text box to the end of a main-story text-box chain.</summary>
+public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int targetBlock, int targetRun) : IDocumentCommand
+{
+    private Shape? _owner;
+    private Shape? _target;
+    private ushort? _previousId;
+    private Paragraph[] _previousParagraphs = [];
+
+    public string Label => "Link Text Boxes";
+
+    public bool HasEffect(IDocumentCommandContext context) => TryPlan(context.Document, out _, out _, out _, out _);
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!TryPlan(context.Document, out var owner, out var target, out var id, out var sequence)) return;
+        _owner = owner;
+        _target = target;
+        _previousId = owner.TextBoxStoryId;
+        _previousParagraphs = [.. target.TextParagraphs];
+        owner.TextBoxStoryId = id;
+        target.TextParagraphs.Clear();
+        target.LinkedTextBox = new(id, sequence);
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_owner is null || _target is null) return;
+        _owner.TextBoxStoryId = _previousId;
+        _target.LinkedTextBox = null;
+        _target.TextParagraphs.AddRange(_previousParagraphs);
+        _owner = _target = null;
+    }
+
+    private bool TryPlan(TextDocument document, out Shape owner, out Shape target, out ushort id, out ushort sequence)
+    {
+        owner = target = null!;
+        id = sequence = 0;
+        var frames = new List<Shape>();
+        for (var b = 0; b < document.Blocks.Count; b++)
+            if (document.Blocks[b] is Paragraph paragraph)
+                for (var r = 0; r < paragraph.Runs.Count; r++)
+                    if (paragraph.Runs[r].Shape is { } shape)
+                    {
+                        frames.Add(shape);
+                        if (b == sourceBlock && r == sourceRun) owner = shape;
+                        if (b == targetBlock && r == targetRun) target = shape;
+                    }
+        if (owner is null || target is null || ReferenceEquals(owner, target)
+            || !Eligible(owner) || !Eligible(target) || target.LinkedTextBox is not null
+            || target.TextBoxStoryId is not null || target.TextParagraphs.Any(p => p.PlainText.Length != 0))
+            return false;
+
+        var chain = LinkedTextBoxStory.Resolve(document, owner);
+        if (chain is not null)
+        {
+            if (!ReferenceEquals(chain[^1].Shape, owner) || chain.Count > ushort.MaxValue) return false;
+            id = chain[0].Shape.TextBoxStoryId ?? 0;
+            sequence = (ushort)chain.Count;
+            owner = chain[0].Shape;
+            return true;
+        }
+        if (owner.LinkedTextBox is not null || !owner.HasText) return false;
+        var oldId = owner.TextBoxStoryId ?? 0;
+        if (frames.Any(frame => !ReferenceEquals(frame, owner) && frame.LinkedTextBox?.Id == oldId))
+            return false;
+        var used = new HashSet<ushort>();
+        foreach (var frame in frames)
+        {
+            if (frame.LinkedTextBox is { } link) used.Add(link.Id);
+            else if (frame.Kind == ShapeKind.TextBox && frame.HasText) used.Add(frame.TextBoxStoryId ?? 0);
+        }
+        for (var candidate = 0; candidate <= ushort.MaxValue; candidate++)
+            if (!used.Contains((ushort)candidate))
+            {
+                id = (ushort)candidate;
+                sequence = 1;
+                return true;
+            }
+        return false;
+    }
+
+    private static bool Eligible(Shape shape) => shape.Kind == ShapeKind.TextBox && shape.IsFloating
+        && shape.TextDirection is ShapeTextDirection.Horizontal or ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270
+        && shape.RotationAngle == 0 && !shape.FlipH && !shape.FlipV
+        && double.IsFinite(shape.WidthPt) && double.IsFinite(shape.HeightPt) && shape.WidthPt > 0 && shape.HeightPt > 0;
+}
