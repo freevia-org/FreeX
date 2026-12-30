@@ -127,6 +127,11 @@ public sealed class WorkbookSaveService
                     using var tableStyleScope = KeepsTableStylesDynamic(path)
                         ? FreeX.Core.Commands.StructuredTableStyleSaveScope.StripPaintedTableStyles(workbook)
                         : null;
+                    // The Excel 97-2003 format has no structured references: Excel saves them as
+                    // the cells they name, as Convert to Range does.
+                    using var structuredReferenceScope = IsLegacyExcelFormat(path)
+                        ? FreeX.Core.Commands.StructuredReferenceSaveScope.LowerForLegacyFormat(workbook)
+                        : null;
                     if (adapter is IWarningCollectingFileAdapter warningAdapter)
                     {
                         var result = warningAdapter.SaveWithWarnings(workbook, file);
@@ -400,6 +405,9 @@ public sealed class WorkbookSaveService
             return DateTime.MinValue;
         }
     }
+
+    private static bool IsLegacyExcelFormat(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".xls" or ".xlt";
 
     private static bool KeepsTableStylesDynamic(string path) =>
         Path.GetExtension(path).ToLowerInvariant() is ".xlsx" or ".xlsm" or ".xltx" or ".xltm" or ".xlsb" or ".xls" or ".xlt";
