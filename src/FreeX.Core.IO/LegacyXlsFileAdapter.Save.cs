@@ -54,7 +54,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
     private static NPOI.HSSF.Record.FilePassRecord PlainPropertiesFilePass()
     {
         var filePass = new NPOI.HSSF.Record.FilePassRecord(NPOI.POIFS.Crypt.EncryptionMode.CryptoAPI);
-        var info = filePass.GetEncryptionInfo();
+        // A 128-bit key, as Excel writes it: NPOI's default 40-bit key opens in Excel but not in
+        // LibreOffice, which asks for a password nobody knows.
+        var info = new NPOI.POIFS.Crypt.EncryptionInfo(
+            NPOI.POIFS.Crypt.EncryptionMode.CryptoAPI, NPOI.POIFS.Crypt.CipherAlgorithm.rc4,
+            NPOI.POIFS.Crypt.HashAlgorithm.sha1, 128, -1, null);
+        typeof(NPOI.HSSF.Record.FilePassRecord)
+            .GetField("encryptionInfo", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?
+            .SetValue(filePass, info);
         info.Header.Flags |= DocumentPropertiesNotEncrypted;
         typeof(NPOI.POIFS.Crypt.EncryptionInfo)
             .GetField("_encryptionFlags", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?
