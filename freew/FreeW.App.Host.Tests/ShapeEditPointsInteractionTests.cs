@@ -10,6 +10,33 @@ namespace FreeW.App.Host.Tests;
 public sealed class ShapeEditPointsInteractionTests
 {
     [StaFact]
+    public void BreakTextBoxLink_WpfSelectionSplitsAndUndoes()
+    {
+        var source = Shape.TextBoxWith("story", 120, 60);
+        var target = Shape.TextBoxWith("", 120, 60);
+        source.Placement = new() { Wrapping = ImageWrapping.Square };
+        target.Placement = new() { Wrapping = ImageWrapping.Square };
+        var document = TextDocument.CreateEmpty();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromShape(source));
+        paragraph.Runs.Add(Run.FromShape(target));
+        document.Blocks.Add(paragraph);
+        var view = new DocumentView();
+        view.LoadModel(document);
+        view.SelectFloatingObject(source);
+        view.BeginLinkTextBoxes();
+        view.SelectFloatingObject(target);
+        view.SelectFloatingObject(source);
+        view.CanBreakTextBoxLink().Should().BeTrue();
+        view.BreakTextBoxLink();
+        target.LinkedTextBox.Should().BeNull();
+        target.TextParagraphs.Should().ContainSingle();
+        source.PlainText.Should().Be("story");
+        view.Commands.Undo().Should().BeTrue();
+        LinkedTextBoxStory.Resolve(document, target)!.Select(f => f.Shape).Should().Equal(source, target);
+    }
+
+    [StaFact]
     public void LinkTextBoxes_WpfSelectionCreatesUndoableChain()
     {
         var source = Shape.TextBoxWith("story", 120, 60);
