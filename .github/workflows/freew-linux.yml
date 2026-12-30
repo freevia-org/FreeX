@@ -374,8 +374,8 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth python3-pil fontconfig fonts-liberation fonts-noto-core
-          root=$(mktemp -d)
-          trap 'rm -rf -- "$root"' EXIT
+          root="$RUNNER_TEMP/freew-visual-linux"
+          mkdir -p "$root"
           project=freew/tools/FreeW.PageLayoutShot/FreeW.PageLayoutShot.csproj
           dotnet build "$project" -c Release
           while IFS= read -r fixture; do
@@ -385,3 +385,9 @@ jobs:
           done < freew/tests/visual-parity-fixtures.txt
           /usr/bin/python3 freew/tests/compare-visual-pages.py \
             "$RUNNER_TEMP/visual-reference" "$root" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: freew-visual-linux-diagnostic
+          path: ${{ runner.temp }}/freew-visual-linux/**/*.png
+          retention-days: 1
+          if-no-files-found: error
