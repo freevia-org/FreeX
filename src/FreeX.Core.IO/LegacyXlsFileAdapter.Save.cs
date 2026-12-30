@@ -221,6 +221,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         public void Write()
         {
             var targetSheets = ReconcileSheets();
+            if (_source is null)
+                ApplyDefaultFont();
 
             // Names first: cell formulas are parsed as they are written, and a formula that uses a
             // name the file does not have yet was saved empty.
@@ -806,6 +808,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
                 if (modelCell.StyleId != StyleId.Default && ResolveStyle(modelCell.StyleId) is { } style)
                     cell.CellStyle = style;
+                if (!modelCell.HasFormula)
+                    WriteRichTextRuns(modelSheet, address, modelCell, cell);
             }
 
             // Dynamic-array results have no BIFF8 form; keep what the user sees as plain values.
@@ -1077,6 +1081,99 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             target.BorderDiagonal = down && up ? BorderDiagonal.Both : down ? BorderDiagonal.Backward : BorderDiagonal.Forward;
             target.BorderDiagonalLineStyle = ToNpoiBorderStyle(border.Style);
             target.BorderDiagonalColor = PaletteIndex(border.ResolveColor(theme));
+        }
+
+        // A new .xls starts with NPOI's Arial 10 as its Normal font, which every unformatted cell
+        // (and the unformatted part of a rich text cell) is drawn in. The workbook's own default
+        // font goes there instead, as Excel writes it; fonts 1-3 are its built-in variants.
+        private void ApplyDefaultFont()
+        {
+            var style = _workbook.GetStyle(StyleId.Default);
+            var name = style.ResolveEffectiveFontName(_workbook.Theme);
+            var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
+            for (short index = 0; index < Math.Min((short)4, _hssf.NumberOfFonts); index++)
+            {
+                var font = _hssf.GetFontAt(index);
+                font.FontName = name;
+                font.FontHeight = height;
+            }
+        }
+
+        // A text cell's formatting runs (a word in red or bold), when the source file's own runs did
+        // not already go in: without this a new .xls (an .xlsx saved as .xls) lost them. Each run's
+        // font is the cell's own with the run's properties over it, as Excel draws it.
+        private void WriteRichTextRuns(Sheet modelSheet, CellAddress address, Cell modelCell, ICell cell)
+        {
+            if (modelCell.Value is not TextValue text || cell.CellType != CellType.String)
+                return;
+
+            modelSheet.RichTextRuns.TryGetValue(address, out var runs);
+            // The source file's runs went back in when the text is unchanged. They stay only while
+            // the model still has the same runs: ones changed or cleared in FreeX replace them.
+            if (cell.RichStringCellValue is HSSFRichTextString { NumFormattingRuns: > 0 } sourceRich)
+            {
+                var sourceRuns = ReadRichTextRuns(_hssf, sourceRich);
+                if (runs is null ? sourceRuns is null : sourceRuns is not null && runs.SequenceEqual(sourceRuns))
+                    return;
+                cell.SetCellValue(TruncateText(text.Value));
+            }
+
+            if (runs is null || runs.Count == 0 ||
+                !string.Equals(string.Concat(runs.Select(run => run.Text)), text.Value, StringComparison.Ordinal) ||
+                text.Value.Length > BiffMaxTextLength)
+            {
+                return;
+            }
+
+            var theme = _workbook.Theme;
+            var baseStyle = _workbook.GetStyle(modelCell.StyleId);
+            var rich = new HSSFRichTextString(text.Value);
+            var start = 0;
+            foreach (var run in runs)
+            {
+                var end = start + run.Text.Length;
+                if (end > start && HasFontProperties(run))
+                    rich.ApplyFont(start, end, ResolveFont(RunStyle(baseStyle, run, theme), theme));
+                start = end;
+            }
+
+            if (rich.NumFormattingRuns > 0)
+                cell.SetCellValue(rich);
+        }
+
+        private static bool HasFontProperties(CellTextRun run) =>
+            run.Bold is not null || run.Italic is not null || run.Underline is not null || run.Strikethrough is not null ||
+            run.FontName is not null || run.FontSize is not null || run.FontColor is not null ||
+            run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null;
+
+        private ModelCellStyle RunStyle(ModelCellStyle baseStyle, CellTextRun run, WorkbookTheme theme)
+        {
+            var style = baseStyle.Clone();
+            if (run.Bold is { } bold) style.Bold = bold;
+            if (run.Italic is { } italic) style.Italic = italic;
+            if (run.Underline is { } underline) style.Underline = underline;
+            if (run.DoubleUnderline is { } doubleUnderline) style.DoubleUnderline = doubleUnderline && style.Underline;
+            if (run.Strikethrough is { } strikethrough) style.Strikethrough = strikethrough;
+            if (run.FontName is { } fontName)
+            {
+                style.FontName = fontName;
+                style.FontScheme = CellFontScheme.None;
+            }
+
+            if (run.FontSize is { } fontSize) style.FontSize = fontSize;
+            if (run.FontColor is { Kind: not CellRunColorKind.Auto } color)
+            {
+                style.FontColor = color.Resolve(theme, _workbook.IndexedColors);
+                style.FontThemeColor = null;
+            }
+
+            if (run.VertAlign != CellTextRunVertAlign.None)
+            {
+                style.Superscript = run.VertAlign == CellTextRunVertAlign.Superscript;
+                style.Subscript = run.VertAlign == CellTextRunVertAlign.Subscript;
+            }
+
+            return style;
         }
 
         private IFont ResolveFont(ModelCellStyle style, WorkbookTheme theme)

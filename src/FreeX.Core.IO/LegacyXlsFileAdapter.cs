@@ -2615,9 +2615,19 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     // takes the cell's own font (a run with no properties); each run is its font's full set.
     private static void LoadRichTextRuns(NPOIWorkbook sourceWorkbook, NPOICell sourceCell, ModelCellAddress address, Sheet sheet)
     {
-        if (sourceCell.CellType != CellType.String ||
-            sourceCell.RichStringCellValue is not HSSFRichTextString { NumFormattingRuns: > 0 } rich)
-            return;
+        if (sourceCell.CellType == CellType.String &&
+            sourceCell.RichStringCellValue is HSSFRichTextString rich &&
+            ReadRichTextRuns(sourceWorkbook, rich) is { } runs)
+        {
+            sheet.RichTextRuns[address] = runs;
+        }
+    }
+
+    // The runs a BIFF rich string loads as, or null when it has none worth keeping.
+    internal static List<CellTextRun>? ReadRichTextRuns(NPOIWorkbook sourceWorkbook, HSSFRichTextString rich)
+    {
+        if (rich.NumFormattingRuns <= 0)
+            return null;
 
         var text = rich.String ?? "";
         var runs = new List<CellTextRun>();
@@ -2655,8 +2665,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                     DoubleUnderline: font.Underline is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting));
         }
 
-        if (runs.Count > 1 || (runs.Count == 1 && runs[0].FontColor is not null))
-            sheet.RichTextRuns[address] = runs;
+        return runs.Count > 1 || (runs.Count == 1 && runs[0].FontColor is not null) ? runs : null;
     }
 
     private static Cell MapCell(NPOICell sourceCell, bool uses1904DateSystem)
