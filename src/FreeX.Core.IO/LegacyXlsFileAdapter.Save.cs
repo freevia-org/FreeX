@@ -885,6 +885,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             var rowNumbers = new SortedSet<uint>(modelSheet.RowHeights.Keys);
             rowNumbers.UnionWith(modelSheet.HiddenRows);
+            rowNumbers.UnionWith(modelSheet.FilterHiddenRows);
+            rowNumbers.UnionWith(modelSheet.GroupHiddenRows);
             rowNumbers.UnionWith(modelSheet.RowOutlineLevels.Keys);
             rowNumbers.UnionWith(modelSheet.RowStyles.Keys);
 
@@ -901,7 +903,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             if (modelSheet.RowHeights.TryGetValue(rowNumber, out var heightPixels) && heightPixels > 0)
                 row.HeightInPoints = (float)PixelsToPoints(heightPixels);
-            row.ZeroHeight = modelSheet.HiddenRows.Contains(rowNumber);
+            // A row hidden by a filter or by a collapsed outline group is a hidden row in the file, as
+            // the .xlsx and .xlsb writers save it and as Excel writes it.
+            row.ZeroHeight = modelSheet.HiddenRows.Contains(rowNumber) ||
+                modelSheet.FilterHiddenRows.Contains(rowNumber) ||
+                modelSheet.GroupHiddenRows.Contains(rowNumber);
             if (modelSheet.RowOutlineLevels.TryGetValue(rowNumber, out var level) && row is HSSFRow hssfRow)
                 hssfRow.RowRecord.OutlineLevel = (short)Math.Clamp(level, 0, 7);
             if (modelSheet.RowStyles.TryGetValue(rowNumber, out var styleId) &&
