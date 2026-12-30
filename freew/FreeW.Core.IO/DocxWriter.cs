@@ -4078,7 +4078,7 @@ public static partial class DocxWriter
         else if (f.WidowControlIsSet)
             pPr.Add(new XElement(W + "widowControl", new XAttribute(W + "val", "0")));
         // numPr — list numbering (CT_PPrBase order: after widowControl, before suppressLineNumbers).
-        if (f.ListKind != ListKind.None)
+        if (f.ListKind != ListKind.None && paragraph.InheritedNumbering?.Matches(paragraph) != true)
         {
             var baseNumId = f.ListKind switch
             {
@@ -4102,6 +4102,11 @@ public static partial class DocxWriter
         // numbering definition FreeW could not represent. Re-emit it pointing at the preserved definition's
         // REMAPPED numId (disjoint from FreeW's fixed ids), keeping the original ilvl. Only when a merge plan
         // exists and it actually remapped this numId (a numPr referencing a missing w:num is dropped, as before).
+        else if (f.ListKind == ListKind.None && paragraph.InheritedNumbering is { } inherited
+            && paragraph.StyleId == inherited.StyleId)
+        {
+            pPr.Add(new XElement(W + "numPr", new XElement(W + "numId", new XAttribute(W + "val", 0))));
+        }
         else if (preservedNumbering is not null
             && paragraph.PreservedNumbering is { } pn
             && preservedNumbering.NumIdRemap.TryGetValue(pn.NumId, out var mappedNumId))
