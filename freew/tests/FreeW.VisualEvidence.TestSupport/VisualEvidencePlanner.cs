@@ -3440,11 +3440,11 @@ public static class FreeWVisualEvidencePlanner
 
         void CopySurfaceNotes(bool footnote)
         {
-            var sourceNotes = footnote ? source.Footnotes : source.Endnotes;
-            var targetNotes = footnote ? document.Footnotes : document.Endnotes;
+            IEnumerable<int> sourceIds = footnote ? source.Footnotes.Keys : source.Endnotes.Keys;
+            var sourceNotes = sourceIds.ToHashSet();
             var ids = sourceBlockIndexes.Where(index => index >= 0 && index < source.Blocks.Count)
                 .SelectMany(index => DocumentNoteAnchorPlanner.ReferencesInBlock(source.Blocks[index], index, footnote))
-                .Select(anchor => anchor.Id).Distinct().Where(sourceNotes.ContainsKey).ToArray();
+                .Select(anchor => anchor.Id).Distinct().Where(sourceNotes.Contains).ToArray();
             if (ids.Length == 0)
                 return;
             var sequences = DocumentNoteRegionPlanner.ComputeSequenceById(source, footnote, ids);
@@ -3457,7 +3457,12 @@ public static class FreeWVisualEvidencePlanner
             targetOptions.StartAt = Math.Max(1, sequences.GetValueOrDefault(first, options.StartAt));
             targetOptions.NumberRestart = NoteNumberRestart.Continuous;
             foreach (var id in ids)
-                targetNotes[id] = sourceNotes[id];
+            {
+                if (footnote)
+                    document.Footnotes[id] = source.Footnotes[id];
+                else
+                    document.Endnotes[id] = source.Endnotes[id];
+            }
         }
 
         return document;
