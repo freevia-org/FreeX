@@ -18,6 +18,27 @@ namespace FreeW.App.Host.Tests;
 public sealed class TableFormulaEditorTests
 {
     [StaFact]
+    public void CommitToModel_RefreshesDependentTableFormulaWithoutChangingUnrelatedFields()
+    {
+        var document = TableModel();
+        var table = (Table)document.Blocks[0];
+        var formula = FreeW.Core.Model.Run.TableFormulaFieldRun(new("=SUM(ABOVE)"), "30");
+        table.Rows[2].Cells[0].Paragraphs[0].Runs.Clear();
+        table.Rows[2].Cells[0].Paragraphs[0].Runs.Add(formula);
+        var view = new DocumentView();
+        view.LoadModel(document);
+        var nativeTable = view.Document.Blocks.OfType<WpfTable>().First();
+        var paragraph = nativeTable.RowGroups[0].Rows[0].Cells[0].Blocks
+            .OfType<System.Windows.Documents.Paragraph>().Single();
+        paragraph.Inlines.OfType<System.Windows.Documents.Run>().Single().Text = "15";
+
+        view.CommitToModel();
+        FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("35");
+        view.CommitToModel();
+        FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("35");
+    }
+
+    [StaFact]
     public void FormulaCodeTogglesWithoutReplacingTheCachedResult()
     {
         var document = TableModel();

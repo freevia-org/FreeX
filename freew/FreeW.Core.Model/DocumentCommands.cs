@@ -381,6 +381,9 @@ public sealed class DocumentCommandBus(IDocumentCommandContext context)
         if (!command.HasEffect(_context))
             return;
 
+        if (command is ReplaceTableCellParagraphRunsCommand or SetTableCellContentCommand
+            or ClearTableCellContentsCommand or PasteTableCellContentsCommand or PasteTableCellBlocksCommand)
+            command = new RefreshTableFormulaCommand(command);
         command.Apply(_context);
         if (_batch is not null)
         {
