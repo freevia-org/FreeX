@@ -1303,6 +1303,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         {
             LoadPrimaryViewMetadata(sourceSheet, window, sheet);
 
+            sheet.IsRightToLeft = window.Arabic;
             if (window.SavedInPageBreakPreview)
                 sheet.ViewMode = WorksheetViewMode.PageBreakPreview;
 
@@ -1316,13 +1317,20 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             sheet.ZoomPercent = scaleZoom;
         }
 
+        if (sourceSheet is HSSFSheet hssfSheet)
+            LoadPageLayoutView(hssfSheet, sheet);
+
         if (TryGetTabColor(sourceSheet, palette, out var tabColor))
             sheet.TabColor = tabColor;
     }
 
     private static int? GetValidWindowZoom(WindowTwoRecord window)
     {
-        var zoom = window.SavedInPageBreakPreview && window.PageBreakZoom > 0
+        // Excel writes no page break preview zoom (0) when the sheet uses the default, and keeps
+        // the zoom it shows in SCL then; the normal zoom is not the one shown.
+        if (window.SavedInPageBreakPreview && window.PageBreakZoom == 0)
+            return null;
+        var zoom = window.SavedInPageBreakPreview
             ? window.PageBreakZoom
             : window.NormalZoom;
         return zoom is >= 10 and <= 400 ? zoom : null;
