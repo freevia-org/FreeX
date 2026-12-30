@@ -2272,8 +2272,9 @@ public static class SlideCompositor
         return theme.ColorScheme[slot];
     }
 
-    private static IReadOnlyList<ResolvedTabStop> ResolveTabStops(Paragraph paragraph) =>
-        paragraph.TabStops.OrderBy(tab => tab.PositionEmu)
+    private static IReadOnlyList<ResolvedTabStop> ResolveTabStops(Paragraph paragraph, TextStyleLevel? style) =>
+        (paragraph.TabStops.Count > 0 ? paragraph.TabStops : style?.TabStops ?? [])
+            .OrderBy(tab => tab.PositionEmu)
             .Select(tab => new ResolvedTabStop
             {
                 PositionDip = tab.PositionEmu / EmuPerDip,
@@ -2348,7 +2349,7 @@ public static class SlideCompositor
                 SpaceAfterPercent  = cellSpaceAfter.Percent,
                 LineSpacingPercent = cellLineSpacing.Percent,
                 LineSpacingPointsExact = cellLineSpacing.PointsExact,
-                TabStops = ResolveTabStops(para),
+                TabStops = ResolveTabStops(para, cellStyle),
                 DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? body.LstStyle?.ResolveDefaultTabSizeEmu(para.Level)
                     ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? DrawingMlCoordinateUnits.EmuPerInch) / EmuPerDip
             });
@@ -2603,6 +2604,7 @@ public static class SlideCompositor
             MarginLeftEmu = shape?.MarginLeftEmu  ?? layout?.MarginLeftEmu  ?? master?.MarginLeftEmu,
             IndentEmu     = shape?.IndentEmu      ?? layout?.IndentEmu      ?? master?.IndentEmu,
             DefaultTabSizeEmu = shape?.DefaultTabSizeEmu ?? layout?.DefaultTabSizeEmu ?? master?.DefaultTabSizeEmu,
+            TabStops = shape?.TabStops ?? layout?.TabStops ?? master?.TabStops,
             SpaceBeforePt          = spcBefLayer?.SpaceBeforePt,
             SpaceBeforePercent     = spcBefLayer?.SpaceBeforePercent,
             SpaceAfterPt           = spcAftLayer?.SpaceAfterPt,
@@ -3073,7 +3075,7 @@ public static class SlideCompositor
             }
 
             // Wave 18B: resolve tab stops (EMU → DIP)
-            IReadOnlyList<ResolvedTabStop> resolvedTabStops = ResolveTabStops(para);
+            IReadOnlyList<ResolvedTabStop> resolvedTabStops = ResolveTabStops(para, inheritedStyle);
 
             var marker = PresentationListMarkerPlanner.Resolve(
                 para,

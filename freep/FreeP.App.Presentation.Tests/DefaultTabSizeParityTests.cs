@@ -7,6 +7,54 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class DefaultTabSizeParityTests
 {
+    [Fact]
+    public void StyleTabStopsSurviveRoundTripAndParagraphOverrides()
+    {
+        var presentation = new Presentation();
+        var slide = new Slide();
+        presentation.Slides.Add(slide);
+        var body = new TextBody { LstStyle = new TextStyleLevels() };
+        body.LstStyle[0] = new TextStyleLevel
+        {
+            TabStops = [new TabStop { PositionEmu = 685800, Alignment = TabStopAlignment.Decimal }]
+        };
+        var inherited = new Paragraph();
+        inherited.Runs.Add(new Run { Text = "A\t1.2" });
+        body.Paragraphs.Add(inherited);
+        var overridden = new Paragraph();
+        overridden.Runs.Add(new Run { Text = "B\tC" });
+        overridden.TabStops.Add(new TabStop { PositionEmu = 914400, Alignment = TabStopAlignment.Right });
+        body.Paragraphs.Add(overridden);
+        var table = new TableShape();
+        table.ColumnWidthsEmu.Add(2000000);
+        var row = new TableRow { HeightEmu = 1000000 };
+        row.Cells.Add(new TableCell { TextBody = body });
+        table.Rows.Add(row);
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 2, Kind = SlideShapeKind.Table, Table = table,
+            ExtentCxEmu = 2000000, ExtentCyEmu = 1000000
+        });
+
+        using var output = new MemoryStream();
+        PptxPackageWriter.Write(presentation, output);
+        output.Position = 0;
+        var loaded = PptxPackageReader.Read(output);
+        var paragraphs = SlideCompositor.Compose(loaded, loaded.Slides[0])
+            .OfType<DrawOp.Table>().Single().Cells.Single().Text!.Paragraphs;
+        paragraphs[0].TabStops.Should().ContainSingle()
+            .Which.Should().Match<ResolvedTabStop>(t => t.PositionDip == 72 && t.Alignment == TabStopAlignment.Decimal);
+        paragraphs[1].TabStops.Should().ContainSingle()
+            .Which.Should().Match<ResolvedTabStop>(t => t.PositionDip == 96 && t.Alignment == TabStopAlignment.Right);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        saved.Position = 0;
+        var reopened = PptxPackageReader.Read(saved);
+        SlideCompositor.Compose(reopened, reopened.Slides[0]).OfType<DrawOp.Table>()
+            .Single().Cells.Single().Text!.Paragraphs[0].TabStops[0].Alignment.Should().Be(TabStopAlignment.Decimal);
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(200, 300)]
