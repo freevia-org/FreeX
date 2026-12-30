@@ -35,8 +35,32 @@ public static class StyleReferencePageResolver
             ? "Heading" + argument
             : null;
         var lastOnPage = ComplexFieldEngine.HasSwitch(field.Instruction, 'l');
-        var wantsNumber = ComplexFieldEngine.HasSwitch(field.Instruction, 'n')
-            || ComplexFieldEngine.HasSwitch(field.Instruction, 'w');
+        if (CharacterStyleReferences.StyleId(document, argument) is { } characterStyle)
+        {
+            string? firstOnPage = null, lastOnPageText = null, previous = null, next = null;
+            foreach (var location in DocumentBodyParagraphs.Enumerate(document))
+            {
+                foreach (var characterMatch in CharacterStyleReferences.Matches(location.Paragraph, characterStyle))
+                {
+                    var span = blockPageSpans[location.BlockIndex];
+                    // A block spanning pages does not identify which page owns a character range.
+                    if (span.FirstPage < 0 || span.LastPage < span.FirstPage
+                        || (span.FirstPage != span.LastPage && span.FirstPage <= physicalPageIndex
+                            && physicalPageIndex <= span.LastPage))
+                        return cached;
+                    if (span.FirstPage == physicalPageIndex)
+                    {
+                        firstOnPage ??= characterMatch.Text;
+                        lastOnPageText = characterMatch.Text;
+                    }
+                    else if (span.LastPage < physicalPageIndex)
+                        previous = characterMatch.Text;
+                    else
+                        next ??= characterMatch.Text;
+                }
+            }
+            return (lastOnPage ? lastOnPageText : firstOnPage) ?? previous ?? next ?? cached;
+        }
         DocumentBodyParagraphLocation? onPage = null;
         DocumentBodyParagraphLocation? preceding = null;
         DocumentBodyParagraphLocation? following = null;
@@ -61,7 +85,7 @@ public static class StyleReferencePageResolver
 
         var match = onPage ?? preceding ?? following;
         return match is { } found
-            ? ComplexFieldEngine.StyleRefResult(document, found.Paragraph, found.BlockIndex, wantsNumber, cached)
+            ? ComplexFieldEngine.StyleRefResult(document, found.Paragraph, found.BlockIndex, field.Instruction, cached)
             : cached;
     }
 }

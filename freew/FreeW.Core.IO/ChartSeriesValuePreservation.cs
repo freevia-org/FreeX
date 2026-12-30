@@ -18,11 +18,14 @@ internal static partial class ChartSeriesValuePreservation
 
     public static IReadOnlyList<PreservedPart> Prepare(IEnumerable<Chart> charts, IReadOnlyList<PreservedPart> parts)
     {
-        var candidates = charts.Where(chart => chart.Source?.Drawing.References.Count == 1)
+        var candidates = charts.Where(chart => chart.Source?.Drawing.References.Count == 1).ToArray();
+        var replacements = PrepareSharedWorkbooks(candidates, parts);
+        var groups = candidates
             .GroupBy(chart => chart.Source!.Drawing.References[0].PreservedPartName, StringComparer.Ordinal);
-        var replacements = new Dictionary<string, PreservedPart>(StringComparer.Ordinal);
-        foreach (var group in candidates)
+        foreach (var group in groups)
         {
+            if (replacements.ContainsKey(group.Key))
+                continue;
             // A shared chart cannot be rewritten independently for two drawing instances.
             if (group.Count() != 1)
                 continue;
@@ -323,7 +326,8 @@ internal static partial class ChartSeriesValuePreservation
     }
 
     private static bool TryUpdate(Chart chart, PreservedPart chartPart, IReadOnlyList<PreservedPart> parts,
-        out PreservedPart updatedChart, out PreservedPart updatedWorkbook)
+        out PreservedPart updatedChart, out PreservedPart updatedWorkbook,
+        Dictionary<(string Sheet, string Cell), CellValue>? sharedEdits = null)
     {
         updatedChart = updatedWorkbook = null!;
         try
@@ -347,7 +351,7 @@ internal static partial class ChartSeriesValuePreservation
             if (workbook is null)
                 return false;
             // Do not change a workbook shared by another chart part.
-            if (parts.Where(p => p.PartName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase) && p != relPart)
+            if (sharedEdits is null && parts.Where(p => p.PartName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase) && p != relPart)
                 .Any(p => ReferencesWorkbook(p, workbookPath)))
                 return false;
 
@@ -411,6 +415,9 @@ internal static partial class ChartSeriesValuePreservation
                 return false;
             if (edits.Count == 0 || !TryUpdateWorkbook(workbook.Bytes, edits, out var bytes))
                 return false;
+            if (sharedEdits is not null)
+                foreach (var edit in edits)
+                    sharedEdits.Add(edit.Key, edit.Value);
             updatedChart = chartPart with { Bytes = Save(xml) };
             updatedWorkbook = workbook with { Bytes = bytes };
             return true;

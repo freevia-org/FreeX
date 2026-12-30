@@ -721,8 +721,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadAllowEditRanges(sourceSheet, sheet);
         sheet.FullCalculationOnLoad = sourceSheet.ForceFormulaRecalculation;
 
-        if (sourceSheet.DefaultColumnWidth > 0)
-            sheet.DefaultColumnWidth = sourceSheet.DefaultColumnWidth;
+        if (ReadStandardColumnWidth(sourceSheet) is { } standardWidth)
+            sheet.DefaultColumnWidth = standardWidth;
+        else if (sourceSheet.DefaultColumnWidth > 0)
+            sheet.DefaultColumnWidth = FromBiffDefaultColumnWidth(sourceSheet.DefaultColumnWidth);
         if (sourceSheet.DefaultRowHeightInPoints > 0)
             sheet.DefaultRowHeight = PointsToPixels(sourceSheet.DefaultRowHeightInPoints);
 
@@ -741,20 +743,48 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 sheet.RowOutlineLevels[rowNumber] = sourceRow.OutlineLevel;
         }
 
-        var maxColumn = FindLastColumn(sourceSheet);
+        // Widths and hidden columns are in COLINFO records, which may lie past the last cell. A
+        // column at the sheet's default width (Excel writes one for every column when the default
+        // is not a whole number of characters) keeps no width of its own.
+        var columnInfos = sourceSheet is HSSFSheet hssfSheet ? hssfSheet.Sheet.ColumnInfos : null;
+        var defaultWidth = BiffWorkbookWriter.ToBiffColumnWidth(sheet.DefaultColumnWidth);
+        var maxColumn = Math.Min(Math.Max(FindLastColumn(sourceSheet), columnInfos?.MaxColumnIndex ?? 0), 255);
         for (var columnIndex = 0; columnIndex <= maxColumn; columnIndex++)
         {
             var columnNumber = ToModelIndex(columnIndex);
             if (sourceSheet.IsColumnHidden(columnIndex))
                 sheet.HiddenCols.Add(columnNumber);
 
+            if (columnInfos is not null && columnInfos.FindColumnInfo(columnIndex) is null)
+                continue;
+
             var width = sourceSheet.GetColumnWidth(columnIndex);
-            if (width > 0)
-                sheet.ColumnWidths[columnNumber] = width / 256.0;
+            if (width > 0 && (columnInfos is null || width != defaultWidth))
+                sheet.ColumnWidths[columnNumber] = ExcelColumnWidthConverter.FileWidthToColumnWidth(width / 256.0);
         }
 
         LoadColumnOutlineLevels(sourceSheet, sheet);
         LoadOutlineSettings(sourceSheet, sheet);
+    }
+
+    // The inverse of BiffWorkbookWriter.ToBiffDefaultColumnWidth: characters plus the padding,
+    // widened to a multiple of 8 px, as Excel shows it.
+    internal static double FromBiffDefaultColumnWidth(double characters) =>
+        ExcelColumnWidthConverter.PixelsToColumnWidth(Math.Ceiling((characters * 7.0 + 5) / 8) * 8);
+
+    // STANDARDWIDTH: the default column width Excel shows, in 1/256 of a character with the
+    // padding. NPOI keeps it as an unknown record.
+    private static double? ReadStandardColumnWidth(ISheet sourceSheet)
+    {
+        if (sourceSheet is not HSSFSheet hssfSheet ||
+            hssfSheet.Sheet.FindFirstRecordBySid(0x99) is not UnknownRecord record ||
+            UnknownRecordRawDataField?.GetValue(record) is not byte[] { Length: >= 2 } data)
+        {
+            return null;
+        }
+
+        var units = data[0] | (data[1] << 8);
+        return units > 0 ? ExcelColumnWidthConverter.FileWidthToColumnWidth(units / 256.0) : null;
     }
 
     private static void LoadSheetKind(ISheet sourceSheet, Sheet sheet)
@@ -2615,9 +2645,19 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     // takes the cell's own font (a run with no properties); each run is its font's full set.
     private static void LoadRichTextRuns(NPOIWorkbook sourceWorkbook, NPOICell sourceCell, ModelCellAddress address, Sheet sheet)
     {
-        if (sourceCell.CellType != CellType.String ||
-            sourceCell.RichStringCellValue is not HSSFRichTextString { NumFormattingRuns: > 0 } rich)
-            return;
+        if (sourceCell.CellType == CellType.String &&
+            sourceCell.RichStringCellValue is HSSFRichTextString rich &&
+            ReadRichTextRuns(sourceWorkbook, rich) is { } runs)
+        {
+            sheet.RichTextRuns[address] = runs;
+        }
+    }
+
+    // The runs a BIFF rich string loads as, or null when it has none worth keeping.
+    internal static List<CellTextRun>? ReadRichTextRuns(NPOIWorkbook sourceWorkbook, HSSFRichTextString rich)
+    {
+        if (rich.NumFormattingRuns <= 0)
+            return null;
 
         var text = rich.String ?? "";
         var runs = new List<CellTextRun>();
@@ -2655,8 +2695,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                     DoubleUnderline: font.Underline is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting));
         }
 
-        if (runs.Count > 1 || (runs.Count == 1 && runs[0].FontColor is not null))
-            sheet.RichTextRuns[address] = runs;
+        return runs.Count > 1 || (runs.Count == 1 && runs[0].FontColor is not null) ? runs : null;
     }
 
     private static Cell MapCell(NPOICell sourceCell, bool uses1904DateSystem)

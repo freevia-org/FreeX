@@ -103,7 +103,7 @@ public sealed class LegacyXlsSaveRoundTripTests
         target.GetRow(3).GetCell(0).ErrorCellValue.Should().Be(FormulaError.DIV0.Code);
         target.NumMergedRegions.Should().Be(1);
         target.GetMergedRegion(0).FormatAsString().Should().Be("A7:C8");
-        target.GetColumnWidth(3).Should().Be(20 * 256);
+        target.GetColumnWidth(3).Should().Be(5303); // 20 plus the cell padding, as Excel stores it
         target.GetRow(5).HeightInPoints.Should().Be(30);
         target.GetRow(8).ZeroHeight.Should().BeTrue();
 
