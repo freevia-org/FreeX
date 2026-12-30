@@ -54,6 +54,7 @@ public sealed partial class DocumentView
             throw new InvalidOperationException("The text element no longer has a selectable body range.");
 
         var current = AutomationBodyTextSelection;
+        AccessibleBodyTextSpan? span = null;
         if (remove)
         {
             if (!AccessibleTextSelectionPlanner.IsSameRange(current, target))
@@ -62,12 +63,16 @@ public sealed partial class DocumentView
         }
         else if (add)
         {
-            if ((_selectionAnchor is { } anchor && anchor != _caret && current is null)
+            if (_cellCaret is not null || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null
                 || _selectedFloating is not null || _selectedInlineObject is not null
                 || _selectedFloatingObjects.Count > 0)
                 throw new InvalidOperationException("A discontiguous text selection is not supported.");
-            target = AccessibleTextSelectionPlanner.Add(current, target)
-                ?? throw new InvalidOperationException("A discontiguous text selection is not supported.");
+            if (_selectionAnchor is { } anchor && anchor != _caret)
+            {
+                span = AccessibleTextSelectionPlanner.AddSpan(_doc,
+                    new(new(anchor.Block, anchor.Offset), new(_caret.Block, _caret.Offset)), target)
+                    ?? throw new InvalidOperationException("A discontiguous text selection is not supported.");
+            }
         }
 
         _nestedCaret = null;
@@ -86,8 +91,10 @@ public sealed partial class DocumentView
         _selectedFloatingGroupChild = null;
         _selectedFloatingObjects.Clear();
         ClearCellBlockSelection();
-        _selectionAnchor = new DocPosition(target.BlockIndex, target.Anchor);
-        _caret = new DocPosition(target.BlockIndex, target.Focus);
+        _selectionAnchor = span is null ? new DocPosition(target.BlockIndex, target.Anchor)
+            : new DocPosition(span.Anchor.BlockIndex, span.Anchor.Offset);
+        _caret = span is null ? new DocPosition(target.BlockIndex, target.Focus)
+            : new DocPosition(span.Focus.BlockIndex, span.Focus.Offset);
         Focus();
         InvalidateVisual();
         CaretMoved?.Invoke();
