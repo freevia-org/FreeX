@@ -283,7 +283,7 @@ public sealed class LegacyXlsSaveRoundTripTests
     }
 
     [Fact]
-    public void Save_NewWorkbookWritesAnnotationsAndWarnsForUnsupportedLinkMetadata()
+    public void Save_NewWorkbookWritesAnnotationsAndWarnsForALinkTooLongForXls()
     {
         var adapter = new LegacyXlsFileAdapter();
         var workbook = new Workbook("Book1");
@@ -293,8 +293,7 @@ public sealed class LegacyXlsSaveRoundTripTests
         sheet.Comments[address] = "note on a blank cell";
         sheet.Hyperlinks[address] = "mailto:example@example.com";
         sheet.HyperlinkMetadata[address] = new HyperlinkMetadata(HyperlinkTargetKind.EmailAddress);
-        sheet.Hyperlinks[unsupported] = "https://example.com/";
-        sheet.HyperlinkMetadata[unsupported] = new HyperlinkMetadata(ScreenTip: "tooltip");
+        sheet.Hyperlinks[unsupported] = "https://example.com/" + new string('x', 5000);
 
         var saved = SaveToBytes(adapter, workbook, out var result);
         result.Warnings.Should().ContainSingle(w => w.StartsWith("[xls-annotations]", StringComparison.Ordinal));
@@ -306,7 +305,7 @@ public sealed class LegacyXlsSaveRoundTripTests
     }
 
     [Fact]
-    public void Save_DoesNotReplaceARangeHyperlinkWithASingleCellLink()
+    public void Save_ChangingOneCellOfARangeHyperlink_KeepsTheLinkOnTheOtherCell()
     {
         using var hssf = new HSSFWorkbook();
         var target = hssf.CreateSheet("Sheet1");
@@ -322,11 +321,13 @@ public sealed class LegacyXlsSaveRoundTripTests
         var sheet = workbook.Sheets[0];
         sheet.Hyperlinks[new ModelCellAddress(sheet.Id, 1, 1)] = "https://example.org/";
         var saved = SaveToBytes(adapter, workbook, out var result);
-        result.Warnings.Should().ContainSingle(w => w.StartsWith("[xls-annotations]", StringComparison.Ordinal));
+        result.Warnings.Should().BeEmpty();
         using var restored = new HSSFWorkbook(new MemoryStream(saved));
-        var preserved = restored.GetSheetAt(0).GetRow(0).GetCell(0).Hyperlink;
-        preserved.Address.Should().Be("https://example.com/");
-        preserved.LastRow.Should().Be(1);
+        var restoredSheet = restored.GetSheetAt(0);
+        restoredSheet.GetRow(0).GetCell(0).Hyperlink.Address.Should().Be("https://example.org/");
+        var kept = restoredSheet.GetRow(1).GetCell(0).Hyperlink;
+        kept.Address.Should().Be("https://example.com/");
+        kept.FirstRow.Should().Be(1);
     }
 
     [Theory]
