@@ -204,6 +204,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _textTruncated;
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
+        private int _tablesNotSaved;
+        private int _tableFiltersDropped;
 
         // Rich text (formatting runs inside one cell) of the sheet being written, captured before
         // its cells are cleared. FreeX does not model runs, so a cell whose text is unchanged gets
@@ -665,6 +667,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, out var filtersDropped);
+            _tableFiltersDropped += filtersDropped;
         }
 
         private static Dictionary<(int Row, int Col), HSSFRichTextString> CaptureRichText(HSSFSheet target)
@@ -1479,6 +1483,20 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
                     $"[xls-limits]: {_textTruncated:N0} cell{(_textTruncated == 1 ? "" : "s")} had text longer than 32,767 characters and {(_textTruncated == 1 ? "was" : "were")} shortened."));
+            }
+
+            if (_tablesNotSaved > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_tablesNotSaved:N0} table{(_tablesNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_tablesNotSaved == 1 ? "has" : "have")} column names the Excel 97-2003 format cannot hold; the cells were saved without the table."));
+            }
+
+            if (_tableFiltersDropped > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_tableFiltersDropped:N0} filtered table{(_tableFiltersDropped == 1 ? " was" : "s were")} changed, and FreeX cannot save the filter settings of a changed table in the Excel 97-2003 format. The rows it hid stay hidden, with no filter showing why."));
             }
 
             if (_runFontsOverLimit > 0)
