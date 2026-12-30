@@ -44,8 +44,8 @@ internal static class XlsxDefaultCellFormatNormalizer
         string? carrierStyle = null;
         foreach (var (_, xml) in worksheets)
         {
-            var pieces = CarrierPieces(xml.Root!);
-            foreach (var style in pieces.Select(col => (string?)col.Attribute("style")).Distinct())
+            var carrierColumns = CarrierColumns(xml.Root!);
+            foreach (var style in carrierColumns.Select(col => (string?)col.Attribute("style")).Distinct())
             {
                 if (carrierStyle is not null && carrierStyle != style)
                     return; // Sheets with different defaults: leave them as written.
@@ -137,15 +137,18 @@ internal static class XlsxDefaultCellFormatNormalizer
             }
 
             var removed = false;
-            var pieces = CarrierPieces(root);
+            var carrier = CarrierColumns(root);
             foreach (var col in cols.Elements(Ns + "col").ToList())
             {
-                if ((string?)col.Attribute("style") != carrierStyle ||
-                    !pieces.Contains(col) && !IsDefaultWidthColumn(col))
-                {
+                if ((string?)col.Attribute("style") != carrierStyle)
                     continue;
-                }
-                col.Remove();
+
+                // A plain piece of the carrier goes; one with a width, hidden or in an outline (a
+                // whole sheet of columns made wider, say) keeps that, with format 0, as Excel writes it.
+                if (carrier.Contains(col) && IsCarrierPiece(col) || IsDefaultWidthColumn(col))
+                    col.Remove();
+                else
+                    col.Attribute("style")!.Remove();
                 removed = true;
             }
 
@@ -220,10 +223,9 @@ internal static class XlsxDefaultCellFormatNormalizer
 
     // ClosedXML's carrier: one format on columns that, with the columns that have a format of
     // their own (ClosedXML splits it around those), cover the whole sheet up to its last column.
-    // The column width writer may already have split it per column. The plain pieces (no width of
-    // their own, or ClosedXML's fixed width) are the carrier; a grouped, hidden or sized column
-    // with that format stays.
-    private static List<XElement> CarrierPieces(XElement root)
+    // The column width writer may already have split it per column, and those columns may have a
+    // width of their own: all of them carry the default format.
+    private static List<XElement> CarrierColumns(XElement root)
     {
         var styled = Columns(root).Where(col => col.Attribute("style") is not null).ToList();
         var next = 1L;
@@ -243,12 +245,13 @@ internal static class XlsxDefaultCellFormatNormalizer
         // last one (XFD), so the carrier need not reach it.
         var carrier = styled.GroupBy(col => (string?)col.Attribute("style"))
             .MaxBy(group => group.Sum(col => ParseColumn(col.Attribute("max")) - ParseColumn(col.Attribute("min")) + 1));
-        return carrier is null
-            ? []
-            : carrier.Where(col => IsPlain(col) &&
-                    (!IsTrue(col.Attribute("customWidth")) || (string?)col.Attribute("width") == ClosedXmlCarrierWidth))
-                .ToList();
+        return carrier?.ToList() ?? [];
     }
+
+    // A piece of the carrier with nothing of its own: no width (or ClosedXML's fixed one), not
+    // hidden, not in an outline.
+    private static bool IsCarrierPiece(XElement col) =>
+        IsPlain(col) && (!IsTrue(col.Attribute("customWidth")) || (string?)col.Attribute("width") == ClosedXmlCarrierWidth);
 
     private static long ParseColumn(XAttribute? attribute) =>
         long.TryParse(attribute?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : -1;

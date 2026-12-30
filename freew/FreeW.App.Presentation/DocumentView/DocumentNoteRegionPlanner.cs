@@ -510,7 +510,8 @@ public static class DocumentNoteRegionPlanner
         Func<Run, string>? displayText = null,
         double interNoteSpacingDip = 0,
         bool preserveTables = false,
-        bool isFootnote = true)
+        bool isFootnote = true,
+        Func<int, double>? spacingAfterNote = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
@@ -554,7 +555,8 @@ public static class DocumentNoteRegionPlanner
                 var state = states[stateIndex];
                 var noteMetrics = MetricsOf(state.Row.Layout, metrics);
                 lineHeight = noteMetrics.LineHeightDip;
-                var gap = fragments.Count == 0 ? 0 : Math.Max(0, interNoteSpacingDip);
+                var gap = fragments.Count == 0 ? 0 : Math.Max(0,
+                    spacingAfterNote?.Invoke(fragments[^1].NoteId) ?? interNoteSpacingDip);
                 var fragmentSpace = remainingHeight - gap;
                 if (fragmentSpace < lineHeight)
                     break;

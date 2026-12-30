@@ -11056,6 +11056,16 @@ public sealed partial class DocumentView : Control
     private const double EndnoteSeparatorToTextGap = 7.0;
     private const double EndnoteInterNoteSpacing = 15.0;
 
+    // LayoutNoteContent already includes the final paragraph's authored space-after.
+    // The fallback gap is only needed when that spacing was not specified.
+    private double NoteGap(int id, bool footnote)
+    {
+        var content = footnote ? _doc.Footnotes[id].Content : _doc.Endnotes[id].Content;
+        if (content.Count > 0 && ResolveParagraphFmt(content[^1]).SpaceAfterIsSet)
+            return 0;
+        return footnote ? FootnoteInterNoteSpacing : EndnoteInterNoteSpacing;
+    }
+
     /// <summary>
     /// DB2: Measures the true wrapped height of a single note's content (number prefix + paragraph text)
     /// without emitting any render items. Mirrors the word-wrap logic of <see cref="LayoutNoteContent"/>
@@ -11421,7 +11431,7 @@ public sealed partial class DocumentView : Control
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
                     : Build("Ag", span.Format).Height);
             }
-            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf);
+            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf, useApplicationDefault: false);
             lineH = baseLineHeight;
             var lineRubyInset = 0.0;
             var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
@@ -11908,7 +11918,8 @@ public sealed partial class DocumentView : Control
                 includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
                 displayText: ResolveNoteRunDisplayText,
                 interNoteSpacingDip: FootnoteInterNoteSpacing,
-                preserveTables: true);
+                preserveTables: true,
+                spacingAfterNote: id => NoteGap(id, footnote: true));
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -12062,7 +12073,7 @@ public sealed partial class DocumentView : Control
                     : MeasureNoteContentHeight(dn, content2, geometry.Left, geometry.Width);
                 trueHeight += index == orderedIds.Count - 1
                     ? FootnoteTrailingPadding
-                    : FootnoteInterNoteSpacing;
+                    : NoteGap(id, footnote: true);
             }
 
             // DB2: anchor the band to the usable bottom-margin edge. The band top is
@@ -12102,7 +12113,7 @@ public sealed partial class DocumentView : Control
                         ? LayoutNoteStory(displayNum, NoteStory.GetBlocks(content, note.StoryBlocks), geometry.Left, y, geometry.Width, true)
                         : LayoutNoteContent(displayNum, content, geometry.Left, y, geometry.Width);
                     if (index < orderedIds.Count - 1)
-                        y += FootnoteInterNoteSpacing;
+                        y += NoteGap(id, footnote: true);
                     // DB2: clamp y to band bottom so subsequent notes don't escape past the footer.
                     y = Math.Min(y, bandTop + availBandHeight);
                 }
@@ -12189,7 +12200,7 @@ public sealed partial class DocumentView : Control
                 end = LayoutNoteStory(number, blocks, left, previousEnd, width, true, PlaceLine);
             _layoutContentY += Math.Max(0, end - previousEnd);
             previousEnd = end;
-            if (index < ids.Count - 1) _layoutContentY += EndnoteInterNoteSpacing;
+            if (index < ids.Count - 1) _layoutContentY += NoteGap(id, footnote: false);
         }
     }
 
@@ -12332,7 +12343,7 @@ public sealed partial class DocumentView : Control
             else
                 y = LayoutNoteContentCore(displayNumber, content, left, y, width, emitItems: true, placeLine);
             if (index < ids.Count - 1)
-                y += EndnoteInterNoteSpacing;
+                y += NoteGap(ids[index], footnote: false);
         }
     }
 
@@ -12714,15 +12725,15 @@ public sealed partial class DocumentView : Control
                     _noteSeparators.Add((geometry.Left, geometry.Left + separatorWidth, bandTop));
 
                 var y = bandTop + FootnoteTopPadding;
-                var firstFragment = true;
+                int? previousNoteId = null;
                 foreach (var fragment in page.Fragments)
                 {
-                    if (!firstFragment)
-                        y += FootnoteInterNoteSpacing;
+                    if (previousNoteId is { } id)
+                        y += NoteGap(id, footnote: true);
                     y = fragment.TableSlice is { } slice
                         ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, fragmentParagraphs)], geometry.Left, y, geometry.Width, true)
                         : LayoutNoteContent(fragment.Label ?? string.Empty, fragmentParagraphs(fragment), geometry.Left, y, geometry.Width);
-                    firstFragment = false;
+                    previousNoteId = fragment.NoteId;
                 }
             }
         }
@@ -14803,15 +14814,16 @@ public sealed partial class DocumentView : Control
     /// baseline (Avalonia <see cref="FormattedText.Height"/> already includes leading). The
     /// multiplier is applied on top of that.
     /// </summary>
-    private static double ApplyLineSpacing(double naturalHeight, ParagraphFormatting pf)
+    private double ApplyLineSpacing(double naturalHeight, ParagraphFormatting pf, bool useApplicationDefault = true)
     {
         return pf.LineRule switch
         {
             LineSpacingRule.Exact   => Math.Max(1, pf.LineHeightPt  * PxPerPoint),
             LineSpacingRule.AtLeast => Math.Max(naturalHeight, pf.LineHeightPt * PxPerPoint),
-            // A missing w:spacing/@w:line uses Word's natural single-line height. The model carries
-            // 1.15 as a convenience default, but it is not an explicit OOXML line-spacing instruction.
-            _ => (pf.LineSpacingIsSet || Math.Abs(pf.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001)
+            // Match the WPF host's application default when the document omits a line rule.
+            // An explicit document default or paragraph rule still takes precedence.
+            _ => (useApplicationDefault && ImportedWordLineSpacingPlanner.UsesApplicationDefaultLineSpacing(_doc, pf)
+                  || pf.LineSpacingIsSet || Math.Abs(pf.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001)
                 ? naturalHeight * (pf.LineSpacing > 0 ? pf.LineSpacing : 1.15)
                 : naturalHeight,
         };
