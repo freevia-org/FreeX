@@ -2,6 +2,29 @@ namespace FreeW.Core.Model.Tests;
 
 public sealed class TableFieldFormulaContextTests
 {
+    [Fact]
+    public void FormulaBookmarks_ResolveInBodyAndTableAndGuardMissingValues()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("12.5") { BookmarkName = "gross_income" });
+        var body = new Paragraph();
+        var field = Run.ComplexFieldRun(" =IF(DEFINED(gross_income),gross_income*2,missing) ", "old");
+        body.Runs.Add(field);
+        document.Blocks.Add(body);
+        var table = Grid(["3", ""]);
+        document.Blocks.Add(table);
+        var tableField = SetField(table, 0, 1, " =A1+gross_income ", "old");
+
+        ComplexFieldEngine.Recompute(document, 1, field).Should().Be("25");
+        ComplexFieldEngine.Recompute(document, 2, tableField).Should().Be("15.5");
+        document.Blocks[0] = new Paragraph("not numeric") { BookmarkName = "gross_income" };
+        ComplexFieldEngine.Recompute(document, 1, field).Should().Be("old");
+        var guarded = Run.ComplexFieldRun(" =IF(DEFINED(gross_income),gross_income,7) ", "old");
+        body.Runs.Add(guarded);
+        ComplexFieldEngine.Recompute(document, 1, guarded).Should().Be("7");
+    }
+
     [Theory]
     [InlineData("2^3^2", "512")]
     [InlineData("-2^2", "-4")]
