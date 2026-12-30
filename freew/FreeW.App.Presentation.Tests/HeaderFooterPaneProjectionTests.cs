@@ -53,15 +53,30 @@ public sealed class HeaderFooterPaneProjectionTests
         var paragraph = new Paragraph("cell");
         var cell = new TableCell();
         cell.Paragraphs.Add(paragraph);
+        var nestedParagraph = new Paragraph("nested");
+        var nestedCell = new TableCell();
+        nestedCell.Paragraphs.Add(nestedParagraph);
+        var nestedRow = new TableRow();
+        nestedRow.Cells.Add(nestedCell);
+        var nested = new Table();
+        nested.Rows.Add(nestedRow);
+        cell.NestedTables.Add(nested);
         var row = new TableRow();
         row.Cells.Add(cell);
         var table = new Table();
         table.Rows.Add(row);
         var story = new HeaderFooter { Table = table, WatermarkOptions = new WatermarkOptions("draft") };
         story.Paragraphs.Add(paragraph);
+        story.Paragraphs.Add(nestedParagraph);
         var clone = DocumentModelCloner.CloneHeaderFooter(story, RevisionClonePolicy.Preserve)!;
         HeaderFooterTableParagraphMap.TryResolveAddress(clone, 0, out _).Should().BeTrue();
         clone.Paragraphs[0].Should().NotBeSameAs(paragraph);
+        clone.Paragraphs[1].Should().BeSameAs(clone.Table!.Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs[0]);
+        var pane = HeaderFooterPaneProjection.CreateDocument(story, TextDocument.CreateEmpty());
+        pane.Blocks.Should().ContainSingle();
+        HeaderFooterPaneProjection.TryCreateStory(pane, story, out var projected).Should().BeTrue();
+        projected.Paragraphs.Should().HaveCount(2);
+        projected.Paragraphs[1].Should().BeSameAs(projected.Table!.Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs[0]);
         clone.WatermarkOptions!.Text.Should().Be("draft");
     }
 

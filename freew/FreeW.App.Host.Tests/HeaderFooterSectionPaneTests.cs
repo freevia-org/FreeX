@@ -12,6 +12,55 @@ namespace FreeW.App.Host.Tests;
 public sealed class HeaderFooterSectionPaneTests
 {
     [StaFact]
+    public void UnsupportedPaneLayout_BlocksNavigationCloseAndSaveWithoutDiscardingEdits()
+    {
+        Run(window =>
+        {
+            var body = window.BodyEditorForTests;
+            body.LoadModel(ThreeSections(firstHeader: "one", finalHeader: "three"));
+            body.MoveCaretToBlockForTest(0, 0);
+            window.OpenHeaderFooterPaneForTests("header");
+            var pane = window.HeaderFooterSubEditorForTests;
+            TypeInPane(window, " edited");
+            var tables = Enumerable.Range(0, 2).Select(_ =>
+            {
+                var table = new System.Windows.Documents.Table();
+                var group = new System.Windows.Documents.TableRowGroup();
+                var row = new System.Windows.Documents.TableRow();
+                var cell = new System.Windows.Documents.TableCell(new System.Windows.Documents.Paragraph(
+                    new System.Windows.Documents.Run("cell")));
+                row.Cells.Add(cell);
+                group.Rows.Add(row);
+                table.RowGroups.Add(group);
+                pane.Document.Blocks.Add(table);
+                return table;
+            }).ToArray();
+            try
+            {
+                var commit = typeof(MainWindow).GetMethod("CommitPendingPaneEdits",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                ((bool)commit.Invoke(window, new object[] { false })!).Should().BeFalse("autosave cannot snapshot this layout");
+                window.MoveHeaderFooterSectionForTests(1);
+                window.HeaderFooterSectionSlotForTests!.SectionIndex.Should().Be(0);
+                window.OpenHeaderFooterPaneForTests("footer");
+                window.HeaderFooterSectionSlotForTests!.Slot.Should().Be(HeaderFooterSlotKind.Header);
+                window.CloseHeaderFooterPaneForTests();
+                window.IsHeaderFooterPaneOpenForTests.Should().BeTrue();
+                var file = typeof(MainWindow).GetField("_file", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic)!.GetValue(window)!;
+                ((bool)file.GetType().GetMethod("Save")!.Invoke(file, null)!).Should().BeFalse();
+                pane.Document.Blocks.OfType<System.Windows.Documents.Table>().Should().HaveCount(2);
+                body.Model.Sections[0].HeadersFooters.Header!.PlainText.Should().Be("one");
+            }
+            finally
+            {
+                foreach (var table in tables)
+                    pane.Document.Blocks.Remove(table);
+            }
+        });
+    }
+
+    [StaFact]
     public void LinkedPaneEdit_PreservesLayoutTableWatermarkAndUndo()
     {
         Run(window =>

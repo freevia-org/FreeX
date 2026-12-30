@@ -556,14 +556,9 @@ public static class DocumentModelCloner
         var tableParagraphs = new Dictionary<Paragraph, Paragraph>(ReferenceEqualityComparer.Instance);
         if (source.Table is { } sourceTable && clone.Table is { } clonedTable)
         {
-            for (var r = 0; r < sourceTable.Rows.Count; r++)
-            for (var c = 0; c < sourceTable.Rows[r].Cells.Count; c++)
-            {
-                var original = sourceTable.Rows[r].Cells[c].Paragraphs;
-                var copied = clonedTable.Rows[r].Cells[c].Paragraphs;
-                for (var p = 0; p < original.Count; p++)
-                    tableParagraphs[original[p]] = copied[p];
-            }
+            foreach (var (original, copied) in HeaderFooterTableParagraphMap.EnumerateParagraphs(sourceTable)
+                .Zip(HeaderFooterTableParagraphMap.EnumerateParagraphs(clonedTable)))
+                tableParagraphs[original] = copied;
         }
         foreach (var paragraph in source.Paragraphs)
             clone.Paragraphs.Add(tableParagraphs.TryGetValue(paragraph, out var copied)

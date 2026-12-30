@@ -182,25 +182,73 @@ public class HeaderFooterLayoutTableRoundTripTests
         read.Header.PlainText.Should().Be("Plain header text");
     }
 
-    // ── Guard must not over-widen: a table alongside REAL paragraph content stays flattened ──
-
     [Fact]
-    public void HeaderWithTablePlusRealParagraphContent_DoesNotPreserveTable_StaysFlattened()
+    public void HeaderWithTablePlusRealParagraphContent_PreservesTableAndFollowingParagraph()
     {
         var doc = new TextDocument();
         doc.Blocks.Add(new Paragraph("Body text"));
         doc.Header = new HeaderFooter();
         SetLayoutTable(doc.Header, "Left", "Center", "Right");
 
-        // Simulate a header whose w:tbl is NOT its sole content — a real (non-empty) paragraph sits
-        // alongside it, a rarer but real Word pattern. The guard must fall back to flattening rather than
-        // over-widening to every header that merely happens to contain a table.
         var read = RoundTripWithExtraParagraphAfterTable(doc, "word/header1.xml", "Extra real text");
 
-        read.Header!.Table.Should().BeNull(
-            "the table is not the header's sole content, so the guard must fall back to flattening, not " +
-            "over-widen to every header that happens to contain a table");
-        read.Header.Paragraphs.Select(p => p.PlainText).Should().Contain("Extra real text");
-        read.Header.Paragraphs.Select(p => p.PlainText).Should().Contain("Left");
+        read.Header!.Table.Should().NotBeNull();
+        read.Header.Paragraphs.Select(p => p.PlainText).Should().Equal("Left", "Center", "Right", "Extra real text");
+        read.Header.Paragraphs[0].Should().BeSameAs(read.Header.Table!.Rows[0].Cells[0].Paragraphs[0]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void MixedLayoutTable_RoundTripsInOrderWithSharedParagraphIdentity(bool footer, bool watermark)
+    {
+        var doc = new TextDocument();
+        if (watermark)
+            doc.Page.WatermarkOptions = new WatermarkOptions("CONFIDENTIAL");
+        doc.Blocks.Add(new Paragraph("Body"));
+        var story = new HeaderFooter();
+        story.Paragraphs.Add(new Paragraph("Before"));
+        SetLayoutTable(story, "Left", "Center", "Right");
+        story.Paragraphs.Add(new Paragraph("After"));
+        if (footer) doc.Footer = story;
+        else doc.Header = story;
+
+        var first = RoundTrip(doc);
+        var read = (footer ? first.Footer : first.Header)!;
+        read.Paragraphs.Select(p => p.PlainText).Should().Equal("Before", "Left", "Center", "Right", "After");
+        read.Table.Should().NotBeNull();
+        for (var i = 0; i < 3; i++)
+            read.Paragraphs[i + 1].Should().BeSameAs(read.Table!.Rows[0].Cells[i].Paragraphs[0]);
+
+        read.Table!.Rows[0].Cells[1].Paragraphs[0].Runs[0].Text = "Edited";
+        var second = RoundTrip(first);
+        var saved = (footer ? second.Footer : second.Header)!;
+        saved.Paragraphs.Select(p => p.PlainText).Should().Equal("Before", "Left", "Edited", "Right", "After");
+        saved.Paragraphs[2].Should().BeSameAs(saved.Table!.Rows[0].Cells[1].Paragraphs[0]);
+        if (watermark)
+            second.Page.WatermarkOptions!.Text.Should().Be("CONFIDENTIAL");
+    }
+
+    [Fact]
+    public void MixedLayoutTable_NestedCellParagraphsAreNotWrittenTwice()
+    {
+        var doc = new TextDocument();
+        doc.Blocks.Add(new Paragraph("Body"));
+        var story = new HeaderFooter();
+        story.Table = ThreeCellLayoutTable("Left", "Center", "Right");
+        story.Table.Rows[0].Cells[0].NestedTables.Add(ThreeCellLayoutTable("Nested", "Middle", "End"));
+        story.Paragraphs.Add(new Paragraph("Before"));
+        story.Paragraphs.AddRange(HeaderFooterTableParagraphMap.EnumerateParagraphs(story.Table));
+        story.Paragraphs.Add(new Paragraph("After"));
+        doc.Header = story;
+
+        var first = RoundTrip(doc);
+        var second = RoundTrip(first);
+        var read = second.Header!;
+        read.Paragraphs.Select(p => p.PlainText).Should()
+            .Equal("Before", "Left", "Nested", "Middle", "End", "Center", "Right", "After");
+        read.Paragraphs[2].Should().BeSameAs(read.Table!.Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0].Paragraphs[0]);
     }
 }

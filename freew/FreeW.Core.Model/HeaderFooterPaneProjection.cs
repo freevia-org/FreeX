@@ -17,9 +17,12 @@ public static class HeaderFooterPaneProjection
         var tableAdded = false;
         if (copy is not null)
         {
+            var tableParagraphs = copy.Table is { } table
+                ? new HashSet<Paragraph>(HeaderFooterTableParagraphMap.EnumerateParagraphs(table), ReferenceEqualityComparer.Instance)
+                : [];
             for (var i = 0; i < copy.Paragraphs.Count; i++)
             {
-                if (HeaderFooterTableParagraphMap.TryResolveAddress(copy, i, out _))
+                if (tableParagraphs.Contains(copy.Paragraphs[i]))
                 {
                     if (!tableAdded)
                     {
@@ -54,9 +57,7 @@ public static class HeaderFooterPaneProjection
             else if (block is Table table)
             {
                 story.Table = table;
-                foreach (var row in table.Rows)
-                foreach (var cell in row.Cells)
-                    story.Paragraphs.AddRange(cell.Paragraphs);
+                story.Paragraphs.AddRange(HeaderFooterTableParagraphMap.EnumerateParagraphs(table));
             }
         }
         return true;
