@@ -126,9 +126,21 @@ public sealed partial class XlsxFileAdapter
 
         if (modelUnchanged && !mustDropVbaProject)
         {
-            sourcePackage!.CopyTo(stream);
             if (mustRetypeWorkbook)
-                SetPlainWorkbookContentType(stream);
+            {
+                // Retype a copy: the target may be write-only or unseekable (a plain copy of the
+                // source never needed more), and a zip can only be updated in a seekable, readable stream.
+                using var copy = new MemoryStream();
+                sourcePackage!.CopyTo(copy);
+                SetPlainWorkbookContentType(copy);
+                copy.Position = 0;
+                copy.CopyTo(stream);
+            }
+            else
+            {
+                sourcePackage!.CopyTo(stream);
+            }
+
             LastSaveDiagnostics = XlsxSaveDiagnostics.SourceCopy("model_unchanged");
             return;
         }

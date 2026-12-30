@@ -35,6 +35,34 @@ public sealed class PlainXlsxFromMacroOrBinarySourceTests
 
     [Theory]
     [MemberData(nameof(Sources))]
+    [InlineData("xlsx")]
+    public void UnchangedSave_ToAWriteOnlyStream_StillWorks(string format)
+    {
+        var workbook = LoadFrom(format);
+        using var saved = new MemoryStream();
+
+        new XlsxFileAdapter().Save(workbook, new WriteOnlyStream(saved));
+
+        saved.Position = 0;
+        WorkbookContentType(saved).Should().Be(PlainType);
+    }
+
+    private sealed class WriteOnlyStream(Stream inner) : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sources))]
     public void ValueEditSave_AsXlsx_GivesThePlainWorkbookType(string format)
     {
         var workbook = LoadFrom(format);
@@ -89,6 +117,7 @@ public sealed class PlainXlsxFromMacroOrBinarySourceTests
         {
             "xlsm" => new XlsmFileAdapter(),
             "xlsb" => new XlsbFileAdapter(),
+            "xlsx" => new XlsxFileAdapter(),
             _ => new XltxFileAdapter(),
         };
         using var source = new MemoryStream();
