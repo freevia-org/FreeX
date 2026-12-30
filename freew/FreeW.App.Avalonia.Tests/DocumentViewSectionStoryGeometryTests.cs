@@ -39,16 +39,17 @@ public sealed class DocumentViewSectionStoryGeometryTests
             view.LoadDocument(doc);
             var pages = view.BuildPdfContent().Pages;
             pages.Should().HaveCount(view.PageCount);
-            var text = pages.SelectMany(page => page.Ops.FlattenClips()).OfType<PdfText>().ToArray();
-            var first = text.Where(item => item.Text.StartsWith("S0Line", StringComparison.Ordinal)).ToArray();
-            var middle = text.Where(item => item.Text.StartsWith("S1Line", StringComparison.Ordinal)).ToArray();
-            var last = text.Where(item => item.Text.StartsWith("S2Line", StringComparison.Ordinal)).ToArray();
+            var text = pages.SelectMany((page, index) => page.Ops.FlattenClips().OfType<PdfText>()
+                .Select(item => (Text: item, Position: index * 1_000_000d - item.Y))).ToArray();
+            var first = text.Where(item => item.Text.Text.StartsWith("S0Line", StringComparison.Ordinal)).ToArray();
+            var middle = text.Where(item => item.Text.Text.StartsWith("S1Line", StringComparison.Ordinal)).ToArray();
+            var last = text.Where(item => item.Text.Text.StartsWith("S2Line", StringComparison.Ordinal)).ToArray();
             first.Should().HaveCount(12);
             middle.Should().HaveCount(12);
             last.Should().HaveCount(12);
-            middle.Select(item => Math.Round(item.X)).Distinct().Should().HaveCount(2);
-            middle.Max(item => item.Y).Should().BeLessThan(first.Min(item => item.Y));
-            last.Max(item => item.Y).Should().BeLessThan(middle.Min(item => item.Y));
+            middle.Select(item => Math.Round(item.Text.X)).Distinct().Should().HaveCount(2);
+            middle.Min(item => item.Position).Should().BeGreaterThan(first.Max(item => item.Position));
+            last.Min(item => item.Position).Should().BeGreaterThan(middle.Max(item => item.Position));
             pages.SelectMany(page => page.Ops.FlattenClips()).OfType<PdfLine>().Should().HaveCount(1);
         });
         ran.Should().BeTrue();
