@@ -54,13 +54,17 @@ public sealed class ChartGapBreakLayoutTests
         line.CurvePoints.Should().OnlyContain(point => double.IsFinite(point.Y));
     }
 
-    [Fact]
-    public void Combo_scatter_overlay_still_omits_blank_points_under_gap_mode()
+    [Theory]
+    [InlineData(ChartBlankDisplayMode.Gap)]
+    [InlineData(ChartBlankDisplayMode.Zero)]
+    [InlineData(ChartBlankDisplayMode.Span)]
+    public void Combo_scatter_overlay_omits_blank_points_in_every_display_mode(ChartBlankDisplayMode mode)
     {
         var chart = Chart(ChartType.Column, c =>
         {
             c.ComboScatterSeriesIndexes = [1];
-            c.BlankDisplayMode = ChartBlankDisplayMode.Gap;
+            c.BlankDisplayMode = mode;
+            c.ShowDataLabels = true;
         });
         var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"],
             [Series(0, "Bars", 10, 20, 30), Series(1, "Scatter", 5, null, 8)]));
@@ -70,6 +74,8 @@ public sealed class ChartGapBreakLayoutTests
         points.Should().HaveCount(2, "the blank middle point is a marker overlay and must be omitted, not given a NaN placeholder");
         points.Select(p => p.PointIndex).Should().Equal(0, 2);
         points.Should().OnlyContain(p => !double.IsNaN(p.DataY));
+        layout.DataLabels.Where(label => label.SeriesIndex == 1)
+            .Select(label => label.PointIndex).Should().Equal(0, 2);
     }
 
     [Fact]
