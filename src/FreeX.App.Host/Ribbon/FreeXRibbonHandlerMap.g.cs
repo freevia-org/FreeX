@@ -219,6 +219,7 @@ public partial class MainWindow
             [FreeXRibbonCommandIds.PageLayoutMarginsCustom] = new(static (owner, sender, eventArgs) => owner.MarginCustomMenuItem_Click(sender, eventArgs), nameof(MarginCustomMenuItem_Click)),
             ["Custom Sort"] = new(static (owner, sender, eventArgs) => owner.SortCustomMenuItem_Click(sender, eventArgs), nameof(SortCustomMenuItem_Click)),
             ["Custom Views"] = new(static (owner, sender, eventArgs) => owner.CustomViewsBtn_Click(sender, eventArgs), nameof(CustomViewsBtn_Click)),
+            [FreeXRibbonCommandIds.PageLayoutThemeBrowse] = new(static (owner, sender, eventArgs) => owner.ThemeBrowseMenuItem_Click(sender, eventArgs), nameof(ThemeBrowseMenuItem_Click)),
             [FreeXRibbonCommandIds.PageLayoutThemeCustomize] = new(static (owner, sender, eventArgs) => owner.ThemeCustomizeMenuItem_Click(sender, eventArgs), nameof(ThemeCustomizeMenuItem_Click)),
             [FreeXRibbonCommandIds.PageLayoutThemeColorsCustomize] = new(static (owner, sender, eventArgs) => owner.ThemeColorsCustomizeMenuItem_Click(sender, eventArgs), nameof(ThemeColorsCustomizeMenuItem_Click)),
             [FreeXRibbonCommandIds.PageLayoutThemeEffectsCustomize] = new(static (owner, sender, eventArgs) => owner.ThemeEffectsCustomizeMenuItem_Click(sender, eventArgs), nameof(ThemeEffectsCustomizeMenuItem_Click)),
