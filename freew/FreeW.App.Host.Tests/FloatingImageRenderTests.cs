@@ -602,14 +602,50 @@ public sealed class FloatingImageRenderTests
         doc.Blocks.Add(paragraph);
         var view = new DocumentView();
         view.LoadModel(doc);
-        var figure = RenderedParagraph(view).Inlines.OfType<Figure>().Single();
-        figure.HorizontalOffset.Should().BeApproximately(55, 0.01);
-        figure.VerticalOffset.Should().BeApproximately(55, 0.01);
-        figure.Width.Value.Should().BeApproximately(80, 0.01);
-        figure.Height.Value.Should().BeApproximately(112, 0.01);
+        var figures = RenderedParagraph(view).Inlines.OfType<Figure>().OrderBy(f => f.VerticalOffset).ToList();
+        figures.Count.Should().BeGreaterThan(1);
+        figures[0].VerticalOffset.Should().BeApproximately(55, 0.01);
+        figures[0].Width.Value.Should().BeGreaterThan(figures[^1].Width.Value);
+        figures.Sum(f => f.Height.Value).Should().BeApproximately(112, 0.01);
+        figures.Count(f => f.Tag is not null).Should().Be(1, "only the source anchor has a round-trip identity");
         view.CommitToModel();
         ((Paragraph)view.Model.Blocks[0]).Runs.Single(r => r.Image is not null).Image!.WrapSpacing
             .Should().Be(image.WrapSpacing);
+    }
+
+    [StaFact]
+    public void ParagraphAnchoredConcaveTightWrap_UsesDisjointFigureBandsAndKeepsOneAnchor()
+    {
+        var image = new InlineImage(MinimalPng(), 75, 75)
+        {
+            Wrapping = ImageWrapping.Tight, HorizontalOffsetPt = 30, VerticalOffsetPt = 45,
+            WrapPolygon = new FloatingWrapPolygon([
+                new(0, 0), new(21600, 0), new(21600, 5400), new(10800, 5400),
+                new(10800, 21600), new(0, 21600)], true),
+            WrapSpacing = new(new FloatingWrapDistances(10 * 9525, 5 * 9525, 20 * 9525, 7 * 9525))
+        };
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("before "));
+        paragraph.Runs.Add(Run.FromImage(image));
+        paragraph.Runs.Add(new Run(" after"));
+        doc.Blocks.Add(paragraph);
+        var view = new DocumentView();
+        view.LoadModel(doc);
+
+        var figures = RenderedParagraph(view).Inlines.OfType<Figure>().OrderBy(f => f.VerticalOffset).ToList();
+        figures.Count.Should().BeGreaterThan(1);
+        figures[0].Width.Value.Should().BeApproximately(130, 0.01);
+        figures[^1].Width.Value.Should().BeApproximately(80, 0.01);
+        figures.Count(f => f.Tag is not null).Should().Be(1);
+        for (var i = 1; i < figures.Count; i++)
+            figures[i].VerticalOffset.Should().BeGreaterThanOrEqualTo(
+                figures[i - 1].VerticalOffset + figures[i - 1].Height.Value - 0.01);
+        view.CommitToModel();
+        var runs = ((Paragraph)view.Model.Blocks[0]).Runs;
+        runs.Count(r => r.Image is not null).Should().Be(1);
+        runs.Single(r => r.Image is not null).Image!.WrapPolygon.Should().Be(image.WrapPolygon);
     }
 
     [StaFact]
