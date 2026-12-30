@@ -719,6 +719,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadSheetView(sourceSheet, sheet, palette);
         LoadSheetProtection(sourceSheet, sheet);
         LoadAllowEditRanges(sourceSheet, sheet);
+        if (sourceSheet is HSSFSheet tableSheet)
+            LegacyXlsStructuredTables.Load(tableSheet, sheet);
         sheet.FullCalculationOnLoad = sourceSheet.ForceFormulaRecalculation;
 
         if (ReadStandardColumnWidth(sourceSheet) is { } standardWidth)
