@@ -611,6 +611,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                     new XAttribute("Target", picture.LinkedImageTarget),
                     new XAttribute("TargetMode", "External")));
                 anchors.Add(ToOneCellLinkedPictureAnchor(
+                    sheet,
                     picture,
                     currentPictureIndex,
                     linkRelId,
@@ -705,6 +706,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                 new PictureEmbeddedMediaRecord(mediaPath, svgMediaPath, picture.ImageBytes, contentType, picture.SvgImageBytes));
 
             anchors.Add(ToOneCellPictureAnchor(
+                sheet,
                 picture,
                 currentPictureIndex,
                 imageRelId,
@@ -865,7 +867,29 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         return result;
     }
 
+    // A picture turned 45 to 135 degrees is anchored by its box turned a quarter, as a shape is:
+    // checked in Excel, a 150 x 45 point picture at 90 degrees is anchored like the rectangle.
+    private static XElement[] PictureAnchorBox(Sheet sheet, PictureModel picture, XNamespace spreadsheetDrawingNs)
+    {
+        var (anchorCell, offsetX, offsetY, width, height) =
+            DrawingQuarterTurn.Applies(picture.RotationDegrees) && picture.Width > 0 && picture.Height > 0
+                ? DrawingQuarterTurn.Turn(sheet, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY, picture.Width, picture.Height)
+                : (picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY, picture.Width, picture.Height);
+        return
+        [
+            new XElement(spreadsheetDrawingNs + "from",
+                new XElement(spreadsheetDrawingNs + "col", Math.Max(0, (long)anchorCell.Col - 1).ToString(CultureInfo.InvariantCulture)),
+                new XElement(spreadsheetDrawingNs + "colOff", DrawingMlCoordinateUnits.PixelsToEmu(Math.Max(0, offsetX)).ToString(CultureInfo.InvariantCulture)),
+                new XElement(spreadsheetDrawingNs + "row", Math.Max(0, (long)anchorCell.Row - 1).ToString(CultureInfo.InvariantCulture)),
+                new XElement(spreadsheetDrawingNs + "rowOff", DrawingMlCoordinateUnits.PixelsToEmu(Math.Max(0, offsetY)).ToString(CultureInfo.InvariantCulture))),
+            new XElement(spreadsheetDrawingNs + "ext",
+                new XAttribute("cx", DrawingMlCoordinateUnits.PixelsToEmu(width)),
+                new XAttribute("cy", DrawingMlCoordinateUnits.PixelsToEmu(height))),
+        ];
+    }
+
     private static XElement ToOneCellPictureAnchor(
+        Sheet sheet,
         PictureModel picture,
         int pictureIndex,
         string imageRelId,
@@ -876,14 +900,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         XElement? hlinkClick = null,
         string? embeddedFileRelId = null) =>
         new(spreadsheetDrawingNs + "oneCellAnchor",
-            new XElement(spreadsheetDrawingNs + "from",
-                new XElement(spreadsheetDrawingNs + "col", Math.Max(0, (long)picture.Anchor.Col - 1).ToString(CultureInfo.InvariantCulture)),
-                new XElement(spreadsheetDrawingNs + "colOff", DrawingMlCoordinateUnits.PixelsToEmu(Math.Max(0, picture.AnchorOffsetX)).ToString(CultureInfo.InvariantCulture)),
-                new XElement(spreadsheetDrawingNs + "row", Math.Max(0, (long)picture.Anchor.Row - 1).ToString(CultureInfo.InvariantCulture)),
-                new XElement(spreadsheetDrawingNs + "rowOff", DrawingMlCoordinateUnits.PixelsToEmu(Math.Max(0, picture.AnchorOffsetY)).ToString(CultureInfo.InvariantCulture))),
-            new XElement(spreadsheetDrawingNs + "ext",
-                new XAttribute("cx", DrawingMlCoordinateUnits.PixelsToEmu(picture.Width)),
-                new XAttribute("cy", DrawingMlCoordinateUnits.PixelsToEmu(picture.Height))),
+            PictureAnchorBox(sheet, picture, spreadsheetDrawingNs),
             new XElement(spreadsheetDrawingNs + "pic",
                 new XElement(spreadsheetDrawingNs + "nvPicPr",
                     new XElement(spreadsheetDrawingNs + "cNvPr",
@@ -939,6 +956,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
     /// media file and no default-content-type registration for this picture.
     /// </summary>
     private static XElement ToOneCellLinkedPictureAnchor(
+        Sheet sheet,
         PictureModel picture,
         int pictureIndex,
         string linkRelId,
@@ -947,14 +965,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         XNamespace relNs,
         XElement? hlinkClick = null) =>
         new(spreadsheetDrawingNs + "oneCellAnchor",
-            new XElement(spreadsheetDrawingNs + "from",
-                new XElement(spreadsheetDrawingNs + "col", Math.Max(0, (long)picture.Anchor.Col - 1).ToString(CultureInfo.InvariantCulture)),
-                new XElement(spreadsheetDrawingNs + "colOff", DrawingMlCoordinateUnits.PixelsToEmu(Math.Max(0, picture.AnchorOffsetX)).ToString(CultureInfo.InvariantCulture)),
-                new XElement(spreadsheetDrawingNs + "row", Math.Max(0, (long)picture.Anchor.Row - 1).ToString(CultureInfo.InvariantCulture)),
-                new XElement(spreadsheetDrawingNs + "rowOff", DrawingMlCoordinateUnits.PixelsToEmu(Math.Max(0, picture.AnchorOffsetY)).ToString(CultureInfo.InvariantCulture))),
-            new XElement(spreadsheetDrawingNs + "ext",
-                new XAttribute("cx", DrawingMlCoordinateUnits.PixelsToEmu(picture.Width)),
-                new XAttribute("cy", DrawingMlCoordinateUnits.PixelsToEmu(picture.Height))),
+            PictureAnchorBox(sheet, picture, spreadsheetDrawingNs),
             new XElement(spreadsheetDrawingNs + "pic",
                 new XElement(spreadsheetDrawingNs + "nvPicPr",
                     new XElement(spreadsheetDrawingNs + "cNvPr",

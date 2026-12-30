@@ -31,19 +31,51 @@ public sealed class XlsColumnWidthsAsExcelShowsThemTests
         target.GetColumnWidth(2).Should().Be(units);
     }
 
+    // DEFCOLWIDTH holds whole characters only; a default of 12 goes in a STANDARDWIDTH record,
+    // as Excel writes it. Without one FreeX's own file came back with a default of 13 and every
+    // column given its own width. Checked in Excel: the columns show 12.09 wide, as a COLINFO
+    // width of 12 does at its DPI, and a .xls Excel made with a default of 12 is read as 12.
     [Fact]
-    public void ADefaultThatIsNotWholeCharacters_IsGivenToEveryColumn()
+    public void ADefaultThatIsNotWholeCharacters_IsWrittenAsStandardWidth()
     {
         var workbook = new Workbook("w");
         var sheet = workbook.AddSheet("S");
         sheet.DefaultColumnWidth = 12;
         sheet.ColumnWidths[2] = 3;
 
-        var target = SaveAndOpen(workbook).GetSheetAt(0);
+        var target = (HSSFSheet)SaveAndOpen(workbook).GetSheetAt(0);
 
-        target.GetColumnWidth(0).Should().Be(LegacyXlsUnits(12));
+        var standardWidth = target.Sheet.FindFirstRecordBySid(0x99).Should().BeOfType<NPOI.HSSF.Record.UnknownRecord>().Subject;
+        standardWidth.Serialize().Skip(4).Should().Equal((byte)(LegacyXlsUnits(12) & 0xFF), (byte)(LegacyXlsUnits(12) >> 8));
+        target.Sheet.ColumnInfos.FindColumnInfo(0).Should().BeNull();
         target.GetColumnWidth(1).Should().Be(LegacyXlsUnits(3));
-        target.GetColumnWidth(255).Should().Be(LegacyXlsUnits(12));
+
+        var reloaded = Reload(workbook).GetSheetAt(0);
+        reloaded.DefaultColumnWidth.Should().BeApproximately(12, 0.01);
+        reloaded.ColumnWidths.Keys.Should().Equal(2);
+    }
+
+    [Fact]
+    public void ADefaultChangedInAnOpenedXls_ReplacesItsStandardWidth()
+    {
+        var workbook = new Workbook("w");
+        var sheet = workbook.AddSheet("S");
+        sheet.DefaultColumnWidth = 12;
+        var opened = Reload(workbook);
+        opened.GetSheetAt(0).DefaultColumnWidth = 15;
+
+        var reloaded = Reload(opened).GetSheetAt(0);
+
+        reloaded.DefaultColumnWidth.Should().BeApproximately(15, 0.01);
+        reloaded.ColumnWidths.Should().BeEmpty();
+    }
+
+    private static Workbook Reload(Workbook workbook)
+    {
+        var stream = new MemoryStream();
+        new LegacyXlsFileAdapter().Save(workbook, stream);
+        stream.Position = 0;
+        return new LegacyXlsFileAdapter().Load(stream);
     }
 
     [Fact]
