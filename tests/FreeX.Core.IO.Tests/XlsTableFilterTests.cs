@@ -99,6 +99,35 @@ public sealed class XlsTableFilterTests
     }
 
     [Fact]
+    public void CriteriaFreeXCannotRead_AreReportedWhenTheTableRangeChanges()
+    {
+        var saved = Save(TableWorkbook(Filter(0, values: ["n1", "n2"]), [3, 7]));
+        var icon = "7E08010000000A0000000200020000000000030000000000000000000000000000000000000000000700000000000000000000000000000000000000";
+        var workbook = Load(InsertAfterBlockLevelList(saved, icon));
+        var sheet = workbook.Sheets[0];
+        var table = sheet.StructuredTables.Single();
+        // The table grows by a row, as a row added below it does.
+        var grown = new StructuredTableModel
+        {
+            Id = table.Id,
+            Name = table.Name,
+            DisplayName = table.DisplayName,
+            Range = new GridRange(table.Range.Start, new CellAddress(sheet.Id, 12, 3)),
+            HasAutoFilter = true,
+            StyleName = table.StyleName,
+        };
+        grown.Columns.AddRange(table.Columns);
+        grown.FilterColumns.AddRange(table.FilterColumns);
+        sheet.StructuredTables[0] = grown;
+
+        using var stream = new MemoryStream();
+        var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream);
+
+        result.Warnings.Should().ContainSingle(warning => warning.Contains("1 table filter use", StringComparison.Ordinal));
+        Records(stream.ToArray(), 0x087E).Should().NotContain(icon);
+    }
+
+    [Fact]
     public void CriteriaTheFormatCannotHold_AreReported()
     {
         var workbook = TableWorkbook(Filter(2) with { DateGroups = [new WorksheetAutoFilterDateGroupItemModel(Year: 2026, Month: 3)] }, [3]);

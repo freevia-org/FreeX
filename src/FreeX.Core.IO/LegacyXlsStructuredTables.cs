@@ -97,12 +97,16 @@ internal static class LegacyXlsStructuredTables
             removeRecords.UnionWith(table.Records);
 
             // Criteria FreeX could not read keep their records while the table keeps its range and
-            // rows hidden.
+            // rows hidden. Their records name the column by position and the range, so once the
+            // range has changed they are dropped, and reported, since their rows stay hidden.
             if (modelSheet.StructuredTables.FirstOrDefault(model => model.Id == table.IdList) is { HasAutoFilter: true } rewritten &&
-                table.Model!(modelSheet.Id).Range == rewritten.Range &&
                 HasFilterHiddenRows(modelSheet, rewritten))
             {
-                keptFilters[table.IdList] = UnreadFilterRecords(table.Records, rewritten);
+                var unread = UnreadFilterRecords(table.Records, rewritten);
+                if (table.Model!(modelSheet.Id).Range == rewritten.Range)
+                    keptFilters[table.IdList] = unread;
+                else
+                    filtersDropped += unread.Count;
             }
         }
         records.RemoveAll(record => removeRecords.Contains(record));
