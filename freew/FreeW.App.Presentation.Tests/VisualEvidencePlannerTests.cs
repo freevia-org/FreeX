@@ -1322,6 +1322,22 @@ public sealed class VisualEvidencePlannerTests : IDisposable
     }
 
     [Fact]
+    public void SectionGeometrySurfaces_RetainReferencedNotesAndTheirOriginalNumbers()
+    {
+        var document = FreeWVisualEvidenceDocumentFactory.BuildSectionGeometryDocument();
+        ((Paragraph)document.Blocks[0]).Runs.Add(Run.FootnoteReference(1));
+        ((Paragraph)document.Blocks[7]).Runs.Add(Run.FootnoteReference(2));
+        document.Footnotes[1] = new Footnote(1, "First note");
+        document.Footnotes[2] = new Footnote(2, "Second note");
+
+        var surfaces = FreeWVisualEvidencePlanner.BuildSectionGeometrySurfacePlans(document, 2);
+
+        surfaces[0].Document.Footnotes.Keys.Should().Equal(1);
+        surfaces[1].Document.Footnotes.Keys.Should().Equal(2);
+        surfaces[1].Document.FootnoteNumbering.StartAt.Should().Be(2);
+    }
+
+    [Fact]
     public void SharedSectionGeometrySurfacePlans_BuildPageSizedSectionSlices()
     {
         var document = FreeWVisualEvidenceDocumentFactory.BuildSectionGeometryDocument();
