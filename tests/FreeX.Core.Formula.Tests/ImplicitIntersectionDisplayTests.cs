@@ -36,6 +36,13 @@ public sealed class ImplicitIntersectionDisplayTests
         ImplicitIntersectionDisplay.Insert("SUM(").Should().Be("SUM(");
     }
 
+    [Fact]
+    public void ARangeUnderAPercentSign_GetsItsAt()
+    {
+        ImplicitIntersectionDisplay.Insert("A1:A3%").Should().Be("@A1:A3%");
+        ImplicitIntersectionDisplay.Insert("LEN(B1:B3%%)&C1").Should().Be("LEN(@B1:B3%%)&C1");
+    }
+
     public static TheoryData<string, string> ShownAsExcelShowsThem => new()
     {
         { "=A1:A3", "=@A1:A3" },

@@ -17,6 +17,7 @@ public sealed class LegacyFormulaEnteredAgainTests
     [InlineData("UNIQUE(A1:A3)")]
     [InlineData("A1:A3")]
     [InlineData("A1:A3+1")]
+    [InlineData("A1:A3%")]
     [InlineData("LEN(A1:A3)")]
     [InlineData("IF(B2>0,A1:A3,0)")]
     [InlineData("INDEX(A1:A3,0)")]

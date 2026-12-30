@@ -358,6 +358,15 @@ public sealed class Parser
         return left;
     }
 
+    // '@' binds tighter than a trailing '%': =@A1:A3% intersects A1:A3 and then takes the percent,
+    // as Excel does for the legacy =A1:A3% it shows that way (and as the file writer saves it,
+    // SINGLE(A1:A3)%). Taking the percent first would turn the range into an array whose first
+    // value @ then picks, whatever the formula's row.
+    private static FormulaNode ApplyImplicitIntersectionUnderPercent(FormulaNode operand) =>
+        operand is UnaryOpNode { Operator: UnaryOperator.Percent } percent
+            ? new UnaryOpNode(UnaryOperator.Percent, ApplyImplicitIntersectionUnderPercent(percent.Operand))
+            : new UnaryOpNode(UnaryOperator.ImplicitIntersection, operand);
+
     // Unary -> ('-' | '+' | '@') Unary | Postfix
     private FormulaNode ParseUnary()
     {
@@ -366,7 +375,7 @@ public sealed class Parser
         {
             Advance();
             var operand = ParseUnary();
-            return new UnaryOpNode(UnaryOperator.ImplicitIntersection, operand);
+            return ApplyImplicitIntersectionUnderPercent(operand);
         }
 
         if (Current.Type == TokenType.Minus)
@@ -420,7 +429,9 @@ public sealed class Parser
     // Postfix → Primary ( '%' | '#' )*
     private FormulaNode ParsePostfix()
     {
-        var node = ParsePrimary();
+        // The operand under a '%' (=A1:A3%) starts where the whole postfix expression does.
+        var primaryStart = Current.Position;
+        var node = RecordOperandStart(ParsePrimary(), primaryStart);
 
         // INDEX(...)/CHOOSE(...) used as one side of ':' -- real Excel's "reference form" of these
         // functions, e.g. the classic SUM(INDEX(A1:C3,1,1):INDEX(A1:C3,3,3)) technique, or
