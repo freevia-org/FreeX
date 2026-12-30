@@ -1524,4 +1524,7 @@
   <data name="MacMenu_OpenRecent" xml:space="preserve"><value>Open Recent</value></data>
   <data name="MacMenu_ShareUnavailable" xml:space="preserve"><value>The document could not be shared.</value></data>
   <data name="MacMenu_PasteAndMatchFormatting" xml:space="preserve"><value>Paste and Match Formatting</value></data>
+  <data name="MacMenu_View" xml:space="preserve"><value>View</value></data>
+  <data name="MacMenu_NavigationPane" xml:space="preserve"><value>Navigation Pane</value></data>
+  <data name="MacMenu_Zoom" xml:space="preserve"><value>Zoom…</value></data>
 </root>
