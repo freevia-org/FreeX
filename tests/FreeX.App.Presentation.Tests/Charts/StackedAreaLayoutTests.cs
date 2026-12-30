@@ -46,6 +46,22 @@ public sealed class StackedAreaLayoutTests
         layout.ValueAxis.Scale.Minimum.Should().BeLessThanOrEqualTo(-30);
     }
 
+    [Fact]
+    public void Percent_stacked_area_keeps_raw_combo_line_inside_the_axis_range()
+    {
+        var chart = Chart(ChartType.PercentStackedArea, c =>
+        {
+            c.UseComboLineForSecondarySeries = true;
+            c.ComboLineSeriesIndexes = [1];
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Stack", 10, 20), Series(1, "Line", -30, 150)]));
+
+        layout.Series[0].Points.Select(p => p.DataY).Should().Equal(100, 100);
+        layout.ValueAxis!.Scale.Minimum.Should().BeLessThanOrEqualTo(-30);
+        layout.ValueAxis.Scale.Maximum.Should().BeGreaterThanOrEqualTo(150);
+    }
+
     // Two series (North, South) over two categories, matching the WPF suite's fixture:
     // North = 10, 20; South = 5, 15.
     private static ChartLayoutRequest TwoSeriesRequest(ChartType type, PlotRect? plot = null) =>
