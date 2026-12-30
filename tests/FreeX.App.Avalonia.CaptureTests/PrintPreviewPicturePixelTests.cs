@@ -1773,7 +1773,8 @@ public sealed class PrintPreviewPicturePixelTests
     {
         var workbook = new Workbook { Name = $"{chartType}RasterParity.xlsx" };
         var sheet = workbook.AddSheet("Sales");
-        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        // Nine 64px columns (576px), so the chart (160 to 520px) prints whole, not clipped.
+        sheet.PrintArea = GridRange.Parse("A1:I20", sheet.Id);
         var rows = new (string Category, double Sales, double Costs)[]
         {
             ("North", 8, 4),
@@ -1796,11 +1797,9 @@ public sealed class PrintPreviewPicturePixelTests
         {
             Type = chartType,
             DataRange = GridRange.Parse("A1:C5", sheet.Id),
-            // Where the chart printed before anchors used Excel's 64px columns (Left 160 and Width 360
-            // in 67.44px columns): inside the A1:H20 print area (8 x 64 = 512px), so it is not clipped.
-            Left = 152,
+            Left = 160,
             Top = 100,
-            Width = 342,
+            Width = 360,
             Height = 240,
             ShowLegend = false,
             DataTable = new ChartDataTableModel { ShowLegendKeys = true, ShowOutline = true },
