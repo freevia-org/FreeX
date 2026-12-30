@@ -705,7 +705,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         layout.HiddenCols.ExceptWith(layout.GroupHiddenCols);
     }
 
-    private static void ClassifyDetailRun(
+    internal static void ClassifyDetailRun(
         uint anchor,
         bool summaryAfter,
         uint maxIndex,

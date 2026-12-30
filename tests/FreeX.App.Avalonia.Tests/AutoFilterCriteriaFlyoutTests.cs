@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
@@ -134,6 +135,50 @@ public sealed class AutoFilterCriteriaFlyoutTests
             valueToAdd.IsChecked = true;
             Click(panel, "AutoFilterOkButton");
             Assert.Equal([2u, 4u], fixture.Sheet.FilterHiddenRows.Order());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SelectAllClearsOnFirstActivationAndOnlyChangesSearchMatches()
+    {
+        await Session.Dispatch(() =>
+        {
+            using var fixture = new FilterFixture(
+                [new TextValue("North"), new TextValue("South"), new TextValue("West")]);
+            var panel = fixture.Open();
+            // The headless flyout already owns its panel. Move the actual checkbox
+            // into a measured window so keyboard activation uses Avalonia's button path.
+            var all = Find<CheckBox>(panel, "AutoFilterSelectAllBox");
+            var parent = Assert.IsAssignableFrom<Panel>(all.Parent);
+            parent.Children.Remove(all);
+            var host = new Window { Content = all, Width = 350, Height = 100 };
+            host.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(all.IsChecked);
+                Assert.True(all.Focus());
+                host.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                host.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                Assert.False(all.IsChecked);
+
+                var search = Find<TextBox>(panel, "AutoFilterSearchBox_1_1");
+                search.Text = "North";
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(all.Focus());
+                host.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                host.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                search.Text = "";
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(all.IsChecked);
+                Click(panel, "AutoFilterOkButton");
+                Assert.Equal([3u, 4u], fixture.Sheet.FilterHiddenRows.Order());
+            }
+            finally
+            {
+                host.Content = null;
+                host.Close();
+            }
         }, CancellationToken.None);
     }
 

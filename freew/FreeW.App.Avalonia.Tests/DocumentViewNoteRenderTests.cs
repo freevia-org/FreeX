@@ -13,6 +13,7 @@ using Free.Shared.Pdf;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
+using FreeW.Core.IO;
 using SkiaSharp;
 
 namespace FreeW.App.Avalonia.Tests;
@@ -26,6 +27,27 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Fact]
+    public async Task ImportedMixedSectionNestedNotes_AppearOnTheirReferencePages()
+    {
+        var document = DocxReader.Read(TestWorkspaceFileLocator.FindFileFromBaseDirectory(
+            "freew-fidelity-corpus", "files", "section-note-reference", "mixed-section-nested-notes.docx"));
+        Assert.Equal(2, document.Footnotes.Count);
+        var ran = await OnUiThread(() =>
+        {
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(1200, 10000));
+            var firstPage = view.GetRenderedPageBounds(0);
+            var secondPage = view.GetRenderedPageBounds(1);
+            var firstNote = view.NoteRenderItems.First(item => item.Text.TrimStart().StartsWith("Body", StringComparison.Ordinal));
+            var nestedNote = view.NoteRenderItems.First(item => item.Text.TrimStart().StartsWith("Nested", StringComparison.Ordinal));
+            Assert.InRange(firstNote.Y, firstPage.Top, firstPage.Bottom);
+            Assert.InRange(nestedNote.Y, secondPage.Top, secondPage.Bottom);
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(false, 0)]
     [InlineData(true, 30)]

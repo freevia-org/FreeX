@@ -82,9 +82,13 @@ public sealed class SlideCanvasAptosRasterPolicyTests
             measuredBounds).Should().BeFalse("the source body has no 3-D effects");
         SlideCanvas.UsesImportedIncreasingCircleAptosCalibration(
             true,
-            CreateImportedLayout(lineSpacingPercent: 90.0),
+            CreateImportedLayout(lineSpacingPercent: 100.0),
             measuredBounds).Should().BeFalse(
-                "the current compositor leaves the source line-spacing token unresolved");
+                "the measured source uses 90% line spacing");
+        SlideCanvas.UsesImportedIncreasingCircleAptosCalibration(
+            true,
+            CreateImportedLayout(spaceAfterPercent: 0.0),
+            measuredBounds).Should().BeFalse("the measured source uses 35% after-spacing");
         SlideCanvas.UsesImportedIncreasingCircleAptosCalibration(
             true,
             CreateImportedLayout(),
@@ -195,7 +199,8 @@ public sealed class SlideCanvasAptosRasterPolicyTests
         bool hasBodyEffect = false,
         bool includeMixedFontRun = false,
         VerticalAnchor anchor = VerticalAnchor.Top,
-        double? lineSpacingPercent = null,
+        double? lineSpacingPercent = 90.0,
+        double? spaceAfterPercent = 35.0,
         SrgbColor? textColor = null) =>
         new()
         {
@@ -222,6 +227,8 @@ public sealed class SlideCanvasAptosRasterPolicyTests
                     BulletChar = bulletKind == BulletKind.Char ? "\u2022" : null,
                     BulletText = bulletKind == BulletKind.Char ? "\u2022" : string.Empty,
                     LineSpacingPercent = lineSpacingPercent,
+                    SpaceBeforePercent = 0.0,
+                    SpaceAfterPercent = spaceAfterPercent,
                     Runs = includeMixedFontRun
                         ? [
                             new ResolvedRun

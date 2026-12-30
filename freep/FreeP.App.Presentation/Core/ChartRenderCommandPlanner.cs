@@ -260,6 +260,11 @@ public static class ChartRenderCommandPlanner
             foreach (var gridLine in scene.MinorGridLines.GridLines ?? Array.Empty<ChartGridLinePlan>())
                 AddLine(commands, gridLine, scene.MinorGridLines.Stroke);
         }
+        else if (scene.Frame.IsScatterLike)
+        {
+            foreach (var gridLine in scene.MinorGridLines.GridLines ?? Array.Empty<ChartGridLinePlan>())
+                AddLine(commands, gridLine, scene.MinorGridLines.Stroke);
+        }
 
         if (scene.DrawProjectedThreeDBarFrame)
             AddProjectedThreeDBarFrame(commands, scene);
