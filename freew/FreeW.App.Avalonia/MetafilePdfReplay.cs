@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using Free.Shared.Drawing;
 using Free.Shared.Metafiles;
 using Free.Shared.Pdf;
 
@@ -142,10 +143,10 @@ internal static class MetafilePdfReplay
     {
         if (image.EncodedImage is { } encoded)
         {
-            if (encoded.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+            if (ImageHeader.HasPngSignature(encoded))
                 return (encoded, "image/png");
-            if (encoded.Length >= 4 && encoded[0] == 0xff && encoded[1] == 0xd8 &&
-                encoded[^2] == 0xff && encoded[^1] == 0xd9)
+            if (ImageHeader.Detect(encoded) == ImageHeaderFormat.Jpeg &&
+                encoded.Length >= 4 && encoded[^2] == 0xff && encoded[^1] == 0xd9)
                 return (encoded, "image/jpeg");
             return null;
         }
@@ -158,7 +159,7 @@ internal static class MetafilePdfReplay
 
         // PNG stores straight RGBA; the metafile decoder supplies top-down straight BGRA.
         using var output = new MemoryStream();
-        output.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+        output.Write(ImageHeader.PngSignature);
         var header = new byte[13];
         BinaryPrimitives.WriteInt32BigEndian(header, width);
         BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
