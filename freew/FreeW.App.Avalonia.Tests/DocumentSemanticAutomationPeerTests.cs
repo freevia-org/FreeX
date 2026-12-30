@@ -17,6 +17,45 @@ public sealed class DocumentSemanticAutomationPeerTests
     private static Task Dispatch(Action action) => Session.Dispatch(action, CancellationToken.None);
 
     [Fact]
+    public async Task Cell_selection_extends_across_adjacent_paragraphs()
+    {
+        await Dispatch(() =>
+        {
+            var cell = new TableCell("first");
+            cell.Paragraphs.Add(new Paragraph("second"));
+            cell.Paragraphs.Add(new Paragraph("third"));
+            var row = new TableRow();
+            row.Cells.Add(cell);
+            var table = new Table();
+            table.Rows.Add(row);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var root = ControlAutomationPeer.CreatePeerForElement(view);
+            var paragraphs = root.GetChildren()[0].GetChildren()[0].GetChildren()[0].GetChildren();
+            var first = paragraphs[0].GetProvider<ISelectionItemProvider>()!;
+            var second = paragraphs[1].GetProvider<ISelectionItemProvider>()!;
+            var third = paragraphs[2].GetProvider<ISelectionItemProvider>()!;
+            second.Select();
+            // The first paragraph is not a gap when extending backwards.
+            first.AddToSelection();
+            var snapshot = view.AutomationSnapshot();
+            snapshot.GetText(snapshot.Selection!).Should().Be("first\nsecond");
+            third.AddToSelection();
+            snapshot = view.AutomationSnapshot();
+            snapshot.GetText(snapshot.Selection!).Should().Be("first\nsecond\nthird");
+            var selected = root.GetProvider<ISelectionProvider>()!.GetSelection().Should().ContainSingle().Which;
+            selected.GetProvider<ISelectionItemProvider>()!.RemoveFromSelection();
+            view.AutomationSnapshot().Selection.Should().BeNull();
+            first.Select();
+            Action skip = third.AddToSelection;
+            skip.Should().Throw<InvalidOperationException>();
+        });
+    }
+
+    [Fact]
     public async Task Cell_text_selection_uses_the_editor_and_rejects_other_cells()
     {
         await Dispatch(() =>

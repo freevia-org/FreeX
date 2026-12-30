@@ -31,7 +31,7 @@ public sealed partial class DocumentView
 
     internal bool HasAutomationCellTextSelection => _cellCaret is { } caret && _cellAnchor is { } anchor
         && caret.TableBlock == anchor.TableBlock && caret.Row == anchor.Row && caret.Col == anchor.Col
-        && caret.ParaIdx == anchor.ParaIdx && caret.Offset != anchor.Offset;
+        && (caret.ParaIdx != anchor.ParaIdx || caret.Offset != anchor.Offset);
 
     private AccessibleBodyTextSelection? CurrentCellAutomationText(CellAutomationRange target)
     {
@@ -101,6 +101,7 @@ public sealed partial class DocumentView
         {
             var currentCell = CurrentCellAutomationText(cell);
             var range = cell.Text;
+            AccessibleBodyTextSpan? cellSpan = null;
             if (remove)
             {
                 if (!AccessibleTextSelectionPlanner.IsSameRange(currentCell, range)) return;
@@ -108,12 +109,26 @@ public sealed partial class DocumentView
             }
             else if (add)
             {
-                if ((currentCell is null && (_cellCaret is not null || _selectionAnchor is { } body && body != _caret))
+                if ((currentCell is null && (HasAutomationCellTextSelection || _selectionAnchor is { } body && body != _caret))
                     || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null
                     || _selectedFloating is not null || _selectedInlineObject is not null || _selectedFloatingObjects.Count > 0)
-                    throw new InvalidOperationException("A discontiguous text selection is not supported.");
-                range = AccessibleTextSelectionPlanner.Add(currentCell, range)
-                    ?? throw new InvalidOperationException("A discontiguous text selection is not supported.");
+                {
+                    if (_cellCaret is not { } caret || _cellAnchor is not { } anchor
+                        || caret.TableBlock != cell.Block || caret.Row != cell.Row || caret.Col != cell.Col
+                        || anchor.TableBlock != cell.Block || anchor.Row != cell.Row || anchor.Col != cell.Col
+                        || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null
+                        || _selectedFloating is not null || _selectedInlineObject is not null || _selectedFloatingObjects.Count > 0)
+                        throw new InvalidOperationException("A discontiguous text selection is not supported.");
+                    var cellDocument = new FreeW.Core.Model.TextDocument();
+                    foreach (var paragraph in GetCellModel(cell.Block, cell.Row, cell.Col)!.Paragraphs)
+                        cellDocument.Blocks.Add(paragraph);
+                    cellSpan = AccessibleTextSelectionPlanner.AddSpan(cellDocument,
+                        new(new(anchor.ParaIdx, anchor.Offset), new(caret.ParaIdx, caret.Offset)), range)
+                        ?? throw new InvalidOperationException("A discontiguous text selection is not supported.");
+                }
+                else
+                    range = AccessibleTextSelectionPlanner.Add(currentCell, range)
+                        ?? throw new InvalidOperationException("A discontiguous text selection is not supported.");
             }
             _nestedCaret = null;
             _nestedBlockAnchor = null;
@@ -129,8 +144,10 @@ public sealed partial class DocumentView
             _selectedFloatingObjects.Clear();
             _selectionAnchor = null;
             ClearCellBlockSelection();
-            _cellAnchor = (cell.Block, cell.Row, cell.Col, cell.Paragraph, range.Anchor);
-            StoreCellCaret((cell.Block, cell.Row, cell.Col, cell.Paragraph, range.Focus));
+            _cellAnchor = (cell.Block, cell.Row, cell.Col, cellSpan?.Anchor.BlockIndex ?? cell.Paragraph,
+                cellSpan?.Anchor.Offset ?? range.Anchor);
+            StoreCellCaret((cell.Block, cell.Row, cell.Col, cellSpan?.Focus.BlockIndex ?? cell.Paragraph,
+                cellSpan?.Focus.Offset ?? range.Focus));
             Focus();
             InvalidateVisual();
             CaretMoved?.Invoke();
