@@ -132,6 +132,24 @@ public sealed class XlsSheetViewTests
         records.OfType<SelectionRecord>().Should().ContainSingle().Which.Pane.Should().Be(3);
     }
 
+    [Fact]
+    public void PanesFrozenPastTheGrid_AreLeftOutWithAWarning()
+    {
+        // Clamped to the grid, 70,000 frozen rows became a PANE that reads back as no rows frozen
+        // and every column but one frozen.
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Huge");
+        sheet.FrozenRows = 70_000;
+        sheet.FrozenCols = 300;
+
+        using var stream = new MemoryStream();
+        var warnings = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream).Warnings;
+        var views = Load(stream.ToArray()).Sheets[0];
+
+        (views.FrozenRows, views.FrozenCols).Should().Be((0u, 0u));
+        warnings.Should().ContainSingle(warning => warning.Contains("frozen panes", StringComparison.Ordinal));
+    }
+
     private static List<string> ViewRecords(byte[] file) =>
         [.. Records(file).OfType<NPOI.HSSF.Record.Record>()
             .Where(record => record.Sid is WindowTwoRecord.sid or SCLRecord.sid or PaneRecord.sid or SelectionRecord.sid or 0x088B)

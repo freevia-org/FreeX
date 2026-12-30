@@ -75,6 +75,11 @@ public sealed partial class LegacyXlsFileAdapter
                                model.UnalignedSplitPane is not null;
             if (panesChanged)
             {
+                if (model.FrozenRows > BiffMaxRows - 1 || model.FrozenCols > BiffMaxColumns - 1)
+                {
+                    Warnings.Add($"[{model.Name}]: The frozen panes go past the last row or column of the Excel 97-2003 format, so they were not saved.");
+                }
+
                 WritePanes(model, target);
                 KeepOneSelection(target);
             }
@@ -137,9 +142,15 @@ public sealed partial class LegacyXlsFileAdapter
 
             if (model.FrozenRows > 0 || model.FrozenCols > 0)
             {
-                var rows = (int)Math.Min(model.FrozenRows, BiffMaxRows - 1);
-                var cols = (int)Math.Min(model.FrozenCols, BiffMaxColumns - 1);
-                target.CreateFreezePane(cols, rows, cols, rows);
+                // A freeze past the grid can't be written: clamped, its row count no longer fits
+                // the PANE record (65,535 rows read back as none), so the sheet is left unfrozen.
+                if (model.FrozenRows <= BiffMaxRows - 1 && model.FrozenCols <= BiffMaxColumns - 1)
+                {
+                    var rows = (int)model.FrozenRows;
+                    var cols = (int)model.FrozenCols;
+                    target.CreateFreezePane(cols, rows, cols, rows);
+                }
+
                 return;
             }
 
