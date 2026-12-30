@@ -1000,3 +1000,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2027-01-03: Combo scatter error bars omit blank points even when blanks display as zero. Focused checks cover whisker placement and axis bounds for clustered and stacked charts. No WPF tests ran.
 
 - 2027-01-03: PivotTable Select All responds on the first keyboard activation, including when the item list is filtered by search. A headless interaction check covers clearing and selecting visible items. No WPF tests ran.
+
+- 2027-01-03: Worksheet AutoFilter Select All clears on its first activation and applies changes only to search matches. A headless keyboard check verifies the resulting filtered rows. No WPF tests ran.

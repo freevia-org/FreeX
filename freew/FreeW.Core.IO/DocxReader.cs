@@ -5069,7 +5069,8 @@ public static partial class DocxReader
         var footnoteRef = r.Element(W + "footnoteReference");
         if (footnoteRef is not null && int.TryParse(footnoteRef.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var footnoteId))
         {
-            var footnoteRun = Run.FootnoteReference(footnoteId, ReadRunFormatting(r.Element(W + "rPr")));
+            var properties = r.Element(W + "rPr");
+            var footnoteRun = Run.FootnoteReference(footnoteId, properties is null ? null : ReadRunFormatting(properties));
             footnoteRun.CustomNoteMarkFollows = ReadOnOffValue(footnoteRef.Attribute(W + "customMarkFollows")?.Value, defaultValue: false);
             footnoteRun.StyleId = ReadRunStyleId(r.Element(W + "rPr"));
             ApplyRevision(footnoteRun);
@@ -5087,7 +5088,8 @@ public static partial class DocxReader
         var endnoteRef = r.Element(W + "endnoteReference");
         if (endnoteRef is not null && int.TryParse(endnoteRef.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var endnoteId))
         {
-            var endnoteRun = Run.EndnoteReference(endnoteId, ReadRunFormatting(r.Element(W + "rPr")));
+            var properties = r.Element(W + "rPr");
+            var endnoteRun = Run.EndnoteReference(endnoteId, properties is null ? null : ReadRunFormatting(properties));
             endnoteRun.CustomNoteMarkFollows = ReadOnOffValue(endnoteRef.Attribute(W + "customMarkFollows")?.Value, defaultValue: false);
             endnoteRun.StyleId = ReadRunStyleId(r.Element(W + "rPr"));
             ApplyRevision(endnoteRun);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace FreeW.Core.Model;
 
@@ -178,16 +179,22 @@ public static class TableFormulaEvaluator
             return value;
         }
 
-        internal IEnumerable<double> ReadRange(int firstRow, int firstColumn, int lastRow, int lastColumn)
+        internal IEnumerable<double> ReadRange(int firstRow, int firstColumn, int lastRow, int lastColumn,
+            (int Row, int Column)? exclude = null)
         {
             var visited = new HashSet<(int Row, int Column)>();
             for (var row = Math.Min(firstRow, lastRow); row <= Math.Max(firstRow, lastRow); row++)
             {
                 for (var column = Math.Min(firstColumn, lastColumn); column <= Math.Max(firstColumn, lastColumn); column++)
                 {
-                    if (FindCell(row, column) is { } cell
-                        && !visited.Add((row, cell.StartColumn)))
-                        continue;
+                    if (FindCell(row, column) is { } cell)
+                    {
+                        if (exclude is { } omitted && row == omitted.Row
+                            && FindCell(omitted.Row, omitted.Column)?.StartColumn == cell.StartColumn)
+                            continue;
+                        if (!visited.Add((row, cell.StartColumn)))
+                            continue;
+                    }
                     var value = ReadCell(row, column);
                     if (value.HasValue)
                         yield return value.Value;
@@ -195,8 +202,26 @@ public static class TableFormulaEvaluator
             }
         }
 
+        internal IEnumerable<double> ReadWordRange(WordReference first, WordReference last, int row, int column)
+        {
+            if (first.Row.HasValue != last.Row.HasValue || first.Column.HasValue != last.Column.HasValue)
+                throw new FormatException("Incompatible Word references.");
+            var lastRow = table.Rows.Count - 1;
+            var lastColumn = table.Rows.Count == 0 ? -1 : table.Rows.Max(TableGridProjection.RowWidth) - 1;
+            if (lastRow < 0 || lastColumn < 0)
+                return [];
+            return ReadRange(first.Row ?? 0, first.Column ?? 0, last.Row ?? lastRow,
+                last.Column ?? lastColumn, (row, column));
+        }
+
         internal IEnumerable<double> ReadDirection(int row, int column, Direction direction)
         {
+            var headerRows = 0;
+            while (headerRows < table.Rows.Count
+                && (table.Rows[headerRows].IsRepeatingHeader || headerRows == 0 && table.Formatting.RepeatHeaderRow))
+                headerRows++;
+            if (row < headerRows && direction is Direction.Left or Direction.Right)
+                yield break;
             var (dr, dc) = direction switch
             {
                 Direction.Above => (-1, 0), Direction.Below => (1, 0),
@@ -205,7 +230,9 @@ public static class TableFormulaEvaluator
             var origin = FindCell(row, column);
             row += dr;
             column += dc > 0 ? origin?.Span ?? 1 : dc;
-            while (row >= 0 && row < table.Rows.Count && column >= 0
+            if (direction == Direction.Below && row < headerRows)
+                row = headerRows;
+            while (row >= headerRows && row < table.Rows.Count && column >= 0
                 && FindCell(row, column) is { } cell)
             {
                 var value = ReadCell(row, column);
@@ -217,6 +244,8 @@ public static class TableFormulaEvaluator
             }
         }
     }
+
+    private readonly record struct WordReference(int? Row, int? Column);
 
     private sealed class ParseBudget
     {
@@ -314,6 +343,9 @@ public static class TableFormulaEvaluator
     // "plain numeric expression" formula case (e.g. "=2*(3+4)"). Throws FormatException on a syntax error.
     private sealed class ArithmeticParser
     {
+        private static readonly Regex WordReferencePattern = new(
+            @"^(?:R(?<row>[1-9][0-9]*)?C(?<col>[1-9][0-9]*)?|R(?<onlyRow>[1-9][0-9]*)?|C(?<onlyCol>[1-9][0-9]*)?)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
         /// <summary>
         /// Maximum parenthesis/unary-sign nesting accepted. Each level costs a C# stack frame, and
         /// the expression text comes straight out of a w:instrText field instruction in an opened
@@ -435,6 +467,11 @@ public static class TableFormulaEvaluator
             }
             if (_pos < _text.Length && IsLetter(_text[_pos]))
             {
+                var referenceStart = _pos;
+                if (_table is not null && TryReadWordReference(out var reference)
+                    && reference.Row is { } wordRow && reference.Column is { } wordColumn)
+                    return _table.ReadCell(wordRow, wordColumn) ?? 0;
+                _pos = referenceStart;
                 var start = _pos;
                 while (_pos < _text.Length && IsLetter(_text[_pos]))
                     _pos++;
@@ -456,36 +493,109 @@ public static class TableFormulaEvaluator
             SkipWhitespace();
             if (Match(')'))
                 return Aggregate(name, values);
-            var start = _pos;
-            while (_pos < _text.Length && IsLetter(_text[_pos]))
-                _pos++;
-            var directionName = _text[start.._pos].ToUpperInvariant();
-            if (_table is not null && TryDirection(directionName, out var direction) && Match(')'))
-                return Aggregate(name, _table.ReadDirection(_row, _column, direction).ToList());
-            _pos = start;
 
             while (true)
             {
                 var argumentStart = _pos;
-                var isRange = TryReadAddress(out var first) && Match(':');
-                if (!isRange)
-                    _pos = argumentStart;
-
-                if (isRange)
+                if (_table is not null && TryReadDirectionArgument(out var direction))
+                    values.AddRange(_table.ReadDirection(_row, _column, direction));
+                else if (_table is not null && TryReadWordArgument(out var wordReference, out var end))
                 {
-                    if (_table is null)
-                        throw new FormatException("No table context.");
-                    var last = ReadAddress();
-                    values.AddRange(_table.ReadRange(first.Row, first.Column, last.Row, last.Column));
+                    values.AddRange(_table.ReadWordRange(wordReference, end, _row, _column));
                 }
                 else
-                    values.Add(ParseExpression());
+                {
+                    _pos = argumentStart;
+                    var isRange = TryReadAddress(out var first) && Match(':');
+                    if (!isRange)
+                        _pos = argumentStart;
+                    if (isRange)
+                    {
+                        if (_table is null)
+                            throw new FormatException("No table context.");
+                        var last = ReadAddress();
+                        values.AddRange(_table.ReadRange(first.Row, first.Column, last.Row, last.Column, (_row, _column)));
+                    }
+                    else
+                        values.Add(ParseExpression());
+                }
 
                 if (Match(')'))
                     return Aggregate(name, values);
                 if (!Match(','))
                     throw new FormatException("Expected ',' or ')'.");
             }
+        }
+
+        private bool TryReadWordArgument(out WordReference first, out WordReference last)
+        {
+            var start = _pos;
+            last = default;
+            if (TryReadWordReference(out first) && IsArgumentBoundary())
+            {
+                last = first;
+                if (!Match(':'))
+                    return true;
+                // A1 ranges such as C1:C3 are ambiguous with axis names. Keep
+                // the established A1 interpretation; Word cell ranges use RnCn.
+                if (first.Row.HasValue && first.Column.HasValue)
+                {
+                    if (!TryReadWordReference(out last))
+                        throw new FormatException("Expected a Word reference.");
+                    return true;
+                }
+            }
+            _pos = start;
+            return false;
+        }
+
+        private bool IsArgumentBoundary()
+        {
+            SkipWhitespace();
+            return _pos < _text.Length && _text[_pos] is ':' or ',' or ')';
+        }
+
+        private bool TryReadWordReference(out WordReference reference)
+        {
+            SkipWhitespace();
+            var start = _pos;
+            while (_pos < _text.Length && (IsLetter(_text[_pos]) || _text[_pos] is >= '0' and <= '9'))
+                _pos++;
+            var match = WordReferencePattern.Match(_text[start.._pos]);
+            reference = default;
+            if (!match.Success)
+            {
+                _pos = start;
+                return false;
+            }
+            int Index(string group, int current)
+            {
+                var value = match.Groups[group].Value;
+                if (value.Length == 0) return current;
+                if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+                    throw new FormatException("Reference is too large.");
+                return index - 1;
+            }
+            var axisRow = match.Groups["onlyRow"].Success || _text[start.._pos].Equals("R", StringComparison.OrdinalIgnoreCase);
+            var axisCol = match.Groups["onlyCol"].Success || _text[start.._pos].Equals("C", StringComparison.OrdinalIgnoreCase);
+            reference = axisRow ? new(Index("onlyRow", _row), null)
+                : axisCol ? new(null, Index("onlyCol", _column))
+                : new(Index("row", _row), Index("col", _column));
+            return true;
+        }
+
+        private bool TryReadDirectionArgument(out Direction direction)
+        {
+            SkipWhitespace();
+            var start = _pos;
+            while (_pos < _text.Length && IsLetter(_text[_pos]))
+                _pos++;
+            var name = _text[start.._pos].ToUpperInvariant();
+            SkipWhitespace();
+            if (TryDirection(name, out direction) && _pos < _text.Length && _text[_pos] is ',' or ')')
+                return true;
+            _pos = start;
+            return false;
         }
 
         private static bool IsLetter(char ch) => ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z';
