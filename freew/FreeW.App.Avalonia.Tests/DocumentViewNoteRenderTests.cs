@@ -930,6 +930,54 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task MixedSectionNestedNotes_StayOnTheirPhysicalPages()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 792;
+            doc.Page.HeightPt = 612;
+            var first = new Paragraph { SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage) };
+            first.Runs.Add(new Run("First section"));
+            first.Runs.Add(Run.FootnoteReference(1));
+            doc.Blocks.Add(first);
+
+            var nested = new Table();
+            var nestedRow = new TableRow();
+            var nestedCell = new TableCell();
+            var nestedParagraph = new Paragraph("Nested reference");
+            nestedParagraph.Runs.Add(Run.FootnoteReference(2));
+            nestedCell.Paragraphs.Add(nestedParagraph);
+            nestedRow.Cells.Add(nestedCell);
+            nested.Rows.Add(nestedRow);
+            var outer = new Table();
+            var row = new TableRow();
+            var cell = new TableCell();
+            cell.NestedTables.Add(nested);
+            row.Cells.Add(cell);
+            outer.Rows.Add(row);
+            doc.Blocks.Add(outer);
+            doc.Footnotes[1] = new Footnote(1, "FirstSectionNote");
+            doc.Footnotes[2] = new Footnote(2, "NestedSectionNote");
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(1200, 10000));
+            Assert.True(view.PageCount >= 2);
+            var firstPage = view.GetRenderedPageBounds(0);
+            var secondPage = view.GetRenderedPageBounds(1);
+            Assert.True(firstPage.Height > firstPage.Width);
+            Assert.True(secondPage.Width > secondPage.Height);
+            var firstNote = view.NoteRenderItems.Single(item => item.Text.Contains("FirstSectionNote"));
+            var nestedNote = view.NoteRenderItems.Single(item => item.Text.Contains("NestedSectionNote"));
+            Assert.InRange(firstNote.Y, firstPage.Top, firstPage.Bottom);
+            Assert.InRange(nestedNote.Y, secondPage.Top, secondPage.Bottom);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task NestedReferencesInSplitParagraph_UseTheirOwnRenderedPages()
     {
         IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;

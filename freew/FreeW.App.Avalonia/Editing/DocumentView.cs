@@ -1419,6 +1419,16 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    /// <summary>Returns a printed page's bounds in this view's layout coordinates.</summary>
+    public Rect GetRenderedPageBounds(int pageIndex)
+    {
+        if (pageIndex < 0 || pageIndex >= PageCount)
+            throw new ArgumentOutOfRangeException(nameof(pageIndex));
+        var (width, height) = LayoutPaperSizeAt(pageIndex);
+        return new Rect(_surfacePlan.RenderedPageLeftDip(pageIndex),
+            _surfacePlan.RenderedPageTopDip(pageIndex), width, height);
+    }
+
     internal double PreviewPageTopDip(int pageIndex)
     {
         var count = PageCount;
