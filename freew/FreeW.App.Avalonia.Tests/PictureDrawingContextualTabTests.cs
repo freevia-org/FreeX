@@ -220,7 +220,7 @@ public sealed class PictureDrawingContextualTabTests
         draw.Groups.Single(g => g.Id == "drawing-insert").Controls.Select(control => GetCommandId(control)?.Value)
             .Should().Equal("freew.shape-change", "freew.shape-edit-shape");
         draw.Groups.Single(g => g.Id == "drawing-text").Controls.Select(control => GetCommandId(control)?.Value)
-            .Should().Equal("freew.link-text-boxes", "freew.shape-text-direction");
+            .Should().Equal("freew.link-text-boxes", "freew.break-text-box-link", "freew.shape-text-direction");
 
         var drawingArrangeIds = draw.Groups.Single(g => g.Id == "drawing-arrange").Controls
             .Select(control => GetCommandId(control)?.Value)
@@ -292,7 +292,7 @@ public sealed class PictureDrawingContextualTabTests
             "freew.shape-outline-dash", "freew.shape-outline-dot",
             "freew.shape-change", "freew.shape-change-rectangle", "freew.shape-change-rounded",
             "freew.shape-change-ellipse", "freew.shape-edit-shape", "freew.shape-convert-freeform",
-            "freew.shape-edit-points", "freew.shape-text-direction", "freew.shape-text-horizontal",
+            "freew.shape-edit-points", "freew.break-text-box-link", "freew.shape-text-direction", "freew.shape-text-horizontal",
             "freew.shape-text-rotate90", "freew.shape-text-rotate270", "freew.shape-effects",
             "freew.shape-effects-none", "freew.shape-effect-shadow", "freew.shape-effect-glow",
             "freew.shape-effect-soft-edge", "freew.shape-effect-reflection", "freew.shape-effect-bevel",
