@@ -5,6 +5,14 @@ public sealed class WorkbookFileSharingModel
     public bool? ReadOnlyRecommended { get; set; }
     public string? UserName { get; set; }
     public string? ReservationPassword { get; set; }
+
+    /// <summary>
+    /// Attributes of an .xlsx <c>fileSharing</c> element the model does not otherwise hold, such
+    /// as the hash Excel 2013 and later keep for the password to modify (<c>hashValue</c>,
+    /// <c>algorithmName</c>, <c>saltValue</c>, <c>spinCount</c>). Read only; the .xlsx writer keeps
+    /// them from the source package.
+    /// </summary>
+    public Dictionary<string, string> NativeAttributes { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed class WorkbookFileRecoveryPropertiesModel

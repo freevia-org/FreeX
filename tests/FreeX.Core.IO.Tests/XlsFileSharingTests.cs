@@ -114,6 +114,49 @@ public sealed class XlsFileSharingTests
         placed.Should().BeLessThan(records.FindIndex(record => record.Sid == 0x0892));
     }
 
+    [Fact]
+    public void AnXlsxPasswordToModifyKeptOnlyAsSha512_IsReported()
+    {
+        using var xlsx = new MemoryStream();
+        new XlsxFileAdapter().Save(NewWorkbook(), xlsx);
+        var package = WithFileSharing(xlsx.ToArray(),
+            "<fileSharing userName=\"u\" algorithmName=\"SHA-512\" hashValue=\"AAAA\" saltValue=\"BBBB\" spinCount=\"100000\"/>");
+        var workbook = new XlsxFileAdapter().Load(new MemoryStream(package));
+
+        using var stream = new MemoryStream();
+        var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream);
+
+        result.Warnings.Should().Contain(warning => warning.Contains("password to modify", StringComparison.Ordinal));
+    }
+
+    private static byte[] WithFileSharing(byte[] xlsx, string fileSharing)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(xlsx);
+        using (var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = archive.GetEntry("xl/workbook.xml")!;
+            string xml;
+            using (var reader = new StreamReader(entry.Open()))
+                xml = reader.ReadToEnd();
+            // fileSharing comes before every other child of workbook except fileVersion.
+            var document = System.Xml.Linq.XDocument.Parse(xml);
+            var root = document.Root!;
+            var element = System.Xml.Linq.XElement.Parse(fileSharing);
+            element.Name = root.Name.Namespace + element.Name.LocalName;
+            if (root.Element(root.Name.Namespace + "fileVersion") is { } version)
+                version.AddAfterSelf(element);
+            else
+                root.AddFirst(element);
+            xml = document.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
+            entry.Delete();
+            using var writer = new StreamWriter(archive.CreateEntry("xl/workbook.xml").Open());
+            writer.Write(xml);
+        }
+
+        return stream.ToArray();
+    }
+
     private static Workbook NewWorkbook()
     {
         var workbook = new Workbook("Book1");
