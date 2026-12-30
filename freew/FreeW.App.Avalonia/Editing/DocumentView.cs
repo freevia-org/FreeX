@@ -21023,6 +21023,16 @@ public sealed partial class DocumentView : Control
 
     private (int BlockIndex, int RunIndex)? _linkTextBoxSource;
 
+    public bool CanBreakTextBoxLink() => !IsEditingLocked && SelectedFloatingShapeLocation() is { } selected
+        && BreakTextBoxLinkCommand.CanBreakAfter(_doc, selected.Shape);
+
+    public void BreakTextBoxLink()
+    {
+        if (IsEditingLocked || SelectedFloatingShapeLocation() is not { } selected) return;
+        MutationBus.Execute(new BreakTextBoxLinkCommand(selected.BlockIndex, selected.RunIndex));
+        InvalidateLayoutAndVisual();
+    }
+
     public void BeginLinkTextBoxes()
     {
         if (IsEditingLocked || SelectedFloatingShapeLocation() is not { Shape.Kind: ShapeKind.TextBox } selected)
