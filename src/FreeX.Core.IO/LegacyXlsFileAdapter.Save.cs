@@ -1568,7 +1568,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[xls-limits]: {_tableFiltersDropped:N0} filtered table{(_tableFiltersDropped == 1 ? " was" : "s were")} changed, and FreeX cannot save the filter settings of a changed table in the Excel 97-2003 format. The rows it hid stay hidden, with no filter showing why."));
+                    $"[xls-limits]: {_tableFiltersDropped:N0} table filter{(_tableFiltersDropped == 1 ? "" : "s")} use criteria the Excel 97-2003 format cannot hold (such as date groups or icons). The rows {(_tableFiltersDropped == 1 ? "it" : "they")} hid stay hidden, with no filter showing why."));
             }
 
             if (_sheetFiltersDropped > 0)

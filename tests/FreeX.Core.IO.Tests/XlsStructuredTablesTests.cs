@@ -177,10 +177,10 @@ public sealed class XlsStructuredTablesTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void FilteredTable_ChangedInFreeX_WarnsThatItsFilterIsNotSaved(bool renamed)
+    public void FilteredTable_ChangedInFreeX_IsSavedWithoutAWarning(bool renamed)
     {
-        // The .xls loader keeps a filter's result as hidden rows; a rewritten table loses the
-        // criteria that explain them.
+        // A rewritten table is written with its filter criteria (see XlsTableFilterTests), so
+        // nothing is lost and there is nothing to warn about.
         var workbook = Load(ExcelMadeFile());
         var sheet = workbook.Sheets[0];
         sheet.StructuredTables[0].HasAutoFilter.Should().BeTrue();
@@ -207,8 +207,7 @@ public sealed class XlsStructuredTablesTests
         using var stream = new MemoryStream();
         var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream);
 
-        result.Warnings.Any(warning => warning.Contains("filtered table was changed", StringComparison.Ordinal))
-            .Should().Be(renamed);
+        result.Warnings.Should().NotContain(warning => warning.Contains("table filter", StringComparison.Ordinal));
     }
 
     private static byte[] ExcelMadeFile()

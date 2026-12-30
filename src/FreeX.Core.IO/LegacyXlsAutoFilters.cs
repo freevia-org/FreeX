@@ -734,6 +734,139 @@ internal static class LegacyXlsAutoFilters
 
     private static string QuoteSheetName(string name) => "'" + name.Replace("'", "''", StringComparison.Ordinal) + "'";
 
+    private const string SpreadsheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+    /// <summary>
+    /// A table column's criteria in the sheet AutoFilter's form, or null when it has criteria kept
+    /// only as XML the Excel 97-2003 format has no record for.
+    /// </summary>
+    internal static WorksheetAutoFilterColumnModel? FromTableColumn(StructuredTableFilterColumnModel column)
+    {
+        WorksheetAutoFilterTop10Model? top10 = null;
+        if (column.NativeFilterXmls.Count > 0)
+        {
+            try
+            {
+                if (column.NativeFilterXmls.Count != 1 ||
+                    System.Xml.Linq.XElement.Parse(column.NativeFilterXmls[0]) is not { } element ||
+                    element.Name != System.Xml.Linq.XName.Get("top10", SpreadsheetNs) ||
+                    XlsxWorksheetAutoFilterXmlMapper.ReadTop10(element) is not { Value: > 0 } read)
+                {
+                    return null;
+                }
+
+                top10 = read;
+            }
+            catch (System.Xml.XmlException)
+            {
+                return null;
+            }
+        }
+
+        return Column(
+            column.ColumnId,
+            column.Values,
+            column.IncludeBlank,
+            column.CustomFilters.Select(filter => new WorksheetAutoFilterCustomFilterModel(filter.Operator, filter.Value)).ToList(),
+            column.CustomFiltersAnd,
+            top10,
+            column.DynamicFilter,
+            column.ColorFilter) with
+        {
+            IconFilter = column.IconFilter,
+            DateGroups = column.DateGroups,
+        };
+    }
+
+    /// <summary>A column's criteria in the form a table keeps them: top 10 as its XML, as FreeX's commands write it.</summary>
+    internal static StructuredTableFilterColumnModel ToTableColumn(WorksheetAutoFilterColumnModel column)
+    {
+        List<string> native = [];
+        if (column.Top10 is { } top10)
+        {
+            var element = new System.Xml.Linq.XElement(System.Xml.Linq.XName.Get("top10", SpreadsheetNs));
+            if (!top10.Top)
+                element.SetAttributeValue("top", "0");
+            if (top10.Percent)
+                element.SetAttributeValue("percent", "1");
+            element.SetAttributeValue("val", FormatNumber(top10.Value ?? 10));
+            if (top10.FilterValue is { } filterValue)
+                element.SetAttributeValue("filterVal", FormatNumber(filterValue));
+            native.Add(element.ToString(System.Xml.Linq.SaveOptions.DisableFormatting));
+        }
+
+        return new StructuredTableFilterColumnModel(
+            column.ColumnId,
+            column.Values,
+            column.IncludeBlank,
+            column.CustomFilters.Select(filter => new StructuredTableCustomFilterModel(filter.Operator, filter.Value)).ToList(),
+            column.CustomFilters.Count > 1 && column.CustomFiltersAnd,
+            null,
+            native)
+        {
+            DynamicFilter = column.DynamicFilter,
+            ColorFilter = column.ColorFilter,
+        };
+    }
+
+    /// <summary>
+    /// The records of a table column's criteria: the AutoFilter data that goes in the column's field
+    /// of the table (Feature11), and the AutoFilter12 records that follow the table, as Excel writes
+    /// them for a table: the AutoFilter's column number is 0 there, and an AutoFilter12 names the
+    /// table by its id and is not marked as the sheet's.
+    /// </summary>
+    internal static (byte[] Field, List<(short Sid, byte[] Data)> AutoFilter12)? EncodeTableColumn(
+        WorksheetAutoFilterColumnModel column, GridRange range, uint tableId, out string? notSaved)
+    {
+        if (Encode(column, range, out notSaved) is not { } encoded)
+            return null;
+
+        byte[] field = [];
+        var autoFilter12 = new List<(short Sid, byte[] Data)>();
+        foreach (var (sid, data) in encoded.Records)
+        {
+            var bytes = (byte[])data.Clone();
+            if (sid == AutoFilterSid)
+            {
+                BinaryPrimitives.WriteUInt16LittleEndian(bytes, 0);
+                var grbit = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(2));
+                grbit = encoded.Records.Count > 1 ? (ushort)0 : (ushort)(grbit | 0x20);
+                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(2), grbit);
+                field = bytes;
+            }
+            else if (sid == AutoFilter12Sid)
+            {
+                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(34), 0);
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(40), tableId);
+                autoFilter12.Add((sid, bytes));
+            }
+            else
+            {
+                autoFilter12.Add((sid, bytes));
+            }
+        }
+
+        return (field, autoFilter12);
+    }
+
+    /// <summary>The AutoFilter data of a table column whose criteria are in AutoFilter12 records.</summary>
+    internal static byte[] TablePlaceholder()
+    {
+        var bytes = Placeholder(0);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(2), 0);
+        return bytes;
+    }
+
+    /// <summary>A table column's criteria from its field's AutoFilter data and its AutoFilter12 records.</summary>
+    internal static WorksheetAutoFilterColumnModel? DecodeTableColumn(int entry, byte[]? field, IEnumerable<(short Sid, byte[] Data)> autoFilter12)
+    {
+        var records = new List<RecordBase>();
+        if (field is { Length: > 0 })
+            records.Add(new UnknownRecord(AutoFilterSid, field));
+        records.AddRange(autoFilter12.Select(record => new UnknownRecord(record.Sid, record.Data)));
+        return records.Count == 0 ? null : Decode(entry, records);
+    }
+
     /// <summary>A text form of a column's criteria, to tell whether the model still has what the file has.</summary>
     internal static string Fingerprint(IEnumerable<WorksheetAutoFilterColumnModel> columns)
     {
