@@ -15,6 +15,24 @@ public sealed partial class DocumentView
         if (!TryGetCaretRect(out var caretRect))
             return false;
 
+        // A nested paragraph has a real text offset inside a table block. Project it
+        // before moving the focus so the page selection retains that offset.
+        if (extend && _nestedCaret is { } nested)
+        {
+            if (!SelectTableCaretToDocumentEdge(forward, notify: false))
+                return false;
+            if (ActiveTableDocumentEdgeSelection is not { } edge
+                || !edge.ParagraphStarts.TryGetValue(nested.Paragraph, out var start))
+                return true;
+            _tableDocumentEdgeSelection = edge with
+            {
+                FocusIndex = start + nested.Offset,
+                VisualCaret = caretRect,
+                PageSelection = true
+            };
+            return ExtendTableDocumentEdgeByPage(forward);
+        }
+
         var anchor = _selectionAnchor ?? _caret;
         var cell = _cellCaret;
         var cellAnchor = _cellAnchor ?? cell;
