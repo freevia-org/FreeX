@@ -36,18 +36,27 @@ public sealed class TableFormulaEditorTests
             var paragraph = nativeTable.RowGroups[0].Rows[0].Cells[0].Blocks
                 .OfType<System.Windows.Documents.Paragraph>().Single();
             var source = paragraph.Inlines.OfType<System.Windows.Documents.Run>().Single();
+            var displayedFormula = nativeTable.RowGroups[0].Rows[2].Cells[0].Blocks
+                .OfType<System.Windows.Documents.Paragraph>().Single()
+                .Inlines.OfType<System.Windows.Documents.Run>().Single();
             view.Selection.Select(source.ContentStart, source.ContentEnd);
             System.Windows.Documents.EditingCommands.Delete.Execute(null, view);
 
+            displayedFormula.Text.Should().Be("20");
             view.CommitToModel();
             FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("20");
+            displayedFormula.Text.Should().Be("20");
             view.CanUndo.Should().BeTrue();
             view.Undo();
+            displayedFormula.Text.Should().Be("30");
             view.CommitToModel();
             FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("30");
+            displayedFormula.Text.Should().Be("30");
             view.Redo();
+            displayedFormula.Text.Should().Be("20");
             view.CommitToModel();
             FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("20");
+            displayedFormula.Text.Should().Be("20");
             view.CommitToModel();
             FormulaParagraph(view).Runs.Single(r => r.TableFormula is not null).Text.Should().Be("20");
         }

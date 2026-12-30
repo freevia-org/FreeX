@@ -6255,13 +6255,11 @@ public sealed partial class DocumentView : RichTextBox
             && TableFormulaStories.Enumerate(_model).Any())
         {
             _tableFormulaReadbackPending = true;
-            var document = Document;
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+            try
             {
-                _tableFormulaReadbackPending = false;
-                if (IsLoaded && ReferenceEquals(Document, document) && ExternalEditingSurface is null)
-                    CommitToModel();
-            }));
+                CommitToModel();
+            }
+            finally { _tableFormulaReadbackPending = false; }
         }
     }
 
@@ -10226,9 +10224,9 @@ public sealed partial class DocumentView : RichTextBox
                 { Tag: TableFormulaMarker marker } field
                 && results.TryGetValue(marker.Formula, out var result))
             {
-                // Changing a native Run here creates a separate WPF undo unit. Keep the
-                // result in the marker until the next render instead.
                 field.Tag = marker with { Cached = result };
+                if (!marker.ShowCode && field.Text != result)
+                    field.Text = result;
                 pointer = field.ElementEnd;
             }
             else
