@@ -3107,7 +3107,7 @@ public static class ChartLayoutEngine
                 {
                     if (scatter)
                     {
-                        if (!TryGetScatterPoint(series, i, out var x, out var y))
+                        if (!TryGetPlottedScatterPoint(request.Chart, series, i, out var x, out var y))
                             continue;
                         values.Add(useX ? x : y);
                         pointIndexes.Add(i);
@@ -3166,7 +3166,7 @@ public static class ChartLayoutEngine
                 continue;
             foreach (var trendChart in ChartTrendlineRenderPlanner.Resolve(request.Chart, series.SeriesIndex))
             {
-                if (PlanSeriesTrendline(trendChart, series, scatter, swapAxes, categoryPositions) is not { } plan)
+                if (PlanSeriesTrendline(trendChart, series, scatter, swapAxes, categoryPositions, request.Chart) is not { } plan)
                     continue;
 
                 foreach (var point in plan.Points)
@@ -3188,7 +3188,8 @@ public static class ChartLayoutEngine
         ChartSeriesData series,
         bool scatter,
         bool swapAxes,
-        double[]? categoryPositions)
+        double[]? categoryPositions,
+        ChartModel? sourceChart = null)
     {
         // Excel numbers plain (non-date) categories 1, 2, 3, ... when it fits a trendline; scatter and
         // date axes keep their real X (see TrendlineProjectionPlanner.Plan).
@@ -3198,7 +3199,7 @@ public static class ChartLayoutEngine
             double x, v;
             if (scatter)
             {
-                if (!TryGetScatterPoint(series, i, out x, out v))
+                if (!TryGetPlottedScatterPoint(sourceChart ?? trendChart, series, i, out x, out v))
                     continue;
             }
             else
@@ -3459,6 +3460,13 @@ public static class ChartLayoutEngine
             && double.IsFinite(size) && (size >= 0 || showNegative);
     }
 
+    private static bool TryGetPlottedScatterPoint(ChartModel chart, ChartSeriesData series, int index, out double x, out double y)
+    {
+        if (chart.Type == ChartType.Bubble)
+            return TryGetBubblePoint(series, index, chart.ShowNegativeBubbles, out x, out y, out _);
+        return TryGetScatterPoint(series, index, out x, out y);
+    }
+
     private static (double Min, double Max) ScatterRange(ChartLayoutRequest request, bool useX, Func<ChartSeriesData, bool>? include = null)
     {
         var min = double.PositiveInfinity;
@@ -3469,7 +3477,7 @@ public static class ChartLayoutEngine
                 continue;
             for (var i = 0; i < series.Values.Count; i++)
             {
-                if (!TryGetScatterPoint(series, i, out var x, out var y))
+                if (!TryGetPlottedScatterPoint(request.Chart, series, i, out var x, out var y))
                     continue;
                 var value = useX ? x : y;
                 min = Math.Min(min, value);
@@ -3602,7 +3610,7 @@ public static class ChartLayoutEngine
             var sourcePoints = new List<TrendPoint>(series.Values.Count);
             for (var i = 0; i < series.Values.Count; i++)
             {
-                if (!TryGetScatterPoint(series, i, out var x, out var y))
+                if (!TryGetPlottedScatterPoint(request.Chart, series, i, out var x, out var y))
                     continue;
                 sourcePoints.Add(new TrendPoint(x, y));
             }
@@ -3900,7 +3908,7 @@ public static class ChartLayoutEngine
                 var anchors = new List<(int Index, double Value, double PerpendicularValue, LayoutPoint Pixel)>(series.Values.Count);
                 for (var i = 0; i < series.Values.Count; i++)
                 {
-                    if (!TryGetScatterPoint(series, i, out var x, out var y))
+                    if (!TryGetPlottedScatterPoint(chart, series, i, out var x, out var y))
                         continue;
                     var pixel = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
                     // The amount kind (Standard Error/Percentage/Fixed) is always computed off the
