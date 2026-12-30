@@ -285,7 +285,8 @@ public static class BackstagePaneSurfacePlanner
         Action saveAs,
         Action<string> openContainingFolder,
         Action saveCopy,
-        Action exportPdf)
+        Action exportPdf,
+        Action? shareDocument = null)
     {
         return new BackstageActionPaneSurfaceSpec(
             BackstageViewTextResources.Share.Title,
@@ -296,7 +297,8 @@ public static class BackstagePaneSurfacePlanner
                 saveAs,
                 openContainingFolder,
                 saveCopy,
-                exportPdf));
+                exportPdf,
+                shareDocument));
     }
 
     public static BackstageActionPaneSurfaceSpec BuildExportPane(

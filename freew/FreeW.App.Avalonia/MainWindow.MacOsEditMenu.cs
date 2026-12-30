@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -30,7 +31,34 @@ public sealed partial class MainWindow
         Add("MacMenu_Paste", FreeWKeyboardCommand.Paste, Key.V);
         edit.Items.Add(new NativeMenuItemSeparator());
         Add("MacMenu_SelectAll", FreeWKeyboardCommand.SelectAll, Key.A);
+        edit.Items.Add(new NativeMenuItemSeparator());
+        edit.Items.Add(CreateMacOsFindMenu(command => _applicationCommands.Execute(command)));
         menu.Items.Add(new NativeMenuItem { Header = UiText.Get("MacMenu_Edit"), Menu = edit });
+    }
+
+    internal static NativeMenuItem CreateMacOsFindMenu(Action<FreeWKeyboardCommand> execute)
+    {
+        var find = new NativeMenu();
+        find.Items.Add(new NativeMenuItem
+        {
+            Header = UiText.Get("MacMenu_FindDialog"),
+            Gesture = new KeyGesture(Key.F, KeyModifiers.Meta),
+            Command = new FindMenuCommand(() => execute(FreeWKeyboardCommand.Find))
+        });
+        // Command+H belongs to macOS Hide. Keep Replace available through the menu.
+        find.Items.Add(new NativeMenuItem
+        {
+            Header = UiText.Get("MacMenu_ReplaceDialog"),
+            Command = new FindMenuCommand(() => execute(FreeWKeyboardCommand.Replace))
+        });
+        return new NativeMenuItem { Header = UiText.Get("MacMenu_Find"), Menu = find };
+    }
+
+    private sealed class FindMenuCommand(Action execute) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => execute();
     }
 
     internal void ExecuteMacOsEditCommand(FreeWKeyboardCommand command)

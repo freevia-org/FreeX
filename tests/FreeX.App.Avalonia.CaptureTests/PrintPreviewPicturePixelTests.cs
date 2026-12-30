@@ -1773,7 +1773,8 @@ public sealed class PrintPreviewPicturePixelTests
     {
         var workbook = new Workbook { Name = $"{chartType}RasterParity.xlsx" };
         var sheet = workbook.AddSheet("Sales");
-        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        // Nine 64px columns (576px), so the chart (160 to 520px) prints whole, not clipped.
+        sheet.PrintArea = GridRange.Parse("A1:I20", sheet.Id);
         var rows = new (string Category, double Sales, double Costs)[]
         {
             ("North", 8, 4),

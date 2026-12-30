@@ -7038,7 +7038,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         WorkbookTheme theme, double defaultFontSize, IBrush defaultBrush, double zoomFactor, Thickness inset,
         AvaloniaVerticalAlignment verticalAlignment)
     {
-        return CreateResolvedShapeRichTextOverlay(ShapeTextStyleResolver.Resolve(document, theme), theme.MinorFontName,
+        return CreateResolvedShapeRichTextOverlay(ShapeTextStyleResolver.ResolveWithLegacyAlignment(document, theme, bounds.ShapeTextHAlign), theme.MinorFontName,
             bounds.ShapeTextWrap, defaultFontSize, defaultBrush, zoomFactor, inset, verticalAlignment);
     }
 
@@ -7540,7 +7540,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (style?.TextDocument is { } document && document.PlainText == drawingObject.Text)
         {
             text = CreateResolvedShapeRichTextOverlay(
-                ShapeTextStyleResolver.Resolve(document, theme, baseAlignment: style.HorizontalAlignment),
+                ShapeTextStyleResolver.ResolveWithLegacyAlignment(document, theme, style.HorizontalAlignment),
                 theme.MinorFontName, true, 12 * zoomFactor, Brushes.Black,
                 zoomFactor, new Thickness(0), style.VerticalAlignment switch
                 {

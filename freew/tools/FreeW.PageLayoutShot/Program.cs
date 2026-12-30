@@ -947,6 +947,10 @@ static int RenderMode(
         ? ResolveInputDocxSectionPageSurfacePlan(sourceDocument, pageNumber, pageCount)
         : ResolveSectionPageSurfacePlan(scenarioId, sourceDocument, pageNumber, pageCount);
     var sectionGeometryPage = sectionPageSurface?.PagePlan
+        ?? (useInputDocxSectionPageSurface
+            ? FreeWVisualEvidencePlanner.BuildSectionGeometryPagePlans(sourceDocument, pageCount)
+                .FirstOrDefault(page => page.PageNumber == pageNumber)
+            : null)
         ?? ResolveSectionGeometryPage(scenarioId, sourceDocument, pageNumber, pageCount);
     var doc = sectionPageSurface?.Document ?? sourceDocument;
     var evidencePage = sectionGeometryPage?.Page ?? doc.Page;
@@ -955,6 +959,15 @@ static int RenderMode(
         width = (int)Math.Max(1, Math.Ceiling(sectionPageSurface.CaptureWidthDip));
         height = (int)Math.Max(1, Math.Ceiling(sectionPageSurface.CaptureHeightDip));
         viewportOffsetY = 0;
+    }
+    else if (useInputDocxSectionPageSurface && sectionGeometryPage is not null)
+    {
+        // Keep the full document for note ownership, but size the viewport for this
+        // section rather than the final section's default page settings.
+        var (pageWidth, pageHeight) = PageLayout.PageSizeDip(sectionGeometryPage.Page);
+        var padding = DocumentViewLayoutOptions.AvaloniaDefault.DeskPaddingDip * 2;
+        width = Math.Max(width, (int)Math.Ceiling(pageWidth + padding));
+        height = Math.Max(height, (int)Math.Ceiling(pageHeight + padding));
     }
 
     var view = new DocumentView();
@@ -998,6 +1011,8 @@ static int RenderMode(
     var capturesWordComparablePageSurface = forceWordComparablePageSurface || ShouldCaptureWordComparablePageSurface(scenarioId);
     // An isolated section surface always renders its selected source page as page one.
     var cropPageNumber = sectionPageSurface is null ? pageNumber : 1;
+    Rect? renderedPageBounds = useInputDocxSectionPageSurface && cropPageNumber <= view.PageCount
+        ? view.GetRenderedPageBounds(cropPageNumber - 1) : null;
     var captureWidth = width;
     var captureHeight = height;
     if (capturesWordComparablePageSurface)
@@ -1009,7 +1024,8 @@ static int RenderMode(
             height,
             cropPageNumber,
             viewportOffsetY,
-            WordComparableContentOffsetY(scenarioId, pageNumber));
+            WordComparableContentOffsetY(scenarioId, pageNumber),
+            renderedPageBounds);
     }
     if (normalizeToWordBaselineRasterSurface || ShouldNormalizeSectionPageSurfaceToWordBaseline(scenarioId))
     {
@@ -1078,7 +1094,8 @@ static int RenderMode(
                 height,
                 cropPageNumber,
                 viewportOffsetY,
-                WordComparableContentOffsetY(scenarioId, pageNumber));
+                WordComparableContentOffsetY(scenarioId, pageNumber),
+                renderedPageBounds);
         }
         if (normalizeToWordBaselineRasterSurface || ShouldNormalizeSectionPageSurfaceToWordBaseline(scenarioId))
         {
@@ -1386,27 +1403,29 @@ static (byte[] PngBytes, int PixelWidth, int PixelHeight) CropToDocumentPageSurf
     int fallbackHeight,
     int pageNumber,
     double viewportOffsetY,
-    int contentOffsetY)
+    int contentOffsetY,
+    Rect? renderedPageBounds = null)
 {
     using var source = SKBitmap.Decode(pngBytes);
     if (source is null)
         return (pngBytes, fallbackWidth, fallbackHeight);
 
     var (pageWidthDip, pageHeightDip) = PageLayout.PageSizeDip(page);
-    var pixelWidth = Math.Max(1, (int)Math.Round(pageWidthDip));
-    var pixelHeight = Math.Max(1, (int)Math.Round(pageHeightDip));
+    var pixelWidth = Math.Max(1, (int)Math.Round(renderedPageBounds?.Width ?? pageWidthDip));
+    var pixelHeight = Math.Max(1, (int)Math.Round(renderedPageBounds?.Height ?? pageHeightDip));
     if (source.Width < pixelWidth || source.Height < pixelHeight)
         return (pngBytes, source.Width, source.Height);
 
     // Reuse the same Print Layout surface geometry that DocumentView uses. The frame may already
     // have scrolled to the requested page, so translate its physical page top into the viewport.
-    var sourceX = Math.Clamp((source.Width - pixelWidth) / 2, 0, source.Width - pixelWidth);
+    var sourceX = Math.Clamp((int)Math.Round(renderedPageBounds?.X ?? ((source.Width - pixelWidth) / 2.0)),
+        0, source.Width - pixelWidth);
     var pageIndex = Math.Max(0, pageNumber - 1);
     var surfacePlan = DocumentViewLayoutPlanner.BuildSurfacePlan(
         page,
         DocumentViewLayoutKind.PrintLayout,
         source.Width);
-    var pageTopInViewport = surfacePlan.PageTopDip(pageIndex) - viewportOffsetY;
+    var pageTopInViewport = (renderedPageBounds?.Y ?? surfacePlan.PageTopDip(pageIndex)) - viewportOffsetY;
     var sourceY = Math.Clamp((int)Math.Round(pageTopInViewport), 0, source.Height - pixelHeight);
     using var surface = SKSurface.Create(new SKImageInfo(pixelWidth, pixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul));
     if (surface is null)
@@ -1418,13 +1437,14 @@ static (byte[] PngBytes, int PixelWidth, int PixelHeight) CropToDocumentPageSurf
         new SKRect(sourceX, sourceY, sourceX + pixelWidth, sourceY + pixelHeight),
         new SKRect(0, contentOffsetY, pixelWidth, pixelHeight + contentOffsetY),
         SKSamplingOptions.Default);
-    if (contentOffsetY > 0)
+    if (contentOffsetY > 0 || renderedPageBounds is not null)
     {
         // The print-layout editor draws a page-chrome outline. Word's exported page PNG does not.
         using var pageChromeMask = new SKPaint { Color = SKColors.White, IsAntialias = false };
         surface.Canvas.DrawRect(0, contentOffsetY, pixelWidth, 1, pageChromeMask);
         surface.Canvas.DrawRect(0, contentOffsetY, 1, pixelHeight - contentOffsetY, pageChromeMask);
         surface.Canvas.DrawRect(pixelWidth - 1, contentOffsetY, 1, pixelHeight - contentOffsetY, pageChromeMask);
+        surface.Canvas.DrawRect(0, pixelHeight - 1, pixelWidth, 1, pageChromeMask);
     }
     using var image = surface.Snapshot();
     using var data = image.Encode(SKEncodedImageFormat.Png, 95);

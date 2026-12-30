@@ -143,9 +143,10 @@ internal static class XlsxWorksheetThreadedCommentMapper
         using var archive = new ZipArchive(xlsxStream, ZipArchiveMode.Update, leaveOpen: true);
         EnsureWorkbookPersonRelationship(archive);
 
-        // NormalizePackageGraph only updates relationships — it does not write new threaded comment
-        // parts. Use simple sequential indexing (sheetIndex + 1) so the relationship target matches
-        // the part that was already written during the initial save.
+        // Save allocates the next *free* part index, which need not equal the
+        // ordinal of a sheet with comments. Keep its existing relationship when
+        // it resolves to a part; otherwise normalization could redirect a sheet
+        // to an unrelated part and hide its actual conversation.
         var sheetThreadedCommentIndex = 1;
         for (var sheetIndex = 0; sheetIndex < workbook.Sheets.Count; sheetIndex++)
         {
@@ -158,6 +159,9 @@ internal static class XlsxWorksheetThreadedCommentMapper
 
             var threadedCommentPath = $"xl/threadedComments/threadedComment{sheetThreadedCommentIndex}.xml";
             sheetThreadedCommentIndex++;
+            if (ReadThreadedCommentPartPaths(archive, worksheetPath).Count > 0)
+                continue;
+
             EnsureWorksheetThreadedCommentRelationship(archive, worksheetPath, threadedCommentPath);
         }
     }

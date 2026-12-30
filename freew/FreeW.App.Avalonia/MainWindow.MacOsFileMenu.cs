@@ -22,6 +22,7 @@ public sealed partial class MainWindow
         var file = new NativeMenu();
         file.Items.Add(Command("Common_New", FreeWKeyboardCommand.NewDocument, Key.N));
         file.Items.Add(Command("File_OpenCommand", FreeWKeyboardCommand.OpenDocument, Key.O));
+        file.Items.Add(CreateMacOsOpenRecentItem());
         file.Items.Add(new NativeMenuItemSeparator());
         file.Items.Add(Command("File_SaveCommand", FreeWKeyboardCommand.SaveDocument, Key.S));
         file.Items.Add(Command("MacMenu_SaveAs", FreeWKeyboardCommand.SaveDocumentAs, Key.S, KeyModifiers.Meta | KeyModifiers.Shift));
@@ -33,6 +34,7 @@ public sealed partial class MainWindow
         file.Items.Add(Command("Print_Title", FreeWKeyboardCommand.PrintDocument, Key.P));
         var menu = new NativeMenu { Items = { new NativeMenuItem { Header = UiText.Get("MacMenu_File"), Menu = file } } };
         AddMacOsEditMenu(menu);
+        AddMacOsWindowMenu(menu);
         return menu;
     }
 }

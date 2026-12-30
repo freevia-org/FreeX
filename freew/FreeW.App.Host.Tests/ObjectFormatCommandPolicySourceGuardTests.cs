@@ -67,9 +67,9 @@ public sealed class ObjectFormatCommandPolicySourceGuardTests
         wpfRibbon.Should().Contain("editor.RotateSelectedFloating(command.RotationDeltaDegrees)");
         wpfRibbon.Should().Contain("editor.FlipSelectedFloating(horizontal: true)");
         wpfRibbon.Should().Contain("editor.ChangeSelectedFloatingZOrder(operation)");
-        avaloniaEditor.Should().Contain("ObjectEdits.RotateBy(target, angleDeg)");
-        avaloniaEditor.Should().Contain("ObjectEdits.Flip(target, horizontal)");
-        avaloniaEditor.Should().Contain("ObjectEdits.ChangeZOrder(");
+        avaloniaEditor.Should().Contain("MutationObjects.RotateBy(target, angleDeg)");
+        avaloniaEditor.Should().Contain("MutationObjects.Flip(target, horizontal)");
+        avaloniaEditor.Should().Contain("MutationObjects.ChangeZOrder(");
         avaloniaEditor.Should().NotContain("new SetDrawingGroupChildRotationCommand(");
         avaloniaEditor.Should().NotContain("new ChangeDrawingGroupChildZOrderCommand(");
         avaloniaRibbon.Should().Contain("editor.ChangeSelectedFloatingZOrder(");
@@ -90,8 +90,8 @@ public sealed class ObjectFormatCommandPolicySourceGuardTests
         wpfEditor.Should().Contain("ObjectEdits.SetShapeKind(");
         wpfEditor.Should().Contain("ObjectEdits.SetShapeAltText(");
         wpfEditor.Should().Contain("ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath)");
-        avaloniaEditor.Should().Contain("ObjectEdits.SetShapeKind(");
-        avaloniaEditor.Should().Contain("ObjectEdits.SetAltText(");
+        avaloniaEditor.Should().Contain("MutationObjects.SetShapeKind(");
+        avaloniaEditor.Should().Contain("MutationObjects.SetAltText(");
         avaloniaEditor.Should().Contain("ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath)");
         avaloniaMain.Should().Contain("selectedShape is null && selectedWordArt is null");
         avaloniaMain.Should().NotContain("SelectedFloatingInfo?.Kind is not (\"Shape\" or \"WordArt\")");

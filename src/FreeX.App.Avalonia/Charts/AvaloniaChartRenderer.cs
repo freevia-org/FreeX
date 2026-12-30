@@ -177,7 +177,10 @@ public sealed class AvaloniaChartRenderer
         var barSeriesCount = layout.Series.Count(s => s.Kind is SeriesGeometryKind.Columns or SeriesGeometryKind.Bars);
         if (layout.Radar is { } radar)
             RenderRadarGrid(canvas, radar);
-        foreach (var series in layout.Series)
+        // Paint combo overlays after the underlying stack, regardless of XML series order.
+        foreach (var series in layout.Series.OrderBy(s =>
+                     ChartRenderPolicyPlanner.IsComboScatterSeries(_chart, s.SeriesIndex) ||
+                     ChartRenderPolicyPlanner.IsComboLineSeries(_chart, s.SeriesIndex) ? 1 : 0))
             RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount);
 
         if (layout.StackedSeriesLines.Count > 0)

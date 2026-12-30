@@ -2,6 +2,61 @@ namespace FreeW.Core.Model.Tests;
 
 public sealed class TableFieldFormulaContextTests
 {
+    [Theory]
+    [InlineData("2^3^2", "512")]
+    [InlineData("-2^2", "-4")]
+    [InlineData("(2+3)^2", "25")]
+    [InlineData("200*12.5%", "25")]
+    [InlineData("IF(AND(2<=3,4<>5),10,20)", "10")]
+    [InlineData("IF(OR(1>2,NOT(1=1)),10,20)", "20")]
+    [InlineData("IF(TRUE(),3,4)+FALSE()", "3")]
+    public void ConditionalExpressions_RespectOperatorPrecedence(string expression, string expected)
+    {
+        TableFormulaEvaluator.EvaluateLiteralExpression(expression).Should().Be(expected);
+    }
+
+    [Fact]
+    public void ConditionalExpressions_ResolveCellReferences()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var table = Grid(["10", "20"], ["", ""]);
+        document.Blocks.Add(table);
+        var field = SetField(table, 1, 0, " =IF(A1<B1,B1-A1,0) ", "old");
+        ComplexFieldEngine.Recompute(document, 0, field).Should().Be("10");
+        table.Rows[0].Cells[0].Paragraphs[0].Runs[0].Text = "30";
+        ComplexFieldEngine.Recompute(document, 0, field).Should().Be("0");
+    }
+
+    [Theory]
+    [InlineData("ABS(-12)", "12")]
+    [InlineData("INT(-1.2)", "-2")]
+    [InlineData("SIGN(-3)+SIGN(0)+SIGN(7)", "0")]
+    [InlineData("MOD(-7,3)", "2")]
+    [InlineData("MOD(7,-3)", "-2")]
+    [InlineData("ROUND(12.345,2)", "12.35")]
+    [InlineData("ROUND(-125,-1)", "-130")]
+    [InlineData("ABS(INT(-2.2))+ROUND(1.25,1)", "4.3")]
+    public void ScalarFunctions_EvaluateLiteralExpressions(string expression, string expected)
+    {
+        TableFormulaEvaluator.EvaluateLiteralExpression(expression).Should().Be(expected);
+    }
+
+    [Fact]
+    public void ScalarFunctions_UseOwningCellsAndPreserveUnsupportedResults()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var table = Grid(["-12", "3"], ["", ""]);
+        document.Blocks.Add(table);
+        var field = SetField(table, 1, 0, " =ROUND(ABS(A1)/B1,0) ", "old");
+        var invalid = SetField(table, 1, 1, " =MOD(A1,0) ", "cached");
+
+        ComplexFieldEngine.Recompute(document, 0, field).Should().Be("4");
+        ComplexFieldEngine.Recompute(document, 0, invalid).Should().Be("cached");
+        TableFormulaEvaluator.EvaluateLiteralExpression("ROUND(1,99)").Should().Be("!Syntax Error");
+    }
+
     [Fact]
     public void Refresh_UsesOwningGridAndReevaluatesReferencedComplexFields()
     {

@@ -10,17 +10,17 @@ public sealed class DocumentDesignCommandOwnershipSourceGuardTests
         var source = ReadSource("freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs");
 
         source.Should().Contain("DocumentDesignEditingCoordinator DesignEdits");
-        source.Should().Contain("DesignEdits.SetPageSettings(settings, CurrentPageSettingsSectionIndex())");
-        source.Should().Contain("DesignEdits.ApplyDocumentProperties(values)");
-        source.Should().Contain("DesignEdits.ApplyTheme(theme)");
-        source.Should().Contain("DesignEdits.SetPageColor(colorHex, CurrentPageSettingsSectionIndex())");
-        source.Should().Contain("DesignEdits.SetPageBorder(border, CurrentPageSettingsSectionIndex())");
-        source.Should().Contain("DesignEdits.SetWatermark(options, CurrentPageSettingsSectionIndex())");
-        source.Should().Contain("DesignEdits.TogglePageBorder(colorHex, widthPt, CurrentPageSettingsSectionIndex())");
-        source.Should().Contain("DesignEdits.SetWatermarkText(text, CurrentPageSettingsSectionIndex())");
+        source.Should().Contain("MutationDesign.SetPageSettings(settings, CurrentPageSettingsSectionIndex())");
+        source.Should().Contain("MutationDesign.ApplyDocumentProperties(values)");
+        source.Should().Contain("MutationDesign.ApplyTheme(theme)");
+        source.Should().Contain("MutationDesign.SetPageColor(colorHex, CurrentPageSettingsSectionIndex())");
+        source.Should().Contain("MutationDesign.SetPageBorder(border, CurrentPageSettingsSectionIndex())");
+        source.Should().Contain("MutationDesign.SetWatermark(options, CurrentPageSettingsSectionIndex())");
+        source.Should().Contain("MutationDesign.TogglePageBorder(colorHex, widthPt, CurrentPageSettingsSectionIndex())");
+        source.Should().Contain("MutationDesign.SetWatermarkText(text, CurrentPageSettingsSectionIndex())");
         source.Should().Contain("PageSettingsSectionResolver.ResolveSectionIndex(_doc, _caret.Block)");
         source.Should().Contain("DocumentObjectEditingCoordinator.PlanWordArtInsertion(wordArt)");
-        source.Should().Contain("ObjectEdits.InsertObjectRun(index, run)");
+        source.Should().Contain("MutationObjects.InsertObjectRun(index, run)");
         source.Should().Contain("_caret = new DocPosition(index, BlockLength(index))");
         source.Should().NotContain("new DesignCatalogCommand(");
         source.Should().NotContain("new SetPageSettingsCommand(");

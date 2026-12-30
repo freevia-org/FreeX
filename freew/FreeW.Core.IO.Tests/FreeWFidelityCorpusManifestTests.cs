@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO.Compression;
+using System.Xml.Linq;
 using Microsoft.VisualBasic.FileIO;
 
 namespace FreeW.Core.IO.Tests;
@@ -136,6 +138,69 @@ public class FreeWFidelityCorpusManifestTests
             "watermarks",
             "web-settings"
         ]);
+    }
+
+    [Theory]
+    [InlineData("local-mixed-section-geometry", true, false)]
+    [InlineData("local-nested-table-footnotes", false, true)]
+    [InlineData("local-mixed-section-nested-notes", true, true)]
+    public void SectionNoteReferenceFixtures_HaveExpectedPackageStructure(string id, bool mixedSections, bool notes)
+    {
+        var row = ReadManifest().Single(row => row.Id == id);
+        row.Source.Should().Be("local");
+        row.License.Should().Be("MIT");
+        row.FeatureTags.Should().Contain(mixedSections ? "sections" : "footnotes");
+        if (notes)
+            row.FeatureTags.Should().Contain(["footnotes", "nested-tables"]);
+
+        using var package = ZipFile.OpenRead(Path.Combine(FindRepoDirectory("freew-fidelity-corpus"), row.File));
+        XDocument Part(string name)
+        {
+            var entry = package.GetEntry(name);
+            entry.Should().NotBeNull($"{id} must contain {name}");
+            using var stream = entry!.Open();
+            return XDocument.Load(stream);
+        }
+
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        XNamespace r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        XNamespace rel = "http://schemas.openxmlformats.org/package/2006/relationships";
+        var document = Part("word/document.xml");
+        var sections = document.Descendants(w + "sectPr").ToArray();
+        sections.Should().HaveCount(mixedSections ? 2 : 1);
+        if (mixedSections)
+        {
+            var sizes = sections.Select(section => section.Element(w + "pgSz")!).ToArray();
+            sizes.Select(size => (string?)size.Attribute(w + "orient")).Should().Equal("portrait", "landscape");
+            sizes.Select(size => (string?)size.Attribute(w + "w")).Should().Equal("12240", "15840");
+            sizes.Select(size => (string?)size.Attribute(w + "h")).Should().Equal("15840", "12240");
+            var rels = Part("word/_rels/document.xml.rels").Root!.Elements(rel + "Relationship");
+            foreach (var section in sections)
+            {
+                var headerId = (string?)section.Element(w + "headerReference")!.Attribute(r + "id");
+                var relationship = rels.Single(e => (string?)e.Attribute("Id") == headerId);
+                ((string?)relationship.Attribute("Type")).Should().Be(r.NamespaceName + "/header");
+                Part("word/" + (string?)relationship.Attribute("Target")).Root!.Name.Should().Be(w + "hdr");
+            }
+        }
+
+        if (notes)
+        {
+            var references = document.Descendants(w + "footnoteReference").ToArray();
+            references.Select(e => (string?)e.Attribute(w + "id")).Should().Equal("1", "2");
+            references[0].Ancestors(w + "tbl").Should().BeEmpty();
+            references[1].Ancestors(w + "tbl").Should().HaveCount(2);
+            var footnotes = Part("word/footnotes.xml").Root!.Elements(w + "footnote")
+                .Where(e => e.Attribute(w + "type") is null)
+                .Select(e => (string?)e.Attribute(w + "id"));
+            footnotes.Should().Equal("1", "2");
+            var rels = Part("word/_rels/document.xml.rels").Root!.Elements(rel + "Relationship");
+            rels.Should().Contain(e => (string?)e.Attribute("Type") == r.NamespaceName + "/footnotes"
+                && (string?)e.Attribute("Target") == "footnotes.xml");
+        }
+
+        package.Entries.Should().NotContain(e => e.FullName.StartsWith("docProps/", StringComparison.OrdinalIgnoreCase),
+            "these synthetic fixtures must not carry personal document properties");
     }
 
     private static IReadOnlyList<CorpusRow> ReadManifest()

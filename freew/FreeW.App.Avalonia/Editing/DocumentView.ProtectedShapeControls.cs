@@ -64,7 +64,7 @@ public sealed partial class DocumentView
         (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) caret,
         LegacyFormField field, string text, int offset)
     {
-        _bus.Execute(new SetShapeLegacyFormFieldCommand(caret.BlockIndex, caret.RunIndex,
+        MutationBus.Execute(new SetShapeLegacyFormFieldCommand(caret.BlockIndex, caret.RunIndex,
             caret.TextParagraphIndex, caret.TextRunIndex, text, field, _activeShapeTextChildPath));
         _shapeCaret = (caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex,
             Math.Clamp(offset, 0, text.Length));
@@ -171,7 +171,7 @@ public sealed partial class DocumentView
             var rebuilt = new Paragraph();
             SetRuns(rebuilt, cells);
             if (rebuilt.Runs.Count == 0) rebuilt.Runs.Add(new Run(string.Empty, run.Formatting) { Control = control });
-            _bus.Execute(new ReplaceShapeContentControlRunSpanCommand(caret.BlockIndex, caret.RunIndex,
+            MutationBus.Execute(new ReplaceShapeContentControlRunSpanCommand(caret.BlockIndex, caret.RunIndex,
                 caret.TextParagraphIndex, span.FirstRunIndex, span.RunCount, rebuilt.Runs, _activeShapeTextChildPath));
             var index = span.FirstRunIndex;
             while (index < span.FirstRunIndex + rebuilt.Runs.Count - 1 && start > rebuilt.Runs[index - span.FirstRunIndex].Text.Length)

@@ -668,6 +668,64 @@ internal static class XlsxWorksheetFormControlPreserver
             link.Value = control.LinkedCell;
         if (!string.IsNullOrWhiteSpace(control.ListFillRange) && clientData.Element(ExcelVmlNs + "FmlaRange") is { } range)
             range.Value = control.ListFillRange;
+
+        ApplyStateToVmlClientData(clientData, control);
+    }
+
+    /// <summary>
+    /// The VML copy of a control's state must follow the one written to its ctrlProp part, as in
+    /// the files Excel writes: <c>x:Checked</c> (1, or 2 for mixed; none for a clear box),
+    /// <c>x:Val</c> for spinners and scroll bars, <c>x:Sel</c> for lists. Excel reads the ctrlProp
+    /// part; readers of the VML alone (older Excel, other spreadsheet apps) showed the state the
+    /// file was opened with.
+    /// </summary>
+    private static void ApplyStateToVmlClientData(XElement clientData, FormControlModel control)
+    {
+        switch (control.Kind)
+        {
+            case FormControlKind.CheckBox:
+            case FormControlKind.OptionButton:
+                SetVmlState(clientData, "Checked", control.Value == 2 ? "2" : control.IsChecked ? "1" : null);
+                break;
+            case FormControlKind.Spinner:
+            case FormControlKind.ScrollBar:
+                if (control.Value is { } value)
+                    SetVmlState(clientData, "Val", value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                break;
+            case FormControlKind.ListBox:
+            case FormControlKind.DropDown:
+                if (control.SelectedIndex is { } selected)
+                    SetVmlState(clientData, "Sel", selected.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                break;
+        }
+    }
+
+    // Updates the element, adds it where Excel writes it, or removes it.
+    private static void SetVmlState(XElement clientData, string elementName, string? value)
+    {
+        var element = clientData.Element(ExcelVmlNs + elementName);
+        if (value is null)
+        {
+            element?.Remove();
+            return;
+        }
+
+        if (element is not null)
+        {
+            element.Value = value;
+            return;
+        }
+
+        element = new XElement(ExcelVmlNs + elementName, value);
+        string[] followers = elementName == "Sel"
+            ? ["NoThreeD2", "SelType", "LCT"]
+            : ["FmlaLink", "FmlaRange", "NoThreeD"];
+        var before = clientData.Elements().FirstOrDefault(child =>
+            child.Name.Namespace == ExcelVmlNs && followers.Contains(child.Name.LocalName));
+        if (before is not null)
+            before.AddBeforeSelf(element);
+        else
+            clientData.Add(element);
     }
 
     /// <summary>

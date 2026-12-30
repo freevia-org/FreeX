@@ -21,6 +21,31 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class AvaloniaChartExcelLeftoverTests
 {
+    [Fact]
+    public async Task Stacked_columns_paint_scatter_markers_above_later_columns()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.StackedColumn, ShowLegend = false, ComboScatterSeriesIndexes = [1]
+            };
+            var canvas = Render(chart, ["A", "B"],
+                new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] },
+                new ChartSeriesData { SeriesIndex = 1, Values = [12, 22] },
+                new ChartSeriesData { SeriesIndex = 2, Values = [5, 6] });
+
+            var children = canvas.Children.ToList();
+            var markers = children.OfType<Ellipse>().ToArray();
+            markers.Should().HaveCount(2);
+            var columnIndexes = children.Select((child, index) => (child, index))
+                .Where(entry => entry.child is Rectangle rectangle && rectangle.Width < 250)
+                .Select(entry => entry.index).ToArray();
+            columnIndexes.Should().HaveCount(4);
+            children.FindIndex(child => child is Ellipse).Should().BeGreaterThan(columnIndexes.Max());
+        }, CancellationToken.None);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 

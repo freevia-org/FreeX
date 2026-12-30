@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Rich shape text in the Avalonia worksheet inherits the shape’s horizontal alignment for paragraphs without an override, matching print layout. A headless check covers inherited and explicit alignment. Native Windows comparison remains open. No WPF tests ran.
+
 - Print submission requests the rendered worksheet paper size and actual-size output when selected pages share a physical paper size. Mixed paper sizes retain the document dimensions without imposing a single media ticket. Focused workflow checks cover landscape, mixed sizes and page ranges. Physical printer verification remains open. No WPF tests ran.
 
 - The Avalonia Combo Chart dialog converts imported area or scatter series to lines when selected. Other overlays remain intact, and undo restores the original series treatments. Focused planner and command checks cover conversion and undo. Native Windows comparison remains open. No WPF tests ran.
@@ -984,3 +986,9 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2027-01-01: Legacy worksheet checkboxes, option buttons, dropdowns, lists, spinners and scrollbars expose Avalonia accessibility actions or values. Focused headless checks cover toggling, selection, expansion and bounded value changes. Native VoiceOver comparison remains open. No WPF tests ran.
 
 - 2027-01-02: Legacy worksheet list boxes expose visible items and their selection directly to accessibility clients. Focused headless checks cover selecting an item and navigating to an item outside the initial viewport. Native VoiceOver verification remains open. No WPF tests ran.
+
+- 2027-01-03: Avalonia drawing text and portable print layout keep the first paragraph’s alignment from leaking into subsequent paragraphs without explicit alignment. A focused headless check covers centered text followed by a default-aligned paragraph. No WPF tests ran.
+
+- 2027-01-03: Stacked chart layouts exclude combo line overlays from percentage totals and cumulative ranges. Focused checks cover percent-stacked columns and areas and the raw line range. Native Windows comparison remains open. No WPF tests ran.
+
+- 2027-01-03: Stacked charts render imported scatter overlays as markers above the stack and exclude them from percentage totals and axis accumulation. Focused layout and Avalonia rendering checks cover mixed series order. Native Windows comparison remains open. No WPF tests ran.

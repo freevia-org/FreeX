@@ -7,6 +7,22 @@ namespace FreeW.Core.Model.Tests;
 /// </summary>
 public class ComplexFieldEngineTests
 {
+    [Theory]
+    [InlineData(1, "Ordinal", "1st")]
+    [InlineData(12, "Ordinal", "12th")]
+    [InlineData(23, "ORDINAL", "23RD")]
+    [InlineData(0, "CardText", "Zero")]
+    [InlineData(125, "CardText", "One hundred twenty-five")]
+    [InlineData(42, "cardtext", "forty-two")]
+    [InlineData(21, "OrdText", "Twenty-first")]
+    [InlineData(1000, "ORDTEXT", "ONE THOUSANDTH")]
+    [InlineData(-12, "ordtext", "minus twelfth")]
+    public void IntegerPictures_FormatEnglishNumbers(int value, string picture, string expected)
+    {
+        ComplexFieldEngine.FormatIntegerFieldValue(value, " SEQ Figure \\* " + picture + " ")
+            .Should().Be(expected);
+    }
+
     [Fact]
     public void WithLock_PreservesFieldStorageFormAndDirtyState()
     {
@@ -562,6 +578,29 @@ public class ComplexFieldEngineTests
         run.ComplexField!.Instruction.Should().Contain("stale");
         run.ComplexField.NestedFields.Should().ContainSingle()
             .Which.CachedResult.Should().Be("stale");
+    }
+
+    [Theory]
+    [InlineData(" DOCPROPERTY Title ", true)]
+    [InlineData(" IF 1 = 1 \"yes\" \"no\" ", true)]
+    [InlineData(" REF target ", false)]
+    [InlineData(" SEQ Figure ", false)]
+    public void LockedFields_KeepCachedResultAndMetadataOnDirectRecompute(string instruction, bool simple)
+    {
+        var doc = new TextDocument();
+        doc.Properties.Title = "Updated";
+        doc.Blocks.Add(new Paragraph("Target") { BookmarkName = "target" });
+        var run = AddField(doc, instruction, cached: "cached").Runs.Single();
+        var field = run.ComplexField!;
+        field = simple
+            ? field with { SimpleField = new SimpleFieldMetadata(IsLocked: true) }
+            : field with { Sequence = new ComplexFieldSequenceMetadata(IsLocked: true) };
+        run.ComplexField = field;
+
+        ComplexFieldEngine.CanRecompute(field).Should().BeFalse();
+        ComplexFieldEngine.Recompute(doc, 1, run).Should().Be("cached");
+        run.Text.Should().Be("cached");
+        run.ComplexField.Should().BeSameAs(field);
     }
 
     [Fact]

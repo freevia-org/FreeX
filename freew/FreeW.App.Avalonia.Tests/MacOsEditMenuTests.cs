@@ -15,10 +15,17 @@ public sealed class MacOsEditMenuTests
             try
             {
                 var menu = window.CreateMacOsFileMenu();
-                Assert.Equal(2, menu.Items.Count);
+                // File, Edit and Window.
+                Assert.Equal(3, menu.Items.Count);
                 var edit = Assert.IsType<NativeMenuItem>(menu.Items[1]);
                 var commands = edit.Menu!.Items.OfType<NativeMenuItem>()
-                    .Where(item => item is not NativeMenuItemSeparator).ToArray();
+                    .Where(item => item.Gesture is not null).ToArray();
+                var findMenu = Assert.Single(edit.Menu.Items.OfType<NativeMenuItem>(), item => item.Menu is not null);
+                var findItems = findMenu.Menu!.Items.OfType<NativeMenuItem>().ToArray();
+                Assert.Equal(2, findItems.Length);
+                Assert.Equal(Key.F, findItems[0].Gesture!.Key);
+                Assert.Equal(KeyModifiers.Meta, findItems[0].Gesture!.KeyModifiers);
+                Assert.Null(findItems[1].Gesture);
                 Assert.Equal(new[] { Key.Z, Key.Z, Key.X, Key.C, Key.V, Key.A },
                     commands.Select(item => item.Gesture!.Key));
                 Assert.Equal(KeyModifiers.Meta | KeyModifiers.Shift, commands[1].Gesture!.KeyModifiers);
@@ -26,6 +33,23 @@ public sealed class MacOsEditMenuTests
                     item => Assert.Equal(KeyModifiers.Meta, item.Gesture!.KeyModifiers));
             }
             finally { window.Close(); }
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task Find_menu_routes_each_item_to_the_matching_dialog_command()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var commands = new List<FreeWKeyboardCommand>();
+            var menu = MainWindow.CreateMacOsFindMenu(commands.Add);
+            var items = menu.Menu!.Items.OfType<NativeMenuItem>().ToArray();
+            Assert.Equal(2, items.Length);
+            Assert.All(items, item => Assert.True(item.Command!.CanExecute(null)));
+            items[0].Command!.Execute(null);
+            items[1].Command!.Execute(null);
+            Assert.Equal(new[] { FreeWKeyboardCommand.Find, FreeWKeyboardCommand.Replace }, commands);
         });
         Assert.True(ran);
     }

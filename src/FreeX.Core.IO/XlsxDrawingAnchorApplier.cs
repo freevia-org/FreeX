@@ -205,7 +205,8 @@ internal static class XlsxDrawingAnchorApplier
         XlsxDrawingAnchor? anchor,
         Sheet sheet,
         double? xfrmWidthPixels = null,
-        double? xfrmHeightPixels = null)
+        double? xfrmHeightPixels = null,
+        bool isGroupMember = false)
     {
         if (anchor is null)
             return;
@@ -221,14 +222,29 @@ internal static class XlsxDrawingAnchorApplier
         // prefer the xfrm values so the shape renders as a flat line rather than a diagonal.
         double width, height;
         var isLineLike = DrawingShapeKindSupport.IsLineLike(shape.Kind);
+        double markerWidth = 0, markerHeight = 0;
         if (anchor.Kind == ChartDrawingAnchorKind.TwoCell)
         {
-            var (markerWidth, markerHeight) = GetAnchorSize(anchor, sheet);
+            (markerWidth, markerHeight) = GetAnchorSize(anchor, sheet);
             shape.SourceLoadedMarkerWidthPixels = markerWidth;
             shape.SourceLoadedMarkerHeightPixels = markerHeight;
         }
 
-        if (xfrmWidthPixels.HasValue && xfrmHeightPixels.HasValue &&
+        // Excel draws a two-cell anchored shape over the cells its markers span, whatever its
+        // <a:ext> says (a stale ext is common in files other programs wrote), so a later change to
+        // those cells resizes it from the size it is shown at. Checked in Excel: up to 45 degrees of
+        // rotation (and from 135 to 225) the markers span the unrotated shape, flipped or not.
+        // Between, they span the shape turned a quarter (DrawingQuarterTurn): as wide as it is high.
+        // A shape inside a group keeps its ext, as its anchor is the group's; so does a hidden span
+        // (zero).
+        var quarterTurned = !isGroupMember && DrawingQuarterTurn.Applies(shape.RotationDegrees);
+        if (anchor.Kind == ChartDrawingAnchorKind.TwoCell && !isGroupMember &&
+            markerWidth > 0 && (markerHeight > 0 || isLineLike && xfrmHeightPixels is 0))
+        {
+            width = quarterTurned ? markerHeight : markerWidth;
+            height = quarterTurned ? markerWidth : markerHeight;
+        }
+        else if (xfrmWidthPixels.HasValue && xfrmHeightPixels.HasValue &&
             (xfrmWidthPixels is > 0 || isLineLike) &&
             (xfrmHeightPixels is > 0 || isLineLike))
         {
@@ -240,8 +256,10 @@ internal static class XlsxDrawingAnchorApplier
             (width, height) = GetAnchorSize(anchor, sheet);
         }
 
-        if (width > 0)
-            shape.Width = width;
+        // A vertical line is zero wide, as a flat one is zero high: without this it kept the default
+        // width, which a save then wrote into its markers.
+        if (width > 0 || isLineLike && xfrmWidthPixels is 0)
+            shape.Width = Math.Max(0, width);
         if (isLineLike)
         {
             shape.Height = Math.Max(0, height);   // allow flat (zero-height) lines
@@ -265,7 +283,24 @@ internal static class XlsxDrawingAnchorApplier
         // (pixel (0,0)), so the absolute pixel position doubles as the correct sub-cell offset.
         shape.AnchorOffsetX = anchor.AbsoluteLeft ?? anchor.FromColumnOffset;
         shape.AnchorOffsetY = anchor.AbsoluteTop ?? anchor.FromRowOffset;
+
+        // The anchor is the quarter-turned box; the shape sits at its centre, turned back. The box is
+        // as wide as the shape is high.
+        if (quarterTurned && shape.Width > 0 && shape.Height > 0)
+        {
+            if (anchor.AbsoluteLeft.HasValue || anchor.AbsoluteTop.HasValue)
+            {
+                (shape.AnchorOffsetX, shape.AnchorOffsetY, _, _) = DrawingQuarterTurn.TurnAbsolute(
+                    shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Height, shape.Width);
+            }
+            else
+            {
+                (shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, _, _) = DrawingQuarterTurn.Turn(
+                    sheet, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Height, shape.Width);
+            }
+        }
     }
+
 
     /// <summary>
     /// How many hidden columns (rows) at a two-cell anchored object's right (bottom) edge its

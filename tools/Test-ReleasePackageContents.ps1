@@ -56,6 +56,76 @@ function Assert-CleanZip([System.IO.FileInfo]$File) {
     } finally { $archive.Dispose() }
 }
 
+function Assert-FreeWMacOsBundle([System.IO.FileInfo]$File) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($File.FullName)
+    try {
+        $entries = @($archive.Entries | Where-Object { $_.FullName -match '(^|/)FreeW\.app/Contents/Info\.plist$' })
+        if ($entries.Count -ne 1) { throw "Expected one FreeW bundle Info.plist in '$($File.Name)'." }
+        $stream = $entries[0].Open()
+        try {
+            $settings = [System.Xml.XmlReaderSettings]::new()
+            $settings.DtdProcessing = [System.Xml.DtdProcessing]::Ignore
+            $settings.XmlResolver = $null
+            $reader = [System.Xml.XmlReader]::Create($stream, $settings)
+            try {
+                $plist = [System.Xml.XmlDocument]::new()
+                $plist.XmlResolver = $null
+                $plist.Load($reader)
+            } finally { $reader.Dispose() }
+        } finally { $stream.Dispose() }
+        foreach ($pair in @(
+            @('CFBundleExecutable', 'FreeW'),
+            @('CFBundleIdentifier', 'io.github.tony-xmelon.freew'),
+            @('CFBundleShortVersionString', $Version),
+            @('CFBundleVersion', $Version)
+        )) {
+            $value = $plist.SelectSingleNode("/plist/dict/key[.='$($pair[0])']/following-sibling::*[1]")
+            if ($null -eq $value -or $value.Name -ne 'string' -or $value.InnerText -ne $pair[1]) {
+                throw "FreeW bundle plist has an invalid '$($pair[0])'."
+            }
+        }
+        $types = $plist.SelectSingleNode("/plist/dict/key[.='CFBundleDocumentTypes']/following-sibling::*[1]")
+        if ($null -eq $types -or $types.Name -ne 'array' -or $types.SelectNodes('dict').Count -lt 1) {
+            throw 'FreeW bundle plist must declare its document type.'
+        }
+        # One entry lists the Word and text extensions; another may list OpenDocument Text by
+        # its content types. Each opens as an editor without claiming to be the default app.
+        $extensionTypes = 0
+        foreach ($type in @($types.SelectNodes('dict'))) {
+            $role = $type.SelectSingleNode("key[.='CFBundleTypeRole']/following-sibling::*[1]")
+            $rank = $type.SelectSingleNode("key[.='LSHandlerRank']/following-sibling::*[1]")
+            if ($null -eq $role -or $role.InnerText -ne 'Editor' -or $null -eq $rank -or $rank.InnerText -ne 'Alternate') {
+                throw 'FreeW bundle document type must declare its editor role, rank and extensions.'
+            }
+            $extensions = $type.SelectSingleNode("key[.='CFBundleTypeExtensions']/following-sibling::*[1]")
+            $contentTypes = $type.SelectSingleNode("key[.='LSItemContentTypes']/following-sibling::*[1]")
+            if ($null -ne $extensions) {
+                if ($extensions.Name -ne 'array') {
+                    throw 'FreeW bundle document type must declare its editor role, rank and extensions.'
+                }
+                $actual = @($extensions.SelectNodes('string') | ForEach-Object { $_.InnerText } | Sort-Object)
+                $expected = @('docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'rtf', 'txt' | Sort-Object)
+                if (($actual -join ',') -ne ($expected -join ',') -or $extensions.ChildNodes.Count -ne $expected.Count) {
+                    throw 'FreeW bundle document type extensions do not match the supported set.'
+                }
+                $extensionTypes++
+            } elseif ($null -ne $contentTypes -and $contentTypes.Name -eq 'array') {
+                $actual = @($contentTypes.SelectNodes('string') | ForEach-Object { $_.InnerText } | Sort-Object)
+                $expected = @('org.oasis-open.opendocument.text', 'org.oasis-open.opendocument.text-template' | Sort-Object)
+                if (($actual -join ',') -ne ($expected -join ',') -or $contentTypes.ChildNodes.Count -ne $expected.Count) {
+                    throw 'FreeW bundle document content types do not match the supported set.'
+                }
+            } else {
+                throw 'FreeW bundle document type must declare its editor role, rank and extensions.'
+            }
+        }
+        if ($extensionTypes -ne 1) {
+            throw 'FreeW bundle plist must declare its document type.'
+        }
+    } finally { $archive.Dispose() }
+}
+
 $prefix = if ($Scope -eq 'Suite') { "FreeSuite-v$Version-$Runtime" } else { "$($Apps[0])-v$Version-$Runtime" }
 if ($Runtime -like 'win-*') {
     if ($Scope -eq 'App') {
@@ -74,6 +144,9 @@ if ($Runtime -like 'win-*') {
     $suffix = if ($Runtime -like 'linux-*') { 'installer' } else { 'apps' }
     $installer = Find-One "$prefix-$suffix.zip"
     Assert-CleanZip $installer
+    if ($Runtime -like 'osx-*' -and $Scope -eq 'App' -and $Apps[0] -eq 'FreeW') {
+        Assert-FreeWMacOsBundle $installer
+    }
 } else {
     $installer = Find-One "$prefix.pkg"
     if ($installer.Length -eq 0) { throw "macOS suite package missing or empty: $($installer.Name)" }

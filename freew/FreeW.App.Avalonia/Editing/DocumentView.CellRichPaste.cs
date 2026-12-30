@@ -10,10 +10,11 @@ public sealed partial class DocumentView
             || IsEditingLocked)
             return false;
 
+        _session.BeginMutation(this);
         if (TryPasteMatchingCellRectangle(source) is { } rectangleResult)
             return rectangleResult;
 
-        var bus = _bus;
+        var bus = MutationBus;
         var document = _doc;
         var ownsGroup = !bus.IsUndoGroupOpen;
         if (ownsGroup) bus.BeginUndoGroup();
@@ -136,7 +137,7 @@ public sealed partial class DocumentView
         }
         if (targets.Count == 0) return null;
 
-        var bus = _bus;
+        var bus = MutationBus;
         var document = _doc;
         var cloned = (Table)DocumentMerge.CloneBlocksForInsertion(document, source)[0];
         var replacements = targets.Select(target => (target.Row, target.CellIndex, target.Destination,

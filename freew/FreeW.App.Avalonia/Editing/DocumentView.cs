@@ -328,7 +328,7 @@ public sealed partial class DocumentView : Control
                     _cellAnchor = staged;
             }
         }
-        _bus.Execute(new SpliceCellParagraphsCommand(block, row, col, first, count, replacement));
+        MutationBus.Execute(new SpliceCellParagraphsCommand(block, row, col, first, count, replacement));
     }
 
     private readonly record struct CellCaretWitness(
@@ -457,7 +457,37 @@ public sealed partial class DocumentView : Control
     private bool _shapeEditPointDragChanged;
     private bool _shapeEditPointDragOwnsUndoGroup;
 
-    private readonly DocumentEditingSession _editingSession;
+    private DocumentEditingSession _session = null!;
+    private DocumentEditingSession _editingSession { get => _session; set => _session = value; }
+    private DocumentEditingSession MutationSession
+    {
+        get { _session.BeginMutation(this); return _session; }
+    }
+    private DocumentCommandBus MutationBus => MutationSession.Commands;
+    private DocumentDesignEditingCoordinator MutationDesign => MutationSession.Design;
+    private DocumentParagraphFormattingCoordinator MutationParagraphs => MutationSession.Paragraphs;
+    private DocumentObjectEditingCoordinator MutationObjects => MutationSession.Objects;
+    private DocumentTableEditingCoordinator MutationTables => MutationSession.Tables;
+    private DocumentReferenceEditingCoordinator MutationReferences => MutationSession.References;
+    private sealed class RevisionAuthorContext
+    {
+        public string Name { get; set; } = "FreeW User";
+        public TextDocument? Document { get; set; }
+    }
+    private RevisionAuthorContext _revisionAuthorContext = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextDocument, SuspendedEditingSession>
+        _suspendedEditingSessions = new();
+    private sealed record SuspendedEditingSession(DocumentEditingSession Session, RevisionAuthorContext Author);
+
+    private static DocumentEditingSession CreateEditingSession(RevisionAuthorContext author, TextDocument? document = null)
+    {
+        var session = new DocumentEditingSession(() => ReviewAuthorIdentityPlanner.ResolveAuthor(
+            author.Name, author.Document?.Properties.Author, Environment.UserName));
+        if (document is not null)
+            session.LoadDocument(document);
+        author.Document = session.Document;
+        return session;
+    }
     private TextDocument _doc => _editingSession.Document;
     private DocumentCommandBus _bus => _editingSession.Commands;
     private DocumentDesignEditingCoordinator DesignEdits => _editingSession.Design;
@@ -591,13 +621,14 @@ public sealed partial class DocumentView : Control
 
     internal DocumentView(CustomDictionaryStore? customDictionary)
     {
-        _editingSession = new DocumentEditingSession(CurrentRevisionAuthor);
+        _editingSession = CreateEditingSession(_revisionAuthorContext);
         _customDictionary = customDictionary ?? CustomDictionaryStore.Load();
         Focusable = true;
         // Word's exported pages use grayscale antialiasing. Subpixel LCD rendering leaves colour fringes
         // in page previews and captured document surfaces, so keep document text device-independent.
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);
         _editingSession.Changed += OnModelChanged;
+        _editingSession.PreviewInvalidated += OnPreviewInvalidated;
         CaretMoved += RaiseAutomationSelectionChanged;
         CaretMoved += () => { if (_selectedEquation is not null && SelectedEquation() is null) _selectedEquation = null; };
         FloatingSelectionChanged += RaiseAutomationSelectionChanged;
@@ -674,7 +705,7 @@ public sealed partial class DocumentView : Control
 
     public void ApplyCitationOptions(ComplexField field, IReadOnlyList<CitationFieldOptions> options)
     {
-        if (!IsEditingLocked && ReferenceEdits.EditCitation(field, options))
+        if (!IsEditingLocked && MutationReferences.EditCitation(field, options))
         {
             InvalidateLayoutAndVisual();
             Focus();
@@ -749,7 +780,7 @@ public sealed partial class DocumentView : Control
             return;
 
         if (TableEdits.AddressFromCellIndex(blockIndex, rowIndex, columnIndex) is { } address)
-            TableEdits.SetCellContent(address, paragraphs);
+            MutationTables.SetCellContent(address, paragraphs);
     }
 
     public TextDocument Document => _doc;
@@ -818,9 +849,68 @@ public sealed partial class DocumentView : Control
 
     public void LoadDocument(TextDocument document)
     {
+        ArgumentNullException.ThrowIfNull(document);
+        if (ReferenceEquals(document, _doc))
+        {
+            ResetDocumentView();
+            return;
+        }
+        // Loading a different document detaches this view without replacing the document
+        // or undo history still used by another window.
+        _session.CancelTransientPreviews();
+        _suspendedEditingSessions.Remove(_doc);
+        _suspendedEditingSessions.Add(_doc, new(_editingSession, _revisionAuthorContext));
+        _editingSession.Changed -= OnModelChanged;
+        _session.PreviewInvalidated -= OnPreviewInvalidated;
+        if (_suspendedEditingSessions.TryGetValue(document, out var suspended))
+        {
+            _revisionAuthorContext = suspended.Author;
+            _editingSession = suspended.Session;
+            _suspendedEditingSessions.Remove(document);
+        }
+        else
+        {
+            _revisionAuthorContext = new RevisionAuthorContext { Name = RevisionAuthor };
+            _editingSession = CreateEditingSession(_revisionAuthorContext, document);
+        }
+        _editingSession.Changed += OnModelChanged;
+        _session.PreviewInvalidated += OnPreviewInvalidated;
+        ResetDocumentView();
+    }
+
+    internal void LoadSharedDocumentFrom(DocumentView source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (ReferenceEquals(this, source)) return;
+        _editingSession.Changed -= OnModelChanged;
+        _session.PreviewInvalidated -= OnPreviewInvalidated;
+        _editingSession = source._editingSession;
+        _session.MarkShared();
+        _revisionAuthorContext = source._revisionAuthorContext;
+        _editingSession.Changed += OnModelChanged;
+        _session.PreviewInvalidated += OnPreviewInvalidated;
+        ResetDocumentView();
+    }
+
+    internal void ReleaseDocumentSession()
+    {
+        _session.Changed -= OnModelChanged;
+        _session.PreviewInvalidated -= OnPreviewInvalidated;
+        _session.ReleaseView(this);
+    }
+
+    internal void CancelTransientPreviews() => _session.CancelTransientPreviews();
+
+    private void OnPreviewInvalidated()
+    {
+        ClearBitmapCache();
+        InvalidateLayoutAndVisual();
+    }
+
+    private void ResetDocumentView()
+    {
         _equationWindow?.Close();
         _selectedEquation = null;
-        _editingSession.LoadDocument(document);
         ClearBitmapCache();
         if (_doc.Blocks.Count == 0)
             _doc.Blocks.Add(new Paragraph());
@@ -847,7 +937,6 @@ public sealed partial class DocumentView : Control
         // without this, words ignored in one document stayed silently ignored after loading another.
         _ignoredProofingWords.Clear();
         ResetProofingReviewState();
-        _trackChangesEnabled = _doc.TrackRevisions || RestrictEditingPolicy.ShouldForceTrackChanges;
         RaiseFloatingSelectionChangedIfIdentityChanged();
         InvalidateLayoutAndVisual();
         DocumentLoaded?.Invoke();
@@ -885,7 +974,7 @@ public sealed partial class DocumentView : Control
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (_bus.TryUndoAuthorized(AuthorizeHistoryUndo))
+        if (MutationBus.TryUndoAuthorized(AuthorizeHistoryUndo))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
@@ -900,7 +989,7 @@ public sealed partial class DocumentView : Control
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (_bus.TryRedoAuthorized(AuthorizeHistoryRedo))
+        if (MutationBus.TryRedoAuthorized(AuthorizeHistoryRedo))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
@@ -934,6 +1023,7 @@ public sealed partial class DocumentView : Control
         if (_doc.MarkedAsFinal == markedAsFinal)
             return;
 
+        _session.BeginMutation(this);
         _doc.MarkedAsFinal = markedAsFinal;
         OnProtectionStateChanged();
     }
@@ -947,9 +1037,8 @@ public sealed partial class DocumentView : Control
         if (_doc.Protection == settings)
             return;
 
+        _session.BeginMutation(this);
         _doc.Protection = settings;
-        if (RestrictEditingPolicy.ShouldForceTrackChanges)
-            _trackChangesEnabled = true;
         OnProtectionStateChanged();
     }
 
@@ -971,7 +1060,7 @@ public sealed partial class DocumentView : Control
         EndPermissionTypingGroup();
         InvalidateLayoutAndVisual();
         ProtectionStateChanged?.Invoke(this, EventArgs.Empty);
-        DocumentChanged?.Invoke();
+        MutationSession.NotifyChanged();
     }
 
     /// <summary>Select the next occurrence of <paramref name="query"/> after the caret (wraps around).</summary>
@@ -1330,6 +1419,16 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    /// <summary>Returns a printed page's bounds in this view's layout coordinates.</summary>
+    public Rect GetRenderedPageBounds(int pageIndex)
+    {
+        if (pageIndex < 0 || pageIndex >= PageCount)
+            throw new ArgumentOutOfRangeException(nameof(pageIndex));
+        var (width, height) = LayoutPaperSizeAt(pageIndex);
+        return new Rect(_surfacePlan.RenderedPageLeftDip(pageIndex),
+            _surfacePlan.RenderedPageTopDip(pageIndex), width, height);
+    }
+
     internal double PreviewPageTopDip(int pageIndex)
     {
         var count = PageCount;
@@ -1427,12 +1526,12 @@ public sealed partial class DocumentView : Control
     }
 
     private void ShiftHeadingStyle(int blockIndex, Func<string?, string?> shift)
-        => _editingSession.ShiftParagraphStyle(blockIndex, shift);
+        => MutationSession.ShiftParagraphStyle(blockIndex, shift);
 
     public int MoveHeading(int blockIndex, bool moveUp)
     {
         _outlineCollapse.Clear();
-        return _editingSession.MoveHeadingSubtree(blockIndex, moveUp);
+        return MutationSession.MoveHeadingSubtree(blockIndex, moveUp);
     }
 
     public void CollapseHeading(int blockIndex)
@@ -1508,7 +1607,7 @@ public sealed partial class DocumentView : Control
         var resume = current.HayStart + current.HayLength;
         if (command.ReplacedCount > 0)
         {
-            _bus.Execute(command);
+            MutationBus.Execute(command);
 
             // Untracked the written text replaces the match; tracked the struck-through original stays in
             // the haystack (masked) next to it.
@@ -1600,7 +1699,7 @@ public sealed partial class DocumentView : Control
         if (command.ReplacedCount == 0)
             return;
 
-        _bus.Execute(command);
+        MutationBus.Execute(command);
 
         // Park the caret just after what was written so the next search continues from there.
         var block = match.Block;
@@ -1643,7 +1742,7 @@ public sealed partial class DocumentView : Control
         if (command.ReplacedCount == 0)
             return;
 
-        _bus.Execute(command);
+        MutationBus.Execute(command);
 
         // Where the caret belongs afterwards, as a paragraph index (a body block or a cell paragraph)
         // and a plain-text offset: after the written text, or after the kept text when only reformatted.
@@ -1713,7 +1812,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        _bus.Execute(command);
+        MutationBus.Execute(command);
 
         // A paragraph with graphics or note/comment marks is searched in a projected haystack, so the
         // story planner's resume offset indexes that, not PlainText.
@@ -1860,11 +1959,11 @@ public sealed partial class DocumentView : Control
         var count = 0;
         var ownsUndoGroup = !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         try
         {
             var body = FindReplaceBodyPlanner.PlanReplaceAll(_doc, request, tracked, selection);
-            _bus.Execute(body);
+            MutationBus.Execute(body);
             count += body.ReplacedCount;
 
             // Every story outside the body. Skipped when the operation is restricted to a selection:
@@ -1878,7 +1977,7 @@ public sealed partial class DocumentView : Control
             // Replace All is one operation to the user: a failure partway must leave the document as it
             // found it rather than half-replaced.
             if (ownsUndoGroup && _bus.IsUndoGroupOpen)
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
             throw;
         }
         finally
@@ -1886,7 +1985,7 @@ public sealed partial class DocumentView : Control
             // CommitUndoGroup no-ops (pushes nothing) when nothing was collected, e.g. a zero-match
             // Replace All. The catch above has already closed the group on the throwing path.
             if (ownsUndoGroup && _bus.IsUndoGroupOpen)
-                _bus.CommitUndoGroup("Replace All");
+                MutationBus.CommitUndoGroup("Replace All");
         }
 
         // The body may have gained or lost paragraphs, so the old caret address can be stale: park it at
@@ -2608,27 +2707,27 @@ public sealed partial class DocumentView : Control
         var needsStory = GetHfParagraph(target) is null;
         var ownsGroup = needsStory && !_bus.IsUndoGroupOpen;
         if (ownsGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         if (needsStory && !EnsureHfParagraphForEdit(target))
         {
             if (ownsGroup)
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
             return;
         }
         var store = ResolveHfStore(target);
         if (store is null)
         {
-            if (ownsGroup) _bus.RollbackUndoGroup();
+            if (ownsGroup) MutationBus.RollbackUndoGroup();
             return;
         }
         try
         {
-            _bus.Execute(new EditHeaderFooterModelParagraphCommand(store, target.Slot, target.ParaIdx, edit));
-            if (ownsGroup) _bus.CommitUndoGroup("Edit header/footer");
+            MutationBus.Execute(new EditHeaderFooterModelParagraphCommand(store, target.Slot, target.ParaIdx, edit));
+            if (ownsGroup) MutationBus.CommitUndoGroup("Edit header/footer");
         }
         catch
         {
-            if (ownsGroup) _bus.RollbackUndoGroup();
+            if (ownsGroup) MutationBus.RollbackUndoGroup();
             throw;
         }
         var len = HfParaLength(target);
@@ -2648,7 +2747,7 @@ public sealed partial class DocumentView : Control
         var first = selection?.Start.ParagraphIndex ?? caret.Target.ParaIdx;
         var last = selection?.End.ParagraphIndex ?? first;
         var ownsGroup = !_bus.IsUndoGroupOpen;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             for (var index = first; index <= last; index++)
@@ -2660,11 +2759,11 @@ public sealed partial class DocumentView : Control
                     continue;
                 HfEditParagraphModel(target, edit, 0);
             }
-            if (ownsGroup) _bus.CommitUndoGroup("Format header/footer");
+            if (ownsGroup) MutationBus.CommitUndoGroup("Format header/footer");
         }
         catch
         {
-            if (ownsGroup) _bus.RollbackUndoGroup();
+            if (ownsGroup) MutationBus.RollbackUndoGroup();
             throw;
         }
         finally
@@ -2717,11 +2816,11 @@ public sealed partial class DocumentView : Control
             return;
         var ownsUndoGroup = NormalizedHfSelection() is not null && !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         if (NormalizedHfSelection() is not null && !TryDeleteHfSelection())
         {
             if (ownsUndoGroup)
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
             return;
         }
         if (_hfCaret is not { } activeCaret)
@@ -2735,7 +2834,7 @@ public sealed partial class DocumentView : Control
         if (!HfTypingIsAllowed(target, offset))
         {
             if (ownsUndoGroup)
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
             return;
         }
 
@@ -2778,7 +2877,7 @@ public sealed partial class DocumentView : Control
                 atoms.Insert(at++, new HfAtom(ch, fmt, null, control, link));
         }, offset + text.Length);
         if (ownsUndoGroup)
-            _bus.CommitUndoGroup("Replace header/footer selection");
+            MutationBus.CommitUndoGroup("Replace header/footer selection");
     }
 
     private bool HfInsertFieldRun(Run run)
@@ -2788,11 +2887,11 @@ public sealed partial class DocumentView : Control
 
         var ownsUndoGroup = NormalizedHfSelection() is not null && !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         if (NormalizedHfSelection() is not null && !TryDeleteHfSelection())
         {
             if (ownsUndoGroup)
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
             return false;
         }
         if (_hfCaret is not { } activeCaret)
@@ -2806,7 +2905,7 @@ public sealed partial class DocumentView : Control
             atoms.Insert(index, new HfAtom('\0', run.Formatting, run));
         }, offset + run.Text.Length);
         if (ownsUndoGroup)
-            _bus.CommitUndoGroup("Replace header/footer selection with field");
+            MutationBus.CommitUndoGroup("Replace header/footer selection with field");
         return true;
     }
 
@@ -2933,17 +3032,17 @@ public sealed partial class DocumentView : Control
         var ownsUndoGroup = (NormalizedHfSelection() is not null || GetHfParagraph(hc.Target) is null)
             && !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         if (GetHfParagraph(hc.Target) is null && !EnsureHfParagraphForEdit(hc.Target))
         {
             if (ownsUndoGroup)
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
             return;
         }
         if (NormalizedHfSelection() is not null && !TryDeleteHfSelection())
         {
             if (ownsUndoGroup)
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
             return;
         }
         if (_hfCaret is not { } activeCaret)
@@ -2958,7 +3057,7 @@ public sealed partial class DocumentView : Control
         var atoms = HfAtoms(para);
         var (idx, _) = HfAtomIndexForOffset(atoms, offset);
 
-        _bus.Execute(new FreeW.Core.Model.SpliceHeaderFooterParagraphsCommand(
+        MutationBus.Execute(new FreeW.Core.Model.SpliceHeaderFooterParagraphsCommand(
             target.SectionIndex,
             target.UseFinalSectionStore,
             HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot),
@@ -2981,7 +3080,7 @@ public sealed partial class DocumentView : Control
         InvalidateVisual();
         CaretMoved?.Invoke();
         if (ownsUndoGroup)
-            _bus.CommitUndoGroup("Replace header/footer selection with paragraph break");
+            MutationBus.CommitUndoGroup("Replace header/footer selection with paragraph break");
     }
 
     private bool TryDeleteHfSelection()
@@ -3016,10 +3115,10 @@ public sealed partial class DocumentView : Control
 
             var ownsUndoGroup = tablePlan.CellPlans.Count > 1 && !_bus.IsUndoGroupOpen;
             if (ownsUndoGroup)
-                _bus.BeginUndoGroup();
+                MutationBus.BeginUndoGroup();
             foreach (var cellPlan in tablePlan.CellPlans.Reverse())
             {
-                _bus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
+                MutationBus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
                     caret.Target.SectionIndex,
                     caret.Target.UseFinalSectionStore,
                     HeaderFooterDialogPlanner.CommandSlotIndexFor(caret.Target.Slot),
@@ -3028,7 +3127,7 @@ public sealed partial class DocumentView : Control
                     () => cellPlan.ReplacementParagraphs));
             }
             if (ownsUndoGroup)
-                _bus.CommitUndoGroup("Delete header/footer table selection");
+                MutationBus.CommitUndoGroup("Delete header/footer table selection");
             nextCaret = tablePlan.Caret;
         }
         else
@@ -3036,7 +3135,7 @@ public sealed partial class DocumentView : Control
             var plan = HeaderFooterTextEditPlanner.PlanDelete(story, selection);
             if (plan is null)
                 return false;
-            _bus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
+            MutationBus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
                 caret.Target.SectionIndex,
                 caret.Target.UseFinalSectionStore,
                 HeaderFooterDialogPlanner.CommandSlotIndexFor(caret.Target.Slot),
@@ -3264,37 +3363,37 @@ public sealed partial class DocumentView : Control
     /// No-op when the caret is not inside a table cell. Undoable.
     /// </summary>
     public void InsertTableRowAbove() => MutateCaretTable(address =>
-        TableEdits.InsertRow(address, after: false), NestedTableMutation.RowBefore);
+        MutationTables.InsertRow(address, after: false), NestedTableMutation.RowBefore);
 
     /// <summary>
     /// Insert a blank row below the caret's current row in the table.
     /// No-op when the caret is not inside a table cell. Undoable.
     /// </summary>
     public void InsertTableRowBelow() => MutateCaretTable(address =>
-        TableEdits.InsertRow(address, after: true), NestedTableMutation.RowAfter);
+        MutationTables.InsertRow(address, after: true), NestedTableMutation.RowAfter);
 
     /// <summary>
     /// Delete the caret's current row from the table. No-op when not in a table or only one row remains.
     /// Undoable.
     /// </summary>
-    public void DeleteTableRow() => MutateCaretTable(TableEdits.DeleteRow, NestedTableMutation.DeleteRow);
+    public void DeleteTableRow() => MutateCaretTable(MutationTables.DeleteRow, NestedTableMutation.DeleteRow);
 
     /// <summary>
     /// Insert a blank column to the left of the caret's current column. Undoable.
     /// </summary>
     public void InsertTableColumnLeft() => MutateCaretTable(address =>
-        TableEdits.InsertColumn(address, after: false), NestedTableMutation.ColumnBefore);
+        MutationTables.InsertColumn(address, after: false), NestedTableMutation.ColumnBefore);
 
     /// <summary>
     /// Insert a blank column to the right of the caret's current column. Undoable.
     /// </summary>
     public void InsertTableColumnRight() => MutateCaretTable(address =>
-        TableEdits.InsertColumn(address, after: true), NestedTableMutation.ColumnAfter);
+        MutationTables.InsertColumn(address, after: true), NestedTableMutation.ColumnAfter);
 
     /// <summary>
     /// Delete the caret's current column from the table. No-op when only one column remains. Undoable.
     /// </summary>
-    public void DeleteTableColumn() => MutateCaretTable(TableEdits.DeleteColumn, NestedTableMutation.DeleteColumn);
+    public void DeleteTableColumn() => MutateCaretTable(MutationTables.DeleteColumn, NestedTableMutation.DeleteColumn);
 
     /// <summary>
     /// Executes a table mutation (insert/delete row or column) keyed on the caret's table location.
@@ -3354,7 +3453,7 @@ public sealed partial class DocumentView : Control
             var column = Math.Min(TableGridProjection.StartColumn(nestedTable.Rows[a.RowIndex], a.CellIndex),
                 TableGridProjection.StartColumn(nestedTable.Rows[b.RowIndex], b.CellIndex));
             var cell = TableGridProjection.At(nestedTable.Rows[row], column);
-            if (cell is { } projected && TableEdits.MergeNestedCells(nestedAnchor.Block, nestedAnchor.Address, nestedActive.Address))
+            if (cell is { } projected && MutationTables.MergeNestedCells(nestedAnchor.Block, nestedAnchor.Address, nestedActive.Address))
             {
                 var address = WithNestedCell(nestedAnchor.Address, row, projected.CellIndex);
                 _nestedCaret = nestedAnchor with { Address = address, Paragraph = projected.Cell.Paragraphs[0], Offset = 0 };
@@ -3369,7 +3468,7 @@ public sealed partial class DocumentView : Control
 
         if (SelectedCellRange is not { } sel)
             return;
-        var result = TableEdits.MergeCells(
+        var result = MutationTables.MergeCells(
             new DocumentTableCellAddress(sel.TableBlock, sel.MinRow, sel.MinCol),
             new DocumentTableCellAddress(sel.TableBlock, sel.MaxRow, sel.MaxCol));
         if (!result.Applied)
@@ -3402,7 +3501,7 @@ public sealed partial class DocumentView : Control
         }
         if (_nestedCaret is { } nested)
         {
-            if (TableEdits.EraseNestedBorder(nested.Block, nested.Address))
+            if (MutationTables.EraseNestedBorder(nested.Block, nested.Address))
             {
                 _nestedAnchor = nested.Offset;
                 _nestedAnchorParagraph = null;
@@ -3419,7 +3518,7 @@ public sealed partial class DocumentView : Control
         if (_cellCaret is not { } caret)
             return;
 
-        if (!TableEdits.EraseBorderAt(
+        if (!MutationTables.EraseBorderAt(
                 new DocumentTableCellAddress(caret.TableBlock, caret.Row, caret.Col)).Applied)
             return;
         PlaceCaretInCell(caret.TableBlock, caret.Row, caret.Col, 0, 0);
@@ -3440,7 +3539,7 @@ public sealed partial class DocumentView : Control
 
         if (_nestedCaret is { } nested)
         {
-            TableEdits.SplitNestedCell(nested.Block, nested.Address, rows, cols);
+            MutationTables.SplitNestedCell(nested.Block, nested.Address, rows, cols);
             InvalidateLayoutAndVisual();
             return;
         }
@@ -3453,7 +3552,7 @@ public sealed partial class DocumentView : Control
 
         if (TableEdits.AddressFromGridColumn(blockIdx, cc.Row, cc.Col) is not { } address)
             return;
-        TableEdits.SplitCell(address, rows, cols);
+        MutationTables.SplitCell(address, rows, cols);
         // Re-place caret in the same cell (which is now split back to span=1).
         PlaceCaretInCell(blockIdx, cc.Row, cc.Col, 0, 0);
         InvalidateLayoutAndVisual();
@@ -3473,16 +3572,16 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
-        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeShading(block, anchor, active, hexColor)))
+        if (EditNestedCellRange((block, anchor, active) => MutationTables.SetNestedRangeShading(block, anchor, active, hexColor)))
             return;
-        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellShading(block, address, hexColor)))
+        if (EditNestedTableTarget((block, address) => MutationTables.SetNestedCellShading(block, address, hexColor)))
             return;
 
         if (SelectedCellRange is { } sel)
         {
             var anchor = new DocumentTableCellAddress(sel.TableBlock, sel.MinRow, sel.MinCol);
             var active = new DocumentTableCellAddress(sel.TableBlock, sel.MaxRow, sel.MaxCol);
-            TableEdits.SetCellShading(TableEdits.AddressesInRange(anchor, active), hexColor);
+            MutationTables.SetCellShading(TableEdits.AddressesInRange(anchor, active), hexColor);
         }
         else if (_cellCaret is { } cc)
         {
@@ -3492,7 +3591,7 @@ public sealed partial class DocumentView : Control
                 return;
             if (GridColumnToCellIndex(ccTbl.Rows[cc.Row], cc.Col) < 0)
                 return;
-            TableEdits.SetCellShading(
+            MutationTables.SetCellShading(
                 TableEdits.AddressesInRange(
                     new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col),
                     new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col)),
@@ -3530,12 +3629,12 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
-        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeBorders(
+        if (EditNestedCellRange((block, anchor, active) => MutationTables.SetNestedRangeBorders(
                 block, anchor, active, edges, style, colorHex, widthPt, clearEdges)))
             return;
         var nestedEdges = edges & CellBorderEdges.All;
         if ((edges & CellBorderEdges.Outside) != 0) nestedEdges |= CellBorderEdges.All;
-        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellBorders(block, address,
+        if (EditNestedTableTarget((block, address) => MutationTables.SetNestedCellBorders(block, address,
                 nestedEdges, style, colorHex, widthPt, clearEdges)))
             return;
 
@@ -3556,7 +3655,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        TableEdits.SetCellBorderEdges(
+        MutationTables.SetCellBorderEdges(
             TableEdits.BorderEditsInRange(anchor, active, edges),
             style,
             colorHex,
@@ -3583,10 +3682,10 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
-        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeAlignment(
+        if (EditNestedCellRange((block, anchor, active) => MutationTables.SetNestedRangeAlignment(
                 block, anchor, active, verticalAlignment, horizontalAlignment)))
             return;
-        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellAlignment(block, address,
+        if (EditNestedTableTarget((block, address) => MutationTables.SetNestedCellAlignment(block, address,
                 verticalAlignment, horizontalAlignment)))
             return;
 
@@ -3595,12 +3694,12 @@ public sealed partial class DocumentView : Control
             var addresses = TableEdits.AddressesInRange(
                 new DocumentTableCellAddress(sel.TableBlock, sel.MinRow, sel.MinCol),
                 new DocumentTableCellAddress(sel.TableBlock, sel.MaxRow, sel.MaxCol));
-            TableEdits.SetCellAlignment(addresses, verticalAlignment, horizontalAlignment);
+            MutationTables.SetCellAlignment(addresses, verticalAlignment, horizontalAlignment);
         }
         else if (_cellCaret is { } cc)
         {
             var address = new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col);
-            TableEdits.SetCellAlignment(
+            MutationTables.SetCellAlignment(
                 TableEdits.AddressesInRange(address, address),
                 verticalAlignment,
                 horizontalAlignment);
@@ -3622,7 +3721,7 @@ public sealed partial class DocumentView : Control
         if (blockIndex < 0 || blockIndex >= _doc.Blocks.Count) return;
         if (_doc.Blocks[blockIndex] is not Table) return;
         // Replace the single table block with an empty replacement list — effectively deleting it.
-        TableEdits.DeleteTable(blockIndex, DocumentTableDeleteMode.RemoveBlock);
+        MutationTables.DeleteTable(blockIndex, DocumentTableDeleteMode.RemoveBlock);
         _cellCaret = null;
         _cellAnchor = null;
         _cellBlockAnchor = null;
@@ -3671,7 +3770,7 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked) return;
         if (_nestedCaret is { } nested && ResolveNestedTable(nested) is { } nestedTable)
         {
-            TableEdits.SetNestedTableFormatting(nested.Block, nested.Address, update(nestedTable.Formatting));
+            MutationTables.SetNestedTableFormatting(nested.Block, nested.Address, update(nestedTable.Formatting));
             InvalidateLayoutAndVisual();
             return;
         }
@@ -3681,7 +3780,7 @@ public sealed partial class DocumentView : Control
             || _doc.Blocks[cc.TableBlock] is not Table tbl)
             return;
 
-        TableEdits.UpdateFormatting(
+        MutationTables.UpdateFormatting(
             new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col),
             update);
         InvalidateLayoutAndVisual();
@@ -3693,7 +3792,7 @@ public sealed partial class DocumentView : Control
             return;
         if (_nestedCaret is { } nested)
         {
-            if (TableEdits.SplitNestedTable(nested.Block, nested.Address) is { } address)
+            if (MutationTables.SplitNestedTable(nested.Block, nested.Address) is { } address)
             {
                 _nestedCaret = nested with { Address = address };
                 _nestedAnchor = nested.Offset;
@@ -3709,7 +3808,7 @@ public sealed partial class DocumentView : Control
             || _doc.Blocks[cc.TableBlock] is not Table table)
             return;
 
-        if (TableEdits.SplitTable(
+        if (MutationTables.SplitTable(
                 new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col)) is { Applied: true })
         {
             _cellCaret = null;
@@ -3724,10 +3823,10 @@ public sealed partial class DocumentView : Control
     public void DistributeTableRows()
     {
         if (IsEditingLocked) return;
-        if (EditNestedTableTarget((block, address) => TableEdits.DistributeNestedTableRows(block, address))) return;
+        if (EditNestedTableTarget((block, address) => MutationTables.DistributeNestedTableRows(block, address))) return;
         if (IsEditingLocked || _cellCaret is not { } caret || CaretTable() is null)
             return;
-        TableEdits.DistributeRows(
+        MutationTables.DistributeRows(
             new DocumentTableCellAddress(caret.TableBlock, caret.Row, caret.Col));
         InvalidateLayoutAndVisual();
     }
@@ -3735,10 +3834,10 @@ public sealed partial class DocumentView : Control
     public void DistributeTableColumns()
     {
         if (IsEditingLocked) return;
-        if (EditNestedTableTarget((block, address) => TableEdits.DistributeNestedTableColumns(block, address))) return;
+        if (EditNestedTableTarget((block, address) => MutationTables.DistributeNestedTableColumns(block, address))) return;
         if (IsEditingLocked || _cellCaret is not { } caret || CaretTable() is null)
             return;
-        TableEdits.DistributeColumns(
+        MutationTables.DistributeColumns(
             new DocumentTableCellAddress(caret.TableBlock, caret.Row, caret.Col));
         InvalidateLayoutAndVisual();
     }
@@ -3746,10 +3845,10 @@ public sealed partial class DocumentView : Control
     public void SetTableAutoFit(AutoFitMode mode)
     {
         if (IsEditingLocked) return;
-        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedTableAutoFit(block, address, mode))) return;
+        if (EditNestedTableTarget((block, address) => MutationTables.SetNestedTableAutoFit(block, address, mode))) return;
         if (IsEditingLocked || _cellCaret is not { } caret || CaretTable() is null)
             return;
-        TableEdits.SetAutoFit(
+        MutationTables.SetAutoFit(
             new DocumentTableCellAddress(caret.TableBlock, caret.Row, caret.Col),
             mode);
         InvalidateLayoutAndVisual();
@@ -3759,9 +3858,9 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
-        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeTextDirection(block, anchor, active, direction)))
+        if (EditNestedCellRange((block, anchor, active) => MutationTables.SetNestedRangeTextDirection(block, anchor, active, direction)))
             return;
-        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellTextDirection(block, address, direction)))
+        if (EditNestedTableTarget((block, address) => MutationTables.SetNestedCellTextDirection(block, address, direction)))
             return;
 
         DocumentTableCellAddress anchor;
@@ -3789,7 +3888,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        TableEdits.SetCellTextDirection(
+        MutationTables.SetCellTextDirection(
             TableEdits.AddressesInRange(anchor, active),
             direction);
         InvalidateLayoutAndVisual();
@@ -3833,6 +3932,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewTableStyle(DocumentTableStyle style)
     {
+        _editingSession.PreparePreview(this);
         ArgumentNullException.ThrowIfNull(style);
         var target = TableStylePreviews.ActiveTarget ?? CurrentTableStyleTarget();
         if (target is not { } address || !TableStylePreviews.Preview(address, style))
@@ -3844,6 +3944,7 @@ public sealed partial class DocumentView : Control
 
     public void CancelTableStylePreview()
     {
+        if (!_session.OwnsPreview(this)) return;
         if (TableStylePreviews.Cancel() is null)
             return;
 
@@ -3853,9 +3954,10 @@ public sealed partial class DocumentView : Control
 
     public void CommitTableStylePreview(DocumentTableStyle style)
     {
+        _session.PreparePreview(this);
         ArgumentNullException.ThrowIfNull(style);
         if (IsEditingLocked) return;
-        if (EditNestedTableTarget((block, address) => TableEdits.ApplyNestedTableStyle(block, address, style)))
+        if (EditNestedTableTarget((block, address) => MutationTables.ApplyNestedTableStyle(block, address, style)))
             return;
         var target = TableStylePreviews.ActiveTarget ?? CurrentTableStyleTarget();
         if (target is not { } address)
@@ -3873,7 +3975,7 @@ public sealed partial class DocumentView : Control
     {
         ArgumentNullException.ThrowIfNull(values);
         if (IsEditingLocked) return;
-        if (EditNestedTableTarget((block, address) => TableEdits.ApplyNestedTableProperties(block, address, values)))
+        if (EditNestedTableTarget((block, address) => MutationTables.ApplyNestedTableProperties(block, address, values)))
             return;
         if (IsEditingLocked || _cellCaret is not { } caret)
             return;
@@ -3886,7 +3988,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        TableEdits.ApplyProperties(
+        MutationTables.ApplyProperties(
             new DocumentTableCellAddress(caret.TableBlock, caret.Row, caret.Col),
             values);
     }
@@ -3895,7 +3997,7 @@ public sealed partial class DocumentView : Control
     public void ApplyDocumentProperties(DocumentPropertiesDialogValues values)
     {
         ArgumentNullException.ThrowIfNull(values);
-        DesignEdits.ApplyDocumentProperties(values);
+        MutationDesign.ApplyDocumentProperties(values);
     }
 
     public void InsertTableFormula(TableFormulaField formula)
@@ -3904,7 +4006,7 @@ public sealed partial class DocumentView : Control
             return;
         if (_nestedCaret is { } nested)
         {
-            if (TableEdits.InsertNestedFormula(nested.Block, nested.Address, nested.Offset, formula) is { } offset)
+            if (MutationTables.InsertNestedFormula(nested.Block, nested.Address, nested.Offset, formula) is { } offset)
             {
                 _nestedCaret = nested with { Offset = offset };
                 _nestedAnchor = offset;
@@ -3921,7 +4023,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var targetOffset = cc.Offset;
-        var result = TableEdits.InsertFormula(
+        var result = MutationTables.InsertFormula(
             new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col),
             cc.ParaIdx,
             targetOffset,
@@ -11056,6 +11158,16 @@ public sealed partial class DocumentView : Control
     private const double EndnoteSeparatorToTextGap = 7.0;
     private const double EndnoteInterNoteSpacing = 15.0;
 
+    // LayoutNoteContent already includes the final paragraph's authored space-after.
+    // The fallback gap is only needed when that spacing was not specified.
+    private double NoteGap(int id, bool footnote)
+    {
+        var content = footnote ? _doc.Footnotes[id].Content : _doc.Endnotes[id].Content;
+        if (content.Count > 0 && ResolveParagraphFmt(content[^1]).SpaceAfterIsSet)
+            return 0;
+        return footnote ? FootnoteInterNoteSpacing : EndnoteInterNoteSpacing;
+    }
+
     /// <summary>
     /// DB2: Measures the true wrapped height of a single note's content (number prefix + paragraph text)
     /// without emitting any render items. Mirrors the word-wrap logic of <see cref="LayoutNoteContent"/>
@@ -11421,7 +11533,7 @@ public sealed partial class DocumentView : Control
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
                     : Build("Ag", span.Format).Height);
             }
-            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf);
+            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf, useApplicationDefault: false);
             lineH = baseLineHeight;
             var lineRubyInset = 0.0;
             var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
@@ -11908,7 +12020,8 @@ public sealed partial class DocumentView : Control
                 includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
                 displayText: ResolveNoteRunDisplayText,
                 interNoteSpacingDip: FootnoteInterNoteSpacing,
-                preserveTables: true);
+                preserveTables: true,
+                spacingAfterNote: id => NoteGap(id, footnote: true));
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -12062,7 +12175,7 @@ public sealed partial class DocumentView : Control
                     : MeasureNoteContentHeight(dn, content2, geometry.Left, geometry.Width);
                 trueHeight += index == orderedIds.Count - 1
                     ? FootnoteTrailingPadding
-                    : FootnoteInterNoteSpacing;
+                    : NoteGap(id, footnote: true);
             }
 
             // DB2: anchor the band to the usable bottom-margin edge. The band top is
@@ -12102,7 +12215,7 @@ public sealed partial class DocumentView : Control
                         ? LayoutNoteStory(displayNum, NoteStory.GetBlocks(content, note.StoryBlocks), geometry.Left, y, geometry.Width, true)
                         : LayoutNoteContent(displayNum, content, geometry.Left, y, geometry.Width);
                     if (index < orderedIds.Count - 1)
-                        y += FootnoteInterNoteSpacing;
+                        y += NoteGap(id, footnote: true);
                     // DB2: clamp y to band bottom so subsequent notes don't escape past the footer.
                     y = Math.Min(y, bandTop + availBandHeight);
                 }
@@ -12189,7 +12302,7 @@ public sealed partial class DocumentView : Control
                 end = LayoutNoteStory(number, blocks, left, previousEnd, width, true, PlaceLine);
             _layoutContentY += Math.Max(0, end - previousEnd);
             previousEnd = end;
-            if (index < ids.Count - 1) _layoutContentY += EndnoteInterNoteSpacing;
+            if (index < ids.Count - 1) _layoutContentY += NoteGap(id, footnote: false);
         }
     }
 
@@ -12332,7 +12445,7 @@ public sealed partial class DocumentView : Control
             else
                 y = LayoutNoteContentCore(displayNumber, content, left, y, width, emitItems: true, placeLine);
             if (index < ids.Count - 1)
-                y += EndnoteInterNoteSpacing;
+                y += NoteGap(ids[index], footnote: false);
         }
     }
 
@@ -12714,15 +12827,15 @@ public sealed partial class DocumentView : Control
                     _noteSeparators.Add((geometry.Left, geometry.Left + separatorWidth, bandTop));
 
                 var y = bandTop + FootnoteTopPadding;
-                var firstFragment = true;
+                int? previousNoteId = null;
                 foreach (var fragment in page.Fragments)
                 {
-                    if (!firstFragment)
-                        y += FootnoteInterNoteSpacing;
+                    if (previousNoteId is { } id)
+                        y += NoteGap(id, footnote: true);
                     y = fragment.TableSlice is { } slice
                         ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, fragmentParagraphs)], geometry.Left, y, geometry.Width, true)
                         : LayoutNoteContent(fragment.Label ?? string.Empty, fragmentParagraphs(fragment), geometry.Left, y, geometry.Width);
-                    firstFragment = false;
+                    previousNoteId = fragment.NoteId;
                 }
             }
         }
@@ -14803,15 +14916,16 @@ public sealed partial class DocumentView : Control
     /// baseline (Avalonia <see cref="FormattedText.Height"/> already includes leading). The
     /// multiplier is applied on top of that.
     /// </summary>
-    private static double ApplyLineSpacing(double naturalHeight, ParagraphFormatting pf)
+    private double ApplyLineSpacing(double naturalHeight, ParagraphFormatting pf, bool useApplicationDefault = true)
     {
         return pf.LineRule switch
         {
             LineSpacingRule.Exact   => Math.Max(1, pf.LineHeightPt  * PxPerPoint),
             LineSpacingRule.AtLeast => Math.Max(naturalHeight, pf.LineHeightPt * PxPerPoint),
-            // A missing w:spacing/@w:line uses Word's natural single-line height. The model carries
-            // 1.15 as a convenience default, but it is not an explicit OOXML line-spacing instruction.
-            _ => (pf.LineSpacingIsSet || Math.Abs(pf.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001)
+            // Match the WPF host's application default when the document omits a line rule.
+            // An explicit document default or paragraph rule still takes precedence.
+            _ => (useApplicationDefault && ImportedWordLineSpacingPlanner.UsesApplicationDefaultLineSpacing(_doc, pf)
+                  || pf.LineSpacingIsSet || Math.Abs(pf.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001)
                 ? naturalHeight * (pf.LineSpacing > 0 ? pf.LineSpacing : 1.15)
                 : naturalHeight,
         };
@@ -19778,7 +19892,7 @@ public sealed partial class DocumentView : Control
         if (SelectedFloatingShapeLocation() is not { } selected)
             return;
         InvalidateObjectEdit(
-            ObjectEdits.ConvertShapeToFreeform(ObjectTarget(selected.BlockIndex, selected.RunIndex)),
+            MutationObjects.ConvertShapeToFreeform(ObjectTarget(selected.BlockIndex, selected.RunIndex)),
             selected.Kind);
     }
 
@@ -19793,7 +19907,7 @@ public sealed partial class DocumentView : Control
             && nestedChild is Shape nestedShape)
         {
             if (!nestedShape.HasCustomGeometry)
-                ObjectEdits.ConvertShapeToFreeform(ObjectTarget(
+                MutationObjects.ConvertShapeToFreeform(ObjectTarget(
                     selectedChild.BlockIndex,
                     selectedChild.RunIndex,
                     selectedChild.ChildPath));
@@ -19833,7 +19947,7 @@ public sealed partial class DocumentView : Control
             || geometry.Segments[segmentIndex].Point is null)
             return false;
 
-        var result = ObjectEdits.MoveShapeEditPoint(
+        var result = MutationObjects.MoveShapeEditPoint(
             ObjectTarget(target.BlockIndex, target.RunIndex, target.ChildPath),
             segmentIndex,
             x,
@@ -19856,7 +19970,7 @@ public sealed partial class DocumentView : Control
         _shapeEditPointDragChanged = false;
         _shapeEditPointDragOwnsUndoGroup = !_bus.IsUndoGroupOpen;
         if (_shapeEditPointDragOwnsUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         pointer?.Capture(this);
     }
 
@@ -19874,9 +19988,9 @@ public sealed partial class DocumentView : Control
         if (ownsUndoGroup && _bus.IsUndoGroupOpen)
         {
             if (changed)
-                _bus.CommitUndoGroup("Move Shape Edit Point");
+                MutationBus.CommitUndoGroup("Move Shape Edit Point");
             else
-                _bus.AbortUndoGroup();
+                MutationBus.AbortUndoGroup();
         }
 
         // Clear state before releasing capture. Avalonia may synchronously raise capture-lost,
@@ -19900,11 +20014,11 @@ public sealed partial class DocumentView : Control
         {
             if (changed)
             {
-                _bus.CommitUndoGroup("Move Shape Edit Point");
+                MutationBus.CommitUndoGroup("Move Shape Edit Point");
                 Undo();
             }
             else
-                _bus.AbortUndoGroup();
+                MutationBus.AbortUndoGroup();
         }
 
         InvalidateLayoutAndVisual();
@@ -20014,7 +20128,7 @@ public sealed partial class DocumentView : Control
         // Offset delta in points: how far the top-left corner moved (non-zero only for top/left handles).
         var dxPt = (newRect.Left - baseRect.Left) / PxPerPoint;
         var dyPt = (newRect.Top  - baseRect.Top)  / PxPerPoint;
-        var result = ObjectEdits.ResizeAndMove(
+        var result = MutationObjects.ResizeAndMove(
             ObjectTarget(blockIndex, runIndex),
             newWidthPt,
             newHeightPt,
@@ -20152,7 +20266,7 @@ public sealed partial class DocumentView : Control
                 if (inline.Kind == "Image")
                     SetSelectedImageSize(width, height);
                 else
-                    InvalidateObjectEdit(ObjectEdits.SetSize(ObjectTarget(inline.BlockIndex, inline.RunIndex), width, height), inline.Kind);
+                    InvalidateObjectEdit(MutationObjects.SetSize(ObjectTarget(inline.BlockIndex, inline.RunIndex), width, height), inline.Kind);
             }
             RefreshSelectedInlineObjectRect(inline.BlockIndex, inline.RunIndex, inline.Kind);
             return;
@@ -20643,7 +20757,7 @@ public sealed partial class DocumentView : Control
         double dxPt,
         double dyPt)
     {
-        var result = ObjectEdits.MoveGroupChildBy(
+        var result = MutationObjects.MoveGroupChildBy(
             ObjectTarget(blockIndex, runIndex, childPath),
             dxPt,
             dyPt);
@@ -20665,7 +20779,7 @@ public sealed partial class DocumentView : Control
         var newHeightPt = newRect.HeightDip / PxPerPoint;
         var dxPt = (newRect.XDip - baseRect.XDip) / PxPerPoint;
         var dyPt = (newRect.YDip - baseRect.YDip) / PxPerPoint;
-        var result = ObjectEdits.ResizeGroupChild(
+        var result = MutationObjects.ResizeGroupChild(
             ObjectTarget(blockIndex, runIndex, childPath),
             newWidthPt,
             newHeightPt,
@@ -20707,7 +20821,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (!ObjectEdits.MoveBy(ObjectTarget(blockIndex, runIndex), dxPt, dyPt).Applied)
+        if (!MutationObjects.MoveBy(ObjectTarget(blockIndex, runIndex), dxPt, dyPt).Applied)
             return;
         InvalidateLayoutAndVisual();
         // Refresh selected state after re-layout (the Rect changes).
@@ -20924,14 +21038,14 @@ public sealed partial class DocumentView : Control
     {
         if (CurrentWordArtTarget() is not { } target)
             return;
-        InvalidateObjectEdit(ObjectEdits.SetWordArtStyle(target, style), "WordArt");
+        InvalidateObjectEdit(MutationObjects.SetWordArtStyle(target, style), "WordArt");
     }
 
     public void SetSelectedWordArtWarp(WordArtWarp warp)
     {
         if (CurrentWordArtTarget() is not { } target)
             return;
-        InvalidateObjectEdit(ObjectEdits.SetWordArtWarp(target, warp), "WordArt");
+        InvalidateObjectEdit(MutationObjects.SetWordArtWarp(target, warp), "WordArt");
     }
 
     private DocumentObjectTarget? CurrentWordArtTarget() =>
@@ -21179,7 +21293,7 @@ public sealed partial class DocumentView : Control
         if (planner(run) is not { Control: { } updatedControl } updated)
             return false;
 
-        _bus.Execute(new SetShapeTextRunContentControlCommand(
+        MutationBus.Execute(new SetShapeTextRunContentControlCommand(
             caret.BlockIndex,
             caret.RunIndex,
             caret.TextParagraphIndex,
@@ -21415,7 +21529,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var plan = BuildShapeTextReplacement(shape, selection, replacement);
-        _bus.Execute(new ReplaceShapeTextParagraphsCommand(
+        MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(
             current.BlockIndex, current.RunIndex, plan.Paragraphs,
             _activeShapeTextChildPath));
         _shapeCaret = plan.Caret;
@@ -21472,7 +21586,7 @@ public sealed partial class DocumentView : Control
             caret.RunIndex,
             paragraphIndex,
             effectiveInsertionOffset + run.Text.Length);
-        _bus.Execute(new ReplaceShapeTextParagraphsCommand(
+        MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(
             caret.BlockIndex,
             caret.RunIndex,
             plan.Paragraphs,
@@ -21519,7 +21633,7 @@ public sealed partial class DocumentView : Control
                 preserveUnselectedText: true));
         }
 
-        _bus.Execute(new ReplaceShapeTextParagraphsCommand(
+        MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(
             current.BlockIndex, current.RunIndex, paragraphs, _activeShapeTextChildPath));
         var rebuiltShape = new Shape();
         rebuiltShape.TextParagraphs.AddRange(paragraphs);
@@ -21554,17 +21668,17 @@ public sealed partial class DocumentView : Control
                 || !CanEditShapeTextSelection(shape, selection))
                 return;
             var ownsGroup = !_bus.IsUndoGroupOpen;
-            if (ownsGroup) _bus.BeginUndoGroup();
+            if (ownsGroup) MutationBus.BeginUndoGroup();
             try
             {
                 ReplaceShapeTextSelection(string.Empty);
                 if (CurrentShapeTextSelection is null)
                     InsertShapeTextParagraphBreak();
-                if (ownsGroup) _bus.CommitUndoGroup("Insert paragraph");
+                if (ownsGroup) MutationBus.CommitUndoGroup("Insert paragraph");
             }
             catch
             {
-                if (ownsGroup) _bus.AbortUndoGroup();
+                if (ownsGroup) MutationBus.AbortUndoGroup();
                 throw;
             }
             return;
@@ -21574,7 +21688,7 @@ public sealed partial class DocumentView : Control
                 caret.TextRunIndex, out _))
             return;
 
-        _bus.Execute(new InsertShapeTextParagraphBreakCommand(
+        MutationBus.Execute(new InsertShapeTextParagraphBreakCommand(
             caret.BlockIndex,
             caret.RunIndex,
             caret.TextParagraphIndex,
@@ -21872,7 +21986,7 @@ public sealed partial class DocumentView : Control
             && ShapeTextFormattingPlanner.CanApplyParagraphAlignment(nestedShape))
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetShapeAlignment(
+                MutationObjects.SetShapeAlignment(
                     ObjectTarget(
                         selectedChild.BlockIndex,
                         selectedChild.RunIndex,
@@ -21901,8 +22015,8 @@ public sealed partial class DocumentView : Control
 
         var target = ObjectTarget(sel.BlockIndex, sel.RunIndex);
         var result = kind == "Image"
-            ? ObjectEdits.SetImageAlignment(target, alignment)
-            : ObjectEdits.SetShapeAlignment(target, alignment);
+            ? MutationObjects.SetImageAlignment(target, alignment)
+            : MutationObjects.SetShapeAlignment(target, alignment);
         InvalidateObjectEdit(result, sel.Kind);
     }
 
@@ -21914,7 +22028,7 @@ public sealed partial class DocumentView : Control
     {
         if (SelectedDrawingObjectInfo is not { } sel) return;
         if (sel.Kind != "Image" && _selectedFloating is null) return;
-        var result = ObjectEdits.SetWrap(ObjectTarget(sel.BlockIndex, sel.RunIndex), wrapping);
+        var result = MutationObjects.SetWrap(ObjectTarget(sel.BlockIndex, sel.RunIndex), wrapping);
         if (!result.Applied) return;
         if (sel.Kind == "Image")
         {
@@ -21949,7 +22063,7 @@ public sealed partial class DocumentView : Control
             && DrawingGroupChildPathResolver.TryGetChild(
                 root, selectedChild.ChildPath, out _, out var child))
         {
-            var result = ObjectEdits.ChangeZOrder(
+            var result = MutationObjects.ChangeZOrder(
                 ObjectTarget(
                     selectedChild.BlockIndex,
                     selectedChild.RunIndex,
@@ -21969,7 +22083,7 @@ public sealed partial class DocumentView : Control
         {
             return false;
         }
-        if (!ObjectEdits.ChangeZOrder(ObjectTarget(sel.BlockIndex, sel.RunIndex), op).Applied)
+        if (!MutationObjects.ChangeZOrder(ObjectTarget(sel.BlockIndex, sel.RunIndex), op).Applied)
             return false;
         InvalidateLayoutAndVisual();
         RefreshSelectedFloatingRect(sel.BlockIndex, sel.RunIndex, sel.Kind);
@@ -21990,7 +22104,7 @@ public sealed partial class DocumentView : Control
     {
         if (_selectedFloating is not { } sel) return;
         InvalidateObjectEdit(
-            ObjectEdits.SetPosition(
+            MutationObjects.SetPosition(
                 ObjectTarget(sel.BlockIndex, sel.RunIndex),
                 hOffsetPt,
                 vOffsetPt,
@@ -22026,7 +22140,7 @@ public sealed partial class DocumentView : Control
         if (SelectedNestedShapeLocation() is { } nested)
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetShapePosition(
+                MutationObjects.SetShapePosition(
                     ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath),
                     hOffsetPt,
                     vOffsetPt,
@@ -22050,8 +22164,8 @@ public sealed partial class DocumentView : Control
         var target = ObjectTarget(sel.BlockIndex, sel.RunIndex);
         InvalidateObjectEdit(
             sel.Kind == "Image"
-                ? ObjectEdits.SetImageSize(target, widthPt, heightPt)
-                : ObjectEdits.SetSize(target, widthPt, heightPt),
+                ? MutationObjects.SetImageSize(target, widthPt, heightPt)
+                : MutationObjects.SetSize(target, widthPt, heightPt),
             sel.Kind);
     }
 
@@ -22063,7 +22177,7 @@ public sealed partial class DocumentView : Control
         if (SelectedNestedShapeLocation() is { } nested)
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetShapeSize(
+                MutationObjects.SetShapeSize(
                     ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath),
                     widthPt,
                     heightPt),
@@ -22088,7 +22202,7 @@ public sealed partial class DocumentView : Control
         }
 
         InvalidateObjectEdit(
-            ObjectEdits.SetImageSize(
+            MutationObjects.SetImageSize(
                 ObjectTarget(selected.BlockIndex, selected.RunIndex),
                 widthPt,
                 heightPt),
@@ -22145,7 +22259,7 @@ public sealed partial class DocumentView : Control
         if (SelectedNestedShapeLocation() is { } nested)
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetAltText(
+                MutationObjects.SetAltText(
                     ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath),
                     altText),
                 "Group");
@@ -22154,7 +22268,7 @@ public sealed partial class DocumentView : Control
 
         if (SelectedDrawingObjectInfo is not { } sel) return;
         InvalidateObjectEdit(
-            ObjectEdits.SetAltText(ObjectTarget(sel.BlockIndex, sel.RunIndex), altText),
+            MutationObjects.SetAltText(ObjectTarget(sel.BlockIndex, sel.RunIndex), altText),
             sel.Kind);
     }
 
@@ -22172,7 +22286,7 @@ public sealed partial class DocumentView : Control
         }
 
         InvalidateObjectEdit(
-            ObjectEdits.SetImageCrop(
+            MutationObjects.SetImageCrop(
                 ObjectTarget(selected.BlockIndex, selected.RunIndex),
                 left,
                 right,
@@ -22193,7 +22307,7 @@ public sealed partial class DocumentView : Control
         }
 
         InvalidateObjectEdit(
-            ObjectEdits.SetImageBorder(
+            MutationObjects.SetImageBorder(
                 ObjectTarget(selected.BlockIndex, selected.RunIndex),
                 colorHex,
                 widthPt,
@@ -22217,7 +22331,7 @@ public sealed partial class DocumentView : Control
         }
 
         InvalidateObjectEdit(
-            ObjectEdits.SetImageAdjust(
+            MutationObjects.SetImageAdjust(
                 ObjectTarget(selected.BlockIndex, selected.RunIndex),
                 brightnessPct,
                 contrastPct,
@@ -22244,7 +22358,7 @@ public sealed partial class DocumentView : Control
         }
 
         InvalidateObjectEdit(
-            ObjectEdits.SetImageEffect(
+            MutationObjects.SetImageEffect(
                 ObjectTarget(selected.BlockIndex, selected.RunIndex),
                 shadowPreset,
                 glowSizePt,
@@ -22267,7 +22381,7 @@ public sealed partial class DocumentView : Control
         }
 
         InvalidateObjectEdit(
-            ObjectEdits.SetImageRecolor(
+            MutationObjects.SetImageRecolor(
                 ObjectTarget(selected.BlockIndex, selected.RunIndex),
                 mode,
                 colorTemperature),
@@ -22286,7 +22400,7 @@ public sealed partial class DocumentView : Control
         }
 
         InvalidateObjectEdit(
-            ObjectEdits.SetImageArtisticEffect(
+            MutationObjects.SetImageArtisticEffect(
                 ObjectTarget(selected.BlockIndex, selected.RunIndex),
                 effect),
             selected.Kind);
@@ -22305,7 +22419,7 @@ public sealed partial class DocumentView : Control
         }
 
         InvalidateObjectEdit(
-            ObjectEdits.SetImageStyle(ObjectTarget(selected.BlockIndex, selected.RunIndex), preset),
+            MutationObjects.SetImageStyle(ObjectTarget(selected.BlockIndex, selected.RunIndex), preset),
             selected.Kind);
     }
 
@@ -22323,7 +22437,7 @@ public sealed partial class DocumentView : Control
         }
 
         InvalidateObjectEdit(
-            ObjectEdits.ResetImage(ObjectTarget(selected.BlockIndex, selected.RunIndex)),
+            MutationObjects.ResetImage(ObjectTarget(selected.BlockIndex, selected.RunIndex)),
             selected.Kind);
     }
 
@@ -22335,7 +22449,7 @@ public sealed partial class DocumentView : Control
         if (SelectedNestedShapeLocation() is { } nested)
         {
             InvalidateObjectEdit(
-                ObjectEdits.ApplyShapeStyle(
+                MutationObjects.ApplyShapeStyle(
                     ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath),
                     preset),
                 "Group");
@@ -22343,7 +22457,7 @@ public sealed partial class DocumentView : Control
         }
         if (SelectedFloatingShapeLocation() is not { } sel) return;
         InvalidateObjectEdit(
-            ObjectEdits.ApplyShapeStyle(ObjectTarget(sel.BlockIndex, sel.RunIndex), preset),
+            MutationObjects.ApplyShapeStyle(ObjectTarget(sel.BlockIndex, sel.RunIndex), preset),
             sel.Kind);
     }
 
@@ -22356,7 +22470,7 @@ public sealed partial class DocumentView : Control
         if (SelectedNestedShapeLocation() is { } nested)
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetShapeKind(
+                MutationObjects.SetShapeKind(
                     ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath),
                     kind),
                 "Group");
@@ -22366,7 +22480,7 @@ public sealed partial class DocumentView : Control
             return;
 
         InvalidateObjectEdit(
-            ObjectEdits.SetShapeKind(ObjectTarget(selected.BlockIndex, selected.RunIndex), kind),
+            MutationObjects.SetShapeKind(ObjectTarget(selected.BlockIndex, selected.RunIndex), kind),
             selected.Kind);
     }
 
@@ -22378,7 +22492,7 @@ public sealed partial class DocumentView : Control
         if (SelectedNestedShapeLocation() is { } nested)
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetShapeEffects(
+                MutationObjects.SetShapeEffects(
                     ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath),
                     effects),
                 "Group");
@@ -22388,7 +22502,7 @@ public sealed partial class DocumentView : Control
             return;
 
         InvalidateObjectEdit(
-            ObjectEdits.SetShapeEffects(
+            MutationObjects.SetShapeEffects(
                 ObjectTarget(selected.BlockIndex, selected.RunIndex),
                 effects),
             selected.Kind);
@@ -22403,7 +22517,7 @@ public sealed partial class DocumentView : Control
         if (SelectedNestedShapeLocation() is { } nested)
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetShapeFill(
+                MutationObjects.SetShapeFill(
                     ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath),
                     colorHex),
                 "Group");
@@ -22411,7 +22525,7 @@ public sealed partial class DocumentView : Control
         }
         if (SelectedFloatingShapeLocation() is not { } sel) return;
         InvalidateObjectEdit(
-            ObjectEdits.SetShapeFill(ObjectTarget(sel.BlockIndex, sel.RunIndex), colorHex),
+            MutationObjects.SetShapeFill(ObjectTarget(sel.BlockIndex, sel.RunIndex), colorHex),
             sel.Kind);
     }
 
@@ -22424,7 +22538,7 @@ public sealed partial class DocumentView : Control
         if (SelectedNestedShapeLocation() is { } nested)
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetShapeExtendedFill(
+                MutationObjects.SetShapeExtendedFill(
                     ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath),
                     fill),
                 "Group");
@@ -22432,7 +22546,7 @@ public sealed partial class DocumentView : Control
         }
         if (SelectedFloatingShapeLocation() is not { } sel) return;
         InvalidateObjectEdit(
-            ObjectEdits.SetShapeExtendedFill(ObjectTarget(sel.BlockIndex, sel.RunIndex), fill),
+            MutationObjects.SetShapeExtendedFill(ObjectTarget(sel.BlockIndex, sel.RunIndex), fill),
             sel.Kind);
     }
 
@@ -22454,7 +22568,7 @@ public sealed partial class DocumentView : Control
             && nestedChild is Shape)
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetShapeTextDirection(
+                MutationObjects.SetShapeTextDirection(
                     ObjectTarget(
                         selectedChild.BlockIndex,
                         selectedChild.RunIndex,
@@ -22468,7 +22582,7 @@ public sealed partial class DocumentView : Control
             return;
 
         InvalidateObjectEdit(
-            ObjectEdits.SetShapeTextDirection(
+            MutationObjects.SetShapeTextDirection(
                 ObjectTarget(selected.BlockIndex, selected.RunIndex),
                 direction),
             selected.Kind);
@@ -22483,7 +22597,7 @@ public sealed partial class DocumentView : Control
         if (SelectedNestedShapeLocation() is { } nested)
         {
             InvalidateObjectEdit(
-                ObjectEdits.SetShapeOutline(
+                MutationObjects.SetShapeOutline(
                     ObjectTarget(nested.BlockIndex, nested.RunIndex, nested.ChildPath),
                     colorHex,
                     widthPt,
@@ -22493,7 +22607,7 @@ public sealed partial class DocumentView : Control
         }
         if (SelectedFloatingShapeLocation() is not { } sel) return;
         InvalidateObjectEdit(
-            ObjectEdits.SetShapeOutline(
+            MutationObjects.SetShapeOutline(
                 ObjectTarget(sel.BlockIndex, sel.RunIndex),
                 colorHex,
                 widthPt,
@@ -22514,7 +22628,7 @@ public sealed partial class DocumentView : Control
             ? ObjectTarget(child.BlockIndex, child.RunIndex, child.ChildPath)
             : ObjectTarget(sel.BlockIndex, sel.RunIndex);
         InvalidateObjectEdit(
-            ObjectEdits.RotateBy(target, angleDeg),
+            MutationObjects.RotateBy(target, angleDeg),
             sel.Kind,
             relayout: target.IsNested);
     }
@@ -22532,7 +22646,7 @@ public sealed partial class DocumentView : Control
             ? ObjectTarget(child.BlockIndex, child.RunIndex, child.ChildPath)
             : ObjectTarget(sel.BlockIndex, sel.RunIndex);
         InvalidateObjectEdit(
-            ObjectEdits.Flip(target, horizontal),
+            MutationObjects.Flip(target, horizontal),
             sel.Kind,
             relayout: target.IsNested);
     }
@@ -22547,7 +22661,7 @@ public sealed partial class DocumentView : Control
         var members = SelectedGroupMemberLocations();
         if (members.Count < 2) return;
 
-        if (!ObjectEdits.Group(members).Applied)
+        if (!MutationObjects.Group(members).Applied)
             return;
         _selectedFloating = null;
         _selectedFloatingGroupChild = null;
@@ -22569,7 +22683,7 @@ public sealed partial class DocumentView : Control
         if (_selectedFloating is not { Kind: "Group" } sel) return;
         if (!IsGroupSelected) return;
 
-        if (!ObjectEdits.Ungroup(ObjectTarget(sel.BlockIndex, sel.RunIndex)).Applied)
+        if (!MutationObjects.Ungroup(ObjectTarget(sel.BlockIndex, sel.RunIndex)).Applied)
             return;
         _selectedFloating = null;
         _selectedFloatingGroupChild = null;
@@ -22586,7 +22700,7 @@ public sealed partial class DocumentView : Control
     public bool ArrangeSelectedFloatingObjects(FloatingObjectArrangeKind kind)
     {
         var members = FloatingArrangeLocations();
-        if (!ObjectEdits.Arrange(kind, members).Applied)
+        if (!MutationObjects.Arrange(kind, members).Applied)
             return false;
         _floatingDrag.Reset();
 
@@ -22631,7 +22745,7 @@ public sealed partial class DocumentView : Control
     public void SetChartType(ChartKind kind)
     {
         if (CurrentChartTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.SetChartKind(target, kind), "Chart");
+            InvalidateObjectEdit(MutationObjects.SetChartKind(target, kind), "Chart");
     }
 
     /// <summary>
@@ -22647,7 +22761,7 @@ public sealed partial class DocumentView : Control
         }
 
         if (CurrentChartTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.SetChartStyle(target, styleId), "Chart");
+            InvalidateObjectEdit(MutationObjects.SetChartStyle(target, styleId), "Chart");
     }
 
     /// <summary>
@@ -22663,7 +22777,7 @@ public sealed partial class DocumentView : Control
         }
 
         if (CurrentChartTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.SetChartColorScheme(target, colorSchemeId), "Chart");
+            InvalidateObjectEdit(MutationObjects.SetChartColorScheme(target, colorSchemeId), "Chart");
     }
 
     /// <summary>
@@ -22675,6 +22789,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewChartStyle(ChartStyle style)
     {
+        _editingSession.PreparePreview(this);
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is not { } address || !ChartDesignPreviews.PreviewStyle(address, style))
             return;
@@ -22683,6 +22798,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewChartColorScheme(ChartColorScheme scheme)
     {
+        _editingSession.PreparePreview(this);
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is not { } address || !ChartDesignPreviews.PreviewColorScheme(address, scheme))
             return;
@@ -22691,6 +22807,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewChartQuickLayout(ChartQuickLayout layout)
     {
+        _editingSession.PreparePreview(this);
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is not { } address || !ChartDesignPreviews.PreviewQuickLayout(address, layout))
             return;
@@ -22699,12 +22816,14 @@ public sealed partial class DocumentView : Control
 
     public void CancelChartDesignPreview()
     {
+        if (!_session.OwnsPreview(this)) return;
         if (ChartDesignPreviews.Cancel() is not null)
             InvalidateLayoutAndVisual();
     }
 
     public void CommitChartStylePreview(ChartStyle style)
     {
+        _session.PreparePreview(this);
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is { } address)
             InvalidateObjectEdit(ChartDesignPreviews.CommitStyle(address, style), "Chart");
@@ -22712,6 +22831,7 @@ public sealed partial class DocumentView : Control
 
     public void CommitChartColorSchemePreview(ChartColorScheme scheme)
     {
+        _session.PreparePreview(this);
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is { } address)
             InvalidateObjectEdit(ChartDesignPreviews.CommitColorScheme(address, scheme), "Chart");
@@ -22719,6 +22839,7 @@ public sealed partial class DocumentView : Control
 
     public void CommitChartQuickLayoutPreview(ChartQuickLayout layout)
     {
+        _session.PreparePreview(this);
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is { } address)
             InvalidateObjectEdit(ChartDesignPreviews.CommitQuickLayout(address, layout), "Chart");
@@ -22736,7 +22857,7 @@ public sealed partial class DocumentView : Control
     public void ToggleChartLegend()
     {
         if (CurrentChartTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.ToggleChartLegend(target), "Chart");
+            InvalidateObjectEdit(MutationObjects.ToggleChartLegend(target), "Chart");
     }
 
     /// <summary>
@@ -22746,14 +22867,14 @@ public sealed partial class DocumentView : Control
     public void ToggleChartTitle()
     {
         if (CurrentChartTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.ToggleChartTitle(target), "Chart");
+            InvalidateObjectEdit(MutationObjects.ToggleChartTitle(target), "Chart");
     }
 
     /// <summary>Set or clear the selected chart title through the shared undoable command.</summary>
     public void SetChartTitle(string? title)
     {
         if (CurrentChartTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.SetChartTitle(target, title), "Chart");
+            InvalidateObjectEdit(MutationObjects.SetChartTitle(target, title), "Chart");
     }
 
     /// <summary>
@@ -22763,7 +22884,7 @@ public sealed partial class DocumentView : Control
     public void ToggleChartAxisTitles()
     {
         if (CurrentChartTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.ToggleChartAxisTitles(target), "Chart");
+            InvalidateObjectEdit(MutationObjects.ToggleChartAxisTitles(target), "Chart");
     }
 
     /// <summary>Set or clear the selected chart axis titles through the shared undoable command.</summary>
@@ -22771,7 +22892,7 @@ public sealed partial class DocumentView : Control
     {
         if (CurrentChartTarget() is { } target)
             InvalidateObjectEdit(
-                ObjectEdits.SetChartAxisTitles(target, categoryTitle, valueTitle),
+                MutationObjects.SetChartAxisTitles(target, categoryTitle, valueTitle),
                 "Chart");
     }
 
@@ -22782,7 +22903,7 @@ public sealed partial class DocumentView : Control
     public void ReplaceSelectedChartData(Chart replacement)
     {
         if (CurrentChartTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.ReplaceChartData(target, replacement), "Chart");
+            InvalidateObjectEdit(MutationObjects.ReplaceChartData(target, replacement), "Chart");
     }
 
     /// <summary>
@@ -22793,7 +22914,7 @@ public sealed partial class DocumentView : Control
     {
         if (CurrentChartTarget() is not { } target || widthPt <= 0 || heightPt <= 0)
             return;
-        InvalidateObjectEdit(ObjectEdits.SetSize(target, widthPt, heightPt), "Chart");
+        InvalidateObjectEdit(MutationObjects.SetSize(target, widthPt, heightPt), "Chart");
     }
 
     /// <summary>
@@ -22803,7 +22924,7 @@ public sealed partial class DocumentView : Control
     public void SetSmartArtLayout(SmartArtKind kind)
     {
         if (CurrentSmartArtTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.SetSmartArtLayout(target, kind), "SmartArt");
+            InvalidateObjectEdit(MutationObjects.SetSmartArtLayout(target, kind), "SmartArt");
     }
 
     /// <summary>
@@ -22826,7 +22947,7 @@ public sealed partial class DocumentView : Control
         }
 
         if (CurrentSmartArtTarget() is { } target)
-            InvalidateSmartArtEdit(ObjectEdits.SetSmartArtColor(target, colorSchemeId));
+            InvalidateSmartArtEdit(MutationObjects.SetSmartArtColor(target, colorSchemeId));
     }
 
     /// <summary>Return the currently selected floating SmartArt model, or null for another selection kind.</summary>
@@ -22851,14 +22972,14 @@ public sealed partial class DocumentView : Control
     public void MutateSelectedSmartArt(SmartArtStructureOperation operation)
     {
         if (CurrentSmartArtTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.MutateSmartArt(target, operation), "SmartArt");
+            InvalidateObjectEdit(MutationObjects.MutateSmartArt(target, operation), "SmartArt");
     }
 
     /// <summary>Replace SmartArt kind and node text through the shared undoable content command.</summary>
     public void ReplaceSelectedSmartArt(SmartArt replacement)
     {
         if (CurrentSmartArtTarget() is { } target)
-            InvalidateObjectEdit(ObjectEdits.ReplaceSmartArt(target, replacement), "SmartArt");
+            InvalidateObjectEdit(MutationObjects.ReplaceSmartArt(target, replacement), "SmartArt");
     }
 
     /// <summary>Apply a shared SmartArt style catalog entry and retain the floating selection.</summary>
@@ -22867,6 +22988,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewSmartArtLayout(SmartArtLayoutPreset preset)
     {
+        _editingSession.PreparePreview(this);
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is not { } address || !SmartArtDesignPreviews.PreviewLayout(address, preset))
             return;
@@ -22875,6 +22997,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewSmartArtColorScheme(SmartArtColorScheme scheme)
     {
+        _editingSession.PreparePreview(this);
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is not { } address || !SmartArtDesignPreviews.PreviewColorScheme(address, scheme))
             return;
@@ -22883,6 +23006,7 @@ public sealed partial class DocumentView : Control
 
     public void PreviewSmartArtStyle(SmartArtStyle style)
     {
+        _editingSession.PreparePreview(this);
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is not { } address || !SmartArtDesignPreviews.PreviewStyle(address, style))
             return;
@@ -22891,12 +23015,14 @@ public sealed partial class DocumentView : Control
 
     public void CancelSmartArtDesignPreview()
     {
+        if (!_session.OwnsPreview(this)) return;
         if (SmartArtDesignPreviews.Cancel() is { } target)
             RefreshSmartArtPreview(target);
     }
 
     public void CommitSmartArtLayoutPreview(SmartArtLayoutPreset preset)
     {
+        _session.PreparePreview(this);
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is { } address)
             InvalidateSmartArtEdit(SmartArtDesignPreviews.CommitLayout(address, preset));
@@ -22904,6 +23030,7 @@ public sealed partial class DocumentView : Control
 
     public void CommitSmartArtColorSchemePreview(SmartArtColorScheme scheme)
     {
+        _session.PreparePreview(this);
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is { } address)
             InvalidateSmartArtEdit(SmartArtDesignPreviews.CommitColorScheme(address, scheme));
@@ -22911,6 +23038,7 @@ public sealed partial class DocumentView : Control
 
     public void CommitSmartArtStylePreview(SmartArtStyle style)
     {
+        _session.PreparePreview(this);
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is { } address)
             InvalidateSmartArtEdit(SmartArtDesignPreviews.CommitStyle(address, style));
@@ -22990,18 +23118,18 @@ public sealed partial class DocumentView : Control
 
         var grouped = targets.Count > 1;
         if (grouped)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
 
         foreach (var (blockIndex, runIndex) in targets)
         {
             if (_doc.Blocks[blockIndex] is not Paragraph para) continue;
             if (runIndex < 0 || runIndex >= para.Runs.Count) continue;
             // Remove the run in-place via a command (undoable).
-            _bus.Execute(new RemoveFloatingRunCommand(blockIndex, runIndex));
+            MutationBus.Execute(new RemoveFloatingRunCommand(blockIndex, runIndex));
         }
 
         if (grouped)
-            _bus.CommitUndoGroup("Delete");
+            MutationBus.CommitUndoGroup("Delete");
 
         _selectedFloating = null;
         _selectedFloatingGroupChild = null;
@@ -24849,7 +24977,7 @@ public sealed partial class DocumentView : Control
         {
             // Sentence capitalization of the first character belongs to the typing sequence.
             if (initialBodyCharacter && _caret.Block == inputBlock && _caret.Offset == 1)
-                _bus.AdoptInitialTypingEdit(inputBlock, 1);
+                MutationBus.AdoptInitialTypingEdit(inputBlock, 1);
             else
                 EndTypingUndoGroup();
             e.Handled = true;
@@ -24871,7 +24999,7 @@ public sealed partial class DocumentView : Control
             if (singleCharacter && end is not null && after != before && !_bus.IsUndoGroupOpen)
             {
                 if (adjacent)
-                    _bus.TryCoalesceTyping(before, after);
+                    MutationBus.TryCoalesceTyping(before, after);
                 _typingVersion = _bus.HistoryVersion;
                 _typingCaret = end;
                 _typingTime = now;
@@ -24947,7 +25075,7 @@ public sealed partial class DocumentView : Control
                 edit(paragraphs[shapePosition.TextParagraphIndex]);
                 var rebuilt = new Shape();
                 rebuilt.TextParagraphs.AddRange(paragraphs);
-                _bus.Execute(new ReplaceShapeTextParagraphsCommand(shapePosition.BlockIndex, shapePosition.RunIndex,
+                MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(shapePosition.BlockIndex, shapePosition.RunIndex,
                     paragraphs, _activeShapeTextChildPath));
                 _shapeCaret = ShapeTextPositionAtOffset(rebuilt, shapePosition.BlockIndex, shapePosition.RunIndex,
                     shapePosition.TextParagraphIndex, offset);
@@ -24957,11 +25085,11 @@ public sealed partial class DocumentView : Control
             else if (hf is { } story)
                 HfEditParagraphModel(story.Target, edit, story.Offset);
             else if (nested is { } deep)
-                _bus.Execute(new ReplaceTableCellParagraphRunsCommand(deep.Block, deep.Address, edit));
+                MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(deep.Block, deep.Address, edit));
             else if (cell is { } target)
-                _bus.Execute(new ReplaceCellParagraphRunsCommand(target.TableBlock, target.Row, target.Col, target.ParaIdx, edit));
+                MutationBus.Execute(new ReplaceCellParagraphRunsCommand(target.TableBlock, target.Row, target.Col, target.ParaIdx, edit));
             else
-                _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, edit));
+                MutationBus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, edit));
         }
         void MoveCaret(int offset)
         {
@@ -25036,7 +25164,7 @@ public sealed partial class DocumentView : Control
 
         if (result.Outcome is AutoFormatOutcomeKind.BulletList or AutoFormatOutcomeKind.NumberList)
         {
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
             try
             {
                 Replace(p =>
@@ -25053,18 +25181,18 @@ public sealed partial class DocumentView : Control
                 else if (hf is { } story)
                     HfEditParagraphModel(story.Target, p => p.Formatting = p.Formatting with { ListKind = listKind, ListLevel = 0 }, deleteStart);
                 else if (nested is { } deep)
-                    _bus.Execute(new SetTableParagraphFormattingCommand(deep.Block, deep.Address,
+                    MutationBus.Execute(new SetTableParagraphFormattingCommand(deep.Block, deep.Address,
                         paragraph.Formatting with { ListKind = listKind, ListLevel = 0 }));
                 else if (cell is { } target)
-                    _bus.Execute(new SetCellParagraphFormattingCommand(target.TableBlock, target.Row, target.Col,
+                    MutationBus.Execute(new SetCellParagraphFormattingCommand(target.TableBlock, target.Row, target.Col,
                         target.ParaIdx, paragraph.Formatting with { ListKind = listKind, ListLevel = 0 }));
                 else
-                    _editingSession.FormatParagraphs([_caret.Block], formatting => formatting with { ListKind = listKind, ListLevel = 0 });
-                _bus.CommitUndoGroup("AutoFormat list");
+                    MutationSession.FormatParagraphs([_caret.Block], formatting => formatting with { ListKind = listKind, ListLevel = 0 });
+                MutationBus.CommitUndoGroup("AutoFormat list");
             }
             catch
             {
-                _bus.AbortUndoGroup();
+                MutationBus.AbortUndoGroup();
                 throw;
             }
 
@@ -25443,7 +25571,7 @@ public sealed partial class DocumentView : Control
                 && inlineSelection.RunIndex >= 0
                 && inlineSelection.RunIndex < paragraph.Runs.Count)
             {
-                _bus.Execute(new RemoveFloatingRunCommand(
+                MutationBus.Execute(new RemoveFloatingRunCommand(
                     inlineSelection.BlockIndex,
                     inlineSelection.RunIndex));
                 _selectedInlineObject = null;
@@ -25676,6 +25804,7 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text)
     {
+        _session.BeginMutation(this);
         if (IsEditingLocked && _shapeCaret is not null)
         {
             EditProtectedShapeControl(text);
@@ -25725,7 +25854,7 @@ public sealed partial class DocumentView : Control
             // Word treats replacement of a table selection as one edit (the deletion and the typed
             // text undo together). Keep that atomicity for same-cell, cross-cell, and rectangular
             // selections alike.
-            var bus = _bus;
+            var bus = MutationBus;
             var invalidated = false;
             var ownsUndoGroup = !bus.IsUndoGroupOpen;
             if (ownsUndoGroup)
@@ -25821,7 +25950,7 @@ public sealed partial class DocumentView : Control
             var nextOffset = offset;
             var fmt = _pendingRunFmt ?? ActiveFormatting(para, offset);
             _pendingRunFmt = null;
-            _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
+            MutationBus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
             {
                 nextOffset = InsertTextWithInlineScope(
                     p,
@@ -25898,14 +26027,14 @@ public sealed partial class DocumentView : Control
                 TrackChangesEnabled ? RevisionAuthor : null,
                 TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
                 insLink?.Url, insLink?.Anchor, insLink?.Tooltip);
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
                 nextOffset = InsertTextWithInlineScope(p, bodyStart.Offset, text, bodyFmt, options)));
             _caret = new DocPosition(block, nextOffset);
             _selectionAnchor = _caret;
             return;
         }
 
-        if (_editingSession.Body.TryApplyTextInput(
+        if (MutationSession.Body.TryApplyTextInput(
                 bodyRange,
                 new DocumentBodyTextInput(
                     text,
@@ -25934,7 +26063,7 @@ public sealed partial class DocumentView : Control
         // selection permanently deleted. Group them so a single undo restores the pre-gesture state.
         var ownsFallbackUndoGroup = !_bus.IsUndoGroupOpen;
         if (ownsFallbackUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         try
         {
             if (NormalizedSelection() is not null)
@@ -25950,7 +26079,7 @@ public sealed partial class DocumentView : Control
                 // locked run, so IsTextReplaceable turns false here. Same remedy the sibling guards
                 // in InsertParagraphBreak and InsertFieldRunAtActiveCaret already use.
                 if (ownsFallbackUndoGroup)
-                    _bus.RollbackUndoGroup();
+                    MutationBus.RollbackUndoGroup();
                 return;
             }
             block = _caret.Block;
@@ -25958,7 +26087,7 @@ public sealed partial class DocumentView : Control
             bodyFmt = pendingFmt ?? ActiveFormatting(fallbackParagraph, bodyOffset);
             insLink = ActiveLink(fallbackParagraph, bodyOffset);
             var nextBodyOffset = bodyOffset;
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
             {
                 // BE4 (body parity): insert at an incrementing position so multi-char text (paste / IME /
                 // model inserts like a citation string) keeps its order — a fixed insert index would reverse it.
@@ -25985,12 +26114,12 @@ public sealed partial class DocumentView : Control
             _caret = new DocPosition(block, nextBodyOffset);
             _selectionAnchor = _caret;
             if (ownsFallbackUndoGroup)
-                _bus.CommitUndoGroup("Insert text");
+                MutationBus.CommitUndoGroup("Insert text");
         }
         catch
         {
             if (ownsFallbackUndoGroup)
-                _bus.AbortUndoGroup();
+                MutationBus.AbortUndoGroup();
             throw;
         }
     }
@@ -26026,10 +26155,10 @@ public sealed partial class DocumentView : Control
         var ownsUndoGroup = !_bus.IsUndoGroupOpen;
         var nextOffset = offset;
         if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         try
         {
-            _bus.Execute(new ReplaceParagraphRunsCommand(blockIndex, p =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(blockIndex, p =>
             {
                 nextOffset = RevisionEditPlanner.InsertText(
                     p,
@@ -26054,12 +26183,12 @@ public sealed partial class DocumentView : Control
             _caret = new DocPosition(blockIndex, nextOffset);
             _selectionAnchor = _caret;
             if (ownsUndoGroup)
-                _bus.CommitUndoGroup("Insert text");
+                MutationBus.CommitUndoGroup("Insert text");
         }
         catch
         {
             if (ownsUndoGroup)
-                _bus.AbortUndoGroup();
+                MutationBus.AbortUndoGroup();
             throw;
         }
     }
@@ -26090,14 +26219,14 @@ public sealed partial class DocumentView : Control
             && TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
         {
             var plan = BuildShapeTextReplacement(shape, (caret, caret), text, pending);
-            _bus.Execute(new ReplaceShapeTextParagraphsCommand(
+            MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(
                 caret.BlockIndex, caret.RunIndex, plan.Paragraphs, _activeShapeTextChildPath));
             _shapeCaret = plan.Caret;
             _shapeSelectionAnchor = plan.Caret;
             InvalidateLayoutAndVisual();
             return;
         }
-        _bus.Execute(new SetShapeTextRunCommand(
+        MutationBus.Execute(new SetShapeTextRunCommand(
             caret.BlockIndex,
             caret.RunIndex,
             caret.TextParagraphIndex,
@@ -26581,7 +26710,7 @@ public sealed partial class DocumentView : Control
             && target.Column is { } targetColumn
             && target.ParagraphIndex is { } targetParagraph)
         {
-            _bus.Execute(new ReplaceCellContentControlRunSpanCommand(
+            MutationBus.Execute(new ReplaceCellContentControlRunSpanCommand(
                 target.BlockIndex,
                 targetRow,
                 targetColumn,
@@ -26590,7 +26719,7 @@ public sealed partial class DocumentView : Control
         }
         else
         {
-            ReferenceEdits.ReplaceContentControlRun(target.BlockIndex, target.RunIndex, updated);
+            MutationReferences.ReplaceContentControlRun(target.BlockIndex, target.RunIndex, updated);
         }
         return true;
     }
@@ -27109,7 +27238,7 @@ public sealed partial class DocumentView : Control
         var target = caret.Target;
         if (caret.Nested is { } nested)
         {
-            _bus.Execute(new ReplaceNestedContentControlRunSpanCommand(
+            MutationBus.Execute(new ReplaceNestedContentControlRunSpanCommand(
                 nested.Block, nested.Address, target.RunIndex, caret.RunCount, replacement));
             _nestedCaret = nested with { Offset = contentOffset };
             _nestedAnchor = contentOffset;
@@ -27121,7 +27250,7 @@ public sealed partial class DocumentView : Control
             && target.ParagraphIndex is { } paragraphIndex)
         {
             var witness = CaptureCellCaretWitness();
-            _bus.Execute(new ReplaceCellContentControlRunSpanCommand(
+            MutationBus.Execute(new ReplaceCellContentControlRunSpanCommand(
                 target.BlockIndex, row, column, paragraphIndex, target.RunIndex, caret.RunCount, replacement));
             if (!IsCellCaretWitnessCurrent(witness))
                 return true;
@@ -27134,7 +27263,7 @@ public sealed partial class DocumentView : Control
         }
         else
         {
-            _bus.Execute(new ReplaceContentControlRunSpanCommand(
+            MutationBus.Execute(new ReplaceContentControlRunSpanCommand(
                 target.BlockIndex, target.RunIndex, caret.RunCount, replacement));
             _caret = new DocPosition(target.BlockIndex, contentOffset);
             _selectionAnchor = _caret;
@@ -27179,7 +27308,7 @@ public sealed partial class DocumentView : Control
         // selection permanently deleted.
         var ownsUndoGroup = !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         try
         {
             if (NormalizedSelection() is not null)
@@ -27190,25 +27319,25 @@ public sealed partial class DocumentView : Control
                 // this undo group. Roll it back rather than abandoning it, or the deletion
                 // survives with no way to undo it as one step.
                 if (ownsUndoGroup)
-                    _bus.RollbackUndoGroup();
+                    MutationBus.RollbackUndoGroup();
                 return;
             }
 
             var block = _caret.Block;
             var offset = _caret.Offset;
             var effectiveOffset = offset;
-            _bus.Execute(new ReplaceParagraphRunsCommand(
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(
                 block,
                 p => effectiveOffset = RevisionEditPlanner.InsertRunAtOffset(p, offset, run)));
             _caret = new DocPosition(block, effectiveOffset + run.Text.Length);
             _selectionAnchor = _caret;
             if (ownsUndoGroup)
-                _bus.CommitUndoGroup("Insert content control");
+                MutationBus.CommitUndoGroup("Insert content control");
         }
         catch
         {
             if (ownsUndoGroup)
-                _bus.AbortUndoGroup();
+                MutationBus.AbortUndoGroup();
             throw;
         }
     }
@@ -27271,7 +27400,7 @@ public sealed partial class DocumentView : Control
                     start = SnapEquationCaretOffset(equationParagraph, start, backward: true);
                     offset = SnapEquationCaretOffset(equationParagraph, offset, backward: false);
                 }
-                _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
+                MutationBus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
                 {
                     if (TrackChangesEnabled)
                     {
@@ -27296,7 +27425,7 @@ public sealed partial class DocumentView : Control
                 // At start of a non-first paragraph in a cell → merge with previous paragraph.
                 if (TrackChangesEnabled)
                 {
-                    _bus.Execute(new SetCellParagraphMarkRevisionCommand(
+                    MutationBus.Execute(new SetCellParagraphMarkRevisionCommand(
                         cc.TableBlock,
                         cc.Row,
                         cc.Col,
@@ -27314,7 +27443,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (_editingSession.Body.TryApplyDeletion(
+        if (MutationSession.Body.TryApplyDeletion(
                 CurrentBodyTextRange(),
                 DocumentBodyDeleteDirection.Backward,
                 TrackChangesEnabled,
@@ -27355,7 +27484,7 @@ public sealed partial class DocumentView : Control
             var end = DocumentTextElements.Ceiling(fallbackParagraph.PlainText, offset);
             if (TrackChangesEnabled)
             {
-                _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+                MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
                 {
                     var (marked, _) = MarkCellsDeleted(ParaCells(p), start, end);
                     SetRuns(p, marked);
@@ -27365,7 +27494,7 @@ public sealed partial class DocumentView : Control
                 return;
             }
 
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
             {
                 var cells = ParaCells(p);
                 if (end <= cells.Count)
@@ -27442,7 +27571,7 @@ public sealed partial class DocumentView : Control
                 if (TrackChangesEnabled)
                 {
                     var removed = 0;
-                    _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
+                    MutationBus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
                     {
                         var cells = ParaCells(p);
                         var (marked, _) = MarkCellsDeleted(cells, offset, end);
@@ -27462,7 +27591,7 @@ public sealed partial class DocumentView : Control
                 }
                 else
                 {
-                    _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
+                    MutationBus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
                     {
                         var chars = ParaCells(p);
                         if (end <= chars.Count)
@@ -27483,7 +27612,7 @@ public sealed partial class DocumentView : Control
                 {
                     if (TrackChangesEnabled)
                     {
-                        _bus.Execute(new SetCellParagraphMarkRevisionCommand(
+                        MutationBus.Execute(new SetCellParagraphMarkRevisionCommand(
                             cc.TableBlock,
                             cc.Row,
                             cc.Col,
@@ -27507,7 +27636,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (_editingSession.Body.TryApplyDeletion(
+        if (MutationSession.Body.TryApplyDeletion(
                 CurrentBodyTextRange(),
                 DocumentBodyDeleteDirection.Forward,
                 TrackChangesEnabled,
@@ -27538,7 +27667,7 @@ public sealed partial class DocumentView : Control
             if (TrackChangesEnabled)
             {
                 var removed = 0;
-                _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+                MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
                 {
                     var cells = ParaCells(p);
                     var (marked, _) = MarkCellsDeleted(cells, offset, end);
@@ -27550,7 +27679,7 @@ public sealed partial class DocumentView : Control
                 return;
             }
 
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
             {
                 var cells = ParaCells(p);
                 if (end <= cells.Count)
@@ -27597,7 +27726,7 @@ public sealed partial class DocumentView : Control
         // undo together.
         if (SelectedCellRange is not null || HasCellTextSelection())
         {
-            var bus = _bus;
+            var bus = MutationBus;
             var invalidated = false;
             var ownsUndoGroup = !_bus.IsUndoGroupOpen;
             if (ownsUndoGroup)
@@ -27675,7 +27804,7 @@ public sealed partial class DocumentView : Control
         // insert and leaves the selection permanently deleted.
         if (_cellCaret is { } cc)
         {
-            var bus = _bus;
+            var bus = MutationBus;
             var witness = CaptureCellCaretWitness();
             var ownsCellUndoGroup = !_bus.IsUndoGroupOpen;
             if (ownsCellUndoGroup)
@@ -27732,7 +27861,7 @@ public sealed partial class DocumentView : Control
         }
 
         var bodyRange = CurrentBodyTextRange();
-        if (_editingSession.Body.TryApplyParagraphBreak(bodyRange, out var bodyResult))
+        if (MutationSession.Body.TryApplyParagraphBreak(bodyRange, out var bodyResult))
         {
             _caret = new DocPosition(bodyResult.Caret.BlockIndex, bodyResult.Caret.Offset);
             _selectionAnchor = _caret;
@@ -27744,7 +27873,7 @@ public sealed partial class DocumentView : Control
         // insert and leaves the selection permanently deleted.
         var ownsBodyUndoGroup = !_bus.IsUndoGroupOpen;
         if (ownsBodyUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         try
         {
             if (NormalizedSelection() is not null)
@@ -27755,7 +27884,7 @@ public sealed partial class DocumentView : Control
                 // still-open undo group. Roll it back rather than abandoning it, or the deletion
                 // survives with no way to undo it (see InsertFieldRunAtActiveCaret's identical guard).
                 if (ownsBodyUndoGroup)
-                    _bus.RollbackUndoGroup();
+                    MutationBus.RollbackUndoGroup();
                 return;
             }
 
@@ -27782,10 +27911,10 @@ public sealed partial class DocumentView : Control
                     var exitFmt = listFmt.ListLevel == 0
                         ? listFmt with { ListKind = ListKind.None, ListLevel = 0 }
                         : listFmt with { ListLevel = listFmt.ListLevel - 1 };
-                    _editingSession.FormatParagraphs([block], _ => exitFmt);
+                    MutationSession.FormatParagraphs([block], _ => exitFmt);
                     // Caret stays at block 0 (now a normal paragraph). No split.
                     if (ownsBodyUndoGroup)
-                        _bus.CommitUndoGroup("Insert paragraph break");
+                        MutationBus.CommitUndoGroup("Insert paragraph break");
                     return;
                 }
                 // Enter on a NON-EMPTY list item → split and continue the list on the new paragraph.
@@ -27797,11 +27926,11 @@ public sealed partial class DocumentView : Control
                 var contFmt = listFmt with { };   // same list kind + level; renumbering is render-time
                 var secondPara = CarryBlockRegion(new Paragraph { Formatting = contFmt }, paragraph);
                 SetRuns(secondPara, bodyCells.Skip(bodyOffset).ToList());
-                _bus.Execute(new ReplaceBlocksCommand(block, 1, new Block[] { firstPara, secondPara }));
+                MutationBus.Execute(new ReplaceBlocksCommand(block, 1, new Block[] { firstPara, secondPara }));
                 _caret = new DocPosition(block + 1, 0);
                 _selectionAnchor = _caret;
                 if (ownsBodyUndoGroup)
-                    _bus.CommitUndoGroup("Insert paragraph break");
+                    MutationBus.CommitUndoGroup("Insert paragraph break");
                 return;
             }
 
@@ -27815,16 +27944,16 @@ public sealed partial class DocumentView : Control
                 new Paragraph { Formatting = paragraph.Formatting },
                 paragraph);
             SetRuns(secondParaNL, bodyCells.Skip(bodyOffset).ToList());
-            _bus.Execute(new ReplaceBlocksCommand(block, 1, new Block[] { firstParaNL, secondParaNL }));
+            MutationBus.Execute(new ReplaceBlocksCommand(block, 1, new Block[] { firstParaNL, secondParaNL }));
             _caret = new DocPosition(block + 1, 0);
             _selectionAnchor = _caret;
             if (ownsBodyUndoGroup)
-                _bus.CommitUndoGroup("Insert paragraph break");
+                MutationBus.CommitUndoGroup("Insert paragraph break");
         }
         catch
         {
             if (ownsBodyUndoGroup)
-                _bus.AbortUndoGroup();
+                MutationBus.AbortUndoGroup();
             throw;
         }
     }
@@ -27879,7 +28008,7 @@ public sealed partial class DocumentView : Control
         // of silently discarding them -- see freew-bookmark-lifecycle F1. curPara's boundaries are shifted
         // past prevPara's original run count so they still land in roughly the same text position.
         CarryMergedBookmarks(merged, prevPara, curPara, prevRunCount);
-        _bus.Execute(new ReplaceBlocksCommand(prev, block - prev + 1, new Block[] { merged }));
+        MutationBus.Execute(new ReplaceBlocksCommand(prev, block - prev + 1, new Block[] { merged }));
         _caret = new DocPosition(prev, prevLen);
         _selectionAnchor = _caret;
     }
@@ -27925,7 +28054,7 @@ public sealed partial class DocumentView : Control
         if (_doc.Blocks[cc.TableBlock] is not Table table)
             return false;
         var witness = CaptureCellCaretWitness();
-        var bus = _bus;
+        var bus = MutationBus;
 
         var start = anchor;
         var end = cc;
@@ -27939,7 +28068,7 @@ public sealed partial class DocumentView : Control
 
         var ownsUndoGroup = beginUndoGroup && !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         var handled = false;
         try
         {
@@ -28010,7 +28139,7 @@ public sealed partial class DocumentView : Control
         if (targets.Count == 0)
             return false;
 
-        var bus = _bus;
+        var bus = MutationBus;
         var document = _doc;
         bool IsCurrent() => ReferenceEquals(_bus, bus) && ReferenceEquals(_doc, document)
             && IsCellBlockTableCurrent && selection.TableBlock < _doc.Blocks.Count
@@ -28083,7 +28212,7 @@ public sealed partial class DocumentView : Control
                 var hi = paraIndex == endParaIndex ? endOffset : cells.Count;
                 if (hi <= lo)
                     continue;
-                _bus.Execute(new ReplaceCellParagraphRunsCommand(
+                MutationBus.Execute(new ReplaceCellParagraphRunsCommand(
                     entry.TableBlock, entry.Row, entry.Col, paraIndex,
                     p =>
                     {
@@ -28145,7 +28274,7 @@ public sealed partial class DocumentView : Control
     {
         if (hi <= lo)
             return false;
-        _bus.Execute(new ReplaceCellParagraphRunsCommand(
+        MutationBus.Execute(new ReplaceCellParagraphRunsCommand(
             entry.TableBlock, entry.Row, entry.Col, paraIndex,
             p =>
             {
@@ -28163,7 +28292,7 @@ public sealed partial class DocumentView : Control
         if (TrackChangesEnabled)
         {
             var mutated = false;
-            var bus = _bus;
+            var bus = MutationBus;
             var document = _doc;
             for (var paraIndex = 0; paraIndex < entry.Cell.Paragraphs.Count; paraIndex++)
             {
@@ -28301,7 +28430,7 @@ public sealed partial class DocumentView : Control
                 .OfType<Table>().Any(table => !CanDeleteWholeBodyTableSelection(table))) return;
             if (TrackChangesEnabled)
             {
-                if (!_editingSession.TryDeleteTableBoundarySelectionAsRevision(
+                if (!MutationSession.TryDeleteTableBoundarySelectionAsRevision(
                         CurrentBodyTextRange(), out var tracked)) return;
                 MoveCaretToBlock(tracked.Caret.BlockIndex, tracked.Caret.Offset);
                 if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
@@ -28317,7 +28446,7 @@ public sealed partial class DocumentView : Control
             if (!CanDeleteWholeBodyTableSelection()) return;
             if (TrackChangesEnabled)
             {
-                if (!_editingSession.TryDeleteWholeBodyTableSelectionAsRevision(out var tracked)) return;
+                if (!MutationSession.TryDeleteWholeBodyTableSelectionAsRevision(out var tracked)) return;
                 MoveCaretToBlock(tracked.Caret.BlockIndex, tracked.Caret.Offset);
                 if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
                 return;
@@ -28329,7 +28458,7 @@ public sealed partial class DocumentView : Control
                 StyleId = last.StyleId,
                 SectionBreak = last.SectionBreak
             };
-            _bus.Execute(new ReplaceBlocksCommand(0, _doc.Blocks.Count, [empty]));
+            MutationBus.Execute(new ReplaceBlocksCommand(0, _doc.Blocks.Count, [empty]));
             MoveCaretToBlock(0, 0);
             if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
             return;
@@ -28343,7 +28472,7 @@ public sealed partial class DocumentView : Control
         var bodyRange = new DocumentTextRange(
             new DocumentTextPosition(sel.Start.Block, sel.Start.Offset),
             new DocumentTextPosition(sel.End.Block, sel.End.Offset));
-        if (_editingSession.Body.TryApplyDeletion(
+        if (MutationSession.Body.TryApplyDeletion(
                 bodyRange,
                 DocumentBodyDeleteDirection.Backward,
                 TrackChangesEnabled,
@@ -28381,7 +28510,7 @@ public sealed partial class DocumentView : Control
                 return;
             }
 
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
             {
                 var cells = ParaCells(p);
                 var lo = Math.Clamp(a, 0, cells.Count);
@@ -28399,7 +28528,7 @@ public sealed partial class DocumentView : Control
                 new Paragraph { Formatting = startPara.Formatting, StyleId = startPara.StyleId },
                 startPara);
             SetRuns(merged, head);
-            _bus.Execute(new ReplaceBlocksCommand(sel.Start.Block, sel.End.Block - sel.Start.Block + 1, new Block[] { merged }));
+            MutationBus.Execute(new ReplaceBlocksCommand(sel.Start.Block, sel.End.Block - sel.Start.Block + 1, new Block[] { merged }));
             _caret = new DocPosition(sel.Start.Block, sel.Start.Offset);
         }
 
@@ -28545,7 +28674,7 @@ public sealed partial class DocumentView : Control
                 if (wordPlan.Ranges.Count > 0)
                 {
                     var range = wordPlan.Ranges[0];
-                    _bus.Execute(new ReplaceTableCellParagraphRunsCommand(nestedCaret.Block, nestedCaret.Address, p =>
+                    MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(nestedCaret.Block, nestedCaret.Address, p =>
                     {
                         var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
                         p.Runs.Clear();
@@ -28620,7 +28749,7 @@ public sealed partial class DocumentView : Control
     }
 
     private void ApplyProofingLanguagePlan(ProofingLanguageApplyPlan plan) =>
-        _editingSession.TryApplyProofingLanguage(plan);
+        MutationSession.TryApplyProofingLanguage(plan);
 
     public bool ToggleSpellCheck()
     {
@@ -28859,7 +28988,7 @@ public sealed partial class DocumentView : Control
         if (ParaCells(paragraph).Count == 0)
             return null;
 
-        return _editingSession.Review.TryAddComment(
+        return MutationSession.Review.TryAddComment(
             block,
             startOffset,
             endOffset,
@@ -28877,7 +29006,7 @@ public sealed partial class DocumentView : Control
         if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.CommentDelete))
             return false;
 
-        return _editingSession.Review.TryDeleteComment(commentId);
+        return MutationSession.Review.TryDeleteComment(commentId);
     }
 
     /// <summary>Deletes the comment thread covering the caret/selection. Returns true when one was removed.</summary>
@@ -28893,7 +29022,7 @@ public sealed partial class DocumentView : Control
         if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.CommentResolve))
             return false;
 
-        return _editingSession.Review.TrySetCommentResolved(commentId, resolved);
+        return MutationSession.Review.TrySetCommentResolved(commentId, resolved);
     }
 
     /// <summary>
@@ -28908,7 +29037,7 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrWhiteSpace(text))
             return false;
 
-        return _editingSession.Review.TryReplyToComment(
+        return MutationSession.Review.TryReplyToComment(
             commentId,
             text,
             author,
@@ -28942,7 +29071,7 @@ public sealed partial class DocumentView : Control
         if (CommentIdAtCaret() is not { } id)
             return null;
 
-        return _editingSession.Review.TryToggleCommentResolved(id);
+        return MutationSession.Review.TryToggleCommentResolved(id);
     }
 
     /// <summary>All top-level review comments in the document, in id order. Replies live on each thread.</summary>
@@ -29089,15 +29218,12 @@ public sealed partial class DocumentView : Control
     /// is kept and struck, per Word) rather than removing it — except deleting one's own still-pending tracked
     /// insertion, which is removed outright. Accept/Reject of existing revisions work regardless of this flag.
     /// </summary>
-    private bool _trackChangesEnabled;
-
     public bool TrackChangesEnabled
     {
-        get => _trackChangesEnabled;
+        get => _doc.TrackRevisions || RestrictEditingPolicy.ShouldForceTrackChanges;
         private set
         {
             EndPermissionTypingGroup();
-            _trackChangesEnabled = value;
             _doc.TrackRevisions = value;
         }
     }
@@ -29109,7 +29235,7 @@ public sealed partial class DocumentView : Control
     public bool TrackFormattingEnabled => !_doc.DoNotTrackFormatting;
 
     /// <summary>The default revision author stamped on tracked changes this editor records.</summary>
-    public string RevisionAuthor { get; set; } = "FreeW User";
+    public string RevisionAuthor { get => _revisionAuthorContext.Name; set => _revisionAuthorContext.Name = value; }
 
     private ReviewDisplayState _reviewDisplayState = ReviewDisplayState.Default;
 
@@ -29189,16 +29315,18 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public bool ToggleTrackChanges()
     {
+        _session.BeginMutation(this);
         TrackChangesEnabled = !TrackChangesEnabled;
         InvalidateVisual();
-        DocumentChanged?.Invoke();
+        MutationSession.NotifyChanged();
         return TrackChangesEnabled;
     }
 
     public bool ToggleTrackFormatting()
     {
+        _session.BeginMutation(this);
         _doc.DoNotTrackFormatting = TrackFormattingEnabled;
-        DocumentChanged?.Invoke();
+        _session.NotifyChanged();
         return TrackFormattingEnabled;
     }
 
@@ -29234,7 +29362,7 @@ public sealed partial class DocumentView : Control
             return false;
 
         var dateXml = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
-        return _editingSession.Review.TryMarkRevisionRange(
+        return MutationSession.Review.TryMarkRevisionRange(
             block,
             startOffset,
             endOffset,
@@ -29281,7 +29409,7 @@ public sealed partial class DocumentView : Control
         if (target is null)
             return false;
 
-        return _editingSession.Review.TryResolveRevision(
+        return MutationSession.Review.TryResolveRevision(
             target,
             accept ? RevisionResolutionAction.Accept : RevisionResolutionAction.Reject);
     }
@@ -29296,7 +29424,7 @@ public sealed partial class DocumentView : Control
 
     private bool ResolveRevision(RevisionEntry entry, RevisionResolutionAction action) =>
         _editingSession.Review.ResolveRevisionTarget(entry) is { } target
-        && _editingSession.Review.TryResolveRevision(target, action);
+        && MutationSession.Review.TryResolveRevision(target, action);
 
     /// <summary>
     /// Accept every tracked change: insertions become ordinary text, deletions are removed. Undoable as a
@@ -29304,7 +29432,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public bool AcceptAllRevisions()
     {
-        return _editingSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Accept);
+        return MutationSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Accept);
     }
 
     /// <summary>
@@ -29313,7 +29441,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public bool RejectAllRevisions()
     {
-        return _editingSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Reject);
+        return MutationSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Reject);
     }
 
     /// <summary>
@@ -29583,7 +29711,7 @@ public sealed partial class DocumentView : Control
     }
 
     public void ApplyMultiLevelNumberFormats(IReadOnlyList<ListNumberFormat> numberFormats)
-        => _editingSession.SetMultiLevelNumberFormats(numberFormats);
+        => MutationSession.SetMultiLevelNumberFormats(numberFormats);
 
     public void ApplyMultiLevelListDefinition(MultilevelListDefinition definition)
     {
@@ -29591,19 +29719,19 @@ public sealed partial class DocumentView : Control
         if (_shapeCaret is not null)
         {
             var ownsGroup = !_bus.IsUndoGroupOpen;
-            if (ownsGroup) _bus.BeginUndoGroup();
+            if (ownsGroup) MutationBus.BeginUndoGroup();
             try
             {
                 TryFormatShapeParagraphs(
                     (paragraphs, index, _, _) => MultilevelListDialogPlanner.ApplyDefinition(
                         paragraphs[index].Formatting, definition),
                     f => MultilevelListDialogPlanner.ResolveLinkedHeadingStyleId(f.ListLevel, definition),
-                    () => _editingSession.SetMultiLevelNumberFormats(definition.NumberFormats));
-                if (ownsGroup) _bus.CommitUndoGroup("Define Multilevel List");
+                    () => MutationSession.SetMultiLevelNumberFormats(definition.NumberFormats));
+                if (ownsGroup) MutationBus.CommitUndoGroup("Define Multilevel List");
             }
             catch
             {
-                if (ownsGroup) _bus.AbortUndoGroup();
+                if (ownsGroup) MutationBus.AbortUndoGroup();
                 throw;
             }
             return;
@@ -29612,7 +29740,7 @@ public sealed partial class DocumentView : Control
         if (indices.Count == 0)
             return;
 
-        _editingSession.ApplyMultilevelListDefinition(indices, definition);
+        MutationSession.ApplyMultilevelListDefinition(indices, definition);
     }
 
     /// <summary>
@@ -29713,7 +29841,7 @@ public sealed partial class DocumentView : Control
         if (indices.Count == 0)
             return;
 
-        _editingSession.FormatParagraphs(indices, transform);
+        MutationSession.FormatParagraphs(indices, transform);
     }
 
     private void ToggleHfParagraphFlag(Func<ParagraphFormatting, bool> get,
@@ -29735,7 +29863,7 @@ public sealed partial class DocumentView : Control
         if (TryToggleCellParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v })) return;
         if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v }))
-            ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepWithNext);
+            ApplySelectedParagraphFormatting(MutationParagraphs.ToggleKeepWithNext);
     }
 
     public void ToggleKeepLinesTogether()
@@ -29743,7 +29871,7 @@ public sealed partial class DocumentView : Control
         if (TryToggleCellParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v })) return;
         if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v }))
-            ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepLinesTogether);
+            ApplySelectedParagraphFormatting(MutationParagraphs.ToggleKeepLinesTogether);
     }
 
     public void ToggleWidowControl()
@@ -29752,7 +29880,7 @@ public sealed partial class DocumentView : Control
         if (_hfCaret is not null) { ToggleHfParagraphFlag(f => f.WidowControl, (f, v) => f with { WidowControl = v, WidowControlIsSet = true }); return; }
         if (!TryToggleShapeParagraphFlag(f => f.WidowControl,
                 (f, v) => f with { WidowControl = v, WidowControlIsSet = true }))
-            ApplySelectedParagraphFormatting(ParagraphEdits.ToggleWidowControl);
+            ApplySelectedParagraphFormatting(MutationParagraphs.ToggleWidowControl);
     }
 
     public void SetParagraphBorder(ParagraphBorder? border)
@@ -29760,7 +29888,7 @@ public sealed partial class DocumentView : Control
         if (HasTableParagraphTarget) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { Border = border }); return; }
         if (!TryFormatShapeParagraphs(f => f with { Border = border }))
-            ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorder(indices, border));
+            ApplySelectedParagraphFormatting(indices => MutationParagraphs.SetBorder(indices, border));
     }
 
     public void ToggleParagraphBorder(string colorHex = "#000000", double widthPt = 0.5)
@@ -29769,7 +29897,7 @@ public sealed partial class DocumentView : Control
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null })) return;
         if (!TryToggleShapeParagraphFlag(f => f.Border is not null,
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null }))
-            ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleBorder(indices, colorHex, widthPt));
+            ApplySelectedParagraphFormatting(indices => MutationParagraphs.ToggleBorder(indices, colorHex, widthPt));
     }
 
     public void SetParagraphShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear)
@@ -29787,7 +29915,7 @@ public sealed partial class DocumentView : Control
         }
         if (!TryFormatShapeParagraphs(f => f with
             { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern }))
-            ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetShading(indices, colorHex, pattern));
+            ApplySelectedParagraphFormatting(indices => MutationParagraphs.SetShading(indices, colorHex, pattern));
     }
 
     public void ToggleParagraphShading(string? colorHex = "#FFF2CC")
@@ -29802,7 +29930,7 @@ public sealed partial class DocumentView : Control
                     ShadingColorHex = v ? color : null,
                     ShadingPattern = ShadingPattern.Clear
                 }))
-            ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleShading(indices, colorHex));
+            ApplySelectedParagraphFormatting(indices => MutationParagraphs.ToggleShading(indices, colorHex));
     }
 
     public void SetParagraphTabStops(IReadOnlyList<TabStop> tabStops)
@@ -29811,7 +29939,7 @@ public sealed partial class DocumentView : Control
         if (HasTableParagraphTarget) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (_hfCaret is not null) { FormatSelectedParagraphs(f => f with { TabStops = tabStops.ToArray() }); return; }
         if (!TryFormatShapeParagraphs(f => f with { TabStops = tabStops.ToArray() }))
-            ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStops(indices, tabStops));
+            ApplySelectedParagraphFormatting(indices => MutationParagraphs.SetTabStops(indices, tabStops));
     }
 
     public bool IsCaretInTable() => CaretTableCell() is not null;
@@ -29830,7 +29958,7 @@ public sealed partial class DocumentView : Control
         if (first < 0 || last >= _doc.Blocks.Count)
             return;
 
-        _editingSession.SortParagraphSpan(
+        MutationSession.SortParagraphSpan(
             first,
             last,
             kind,
@@ -29845,7 +29973,7 @@ public sealed partial class DocumentView : Control
             return;
         if (_nestedCaret is { } nested)
         {
-            if (TableEdits.SortNestedRows(nested.Block, nested.Address, kind, ascending, caseSensitive, hasHeaderRow) is { } row && row >= 0)
+            if (MutationTables.SortNestedRows(nested.Block, nested.Address, kind, ascending, caseSensitive, hasHeaderRow) is { } row && row >= 0)
             {
                 var leaf = NestedLeaf(nested.Address);
                 var address = WithNestedParagraph(WithNestedCell(nested.Address, row, leaf.CellIndex), leaf.ParagraphIndex);
@@ -29859,7 +29987,7 @@ public sealed partial class DocumentView : Control
         }
         if (_cellCaret is not { } cc)
             return;
-        TableEdits.SortRows(
+        MutationTables.SortRows(
             new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col),
             kind,
             ascending,
@@ -29913,7 +30041,7 @@ public sealed partial class DocumentView : Control
             };
         if (HasTableParagraphTarget || _hfCaret is not null) { FormatSelectedParagraphs(Transform); return; }
         if (TryFormatShapeParagraphs(Transform)) return;
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
+        ApplySelectedParagraphFormatting(indices => MutationParagraphs.ApplyDialogFormatting(
             indices,
             indentLeftPt,
             indentRightPt,
@@ -29956,7 +30084,7 @@ public sealed partial class DocumentView : Control
     public void SetPageSettings(PageSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        DesignEdits.SetPageSettings(settings, CurrentPageSettingsSectionIndex());
+        MutationDesign.SetPageSettings(settings, CurrentPageSettingsSectionIndex());
     }
 
     /// <summary>
@@ -29967,13 +30095,13 @@ public sealed partial class DocumentView : Control
     {
         ArgumentNullException.ThrowIfNull(apply);
 
-        DesignEdits.UpdatePage(apply, CurrentPageSettingsSectionIndex());
+        MutationDesign.UpdatePage(apply, CurrentPageSettingsSectionIndex());
     }
 
     /// <summary>Apply confirmed manual soft-hyphen insertions as one undoable body edit.</summary>
     public void ApplyManualHyphenation(IReadOnlyList<ManualHyphenationEdit> edits)
     {
-        _editingSession.ApplyManualHyphenation(edits);
+        MutationSession.ApplyManualHyphenation(edits);
     }
 
     public void ApplyPageNumberFormat(PageNumberFormatDialogResult result) =>
@@ -30050,7 +30178,7 @@ public sealed partial class DocumentView : Control
         // absent linked definition. The source story remains untouched until Apply.
         var copy = DocumentModelCloner.CloneHeaderFooter(current, RevisionClonePolicy.Preserve);
         var replacement = HeaderFooterDialogPlanner.AddPageNumberToSlot(copy);
-        _bus.Execute(new SetHeaderFooterSlotCommand(store, slot, replacement));
+        MutationBus.Execute(new SetHeaderFooterSlotCommand(store, slot, replacement));
         InvalidateLayoutAndVisual();
         Focus();
     }
@@ -30085,7 +30213,7 @@ public sealed partial class DocumentView : Control
 
         var table = Table.Create(Math.Max(1, rows), Math.Max(1, columns));
         table.Formatting = TableFormatting.Default with { Borders = true, HeaderRow = true };
-        _editingSession.InsertBlockAfter(_caret.Block, table);
+        MutationSession.InsertBlockAfter(_caret.Block, table);
     }
 
     /// <summary>
@@ -30101,7 +30229,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var delimiter = paragraph.PlainText.Contains('\t', StringComparison.Ordinal) ? '\t' : ',';
-        _editingSession.ConvertParagraphsToTable([block], delimiter, showBorders: true);
+        MutationSession.ConvertParagraphsToTable([block], delimiter, showBorders: true);
         PrepareCellCaretPlacement();
         StoreCellCaret((block, 0, 0, 0, 0));
         _hfCaret = null;
@@ -30118,7 +30246,7 @@ public sealed partial class DocumentView : Control
         var indices = SelectedParagraphIndices();
         if (indices.Count == 0)
             return;
-        var first = _editingSession.ConvertParagraphsToTable(indices, delimiter, showBorders: true);
+        var first = MutationSession.ConvertParagraphsToTable(indices, delimiter, showBorders: true);
         if (first < 0)
             return;
         PrepareCellCaretPlacement();
@@ -30145,7 +30273,7 @@ public sealed partial class DocumentView : Control
     {
         if (CanConvertTableToText && _nestedCaret is { } nested)
         {
-            if (TableEdits.ConvertNestedToText(nested.Block, nested.Address, delimiter) is not { } address)
+            if (MutationTables.ConvertNestedToText(nested.Block, nested.Address, delimiter) is not { } address)
                 return;
             if (address.NestedParagraph is null && _doc.Blocks[nested.Block] is Table root)
             {
@@ -30167,7 +30295,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var block = cellCaret.TableBlock;
-        TableEdits.ConvertToText(
+        MutationTables.ConvertToText(
             new DocumentTableCellAddress(
                 cellCaret.TableBlock,
                 cellCaret.Row,
@@ -30203,7 +30331,7 @@ public sealed partial class DocumentView : Control
             || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        if (_editingSession.TryInsertBodyBlankPage(CurrentBodyTextRange(), out var result))
+        if (MutationSession.TryInsertBodyBlankPage(CurrentBodyTextRange(), out var result))
         {
             _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
             _selectionAnchor = _caret;
@@ -30233,7 +30361,7 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked || _hfCaret is not null)
             return;
 
-        _editingSession.InsertBlockAfter(_caret.Block, DocumentOps.CreateHorizontalRule());
+        MutationSession.InsertBlockAfter(_caret.Block, DocumentOps.CreateHorizontalRule());
     }
 
     /// <summary>
@@ -30268,7 +30396,7 @@ public sealed partial class DocumentView : Control
         var inheritedPage = PageSettingsSectionResolver.Resolve(_doc, sectionIndex);
         var inheritedHeadersFooters = DocumentOps.ResolveInheritedHeadersFooters(_doc, sectionIndex);
         var section = DocumentOps.CreateSectionBreak(breakKind, inheritedPage, inheritedHeadersFooters).SectionBreak!;
-        if (_editingSession.TryInsertBodySectionBreak(range, section, out var result))
+        if (MutationSession.TryInsertBodySectionBreak(range, section, out var result))
         {
             _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
             _selectionAnchor = _caret;
@@ -30413,6 +30541,7 @@ public sealed partial class DocumentView : Control
     public void ApplyHeaderFooterText(bool footer, string text)
     {
         if (_hfCaret is not null) return;
+        BeginExternalMutation();
         var slot = footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
         var store = _doc.FinalSectionHeadersFooters;
         var current = HeaderFooterDialogPlanner.GetSlot(store, slot);
@@ -30427,13 +30556,13 @@ public sealed partial class DocumentView : Control
     /// Enable (create) the document header region if missing/empty so it renders in the top page-margin
     /// region (AV-INSERT). Undoable. Used as the headless fallback for the prompt-backed command.
     /// </summary>
-    public void EnsureHeader() { if (_hfCaret is null && !IsEditingLocked) _bus.Execute(new EnsureHeaderFooterCommand(isFooter: false)); }
+    public void EnsureHeader() { if (_hfCaret is null && !IsEditingLocked) MutationBus.Execute(new EnsureHeaderFooterCommand(isFooter: false)); }
 
     /// <summary>
     /// Enable (create) the document footer region if missing/empty so it renders in the bottom
     /// page-margin region (AV-INSERT). Undoable. Used as the headless fallback for the prompt-backed command.
     /// </summary>
-    public void EnsureFooter() { if (_hfCaret is null && !IsEditingLocked) _bus.Execute(new EnsureHeaderFooterCommand(isFooter: true)); }
+    public void EnsureFooter() { if (_hfCaret is null && !IsEditingLocked) MutationBus.Execute(new EnsureHeaderFooterCommand(isFooter: true)); }
 
     // ── AV-REF: References-tab inserts (footnote / endnote / TOC / caption / cross-reference / citation) ──
 
@@ -30455,15 +30584,15 @@ public sealed partial class DocumentView : Control
 
     public void ReplaceNoteContent(int id, bool footnote, IReadOnlyList<Block> blocks)
     {
-        ReferenceEdits.ReplaceNoteContent(id, footnote, blocks);
+        MutationReferences.ReplaceNoteContent(id, footnote, blocks);
     }
 
     public void DeleteNote(int id, bool footnote) =>
-        ReferenceEdits.DeleteNote(id, footnote);
+        MutationReferences.DeleteNote(id, footnote);
 
     public void ApplyFootnoteEndnoteOptions(FootnoteEndnoteOptionsDialogResult result)
     {
-        ReferenceEdits.ApplyNoteNumberingOptions(result);
+        MutationReferences.ApplyNoteNumberingOptions(result);
     }
 
     public bool MoveToNextFootnote() => MoveToAdjacentNote(footnote: true, previous: false);
@@ -30527,7 +30656,7 @@ public sealed partial class DocumentView : Control
         var offset = hostIndex >= 0
             ? Math.Clamp(ReferenceInsertionOffset(hostIndex), 0, BlockLength(hostIndex))
             : 0;
-        var result = ReferenceEdits.InsertNote(hostIndex, offset, text, footnote);
+        var result = MutationReferences.InsertNote(hostIndex, offset, text, footnote);
         if (!result.Applied)
             return;
 
@@ -30552,7 +30681,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var at = Math.Clamp(_caret.Block, 0, _doc.Blocks.Count);
-        ReferenceEdits.InsertTableOfContents(at, BuildGeneratedPageTextResolver);
+        MutationReferences.InsertTableOfContents(at, BuildGeneratedPageTextResolver);
     }
 
     /// <summary>
@@ -30568,12 +30697,12 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
-        ReferenceEdits.RefreshTableOfContents(BuildGeneratedPageTextResolver);
+        MutationReferences.RefreshTableOfContents(BuildGeneratedPageTextResolver);
     }
 
     // Build + insert the TOC paragraphs starting at block `at`, grouped into one undo.
     private void InsertTocAt(int at, string label)
-        => ReferenceEdits.InsertTableOfContents(at, BuildGeneratedPageTextResolver);
+        => MutationReferences.InsertTableOfContents(at, BuildGeneratedPageTextResolver);
 
     private IReadOnlyList<Paragraph> BuildTableOfContents()
     {
@@ -30595,7 +30724,7 @@ public sealed partial class DocumentView : Control
     public void InsertCaption(string labelText, string text = "")
     {
         if (_hfCaret is not null) return;
-        var result = ReferenceEdits.InsertCaption(_caret.Block, labelText, text);
+        var result = MutationReferences.InsertCaption(_caret.Block, labelText, text);
         var index = result.InsertedBlockIndex;
         _caret = new DocPosition(index, BlockLength(index));
         _selectionAnchor = _caret;
@@ -30615,7 +30744,7 @@ public sealed partial class DocumentView : Control
         if (hostIndex < 0)
             return;
 
-        var result = ReferenceEdits.InsertCrossReference(
+        var result = MutationReferences.InsertCrossReference(
             _caret.Block,
             hostIndex,
             type,
@@ -30671,7 +30800,7 @@ public sealed partial class DocumentView : Control
             var from = s.Start.Offset;
             var to = s.End.Offset;
             var newEnd = to;
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
             {
                 var cells = ParaCells(p);
                 var lo = Math.Clamp(from, 0, cells.Count);
@@ -30714,7 +30843,7 @@ public sealed partial class DocumentView : Control
         var atBlock = _caret.Block;
         var atOffset = _caret.Offset;
         var fmt = ActiveFormatting(paragraph, atOffset);
-        _bus.Execute(new ReplaceParagraphRunsCommand(atBlock, p =>
+        MutationBus.Execute(new ReplaceParagraphRunsCommand(atBlock, p =>
         {
             var cells = ParaCells(p);
             var at = Math.Clamp(atOffset, 0, cells.Count);
@@ -30753,7 +30882,7 @@ public sealed partial class DocumentView : Control
         var start = Math.Clamp(Math.Min(anchorOffset, caret.Offset), 0, count);
         var end = Math.Clamp(Math.Max(anchorOffset, caret.Offset), start, count);
         var nextOffset = end;
-        _bus.Execute(new ReplaceCellParagraphRunsCommand(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx, p =>
+        MutationBus.Execute(new ReplaceCellParagraphRunsCommand(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx, p =>
         {
             var cells = ParaCells(p);
             var lo = Math.Clamp(start, 0, cells.Count);
@@ -30806,7 +30935,7 @@ public sealed partial class DocumentView : Control
             if (_nestedBlockAnchor is not null || _nestedAnchorParagraph is { } anchorParagraph
                 && anchorParagraph != NestedLeaf(nested.Address).ParagraphIndex)
                 return BookmarkInsertOutcome.Invalid;
-            var nestedOutcome = ReferenceEdits.TryInsertBookmark(nested.Paragraph,
+            var nestedOutcome = MutationReferences.TryInsertBookmark(nested.Paragraph,
                 Math.Min(_nestedAnchor, nested.Offset), nested.Paragraph, Math.Max(_nestedAnchor, nested.Offset), name);
             Focus();
             return nestedOutcome;
@@ -30820,7 +30949,7 @@ public sealed partial class DocumentView : Control
             if (anchor.TableBlock != cell.TableBlock || anchor.Row != cell.Row || anchor.Col != cell.Col
                 || anchor.ParaIdx != cell.ParaIdx)
                 return BookmarkInsertOutcome.Invalid;
-            var cellOutcome = ReferenceEdits.TryInsertBookmark(target, Math.Min(anchor.Offset, cell.Offset),
+            var cellOutcome = MutationReferences.TryInsertBookmark(target, Math.Min(anchor.Offset, cell.Offset),
                 target, Math.Max(anchor.Offset, cell.Offset), name);
             Focus();
             return cellOutcome;
@@ -30832,7 +30961,7 @@ public sealed partial class DocumentView : Control
             || end.Block < 0 || end.Block >= _doc.Blocks.Count || _doc.Blocks[end.Block] is not Paragraph last)
             return BookmarkInsertOutcome.Invalid;
 
-        var outcome = ReferenceEdits.TryInsertBookmark(first, start.Offset, last, end.Offset, name);
+        var outcome = MutationReferences.TryInsertBookmark(first, start.Offset, last, end.Offset, name);
         Focus();
         return outcome;
     }
@@ -30936,7 +31065,7 @@ public sealed partial class DocumentView : Control
 
     public void DeleteBookmark(string name)
     {
-        _editingSession.RemoveBookmark(name);
+        MutationSession.RemoveBookmark(name);
     }
 
     /// <summary>
@@ -30946,7 +31075,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void DeleteBookmarkAt(BookmarkLocation location)
     {
-        _editingSession.RemoveBookmarkAt(location);
+        MutationSession.RemoveBookmarkAt(location);
     }
 
     /// <summary>
@@ -31014,7 +31143,7 @@ public sealed partial class DocumentView : Control
             && !string.Equals(newDisplayText, SpanText(paragraph, start, end), StringComparison.Ordinal))
         {
             var newEnd = end;
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
             {
                 var cells = ParaCells(p);
                 var lo = Math.Clamp(start, 0, cells.Count);
@@ -31159,7 +31288,7 @@ public sealed partial class DocumentView : Control
 
     private void ApplyLinkSpan(int block, int start, int end, Func<LinkInfo, LinkInfo?> transform)
     {
-        _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+        MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
         {
             var cells = ParaCells(p);
             var lo = Math.Clamp(start, 0, cells.Count);
@@ -31302,18 +31431,18 @@ public sealed partial class DocumentView : Control
         if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
         {
             var ownsGroup = !_bus.IsUndoGroupOpen;
-            if (ownsGroup) _bus.BeginUndoGroup();
+            if (ownsGroup) MutationBus.BeginUndoGroup();
             try
             {
                 var beforeCount = DocumentFieldStories.Enumerate(_doc).Sum(s => s.Paragraph.Runs.Count(r => r.ComplexField?.Keyword == "CITATION"));
                 InsertFieldRunAtActiveCaret(citationRun);
                 if (DocumentFieldStories.Enumerate(_doc).Sum(s => s.Paragraph.Runs.Count(r => r.ComplexField?.Keyword == "CITATION")) > beforeCount)
-                    ReferenceEdits.RefreshNumericCitations();
-                if (ownsGroup) _bus.CommitUndoGroup("Insert Citation");
+                    MutationReferences.RefreshNumericCitations();
+                if (ownsGroup) MutationBus.CommitUndoGroup("Insert Citation");
             }
             catch
             {
-                if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+                if (ownsGroup && _bus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
                 throw;
             }
             return;
@@ -31322,7 +31451,7 @@ public sealed partial class DocumentView : Control
         // AV-UNDOGROUP: DeleteSelection() and the ReplaceParagraphRunsCommand below are two separate
         // bus commands. Without an explicit group, one Ctrl+Z only undoes the citation insert and
         // leaves the selection permanently deleted.
-        _bus.BeginUndoGroup();
+        MutationBus.BeginUndoGroup();
         try
         {
             if (NormalizedSelection() is not null)
@@ -31332,7 +31461,7 @@ public sealed partial class DocumentView : Control
                 // AV-UNDOGROUP: DeleteSelection() above may already have applied a delete into this
                 // still-open undo group. Roll it back rather than abandoning it, or the deletion
                 // survives with no way to undo it (see InsertFieldRunAtActiveCaret's identical guard).
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
                 return;
             }
 
@@ -31347,19 +31476,19 @@ public sealed partial class DocumentView : Control
             };
 
             var effectiveOffset = bodyOffset;
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
                 effectiveOffset = RevisionEditPlanner.InsertRunAtOffset(p, bodyOffset, formattedRun)));
             var offsetAfterInsert = effectiveOffset + formattedRun.Text.Length;
-            var refresh = ReferenceEdits.RefreshNumericCitations();
+            var refresh = MutationReferences.RefreshNumericCitations();
             var refreshedBlock = _doc.Blocks.IndexOf(paragraph);
             _caret = new DocPosition(refreshedBlock >= 0 ? refreshedBlock : block,
                 refresh?.MapOffset(paragraph, offsetAfterInsert) ?? offsetAfterInsert);
             _selectionAnchor = _caret;
-            _bus.CommitUndoGroup("Insert Citation");
+            MutationBus.CommitUndoGroup("Insert Citation");
         }
         catch
         {
-            _bus.AbortUndoGroup();
+            MutationBus.AbortUndoGroup();
             throw;
         }
     }
@@ -31377,7 +31506,7 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
-        RealizeGeneratedReferenceEdit(ReferenceEdits.InsertBibliography(GeneratedReferenceCaret()));
+        RealizeGeneratedReferenceEdit(MutationReferences.InsertBibliography(GeneratedReferenceCaret()));
     }
 
     public void RefreshBibliography()
@@ -31387,12 +31516,12 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
-        RealizeGeneratedReferenceEdit(ReferenceEdits.RefreshBibliography(GeneratedReferenceCaret()));
+        RealizeGeneratedReferenceEdit(MutationReferences.RefreshBibliography(GeneratedReferenceCaret()));
     }
 
     public void ApplyCitationStyle(CitationStyle style)
     {
-        if (!ReferenceEdits.ApplyCitationStyle(style))
+        if (!MutationReferences.ApplyCitationStyle(style))
             return;
         InvalidateLayoutAndVisual();
         Focus();
@@ -31400,7 +31529,7 @@ public sealed partial class DocumentView : Control
 
     public void ReplaceSources(IReadOnlyList<Source> sources)
     {
-        ReferenceEdits.ReplaceSources(sources);
+        MutationReferences.ReplaceSources(sources);
         Focus();
     }
 
@@ -31441,7 +31570,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var offset = ReferenceInsertionOffset(hostIndex);
-        var result = ReferenceEdits.InsertIndexEntry(hostIndex, offset, mark);
+        var result = MutationReferences.InsertIndexEntry(hostIndex, offset, mark);
         if (!result.Applied)
             return;
         _cellCaret = null;
@@ -31453,7 +31582,7 @@ public sealed partial class DocumentView : Control
     public int MarkAllIndexEntries(string sourceText, IndexMark mark)
     {
         ArgumentNullException.ThrowIfNull(mark);
-        var count = ReferenceEdits.MarkAllIndexEntries(sourceText, mark);
+        var count = MutationReferences.MarkAllIndexEntries(sourceText, mark);
         if (count == 0)
             return 0;
         InvalidateLayoutAndVisual();
@@ -31465,7 +31594,7 @@ public sealed partial class DocumentView : Control
 
     public void InsertIndex(string? identifier)
     {
-        RealizeGeneratedReferenceEdit(ReferenceEdits.InsertIndex(
+        RealizeGeneratedReferenceEdit(MutationReferences.InsertIndex(
             GeneratedReferenceCaret(),
             identifier,
             BuildGeneratedIndexPageReferenceResolver()));
@@ -31475,7 +31604,7 @@ public sealed partial class DocumentView : Control
 
     public void RefreshIndex(string? identifier)
     {
-        RealizeGeneratedReferenceEdit(ReferenceEdits.RefreshIndex(
+        RealizeGeneratedReferenceEdit(MutationReferences.RefreshIndex(
             GeneratedReferenceCaret(),
             identifier,
             BuildGeneratedIndexPageReferenceResolver()));
@@ -31488,7 +31617,7 @@ public sealed partial class DocumentView : Control
 
     public void InsertTableOfFigures(string labelText)
     {
-        RealizeGeneratedReferenceEdit(ReferenceEdits.InsertTableOfFigures(
+        RealizeGeneratedReferenceEdit(MutationReferences.InsertTableOfFigures(
             GeneratedReferenceCaret(),
             labelText,
             BuildTableOfFiguresPageTextResolver()));
@@ -31501,7 +31630,7 @@ public sealed partial class DocumentView : Control
 
     public void RefreshTableOfFigures(string labelText)
     {
-        RealizeGeneratedReferenceEdit(ReferenceEdits.RefreshTableOfFigures(
+        RealizeGeneratedReferenceEdit(MutationReferences.RefreshTableOfFigures(
             GeneratedReferenceCaret(),
             labelText,
             BuildTableOfFiguresPageTextResolver()));
@@ -31559,7 +31688,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var offset = ReferenceInsertionOffset(hostIndex);
-        var result = ReferenceEdits.InsertAuthorityCitation(hostIndex, offset, citation);
+        var result = MutationReferences.InsertAuthorityCitation(hostIndex, offset, citation);
         if (!result.Applied)
             return;
 
@@ -31594,7 +31723,7 @@ public sealed partial class DocumentView : Control
         // by the same check rather than needing its own.
         if (IsEditingLocked)
             return;
-        RealizeGeneratedReferenceEdit(ReferenceEdits.InsertTableOfAuthorities(
+        RealizeGeneratedReferenceEdit(MutationReferences.InsertTableOfAuthorities(
             GeneratedReferenceCaret(),
             options,
             BuildTableOfAuthoritiesPageResolver));
@@ -31614,7 +31743,7 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
-        RealizeGeneratedReferenceEdit(ReferenceEdits.RefreshTableOfAuthorities(
+        RealizeGeneratedReferenceEdit(MutationReferences.RefreshTableOfAuthorities(
             GeneratedReferenceCaret(),
             options,
             BuildTableOfAuthoritiesPageResolver));
@@ -31739,7 +31868,7 @@ public sealed partial class DocumentView : Control
         if (blocks.Count == 0)
             return;
 
-        _editingSession.InsertBlocksAfter(-1, blocks, "Insert Cover Page");
+        MutationSession.InsertBlocksAfter(-1, blocks, "Insert Cover Page");
 
         // Park the caret on the first body block after the cover page so typing continues in the body.
         _cellCaret = null;
@@ -31775,7 +31904,7 @@ public sealed partial class DocumentView : Control
         var index = SelectedParagraphIndices().FirstOrDefault(-1);
         if (index < 0 || index >= _doc.Blocks.Count || _doc.Blocks[index] is not Paragraph p || !IsEditable(p))
             return;
-        _editingSession.ApplyDropCap(index, position, sizePt, lineSpan, distanceFromTextPt, fontFamily);
+        MutationSession.ApplyDropCap(index, position, sizePt, lineSpan, distanceFromTextPt, fontFamily);
         Focus();
     }
 
@@ -31789,7 +31918,7 @@ public sealed partial class DocumentView : Control
         var index = SelectedParagraphIndices().FirstOrDefault(-1);
         if (index < 0 || index >= _doc.Blocks.Count || _doc.Blocks[index] is not Paragraph p || !IsEditable(p))
             return;
-        _editingSession.ClearDropCap(index);
+        MutationSession.ClearDropCap(index);
         Focus();
     }
 
@@ -31860,7 +31989,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        var bus = _bus;
+        var bus = MutationBus;
         var ownsUndoGroup = !bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
             bus.BeginUndoGroup();
@@ -31939,7 +32068,7 @@ public sealed partial class DocumentView : Control
                 var block = _caret.Block;
                 var offset = _caret.Offset;
                 var effectiveOffset = offset;
-                _bus.Execute(new ReplaceParagraphRunsCommand(
+                MutationBus.Execute(new ReplaceParagraphRunsCommand(
                     block,
                     p => effectiveOffset = RevisionEditPlanner.InsertRunAtOffset(p, offset, run)));
                 _caret = new DocPosition(block, effectiveOffset + run.Text.Length);
@@ -31972,7 +32101,7 @@ public sealed partial class DocumentView : Control
     {
         var fields = SelectedOrCurrentFieldRuns();
         var complex = fields.Where(run => run.ComplexField is not null).Select(run => run.ComplexField!).ToArray();
-        var changed = complex.Length > 0 && ReferenceEdits.ToggleComplexFieldCodes(complex).Applied;
+        var changed = complex.Length > 0 && MutationReferences.ToggleComplexFieldCodes(complex).Applied;
         foreach (var run in fields.Where(run => run.ComplexField is null && (run.FieldKind != RunFieldKind.None || run.TableFormula is not null || run.CrossReference is not null)))
         {
             run.FieldCodeVisible = !run.FieldCodeVisible;
@@ -32020,7 +32149,7 @@ public sealed partial class DocumentView : Control
 
         var fields = SelectedOrCurrentFieldRuns();
         var complex = fields.Where(run => run.ComplexField is not null).Select(run => run.ComplexField!).ToArray();
-        var changed = complex.Length > 0 && ReferenceEdits.SetComplexFieldsLocked(complex, isLocked).Applied;
+        var changed = complex.Length > 0 && MutationReferences.SetComplexFieldsLocked(complex, isLocked).Applied;
         foreach (var run in fields.Where(run => run.ComplexField is null))
         {
             if (run.FieldLocked == isLocked)
@@ -32179,9 +32308,9 @@ public sealed partial class DocumentView : Control
             selectedFields = [current];
         }
 
-        if (ReferenceEdits.UpdateSelectedFieldRuns(selectedFields, BuildReferenceBlockPageResolution, CurrentFileName))
+        if (MutationReferences.UpdateSelectedFieldRuns(selectedFields, BuildReferenceBlockPageResolution, CurrentFileName))
         {
-            OnModelChanged();
+            MutationSession.NotifyChanged();
             Focus();
         }
     }
@@ -32196,7 +32325,7 @@ public sealed partial class DocumentView : Control
         if (!DocumentReferenceEditingCoordinator.IsGeneratedReferenceBlock(block))
             return false;
 
-        if (!IsEditingLocked && ReferenceEdits.RefreshGeneratedReferences(
+        if (!IsEditingLocked && MutationReferences.RefreshGeneratedReferences(
                 BuildReferenceBlockPageResolution, BuildTableOfFiguresPageTextResolver,
                 BuildTableOfAuthoritiesPageResolver) > 0)
         {
@@ -32473,7 +32602,7 @@ public sealed partial class DocumentView : Control
 
     private void UpdateComplexFields(IReadOnlyCollection<Run> fields)
     {
-        var result = ReferenceEdits.UpdateComplexFields(
+        var result = MutationReferences.UpdateComplexFields(
             fields.Select(run => run.ComplexField!).ToArray(),
             BuildReferenceBlockPageResolution,
             fileName: CurrentFileName);
@@ -32503,7 +32632,7 @@ public sealed partial class DocumentView : Control
         var complex = fields.Where(run => run.ComplexField is not null)
             .Select(run => new DocumentComplexFieldTarget(run.ComplexField!)).ToArray();
         var other = fields.Where(run => run.ComplexField is null).ToArray();
-        var changed = complex.Length > 0 && ReferenceEdits.UnlinkComplexFields(complex).Applied;
+        var changed = complex.Length > 0 && MutationReferences.UnlinkComplexFields(complex).Applied;
         foreach (var run in other)
         {
             if (run.FieldKind != RunFieldKind.None)
@@ -32514,7 +32643,7 @@ public sealed partial class DocumentView : Control
             }
             else if (run.CrossReference is not null)
             {
-                ReferenceEdits.UpdateSelectedFieldRuns([run], BuildReferenceBlockPageResolution, CurrentFileName);
+                MutationReferences.UpdateSelectedFieldRuns([run], BuildReferenceBlockPageResolution, CurrentFileName);
                 run.CrossReference = null;
             }
             run.FieldLocked = false;
@@ -32649,7 +32778,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ToggleFieldCodes()
     {
-        if (!ReferenceEdits.ToggleFieldCodes().Applied)
+        if (!MutationReferences.ToggleFieldCodes().Applied)
             return;
 
         InvalidateLayoutAndVisual();
@@ -32661,13 +32790,13 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void UpdateFields()
     {
-        var result = ReferenceEdits.UpdateFields(
+        var result = MutationReferences.UpdateFields(
             blockPageResolutionFactory: BuildReferenceBlockPageResolution,
             fileName: CurrentFileName,
             figurePageTextResolverFactory: BuildTableOfFiguresPageTextResolver,
             authorityPageAddressResolverFactory: BuildTableOfAuthoritiesPageResolver);
         if (result.UpdatedFieldCount > 0 || result.RefreshedGeneratedRegionCount > 0)
-            OnModelChanged();
+            MutationSession.NotifyChanged();
         else
             InvalidateVisual();
         Focus();
@@ -32851,7 +32980,7 @@ public sealed partial class DocumentView : Control
         if (!createIfMissing)
             return -1;
         index = _doc.Blocks.Count;
-        _bus.Execute(new InsertBlockCommand(index, new Paragraph()));
+        MutationBus.Execute(new InsertBlockCommand(index, new Paragraph()));
         return index;
     }
 
@@ -32887,11 +33016,11 @@ public sealed partial class DocumentView : Control
             if (index < 0)
             {
                 index = _doc.Blocks.Count;
-                _bus.Execute(new InsertBlockCommand(index, new Paragraph()));
+                MutationBus.Execute(new InsertBlockCommand(index, new Paragraph()));
             }
         }
 
-        if (!ObjectEdits.InsertObjectRun(index, run))
+        if (!MutationObjects.InsertObjectRun(index, run))
             return;
         // Park the caret at the end of the host paragraph's text (object runs carry no text offset).
         _cellCaret = null;
@@ -32908,7 +33037,7 @@ public sealed partial class DocumentView : Control
             return;
         }
         if (!TryToggleShapeList(kind))
-            ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleListKind(indices, kind));
+            ApplySelectedParagraphFormatting(indices => MutationParagraphs.ToggleListKind(indices, kind));
     }
 
     // AV-LIST: Tab at the start of a list item (caret offset == 0) demotes (Tab) or promotes
@@ -32933,7 +33062,7 @@ public sealed partial class DocumentView : Control
             if (listIndices.Count == 0)
                 return false; // Selection has no list paragraphs → fall through to normal tab/shift-tab.
 
-            _editingSession.FormatParagraphs(
+            MutationSession.FormatParagraphs(
                 listIndices,
                 formatting => shift
                     ? formatting.ListLevel == 0
@@ -32959,13 +33088,13 @@ public sealed partial class DocumentView : Control
             if (fmt.ListLevel == 0)
             {
                 // Already at level 0: leave the list entirely (Word behavior).
-                _editingSession.FormatParagraphs(
+                MutationSession.FormatParagraphs(
                     [_caret.Block],
                     formatting => formatting with { ListKind = ListKind.None, ListLevel = 0 });
             }
             else
             {
-                _editingSession.FormatParagraphs(
+                MutationSession.FormatParagraphs(
                     [_caret.Block],
                     formatting => formatting with { ListLevel = formatting.ListLevel - 1 });
             }
@@ -32973,7 +33102,7 @@ public sealed partial class DocumentView : Control
         else
         {
             // Tab → demote (increase level, cap at 8).
-            _editingSession.FormatParagraphs(
+            MutationSession.FormatParagraphs(
                 [_caret.Block],
                 formatting => formatting with { ListLevel = Math.Min(formatting.ListLevel + 1, 8) });
         }
@@ -32990,7 +33119,7 @@ public sealed partial class DocumentView : Control
         }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
-        _editingSession.FormatParagraphRuns(
+        MutationSession.FormatParagraphRuns(
             [_caret.Block],
             f => f with { FontSizePt = fontSizePoints, Bold = bold });
     }
@@ -33020,7 +33149,7 @@ public sealed partial class DocumentView : Control
             return null;
 
         var selection = NormalizedSelection();
-        var result = _editingSession.ApplyNamedStyle(
+        var result = MutationSession.ApplyNamedStyle(
             styleId,
             new NamedStyleApplicationTarget(
                 BodyTextRanges(selection),
@@ -33038,6 +33167,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Previews a Home &gt; Styles gallery choice through the shared transient transaction.</summary>
     public void PreviewParagraphStyle(string styleId)
     {
+        _editingSession.PreparePreview(this);
         if (_hfCaret is not null) return;
         var target = ParagraphStylePreviews.ActiveTarget ?? CurrentNamedStyleApplicationTarget();
         if (!ParagraphStylePreviews.Preview(styleId, target))
@@ -33050,6 +33180,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Restores the exact pre-hover paragraph styles without adding an undo entry.</summary>
     public void CancelParagraphStylePreview()
     {
+        if (!_session.OwnsPreview(this)) return;
         if (ParagraphStylePreviews.Cancel() is null)
             return;
 
@@ -33060,6 +33191,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Commits a Styles gallery choice to the target captured by the first hover.</summary>
     public void CommitParagraphStylePreview(string styleId)
     {
+        _session.PreparePreview(this);
         if (_hfCaret is not null) { CancelParagraphStylePreview(); return; }
         var hadActivePreview = ParagraphStylePreviews.HasActivePreview;
         var committed = ParagraphStylePreviews.Commit(styleId);
@@ -33115,7 +33247,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyTheme(DocumentTheme theme)
     {
-        DesignEdits.ApplyTheme(theme);
+        MutationDesign.ApplyTheme(theme);
     }
 
     /// <summary>
@@ -33124,7 +33256,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyThemeColors(DocumentTheme theme)
     {
-        DesignEdits.ApplyThemeColors(theme);
+        MutationDesign.ApplyThemeColors(theme);
     }
 
     /// <summary>
@@ -33133,7 +33265,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyDocumentFontSet(DocumentFontSet fontSet)
     {
-        DesignEdits.ApplyFontSet(fontSet);
+        MutationDesign.ApplyFontSet(fontSet);
     }
 
     /// <summary>
@@ -33142,12 +33274,12 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyParagraphSpacingSet(DocumentParagraphSpacingSet spacingSet)
     {
-        DesignEdits.ApplyParagraphSpacingSet(spacingSet);
+        MutationDesign.ApplyParagraphSpacingSet(spacingSet);
     }
 
     public void ApplyEffectSet(DocumentEffectSet effectSet)
     {
-        DesignEdits.ApplyEffectSet(effectSet);
+        MutationDesign.ApplyEffectSet(effectSet);
     }
 
     /// <summary>
@@ -33156,7 +33288,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyStyleSet(DocumentStyleSet styleSet)
     {
-        DesignEdits.ApplyStyleSet(styleSet);
+        MutationDesign.ApplyStyleSet(styleSet);
     }
 
     public void PreviewTheme(DocumentTheme theme) =>
@@ -33179,6 +33311,7 @@ public sealed partial class DocumentView : Control
 
     public void CancelDesignPreview()
     {
+        if (!_session.OwnsPreview(this)) return;
         if (!DesignEdits.CancelPreview())
             return;
 
@@ -33188,6 +33321,7 @@ public sealed partial class DocumentView : Control
 
     private void PreviewDesign(Action preview)
     {
+        _editingSession.PreparePreview(this);
         preview();
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
@@ -33208,7 +33342,7 @@ public sealed partial class DocumentView : Control
             return null;
 
         var targets = SelectedParagraphIndices();
-        return _editingSession.CreateParagraphStyleAndApply(
+        return MutationSession.CreateParagraphStyleAndApply(
             targets,
             name,
             basedOnId,
@@ -33227,7 +33361,7 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return null;
-        return _editingSession.ModifyParagraphStyle(
+        return MutationSession.ModifyParagraphStyle(
             styleId,
             run,
             paragraph,
@@ -33238,7 +33372,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Home &gt; Styles &gt; Manage Styles: delete a custom style through the shared catalog rules.</summary>
     public bool DeleteParagraphStyle(string styleId)
     {
-        return !IsEditingLocked && _editingSession.DeleteParagraphStyle(styleId);
+        return !IsEditingLocked && MutationSession.DeleteParagraphStyle(styleId);
     }
 
     /// <summary>
@@ -33247,21 +33381,21 @@ public sealed partial class DocumentView : Control
     /// page sheet recolours immediately and round-trips through <c>w:background</c> on save.
     /// </summary>
     public void SetPageColor(string? colorHex) =>
-        DesignEdits.SetPageColor(colorHex, CurrentPageSettingsSectionIndex());
+        MutationDesign.SetPageColor(colorHex, CurrentPageSettingsSectionIndex());
 
     /// <summary>
     /// AV-DESIGN: set (or clear) the page border (Design &gt; Page Borders). Pass null to remove it.
     /// Undoable; the border draws around the page immediately and round-trips through <c>w:pgBorders</c>.
     /// </summary>
     public void SetPageBorder(PageBorder? border) =>
-        DesignEdits.SetPageBorder(border, CurrentPageSettingsSectionIndex());
+        MutationDesign.SetPageBorder(border, CurrentPageSettingsSectionIndex());
 
     /// <summary>
     /// AV-DESIGN: toggle the page border on/off with the given colour/width (Design &gt; Page Borders quick
     /// action). When no border is set one is added; otherwise it is cleared. Undoable.
     /// </summary>
     public void TogglePageBorder(string colorHex = "#000000", double widthPt = 1.0) =>
-        DesignEdits.TogglePageBorder(colorHex, widthPt, CurrentPageSettingsSectionIndex());
+        MutationDesign.TogglePageBorder(colorHex, widthPt, CurrentPageSettingsSectionIndex());
 
     /// <summary>
     /// AV-DESIGN: set (or clear) the page watermark with full options (text, font, colour, layout,
@@ -33269,14 +33403,14 @@ public sealed partial class DocumentView : Control
     /// round-trips on save.
     /// </summary>
     public void SetWatermark(WatermarkOptions? options) =>
-        DesignEdits.SetWatermark(options, CurrentPageSettingsSectionIndex());
+        MutationDesign.SetWatermark(options, CurrentPageSettingsSectionIndex());
 
     /// <summary>
     /// AV-DESIGN: convenience to set a plain-text watermark with sensible defaults (Word's preset
     /// watermarks like CONFIDENTIAL / DRAFT). A null/empty value removes the watermark.
     /// </summary>
     public void SetWatermarkText(string? text) =>
-        DesignEdits.SetWatermarkText(text, CurrentPageSettingsSectionIndex());
+        MutationDesign.SetWatermarkText(text, CurrentPageSettingsSectionIndex());
 
     private int CurrentPageSettingsSectionIndex() =>
         PageSettingsSectionResolver.ResolveSectionIndex(_doc, _caret.Block);
@@ -33302,7 +33436,7 @@ public sealed partial class DocumentView : Control
         if (indices.Count == 0)
             return;
 
-        _editingSession.SetParagraphStyles(indices, null, "Clear Style");
+        MutationSession.SetParagraphStyles(indices, null, "Clear Style");
     }
 
     public void SetSelectionFontFamily(string family) =>
@@ -33643,13 +33777,13 @@ public sealed partial class DocumentView : Control
     /// Each command still applies immediately. Must be followed by
     /// <see cref="CommitFontUndoGroup"/> or <see cref="AbortFontUndoGroup"/>.
     /// </summary>
-    public void BeginFontUndoGroup() => _bus.BeginUndoGroup();
+    public void BeginFontUndoGroup() => MutationBus.BeginUndoGroup();
 
     /// <summary>Commits the current undo group as a single undo step labelled <paramref name="label"/>.</summary>
-    public void CommitFontUndoGroup(string label) => _bus.CommitUndoGroup(label);
+    public void CommitFontUndoGroup(string label) => MutationBus.CommitUndoGroup(label);
 
     /// <summary>Discards the current undo group without pushing onto the undo stack.</summary>
-    public void AbortFontUndoGroup() => _bus.AbortUndoGroup();
+    public void AbortFontUndoGroup() => MutationBus.AbortUndoGroup();
 
     /// <summary>Text spanning the current selection (empty when there is no selection).</summary>
     public string SelectedText
@@ -33816,7 +33950,7 @@ public sealed partial class DocumentView : Control
             replacement.Add(suffix);
         }
         if (replacement.Count == 0) replacement.Add(new Paragraph());
-        _bus.Execute(new ReplaceBlocksCommand(first, last - first + 1, replacement));
+        MutationBus.Execute(new ReplaceBlocksCommand(first, last - first + 1, replacement));
         var caret = replacement[0] is Paragraph paragraph && _doc.Blocks[first] is Paragraph
             ? Math.Min(selection.Start.Offset, paragraph.PlainText.Length) : 0;
         MoveCaretToBlock(first, caret);
@@ -33882,7 +34016,7 @@ public sealed partial class DocumentView : Control
         var caret = _caret;
         var anchor = _selectionAnchor;
         var edgeSelection = _tableDocumentEdgeSelection;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         var completed = false;
         try
         {
@@ -33895,10 +34029,10 @@ public sealed partial class DocumentView : Control
         {
             if (ownsGroup)
             {
-                if (completed) _bus.CommitUndoGroup(label);
+                if (completed) MutationBus.CommitUndoGroup(label);
                 else
                 {
-                    _bus.RollbackUndoGroup();
+                    MutationBus.RollbackUndoGroup();
                     _caret = caret;
                     _selectionAnchor = anchor;
                     _tableDocumentEdgeSelection = edgeSelection;
@@ -33996,7 +34130,7 @@ public sealed partial class DocumentView : Control
         var originalCaret = _caret;
         var originalAnchor = _selectionAnchor;
         if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
+            MutationBus.BeginUndoGroup();
         var completed = false;
         try
         {
@@ -34007,7 +34141,7 @@ public sealed partial class DocumentView : Control
                     return false;
             }
 
-            if (!_editingSession.TryInsertDocumentAtBodyCaret(
+            if (!MutationSession.TryInsertDocumentAtBodyCaret(
                     new DocumentTextPosition(_caret.Block, _caret.Offset),
                     source,
                     out var insertion,
@@ -34016,7 +34150,7 @@ public sealed partial class DocumentView : Control
                 return false;
 
             if (replacingSelection && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
-                _bus.Execute(new PruneOrphanedNoteAndCommentAnchorsCommand());
+                MutationBus.Execute(new PruneOrphanedNoteAndCommentAnchorsCommand());
             completed = true;
             _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
             _selectionAnchor = _caret;
@@ -34027,11 +34161,11 @@ public sealed partial class DocumentView : Control
             if (ownsUndoGroup)
             {
                 if (completed)
-                    _bus.CommitUndoGroup("Paste");
+                    MutationBus.CommitUndoGroup("Paste");
                 else
                 {
                     // Aborting only discards history; the deletion must also be reverted.
-                    _bus.RollbackUndoGroup();
+                    MutationBus.RollbackUndoGroup();
                     _caret = originalCaret;
                     _selectionAnchor = originalAnchor;
                     InvalidateLayoutAndVisual();
@@ -34087,17 +34221,17 @@ public sealed partial class DocumentView : Control
 
         var ownsGroup = !_bus.IsUndoGroupOpen;
         var anchor = _hfSelectionAnchor;
-        if (ownsGroup) _bus.BeginUndoGroup();
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             if (needsStory && !EnsureHfParagraphForEdit(original.Target))
             {
-                if (ownsGroup) _bus.RollbackUndoGroup();
+                if (ownsGroup) MutationBus.RollbackUndoGroup();
                 return false;
             }
             if (selection is not null && !TryDeleteHfSelection())
             {
-                if (ownsGroup) _bus.RollbackUndoGroup();
+                if (ownsGroup) MutationBus.RollbackUndoGroup();
                 return false;
             }
             if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } destination)
@@ -34105,7 +34239,7 @@ public sealed partial class DocumentView : Control
             var atoms = HfAtoms(destination);
             if (HfAtomIndexForOffset(atoms, caret.Offset).InsideField)
             {
-                if (ownsGroup) _bus.RollbackUndoGroup();
+                if (ownsGroup) MutationBus.RollbackUndoGroup();
                 _hfCaret = original;
                 _hfSelectionAnchor = anchor;
                 return false;
@@ -34127,17 +34261,17 @@ public sealed partial class DocumentView : Control
             var last = inserted[^1];
             var nextOffset = last.PlainText.Length;
             last.Runs.AddRange(suffix.Runs);
-            _bus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
+            MutationBus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
                 caret.Target.SectionIndex, caret.Target.UseFinalSectionStore,
                 HeaderFooterDialogPlanner.CommandSlotIndexFor(caret.Target.Slot),
                 caret.Target.ParaIdx, 1, () => inserted));
             _hfCaret = (caret.Target with { ParaIdx = caret.Target.ParaIdx + inserted.Count - 1 }, nextOffset);
             _hfSelectionAnchor = null;
-            if (ownsGroup) _bus.CommitUndoGroup("Paste");
+            if (ownsGroup) MutationBus.CommitUndoGroup("Paste");
         }
         catch
         {
-            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            if (ownsGroup && _bus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
             _hfCaret = original;
             _hfSelectionAnchor = anchor;
             throw;
@@ -34190,7 +34324,7 @@ public sealed partial class DocumentView : Control
         var rebuilt = new Shape();
         rebuilt.TextParagraphs.AddRange(paragraphs);
         var next = ShapeTextPositionAtOffset(rebuilt, caret.BlockIndex, caret.RunIndex, caretParagraph, caretOffset);
-        _bus.Execute(new ReplaceShapeTextParagraphsCommand(caret.BlockIndex, caret.RunIndex, paragraphs, _activeShapeTextChildPath));
+        MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(caret.BlockIndex, caret.RunIndex, paragraphs, _activeShapeTextChildPath));
         _shapeCaret = _shapeSelectionAnchor = next;
         InvalidateLayoutAndVisual();
         CaretMoved?.Invoke();
@@ -34210,7 +34344,7 @@ public sealed partial class DocumentView : Control
         if (source is null || IsEditingLocked || source.Blocks.Count == 0)
             return;
 
-        _editingSession.InsertDocumentAfter(_caret.Block, source);
+        MutationSession.InsertDocumentAfter(_caret.Block, source);
         Focus();
     }
 
@@ -34226,7 +34360,7 @@ public sealed partial class DocumentView : Control
         if (_nestedCaret is not null && plan.Lines.Count > 1)
             return PasteNestedLines(plan.Lines, undoLabel ?? plan.UndoLabel);
 
-        _bus.BeginUndoGroup();
+        MutationBus.BeginUndoGroup();
         try
         {
             InsertText(plan.Lines[0]);
@@ -34237,11 +34371,11 @@ public sealed partial class DocumentView : Control
                     InsertText(plan.Lines[i]);
             }
 
-            _bus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
+            MutationBus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
         }
         catch
         {
-            _bus.AbortUndoGroup();
+            MutationBus.AbortUndoGroup();
             throw;
         }
 
@@ -34408,7 +34542,7 @@ public sealed partial class DocumentView : Control
         if (indices.Count == 0)
             return;
 
-        _editingSession.FormatParagraphRuns(indices, transform);
+        MutationSession.FormatParagraphRuns(indices, transform);
     }
 
     private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform)
@@ -34441,7 +34575,7 @@ public sealed partial class DocumentView : Control
 
         if (NormalizedSelection() is { } selection)
         {
-            _editingSession.TryApplyRunFormatting(BodyTextRanges(selection), transform);
+            MutationSession.TryApplyRunFormatting(BodyTextRanges(selection), transform);
         }
         else if (CurrentParagraph() is { } paragraph && IsEditable(paragraph))
         {
@@ -34552,7 +34686,7 @@ public sealed partial class DocumentView : Control
 
         if (NormalizedSelection() is { } selection)
         {
-            _editingSession.TryToggleRunFormatting(BodyTextRanges(selection), get, set);
+            MutationSession.TryToggleRunFormatting(BodyTextRanges(selection), get, set);
         }
         else if (CurrentParagraph() is { } paragraph && IsEditable(paragraph))
         {
@@ -34833,7 +34967,7 @@ public sealed partial class DocumentView : Control
 
         if (navigation.AppendTableRow)
         {
-            TableEdits.InsertRow(
+            MutationTables.InsertRow(
                 new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col),
                 after: true);
             // After insert the table has grown; re-read to find the new last row.
@@ -35478,7 +35612,7 @@ public sealed partial class DocumentView : Control
         var trackedDropLength = TrackChangesEnabled && !ctrlHeld && cellDrop is null
             && drop.Block == source.End.Block && drop.Offset > source.End.Offset
             && _doc.Blocks[drop.Block] is Paragraph dropParagraph ? dropParagraph.PlainText.Length : (int?)null;
-        _bus.BeginUndoGroup();
+        MutationBus.BeginUndoGroup();
         var completed = false;
         try
         {
@@ -35516,10 +35650,10 @@ public sealed partial class DocumentView : Control
         }
         finally
         {
-            if (completed) _bus.CommitUndoGroup(ctrlHeld ? "Copy Text" : "Move Text");
+            if (completed) MutationBus.CommitUndoGroup(ctrlHeld ? "Copy Text" : "Move Text");
             else
             {
-                _bus.RollbackUndoGroup();
+                MutationBus.RollbackUndoGroup();
                 StoreCellCaret(null);
                 _cellAnchor = null;
             }
@@ -35534,11 +35668,25 @@ public sealed partial class DocumentView : Control
     /// and visual and raises <see cref="DocumentChanged"/> exactly as an in-bus edit does. Note that
     /// direct mutations bypass undo/redo, matching Word's accept/reject semantics.
     /// </summary>
-    public void InvalidateAfterExternalMutation()
+    internal void BeginExternalMutation(TextDocument? document = null)
     {
-        ClampCaret();
-        InvalidateLayoutAndVisual();
-        DocumentChanged?.Invoke();
+        SessionForDocument(document).BeginMutation(this);
+    }
+
+    private DocumentEditingSession SessionForDocument(TextDocument? document)
+    {
+        if (document is null || ReferenceEquals(document, _session.Document)) return _session;
+        if (_suspendedEditingSessions.TryGetValue(document, out var suspended)) return suspended.Session;
+        throw new InvalidOperationException("The document is no longer attached to this view.");
+    }
+
+    public void InvalidateAfterExternalMutation() => InvalidateAfterExternalMutation(null);
+
+    internal void InvalidateAfterExternalMutation(TextDocument? document)
+    {
+        var session = SessionForDocument(document);
+        if (ReferenceEquals(session, _session)) ClampCaret();
+        session.NotifyChanged();
     }
 
     /// <summary>
@@ -35547,18 +35695,51 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyInspectorRemovals(InspectorRemovalChoice choice)
     {
+        BeginExternalMutation();
         _editingSession.Review.PlanInspectorRemovals(choice).Apply(_doc);
         InvalidateAfterExternalMutation();
     }
 
     private void OnModelChanged()
     {
+        if (_session.HasSharedViews && !ReferenceEquals(_session.NotifyingOrigin, this))
+            InvalidatePeerSelection();
         _nativeDragDocumentVersion++;
         // An edit ends the nested-table cue (and the walk Find Next had on it).
         _findNested = null;
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
         DocumentChanged?.Invoke();
+    }
+
+    // A peer may have changed block indices, replaced a table, or removed a run. Until
+    // positions can be mapped through every command, discard the stale selection and
+    // return to a valid body caret instead of allowing an edit against the wrong target.
+    private void InvalidatePeerSelection()
+    {
+        _tableDocumentEdgeSelection = null;
+        _selectedEquation = null;
+        _shapeEditPointsTarget = null;
+        _shapeEditPointDragState = null;
+        _nestedCaret = null;
+        _nestedBlockAnchor = null;
+        _nestedAnchorParagraph = null;
+        _hfCaret = null;
+        _hfSelectionAnchor = null;
+        _shapeCaret = null;
+        _shapeSelectionAnchor = null;
+        _activeShapeTextChildPath = null;
+        _selectedFloating = null;
+        _selectedInlineObject = null;
+        _selectedFloatingGroupChild = null;
+        _selectedFloatingObjects.Clear();
+        _selectionAnchor = null;
+        if (_caret.Block < 0 || _caret.Block >= _session.Document.Blocks.Count
+            || _session.Document.Blocks[_caret.Block] is not Paragraph)
+            _caret = new DocPosition(_session.Interaction.FirstBodyTextBlock(), 0);
+        ClampCaret();
+        _selectionAnchor = null;
+        ProtectionStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void ClearBitmapCache()

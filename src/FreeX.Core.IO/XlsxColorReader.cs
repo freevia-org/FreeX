@@ -275,7 +275,22 @@ public static class XlsxColorReader
             return false;
         }
 
-        CellColor indexedColor;
+        if (!TryResolveIndexedColor(index, indexedColors, out var indexedColor))
+            return false;
+
+        color = WorkbookThemeTint.Apply(indexedColor, ReadTint(element));
+        return true;
+    }
+
+    /// <summary>
+    /// The color of an OOXML/BIFF indexed color: 0-7 the fixed colors, 8-63 Excel's ColorIndex
+    /// 1-56 (index - 7, so indexed 13 is ColorIndex 6, yellow, and rgbColor[13] of a custom
+    /// palette), 64 and 65 the system foreground (black) and background (white). Checked in
+    /// Excel. Every reader of an indexed color goes through here.
+    /// </summary>
+    internal static bool TryResolveIndexedColor(int index, WorkbookIndexedColorPalette indexedColors, out CellColor indexedColor)
+    {
+        indexedColor = default;
         if (index == SystemForegroundIndexedValue)
         {
             indexedColor = CellColor.Black;
@@ -293,7 +308,6 @@ public static class XlsxColorReader
             return false;
         }
 
-        color = WorkbookThemeTint.Apply(indexedColor, ReadTint(element));
         return true;
     }
 

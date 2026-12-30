@@ -50,8 +50,8 @@ public static class ComplexFieldEngine
     public static bool CanRecompute(ComplexField field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        return CanRecomputeKeyword(field.Keyword)
-            || field.NestedFields?.Any(nested => !nested.Field.IsLocked && CanRecompute(nested.Field)) == true;
+        return !field.IsLocked && (CanRecomputeKeyword(field.Keyword)
+            || field.NestedFields?.Any(nested => CanRecompute(nested.Field)) == true);
     }
 
     private static bool CanRecomputeKeyword(string keyword) =>
@@ -167,8 +167,8 @@ public static class ComplexFieldEngine
         if (run.ComplexField is not { } field)
             return run.Text;
 
-        // A locked sequence retains its cached display, including any nested field metadata.
-        if (field.Keyword is "SEQ" or "=" && field.IsLocked)
+        // A locked field retains its cached display and nested metadata, regardless of keyword.
+        if (field.IsLocked)
             return run.Text;
 
         var refreshed = RefreshNestedFields(document, blockIndex, run, nestedOwner ?? run, field, run.Text, pageOf, pageTextOf);
@@ -1338,7 +1338,10 @@ public static class ComplexFieldEngine
         if (NumericIntegerPicture(instruction) is { } numeric)
             return TableFormulaEvaluator.Format(value, numeric.Replace("%", "\\%", StringComparison.Ordinal));
 
-        return SequencePicture(instruction) switch
+        var picture = SequencePicture(instruction);
+        if (WordEnglishNumberPicture.TryFormat(value, picture, out var words))
+            return words;
+        return picture switch
         {
             "ROMAN" => ToRoman(value),
             "roman" => ToRoman(value).ToLowerInvariant(),
@@ -1385,7 +1388,10 @@ public static class ComplexFieldEngine
             if (tokens[i] != "\\*" || tokens[i + 1].StartsWith('\\'))
                 continue;
 
-            if (tokens[i + 1] is "Arabic" or "ARABIC" or "ROMAN" or "roman" or "ALPHABETIC" or "alphabetic")
+            if (tokens[i + 1] is "Arabic" or "ARABIC" or "ROMAN" or "roman" or "ALPHABETIC" or "alphabetic"
+                || tokens[i + 1].Equals("Ordinal", StringComparison.OrdinalIgnoreCase)
+                || tokens[i + 1].Equals("CardText", StringComparison.OrdinalIgnoreCase)
+                || tokens[i + 1].Equals("OrdText", StringComparison.OrdinalIgnoreCase))
                 picture = tokens[i + 1];
         }
         return picture;

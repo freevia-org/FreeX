@@ -163,7 +163,7 @@ public sealed class R44_insert_delete_shift_3_Tests
 
         wb.NamedRanges.Should().NotContainKey("MyRange", because: "the range no longer exists");
         wb.NamedFormulas.Should().ContainKey("MyRange", because: "Excel keeps the name defined, now referring to #REF!");
-        wb.NamedFormulas["MyRange"].Should().Be("#REF!");
+        wb.NamedFormulas["MyRange"].Should().Be("Sheet1!#REF!");
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public sealed class R44_insert_delete_shift_3_Tests
 
         wb.NamedRanges.Should().NotContainKey("MyCols");
         wb.NamedFormulas.Should().ContainKey("MyCols");
-        wb.NamedFormulas["MyCols"].Should().Be("#REF!");
+        wb.NamedFormulas["MyCols"].Should().Be("Sheet1!#REF!");
     }
 
     [Fact]

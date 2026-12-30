@@ -930,6 +930,54 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task MixedSectionNestedNotes_StayOnTheirPhysicalPages()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 792;
+            doc.Page.HeightPt = 612;
+            var first = new Paragraph { SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage) };
+            first.Runs.Add(new Run("First section"));
+            first.Runs.Add(Run.FootnoteReference(1));
+            doc.Blocks.Add(first);
+
+            var nested = new Table();
+            var nestedRow = new TableRow();
+            var nestedCell = new TableCell();
+            var nestedParagraph = new Paragraph("Nested reference");
+            nestedParagraph.Runs.Add(Run.FootnoteReference(2));
+            nestedCell.Paragraphs.Add(nestedParagraph);
+            nestedRow.Cells.Add(nestedCell);
+            nested.Rows.Add(nestedRow);
+            var outer = new Table();
+            var row = new TableRow();
+            var cell = new TableCell();
+            cell.NestedTables.Add(nested);
+            row.Cells.Add(cell);
+            outer.Rows.Add(row);
+            doc.Blocks.Add(outer);
+            doc.Footnotes[1] = new Footnote(1, "FirstSectionNote");
+            doc.Footnotes[2] = new Footnote(2, "NestedSectionNote");
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(1200, 10000));
+            Assert.True(view.PageCount >= 2);
+            var firstPage = view.GetRenderedPageBounds(0);
+            var secondPage = view.GetRenderedPageBounds(1);
+            Assert.True(firstPage.Height > firstPage.Width);
+            Assert.True(secondPage.Width > secondPage.Height);
+            var firstNote = view.NoteRenderItems.Single(item => item.Text.Contains("FirstSectionNote"));
+            var nestedNote = view.NoteRenderItems.Single(item => item.Text.Contains("NestedSectionNote"));
+            Assert.InRange(firstNote.Y, firstPage.Top, firstPage.Bottom);
+            Assert.InRange(nestedNote.Y, secondPage.Top, secondPage.Bottom);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task NestedReferencesInSplitParagraph_UseTheirOwnRenderedPages()
     {
         IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
@@ -1659,6 +1707,38 @@ public sealed class DocumentViewNoteRenderTests
         markers.Should().Contain("2", "footnote 2's number must appear");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public async Task Authored_note_spacing_replaces_the_fallback_gap(double after)
+    {
+        double delta = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var body = new Paragraph();
+            body.Runs.Add(Run.FootnoteReference(1));
+            body.Runs.Add(Run.FootnoteReference(2));
+            doc.Blocks.Add(body);
+            var first = new Footnote(1, "First note.");
+            first.Content[0].Formatting = new ParagraphFormatting
+            {
+                SpaceAfterPt = after, SpaceAfterIsSet = true
+            };
+            doc.Footnotes[1] = first;
+            doc.Footnotes[2] = new Footnote(2, "Second note.");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var markers = view.NoteRenderItems.Where(item => item.IsNumberMarker).OrderBy(item => item.Y).ToArray();
+            Assert.Equal(2, markers.Length);
+            delta = markers[1].Y - markers[0].Y;
+        });
+        Assert.True(ran);
+        Assert.InRange(delta - after * 96 / 72, 10, 16);
+    }
+
     [Fact]
     public async Task Multiple_footnotes_use_word_like_vertical_spacing()
     {
@@ -1693,7 +1773,6 @@ public sealed class DocumentViewNoteRenderTests
             "two short footnotes should retain Word-like paragraph spacing in their bottom-margin band");
     }
 
-    // ── Test 6: no-notes regression — no note items or separators ─────────────────────────────────────
 
     [Fact]
     public async Task No_notes_produces_no_note_items()

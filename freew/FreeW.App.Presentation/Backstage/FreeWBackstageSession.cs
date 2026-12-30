@@ -56,7 +56,8 @@ public sealed record BackstageCallbacks(
     Func<string, IReadOnlyList<PersonalTemplateEntry>>? ListPersonalTemplates = null,
     // File > Info > Protect Document > Encrypt with Password. Null hides the action on hosts that
     // cannot prompt for a password.
-    Action? EncryptWithPassword = null);
+    Action? EncryptWithPassword = null,
+    Action? ShareDocument = null);
 
 /// <summary>
 /// Owns FreeW Backstage state projection, command policy, enablement, and pane planning.
@@ -188,7 +189,8 @@ public sealed class FreeWBackstageSession
             Bind(_callbacks.SaveAs),
             Bind(_callbacks.OpenContainingFolder),
             Bind(_callbacks.SaveCopy),
-            Bind(_callbacks.ExportPdf));
+            Bind(_callbacks.ExportPdf),
+            _callbacks.ShareDocument is { } share ? Bind(share) : null);
 
     public BackstageActionPaneSurfaceSpec BuildExportPane(
         BackstageExportPaneSurfaceText? text = null) =>
