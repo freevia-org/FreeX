@@ -134,21 +134,21 @@ public sealed class DeletedCellsUnderDrawingTests
     }
 
     [Fact]
-    public void DeletingTheFirstColumnUnderIt_KeepsIt_AtTheBandStart()
+    public void DeletingTheOnlyColumnItsMarkersAreOn_DeletesIt_WhateverItsExtent()
     {
+        // Sizes' markers are on column D only (from D + 5 pt to E + 0), though its xfrm extent is
+        // 80 px. Checked in Excel with this drawing: Excel places it by its markers (D3:E6, 43 pt
+        // wide), and deleting column H and then D deletes it and moves Moves to G.
         var workbook = Load();
         var sheet = workbook.GetSheetAt(0);
-        var (sizes, moves) = (Shape(sheet, "Sizes"), Shape(sheet, "Moves"));
-        var (sizesWidth, movesWidth) = (sizes.Width, moves.Width);
+        var moves = Shape(sheet, "Moves");
+        var movesWidth = moves.Width;
         var context = new TestCommandContext(workbook);
 
         new DeleteColumnsCommand(sheet.Id, 8, 1).Apply(context).Success.Should().BeTrue();
         new DeleteColumnsCommand(sheet.Id, 4, 1).Apply(context).Success.Should().BeTrue();
 
-        sheet.DrawingShapes.Should().HaveCount(2);
-        sizes.Anchor.Should().Be(new CellAddress(sheet.Id, 3, 4));
-        sizes.AnchorOffsetX.Should().Be(0);
-        sizes.Width.Should().BeApproximately(sizesWidth - (ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth) - 63500 / 9525.0), 0.01);
+        sheet.DrawingShapes.Should().ContainSingle().Which.Should().BeSameAs(moves);
         moves.Anchor.Should().Be(new CellAddress(sheet.Id, 3, 7), "column H became G when D went");
         moves.AnchorOffsetX.Should().Be(0);
         moves.Width.Should().Be(movesWidth);

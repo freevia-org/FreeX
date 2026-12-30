@@ -5835,6 +5835,9 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        // A page can contain only a paragraph mark or an explicit page break. Such pages have
+        // no draw operations, but must still be present in print and PDF output.
+        EnsurePage(Math.Max(0, _pageCount - 1));
         var pages = pagesOps
             .Select((ops, pageIndex) =>
             {
@@ -6631,7 +6634,7 @@ public sealed partial class DocumentView : Control
             : Color.FromRgb(0x80, 0x80, 0x80);
         var brush = new SolidColorBrush(color);
         var typeface = new Typeface(
-            watermark.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+            DocumentFontFamily.Resolve(watermark.FontFamily),
             FontStyle.Normal,
             FontWeight.Normal);
         var unitText = new FormattedText(
@@ -7576,9 +7579,9 @@ public sealed partial class DocumentView : Control
     private TextLayout LayoutSmartArtLabel(string text, RunFormatting format, double width,
         IReadOnlyList<SmartArtLabelEmphasis>? emphasis = null)
     {
-        var family = format.FontFamily is { Length: > 0 } name ? new FontFamily(name) : FontFamily.Default;
+        var family = DocumentFontFamily.Resolve(format.FontFamily);
         var spans = emphasis?.Select(span => new ValueSpan<TextRunProperties>(span.Start, span.Length,
-            new GenericTextRunProperties(new Typeface(span.FontFamilyName is { Length: > 0 } runFamily ? new FontFamily(runFamily) : FontFamily.Default,
+            new GenericTextRunProperties(new Typeface(DocumentFontFamily.Resolve(span.FontFamilyName),
                 span.Italic ? FontStyle.Italic : FontStyle.Normal,
                 span.Bold ? FontWeight.Bold : FontWeight.Normal),
                 Math.Max(1, FontSizePx(format) * span.FontScale), foregroundBrush: BrushFor(span.ColorHex ?? format.ColorHex),
@@ -11145,6 +11148,16 @@ public sealed partial class DocumentView : Control
     private const double EndnoteSeparatorToTextGap = 7.0;
     private const double EndnoteInterNoteSpacing = 15.0;
 
+    // LayoutNoteContent already includes the final paragraph's authored space-after.
+    // The fallback gap is only needed when that spacing was not specified.
+    private double NoteGap(int id, bool footnote)
+    {
+        var content = footnote ? _doc.Footnotes[id].Content : _doc.Endnotes[id].Content;
+        if (content.Count > 0 && ResolveParagraphFmt(content[^1]).SpaceAfterIsSet)
+            return 0;
+        return footnote ? FootnoteInterNoteSpacing : EndnoteInterNoteSpacing;
+    }
+
     /// <summary>
     /// DB2: Measures the true wrapped height of a single note's content (number prefix + paragraph text)
     /// without emitting any render items. Mirrors the word-wrap logic of <see cref="LayoutNoteContent"/>
@@ -11510,7 +11523,7 @@ public sealed partial class DocumentView : Control
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
                     : Build("Ag", span.Format).Height);
             }
-            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf);
+            var baseLineHeight = ApplyLineSpacing(naturalHeight, pf, useApplicationDefault: false);
             lineH = baseLineHeight;
             var lineRubyInset = 0.0;
             var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
@@ -11997,7 +12010,8 @@ public sealed partial class DocumentView : Control
                 includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
                 displayText: ResolveNoteRunDisplayText,
                 interNoteSpacingDip: FootnoteInterNoteSpacing,
-                preserveTables: true);
+                preserveTables: true,
+                spacingAfterNote: id => NoteGap(id, footnote: true));
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -12151,7 +12165,7 @@ public sealed partial class DocumentView : Control
                     : MeasureNoteContentHeight(dn, content2, geometry.Left, geometry.Width);
                 trueHeight += index == orderedIds.Count - 1
                     ? FootnoteTrailingPadding
-                    : FootnoteInterNoteSpacing;
+                    : NoteGap(id, footnote: true);
             }
 
             // DB2: anchor the band to the usable bottom-margin edge. The band top is
@@ -12191,7 +12205,7 @@ public sealed partial class DocumentView : Control
                         ? LayoutNoteStory(displayNum, NoteStory.GetBlocks(content, note.StoryBlocks), geometry.Left, y, geometry.Width, true)
                         : LayoutNoteContent(displayNum, content, geometry.Left, y, geometry.Width);
                     if (index < orderedIds.Count - 1)
-                        y += FootnoteInterNoteSpacing;
+                        y += NoteGap(id, footnote: true);
                     // DB2: clamp y to band bottom so subsequent notes don't escape past the footer.
                     y = Math.Min(y, bandTop + availBandHeight);
                 }
@@ -12278,7 +12292,7 @@ public sealed partial class DocumentView : Control
                 end = LayoutNoteStory(number, blocks, left, previousEnd, width, true, PlaceLine);
             _layoutContentY += Math.Max(0, end - previousEnd);
             previousEnd = end;
-            if (index < ids.Count - 1) _layoutContentY += EndnoteInterNoteSpacing;
+            if (index < ids.Count - 1) _layoutContentY += NoteGap(id, footnote: false);
         }
     }
 
@@ -12421,7 +12435,7 @@ public sealed partial class DocumentView : Control
             else
                 y = LayoutNoteContentCore(displayNumber, content, left, y, width, emitItems: true, placeLine);
             if (index < ids.Count - 1)
-                y += EndnoteInterNoteSpacing;
+                y += NoteGap(ids[index], footnote: false);
         }
     }
 
@@ -12803,15 +12817,15 @@ public sealed partial class DocumentView : Control
                     _noteSeparators.Add((geometry.Left, geometry.Left + separatorWidth, bandTop));
 
                 var y = bandTop + FootnoteTopPadding;
-                var firstFragment = true;
+                int? previousNoteId = null;
                 foreach (var fragment in page.Fragments)
                 {
-                    if (!firstFragment)
-                        y += FootnoteInterNoteSpacing;
+                    if (previousNoteId is { } id)
+                        y += NoteGap(id, footnote: true);
                     y = fragment.TableSlice is { } slice
                         ? LayoutNoteStory(fragment.Label ?? string.Empty, [CreateContinuationTable(fragment, slice, fragmentParagraphs)], geometry.Left, y, geometry.Width, true)
                         : LayoutNoteContent(fragment.Label ?? string.Empty, fragmentParagraphs(fragment), geometry.Left, y, geometry.Width);
-                    firstFragment = false;
+                    previousNoteId = fragment.NoteId;
                 }
             }
         }
@@ -14892,15 +14906,16 @@ public sealed partial class DocumentView : Control
     /// baseline (Avalonia <see cref="FormattedText.Height"/> already includes leading). The
     /// multiplier is applied on top of that.
     /// </summary>
-    private static double ApplyLineSpacing(double naturalHeight, ParagraphFormatting pf)
+    private double ApplyLineSpacing(double naturalHeight, ParagraphFormatting pf, bool useApplicationDefault = true)
     {
         return pf.LineRule switch
         {
             LineSpacingRule.Exact   => Math.Max(1, pf.LineHeightPt  * PxPerPoint),
             LineSpacingRule.AtLeast => Math.Max(naturalHeight, pf.LineHeightPt * PxPerPoint),
-            // A missing w:spacing/@w:line uses Word's natural single-line height. The model carries
-            // 1.15 as a convenience default, but it is not an explicit OOXML line-spacing instruction.
-            _ => (pf.LineSpacingIsSet || Math.Abs(pf.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001)
+            // Match the WPF host's application default when the document omits a line rule.
+            // An explicit document default or paragraph rule still takes precedence.
+            _ => (useApplicationDefault && ImportedWordLineSpacingPlanner.UsesApplicationDefaultLineSpacing(_doc, pf)
+                  || pf.LineSpacingIsSet || Math.Abs(pf.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001)
                 ? naturalHeight * (pf.LineSpacing > 0 ? pf.LineSpacing : 1.15)
                 : naturalHeight,
         };
@@ -16428,7 +16443,7 @@ public sealed partial class DocumentView : Control
 
                 case DocumentFloatingObjectKind.Shape when run.Shape is { IsFloating: true } shape:
                     var shapeData = BuildFloatingShapeData(
-                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot),
+                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc),
                         snapshot.BlockIndex,
                         snapshot.RunIndex);
                     shapeData.TextLayout = BuildFloatingShapeTextLayout(shapeData, rect);
@@ -16476,7 +16491,7 @@ public sealed partial class DocumentView : Control
         var isRotated = plan.Direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
         var layoutWidth = isRotated ? rect.Height : rect.Width;
         var layoutHeight = isRotated ? rect.Width : rect.Height;
-        if (TryBuildNativeShapeText(plan, layoutWidth, layoutHeight, out var native, out var geometry))
+        if (plan.LinkedFrame is null && TryBuildNativeShapeText(plan, layoutWidth, layoutHeight, out var native, out var geometry))
         {
             shapeData.NativeShapeText = native;
             return geometry;
@@ -16509,9 +16524,10 @@ public sealed partial class DocumentView : Control
 
         foreach (var stop in layout.CaretStops)
         {
+            var owner = shapeData.TextPlan?.LinkedFrame;
             AddShapeTextCaretStop(
-                shapeData.BlockIndex,
-                shapeData.RunIndex,
+                owner?.OwnerBlockIndex ?? shapeData.BlockIndex,
+                owner?.OwnerRunIndex ?? shapeData.RunIndex,
                 stop.ParagraphIndex,
                 stop.RunIndex,
                 stop.Offset,
@@ -17637,7 +17653,7 @@ public sealed partial class DocumentView : Control
 
         // The shared planner preserves Word's VML text-path footprint and fitshape sizing.
         var typeface = new Typeface(
-            wm.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+            DocumentFontFamily.Resolve(wm.FontFamily),
             FontStyle.Normal, FontWeight.Normal);
         var unitText = new FormattedText(
             wm.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 1, brush);
@@ -21072,6 +21088,14 @@ public sealed partial class DocumentView : Control
             return false;
         }
 
+        if (childPath is null && LinkedTextBoxStory.Resolve(_doc, shape) is { } chain)
+        {
+            var owner = chain[0];
+            blockIndex = owner.BlockIndex;
+            runIndex = owner.RunIndex;
+            shape = owner.Shape;
+        }
+
         if (shape.TextParagraphs.Count == 0
             || !TryGetShapeTextRun(blockIndex, runIndex, 0, 0, out var run, childPath))
             return false;
@@ -21127,11 +21151,27 @@ public sealed partial class DocumentView : Control
         }
         else
         {
-            if (!TryHitTestFloat(point, out var floatHit)
-                || floatHit.BlockIndex != active.BlockIndex
-                || floatHit.RunIndex != active.RunIndex
-                || floatHit.Kind != "Shape")
+            if (!TryHitTestFloat(point, out var floatHit) || floatHit.Kind != "Shape")
                 return false;
+            if (floatHit.BlockIndex != active.BlockIndex || floatHit.RunIndex != active.RunIndex
+                || (TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var activeRun)
+                    && activeRun.Shape is { } activeShape && LinkedTextBoxStory.Resolve(_doc, activeShape) is not null))
+            {
+                if (!TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var hitRun)
+                    || hitRun.Shape is not { } hitShape || LinkedTextBoxStory.Resolve(_doc, hitShape) is not { } chain
+                    || chain[0].BlockIndex != active.BlockIndex || chain[0].RunIndex != active.RunIndex)
+                    return false;
+                var frame = _floatingShapes.FirstOrDefault(s => s.BlockIndex == floatHit.BlockIndex && s.RunIndex == floatHit.RunIndex);
+                if (frame is null) return false;
+                localPoint = point;
+                var frameStops = _shapeTextCaretStops.Where(s => s.BlockIndex == active.BlockIndex
+                    && s.RunIndex == active.RunIndex && frame.Rect.Contains(new Point(s.X, s.Y))).ToArray();
+                if (frameStops.Length == 0) return false;
+                var nearest = frameStops.OrderBy(s => VerticalDistance(point.Y, s.Y, s.Height))
+                    .ThenBy(s => Math.Abs(point.X - s.X)).First();
+                resolved = (nearest.BlockIndex, nearest.RunIndex, nearest.TextParagraphIndex, nearest.TextRunIndex, nearest.Offset);
+                return true;
+            }
             localPoint = point;
         }
 
@@ -33516,7 +33556,7 @@ public sealed partial class DocumentView : Control
     public (TextDocument Document, IReadOnlyList<DocumentFormattingTextRange> Ranges) GetSelectionRichSnapshot() =>
         (_doc, SelectionFormattingRanges());
 
-    internal Table? GetTableClipboardSelection()
+    internal Table? GetTableClipboardSelection(Action<Paragraph, Paragraph>? paragraphCloned = null)
     {
         if (_nestedBlockAnchor is { } anchor && _nestedCaret is { } active
             && SameNestedTable(anchor, active) && ResolveNestedTable(active) is { } nested)
@@ -33529,11 +33569,11 @@ public sealed partial class DocumentView : Control
                 TableGridProjection.StartColumn(nested.Rows[b.RowIndex], b.CellIndex));
             if (first is not { } x || last is not { } y) return null;
             return TableClipboardSlice.Create(nested, a.RowIndex, b.RowIndex,
-                Math.Min(x.StartColumn, y.StartColumn), Math.Max(x.EndColumnExclusive, y.EndColumnExclusive) - 1);
+                Math.Min(x.StartColumn, y.StartColumn), Math.Max(x.EndColumnExclusive, y.EndColumnExclusive) - 1, paragraphCloned);
         }
         if (SelectedCellRange is { } selection && selection.TableBlock >= 0
             && selection.TableBlock < _doc.Blocks.Count && _doc.Blocks[selection.TableBlock] is Table table)
-            return TableClipboardSlice.Create(table, selection.MinRow, selection.MaxRow, selection.MinCol, selection.MaxCol);
+            return TableClipboardSlice.Create(table, selection.MinRow, selection.MaxRow, selection.MinCol, selection.MaxCol, paragraphCloned);
         return null;
     }
 
@@ -36853,7 +36893,7 @@ public sealed partial class DocumentView : Control
     internal FormattedText Build(string text, RunFormatting fmt)
     {
         var typeface = new Typeface(
-            fmt.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+            DocumentFontFamily.Resolve(fmt.FontFamily),
             fmt.Italic ? FontStyle.Italic : FontStyle.Normal,
             fmt.Bold ? FontWeight.Bold : FontWeight.Normal);
 
@@ -38043,7 +38083,7 @@ public sealed partial class DocumentView : Control
     internal FormattedText BuildChartSceneText(ChartSceneText text)
     {
         var typeface = new Typeface(
-            new FontFamily(text.Kind == ChartSceneTextKind.Title ? "Aptos" : "Calibri"),
+            DocumentFontFamily.Resolve(text.Kind == ChartSceneTextKind.Title ? "Aptos" : "Calibri"),
             FontStyle.Normal,
             FontWeight.Normal);
         return new FormattedText(

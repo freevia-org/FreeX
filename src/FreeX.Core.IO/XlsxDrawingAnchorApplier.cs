@@ -88,10 +88,54 @@ internal static class XlsxDrawingAnchorApplier
             WorksheetMetricSpanCalculator.SumRowPixels(sheet, fromRow + 1, ZeroBasedSpan(fromRow, ClampRow(anchor.ToRowZeroBased!.Value)))
             + anchor.ToRowOffset!.Value
             - anchor.FromRowOffset);
-        if (width > 0)
-            chart.Width = width;
-        if (height > 0)
-            chart.Height = height;
+        // A chart over hidden columns or rows only is drawn with no width or height there, and
+        // gets its size back when they are shown; one whose to marker is its from marker is that
+        // small. Only an anchor with no size to read keeps the chart's default size.
+        var zeroWidth = anchor.Width is null && anchor.ToColumnZeroBased == anchor.FromColumnZeroBased && anchor.ToColumnOffset == anchor.FromColumnOffset;
+        var zeroHeight = anchor.Height is null && anchor.ToRowZeroBased == anchor.FromRowZeroBased && anchor.ToRowOffset == anchor.FromRowOffset;
+        var hiddenColumnsOnly = anchor.Width is null && SpansHiddenOnly(fromColumn, anchor.FromColumnOffset, anchor.ToColumnZeroBased, anchor.ToColumnOffset, sheet.IsColEffectivelyHidden);
+        var hiddenRowsOnly = anchor.Height is null && SpansHiddenOnly(fromRow, anchor.FromRowOffset, anchor.ToRowZeroBased, anchor.ToRowOffset, sheet.IsRowEffectivelyHidden);
+        if (width > 0 || hiddenColumnsOnly || zeroWidth)
+            chart.Width = Math.Max(0, width);
+        if (height > 0 || hiddenRowsOnly || zeroHeight)
+            chart.Height = Math.Max(0, height);
+        ApplyHiddenEdgeSpan(chart, anchor, sheet);
+        if (hiddenColumnsOnly)
+            chart.HiddenColumnsAtRightEdge = anchor.ToColumnZeroBased!.Value - fromColumn;
+        if (hiddenRowsOnly)
+            chart.HiddenRowsAtBottomEdge = anchor.ToRowZeroBased!.Value - fromRow;
+
+        // A from marker on hidden cells: the chart's pixel position is where the next visible cell
+        // starts, so how many hidden cells there are from it to that one is kept for the save and
+        // the next layout change.
+        chart.HiddenColumnsAtLeftEdge = anchor.FromColumnOffset == 0 && anchor.Kind != ChartDrawingAnchorKind.Absolute
+            ? CountHiddenFrom(fromColumn, sheet.IsColEffectivelyHidden)
+            : 0;
+        chart.HiddenRowsAtTopEdge = anchor.FromRowOffset == 0 && anchor.Kind != ChartDrawingAnchorKind.Absolute
+            ? CountHiddenFrom(fromRow, sheet.IsRowEffectivelyHidden)
+            : 0;
+
+        // The marker's zero-based index is the one-based index of the cell before it.
+        static uint CountHiddenFrom(uint fromZeroBased, Func<uint, bool> isHidden)
+        {
+            uint count = 0;
+            for (var index = fromZeroBased + 1; index <= 1_048_576 && isHidden(index); index++)
+                count++;
+            return count;
+        }
+
+        static bool SpansHiddenOnly(uint fromZeroBased, double fromOffset, uint? toZeroBased, double? toOffset, Func<uint, bool> isHidden)
+        {
+            if (toZeroBased is not { } to || to <= fromZeroBased || fromOffset != 0 || toOffset != 0)
+                return false;
+            for (var index = fromZeroBased + 1; index <= to; index++)
+            {
+                if (!isHidden(index))
+                    return false;
+            }
+
+            return true;
+        }
     }
 
     public static void ApplyToPicture(PictureModel picture, XlsxDrawingAnchor? anchor, Sheet sheet)
@@ -161,7 +205,8 @@ internal static class XlsxDrawingAnchorApplier
         XlsxDrawingAnchor? anchor,
         Sheet sheet,
         double? xfrmWidthPixels = null,
-        double? xfrmHeightPixels = null)
+        double? xfrmHeightPixels = null,
+        bool isGroupMember = false)
     {
         if (anchor is null)
             return;
@@ -177,7 +222,28 @@ internal static class XlsxDrawingAnchorApplier
         // prefer the xfrm values so the shape renders as a flat line rather than a diagonal.
         double width, height;
         var isLineLike = DrawingShapeKindSupport.IsLineLike(shape.Kind);
-        if (xfrmWidthPixels.HasValue && xfrmHeightPixels.HasValue &&
+        double markerWidth = 0, markerHeight = 0;
+        if (anchor.Kind == ChartDrawingAnchorKind.TwoCell)
+        {
+            (markerWidth, markerHeight) = GetAnchorSize(anchor, sheet);
+            shape.SourceLoadedMarkerWidthPixels = markerWidth;
+            shape.SourceLoadedMarkerHeightPixels = markerHeight;
+        }
+
+        // Excel draws a two-cell anchored shape over the cells its markers span, whatever its
+        // <a:ext> says (a stale ext is common in files other programs wrote), so a later change to
+        // those cells resizes it from the size it is shown at. Checked in Excel: up to 45 degrees of
+        // rotation (and from 135 to 225) the markers span the unrotated shape, flipped or not.
+        // Between, Excel anchors the bounding box of the quarter-turned shape, whose position FreeX
+        // does not model yet, so those keep their ext; so does a shape inside a group, whose anchor is
+        // the group's. A hidden span (zero) keeps the ext too.
+        if (anchor.Kind == ChartDrawingAnchorKind.TwoCell && !isGroupMember && !IsQuarterTurned(shape.RotationDegrees) &&
+            markerWidth > 0 && (markerHeight > 0 || isLineLike && xfrmHeightPixels is 0))
+        {
+            width = markerWidth;
+            height = markerHeight;
+        }
+        else if (xfrmWidthPixels.HasValue && xfrmHeightPixels.HasValue &&
             (xfrmWidthPixels is > 0 || isLineLike) &&
             (xfrmHeightPixels is > 0 || isLineLike))
         {
@@ -189,8 +255,10 @@ internal static class XlsxDrawingAnchorApplier
             (width, height) = GetAnchorSize(anchor, sheet);
         }
 
-        if (width > 0)
-            shape.Width = width;
+        // A vertical line is zero wide, as a flat one is zero high: without this it kept the default
+        // width, which a save then wrote into its markers.
+        if (width > 0 || isLineLike && xfrmWidthPixels is 0)
+            shape.Width = Math.Max(0, width);
         if (isLineLike)
         {
             shape.Height = Math.Max(0, height);   // allow flat (zero-height) lines
@@ -214,6 +282,14 @@ internal static class XlsxDrawingAnchorApplier
         // (pixel (0,0)), so the absolute pixel position doubles as the correct sub-cell offset.
         shape.AnchorOffsetX = anchor.AbsoluteLeft ?? anchor.FromColumnOffset;
         shape.AnchorOffsetY = anchor.AbsoluteTop ?? anchor.FromRowOffset;
+    }
+
+    // Excel anchors a shape rotated by 45 to 135 degrees (or 225 to 315) by the bounding box of the
+    // shape turned a quarter: the markers then span its height across and its width down.
+    private static bool IsQuarterTurned(double rotationDegrees)
+    {
+        var rotation = ((rotationDegrees % 180) + 180) % 180;
+        return rotation is >= 45 and < 135;
     }
 
     /// <summary>

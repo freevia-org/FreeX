@@ -4149,4 +4149,9 @@
   <data name="Model3d_Rotation_Reset" xml:space="preserve"><value>Reset</value></data>
   <data name="Model3d_Rotation_Accept" xml:space="preserve"><value>OK</value></data>
   <data name="Model3d_Rotation_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Print_Dialog_DocumentPaper" xml:space="preserve"><value>Document size</value></data>
+  <data name="Print_Dialog_PaperLabel" xml:space="preserve"><value>Paper size:</value></data>
+  <data name="Print_Dialog_ScalingLabel" xml:space="preserve"><value>Scaling:</value></data>
+  <data name="Print_Dialog_FitPaper" xml:space="preserve"><value>Fit to paper</value></data>
+  <data name="Print_Dialog_ActualSize" xml:space="preserve"><value>Actual size</value></data>
 </root>

@@ -3,7 +3,7 @@ using FreeX.Core.Model;
 namespace FreeX.Core.Commands;
 
 /// <summary>Clears row and column outline levels and restores rows/columns hidden only by outline groups.</summary>
-public sealed class ClearWorksheetOutlineCommand : IWorkbookCommand
+public sealed class ClearWorksheetOutlineCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private Dictionary<uint, int>? _previousRowLevels;

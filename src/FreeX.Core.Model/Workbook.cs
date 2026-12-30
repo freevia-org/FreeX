@@ -966,6 +966,20 @@ public sealed class Workbook
     public int SheetCount => _sheets.Count;
 
     /// <summary>
+    /// A plain format a cell holds as its own: it looks like <see cref="StyleId.Default"/> (the
+    /// workbook's own default format, whatever its font), but where a cell with the default style
+    /// shows its row's or column's format, a cell with this one stays plain, as an Excel cell with no
+    /// format (s="0") in a formatted row or column does. It is the default format with the Normal
+    /// cell style named as its parent, which keeps it a separate style, and it saves as format 0.
+    /// </summary>
+    public StyleId RegisterExplicitPlainStyle()
+    {
+        var plain = _styles[0].Clone();
+        plain.ParentStyleName = "Normal";
+        return RegisterStyle(plain);
+    }
+
+    /// <summary>
     /// Register a style. If a structurally identical style already exists, returns its <see cref="StyleId"/>.
     /// Otherwise appends the style and returns a new <see cref="StyleId"/>.
     /// </summary>

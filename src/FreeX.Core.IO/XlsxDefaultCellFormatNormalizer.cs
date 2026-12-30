@@ -35,11 +35,17 @@ internal static class XlsxDefaultCellFormatNormalizer
             .Where(sheet => sheet.Xml.Root is not null)
             .ToList();
 
+        foreach (var (path, xml) in worksheets)
+        {
+            if (RemoveColumnFormatEchoCells(xml.Root!))
+                XlsxPackageXmlEditor.ReplaceXml(archive, path, xml);
+        }
+
         string? carrierStyle = null;
         foreach (var (_, xml) in worksheets)
         {
-            var pieces = CarrierPieces(xml.Root!);
-            foreach (var style in pieces.Select(col => (string?)col.Attribute("style")).Distinct())
+            var carrierColumns = CarrierColumns(xml.Root!);
+            foreach (var style in carrierColumns.Select(col => (string?)col.Attribute("style")).Distinct())
             {
                 if (carrierStyle is not null && carrierStyle != style)
                     return; // Sheets with different defaults: leave them as written.
@@ -102,24 +108,51 @@ internal static class XlsxDefaultCellFormatNormalizer
         foreach (var (path, xml) in worksheets)
         {
             var root = xml.Root!;
+
+            // Format 0 is now the carrier's format, so what uses the carrier uses format 0, as
+            // Excel writes it: a cell without s, a formatted row or column with s="0". A plain
+            // cell in a formatted row or column (no s in Excel) is one of these.
+            var rewritten = false;
+            foreach (var row in root.Element(Ns + "sheetData")?.Elements(Ns + "row") ?? [])
+            {
+                if ((string?)row.Attribute("s") == carrierStyle)
+                {
+                    row.SetAttributeValue("s", "0");
+                    rewritten = true;
+                }
+
+                foreach (var cell in row.Elements(Ns + "c").Where(cell => (string?)cell.Attribute("s") == carrierStyle))
+                {
+                    cell.Attribute("s")!.Remove();
+                    rewritten = true;
+                }
+            }
+
             var cols = root.Element(Ns + "cols");
             if (cols is null)
+            {
+                if (rewritten)
+                    XlsxPackageXmlEditor.ReplaceXml(archive, path, xml);
                 continue;
+            }
 
             var removed = false;
-            var pieces = CarrierPieces(root);
+            var carrier = CarrierColumns(root);
             foreach (var col in cols.Elements(Ns + "col").ToList())
             {
-                if ((string?)col.Attribute("style") != carrierStyle ||
-                    !pieces.Contains(col) && !IsDefaultWidthColumn(col))
-                {
+                if ((string?)col.Attribute("style") != carrierStyle)
                     continue;
-                }
-                col.Remove();
+
+                // A plain piece of the carrier goes; one with a width, hidden or in an outline (a
+                // whole sheet of columns made wider, say) keeps that, with format 0, as Excel writes it.
+                if (carrier.Contains(col) && IsCarrierPiece(col) || IsDefaultWidthColumn(col))
+                    col.Remove();
+                else
+                    col.Attribute("style")!.Remove();
                 removed = true;
             }
 
-            if (!removed)
+            if (!removed && !rewritten)
                 continue;
             if (!cols.HasElements)
                 cols.Remove();
@@ -127,41 +160,98 @@ internal static class XlsxDefaultCellFormatNormalizer
         }
     }
 
+    // ClosedXML writes an empty cell where a row it sized or hid crosses a formatted column (an
+    // empty <c r="XFD3" s="2"/> in a hidden row 3 under a bold column XFD). Excel writes no cell
+    // there: the column's format already shows. An empty cell with its column's format, in a row
+    // with no format of its own, is dropped.
+    private static bool RemoveColumnFormatEchoCells(XElement root)
+    {
+        if (root.Element(Ns + "sheetData") is not { } sheetData)
+            return false;
+
+        var columns = Columns(root)
+            .Select(col => (Min: ParseColumn(col.Attribute("min")), Max: ParseColumn(col.Attribute("max")), Style: (string?)col.Attribute("style") ?? "0"))
+            .ToList();
+        if (columns.Count == 0)
+            return false;
+
+        var removed = false;
+        foreach (var row in sheetData.Elements(Ns + "row"))
+        {
+            if (IsTrue(row.Attribute("customFormat")))
+                continue;
+
+            foreach (var cell in row.Elements(Ns + "c").ToList())
+            {
+                if (cell.HasElements || cell.Attributes().Any(attribute => attribute.Name.LocalName is not ("r" or "s")) ||
+                    ColumnIndex((string?)cell.Attribute("r")) is not { } column)
+                {
+                    continue;
+                }
+
+                var columnStyle = columns.FirstOrDefault(col => col.Min <= column && column <= col.Max).Style ?? "0";
+                if (((string?)cell.Attribute("s") ?? "0") != columnStyle)
+                    continue;
+
+                cell.Remove();
+                removed = true;
+            }
+        }
+
+        return removed;
+    }
+
+    private static long? ColumnIndex(string? reference)
+    {
+        if (string.IsNullOrEmpty(reference))
+            return null;
+
+        long column = 0;
+        foreach (var character in reference)
+        {
+            if (character is >= 'A' and <= 'Z')
+                column = column * 26 + (character - 'A' + 1);
+            else
+                break;
+        }
+
+        return column > 0 ? column : null;
+    }
+
     private static IEnumerable<XElement> Columns(XElement root) =>
         root.Element(Ns + "cols")?.Elements(Ns + "col") ?? [];
 
-    // ClosedXML's carrier: one format on columns that together cover the whole sheet. ClosedXML
-    // splits it around a column with a format of its own, and the column width writer may already
-    // have split it per column. The plain pieces (no width of their own, or ClosedXML's fixed
-    // width) are the carrier; a grouped, hidden or sized column with that format stays.
-    private static List<XElement> CarrierPieces(XElement root)
+    // ClosedXML's carrier: one format on columns that, with the columns that have a format of
+    // their own (ClosedXML splits it around those), cover the whole sheet up to its last column.
+    // The column width writer may already have split it per column, and those columns may have a
+    // width of their own: all of them carry the default format.
+    private static List<XElement> CarrierColumns(XElement root)
     {
-        foreach (var group in Columns(root).Where(col => col.Attribute("style") is not null)
-                     .GroupBy(col => (string?)col.Attribute("style")))
+        var styled = Columns(root).Where(col => col.Attribute("style") is not null).ToList();
+        var next = 1L;
+        foreach (var (min, max) in styled
+                     .Select(col => (Min: ParseColumn(col.Attribute("min")), Max: ParseColumn(col.Attribute("max"))))
+                     .OrderBy(range => range.Min))
         {
-            var next = 1L;
-            foreach (var (min, max) in group
-                         .Select(col => (Min: ParseColumn(col.Attribute("min")), Max: ParseColumn(col.Attribute("max"))))
-                         .OrderBy(range => range.Min))
-            {
-                if (min != next || max < min)
-                {
-                    next = -1;
-                    break;
-                }
-                next = max + 1;
-            }
-
-            if (next != 16385)
-                continue;
-
-            return group.Where(col => IsPlain(col) &&
-                    (!IsTrue(col.Attribute("customWidth")) || (string?)col.Attribute("width") == ClosedXmlCarrierWidth))
-                .ToList();
+            if (min != next || max < min)
+                return [];
+            next = max + 1;
         }
 
-        return [];
+        if (next != 16385)
+            return [];
+
+        // The carrier is the format on most of the sheet's columns: a formatted column can be the
+        // last one (XFD), so the carrier need not reach it.
+        var carrier = styled.GroupBy(col => (string?)col.Attribute("style"))
+            .MaxBy(group => group.Sum(col => ParseColumn(col.Attribute("max")) - ParseColumn(col.Attribute("min")) + 1));
+        return carrier?.ToList() ?? [];
     }
+
+    // A piece of the carrier with nothing of its own: no width (or ClosedXML's fixed one), not
+    // hidden, not in an outline.
+    private static bool IsCarrierPiece(XElement col) =>
+        IsPlain(col) && (!IsTrue(col.Attribute("customWidth")) || (string?)col.Attribute("width") == ClosedXmlCarrierWidth);
 
     private static long ParseColumn(XAttribute? attribute) =>
         long.TryParse(attribute?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : -1;

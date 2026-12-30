@@ -38,7 +38,7 @@ public sealed class Backlog_shape_xfrm_ext_stale_Tests
     private const string RectangleAnchorXml = """
         <xdr:twoCellAnchor xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
           <xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
-          <xdr:to><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+          <xdr:to><xdr:col>2</xdr:col><xdr:colOff>304800</xdr:colOff><xdr:row>5</xdr:row><xdr:rowOff>152400</xdr:rowOff></xdr:to>
           <xdr:sp macro="" textlink="">
             <xdr:nvSpPr>
               <xdr:cNvPr id="2" name="Rectangle 1"/>

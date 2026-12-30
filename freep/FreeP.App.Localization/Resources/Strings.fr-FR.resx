@@ -240,4 +240,9 @@
   <data name="Ribbon_Category_AnimationEntrance_Label" xml:space="preserve"><value>Ouverture</value></data>
   <data name="Ribbon_Category_AnimationEmphasis_Label" xml:space="preserve"><value>Emphase</value></data>
   <data name="Ribbon_Category_AnimationExit_Label" xml:space="preserve"><value>Fermeture</value></data>
+  <data name="Print_Dialog_DocumentPaper" xml:space="preserve"><value>Format du document</value></data>
+  <data name="Print_Dialog_PaperLabel" xml:space="preserve"><value>Format du papier :</value></data>
+  <data name="Print_Dialog_ScalingLabel" xml:space="preserve"><value>Mise à l'échelle :</value></data>
+  <data name="Print_Dialog_FitPaper" xml:space="preserve"><value>Ajuster au papier</value></data>
+  <data name="Print_Dialog_ActualSize" xml:space="preserve"><value>Taille réelle</value></data>
 </root>

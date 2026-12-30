@@ -441,8 +441,10 @@ public sealed class LegacyXlsFileAdapterTests
         sheet.PrintComments.Should().Be(WorksheetPrintComments.AtEnd);
         sheet.PageHeader.Should().Be(new WorksheetHeaderFooter("Legacy", "Page &P", "&D"));
         sheet.PageFooter.Should().Be(new WorksheetHeaderFooter("Left footer", "Center footer", "Right footer"));
-        sheet.RowPageBreaks.Should().Contain(5);
-        sheet.ColumnPageBreaks.Should().Contain(4);
+        // NPOI's row 4 and column 3 are breaks Excel shows at row 6 and column E (see
+        // LegacyXlsManualPageBreaksTests).
+        sheet.RowPageBreaks.Should().Contain(6);
+        sheet.ColumnPageBreaks.Should().Contain(5);
         sheet.ShowGridlines.Should().BeFalse();
         sheet.ShowHeadings.Should().BeFalse();
         sheet.ShowFormulas.Should().BeTrue();

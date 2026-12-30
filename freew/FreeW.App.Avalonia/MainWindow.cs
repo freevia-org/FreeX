@@ -4913,6 +4913,7 @@ public sealed partial class MainWindow : Window
                 RunUiTask(() => RunSharedSaveAsync(() => _fileCommands.SaveAsFormatAsync(extension)));
             },
             SaveCopy: () => RunUiTask(SaveCopyAsync),
+            ShareDocument: OperatingSystem.IsMacOS() ? () => RunUiTask(ShareCurrentDocumentAsync) : null,
             OpenContainingFolder: path =>
             {
                 var folder = System.IO.Path.GetDirectoryName(path);

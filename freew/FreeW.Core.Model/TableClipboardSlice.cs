@@ -16,7 +16,8 @@ public static class TableClipboardSlice
                 .Select(c => c.Cell.PlainText))));
     }
 
-    public static Table? Create(Table source, int firstRow, int lastRow, int firstColumn, int lastColumn)
+    public static Table? Create(Table source, int firstRow, int lastRow, int firstColumn, int lastColumn,
+        Action<Paragraph, Paragraph>? paragraphCloned = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         var top = Math.Min(firstRow, lastRow);
@@ -27,6 +28,9 @@ public static class TableClipboardSlice
             return null;
 
         var result = (Table)DocumentModelCloner.CloneBlock(source, RevisionClonePolicy.Preserve);
+        if (paragraphCloned is not null)
+            foreach (var (original, copy) in TableContentProjection.Paragraphs(source).Zip(TableContentProjection.Paragraphs(result)))
+                paragraphCloned(original, copy);
         var rows = result.Rows.ToArray();
         for (var rowIndex = top; rowIndex <= bottom; rowIndex++)
         {

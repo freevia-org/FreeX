@@ -21,6 +21,51 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public Task ImportedApplicationDefaultLineSpacingMatchesWordMultiple() => Session.Dispatch(() =>
+    {
+        double LinePitch(bool applicationDefault)
+        {
+            var document = TextDocument.CreateEmpty();
+            document.UseWordApplicationDefaultLineSpacing = applicationDefault;
+            document.UseWordApplicationDefaultRunFormatting = false;
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph(string.Join(" ", Enumerable.Repeat("layout", 100))));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var baselines = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+                .Select(text => text.Y).Distinct().OrderDescending().Take(2).ToArray();
+            baselines.Should().HaveCount(2);
+            return baselines[0] - baselines[1];
+        }
+
+        var single = LinePitch(false);
+        LinePitch(true).Should().BeApproximately(single * ParagraphFormatting.Default.LineSpacing, 0.01);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task PdfPreservesTrailingBlankPrintPages() => Session.Dispatch(() =>
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("First page"));
+        document.Blocks.Add(new Paragraph
+        {
+            Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+        });
+        document.Blocks.Add(new Paragraph
+        {
+            Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+        });
+
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        var pdf = view.BuildPdfContent();
+        view.PageCount.Should().Be(3);
+        pdf.Pages.Should().HaveCount(view.PageCount);
+        pdf.Pages.Skip(1).Should().OnlyContain(page => !page.Ops.OfType<PdfText>().Any());
+    }, CancellationToken.None);
+
+    [Fact]
     public Task BidiScriptRuns_UseShiftedPdfBaselines() => Session.Dispatch(() =>
     {
         var doc = TextDocument.CreateEmpty();

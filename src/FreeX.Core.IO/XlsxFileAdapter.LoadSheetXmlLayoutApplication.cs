@@ -49,6 +49,8 @@ public sealed partial class XlsxFileAdapter
         foreach (var (rowNum, height) in layout.RowHeights)
             sheet.RowHeights[rowNum] = height;
         sheet.AutoFitRowHeights.UnionWith(layout.AutoFitRows.Where(sheet.RowHeights.ContainsKey));
+        foreach (var row in sheet.AutoFitRowHeights)
+            sheet.AutoFitHeightLoadedRows[row] = row;
         foreach (var row in layout.RowNumbers)
             sheet.LoadedRowNumbers[row] = row;
         if (layout.NaturalDefaultRowHeightPoints is { } naturalDefaultRowHeightPoints)
@@ -385,7 +387,7 @@ public sealed partial class XlsxFileAdapter
                 Hyperlink = shapePart.Hyperlink
             };
             XlsxDrawingAnchorApplier.ApplyToShape(shape, shapePart.Anchor, sheet,
-                shapePart.XfrmWidthPixels, shapePart.XfrmHeightPixels);
+                shapePart.XfrmWidthPixels, shapePart.XfrmHeightPixels, shapePart.IsGroupMember);
             shape.IsSourceLoaded = true;
             sheet.DrawingShapes.Add(shape);
             AddLoadedDrawingObjectOrder(

@@ -3,6 +3,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using FreeX.App.Avalonia;
 using FreeX.App.Presentation.Drawing;
 using FreeX.Core.Model;
@@ -47,6 +48,37 @@ public sealed class FormControlAutomationTests
             checkbox.IsEnabled = false;
             toggle.Toggle();
             Assert.True(check.IsChecked);
+        }
+        finally { window.Close(); }
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(0.5)]
+    public Task ListItemsExposeSelectionAndKeepTheSelectedRowVisible(double zoom) => Session.Dispatch(() =>
+    {
+        var model = new FormControlModel { Kind = FormControlKind.ListBox, SelectedIndex = 2 };
+        var visual = new FormControlVisual(model, zoom, (control, plan) => control.SelectedIndex = plan.ListItemIndex,
+            new FormControlListItems(20, index => $"Item {index}")) { Width = 120, Height = 50 };
+        var window = new Window { Width = 200, Height = 100, Content = visual };
+        window.Show();
+        try
+        {
+            var peer = ControlAutomationPeer.CreatePeerForElement(visual);
+            var selection = peer.GetProvider<ISelectionProvider>()!;
+            var children = peer.GetChildren()!;
+            Assert.NotEmpty(children);
+            Assert.Equal("Item 1", children[0].GetName());
+            Assert.True(selection.GetSelection().Single().GetProvider<ISelectionItemProvider>()!.IsSelected);
+            var first = children[0].GetProvider<ISelectionItemProvider>()!;
+            first.Select();
+            Assert.Equal(1, model.SelectedIndex);
+            Assert.True(first.IsSelected);
+            Assert.Same(selection, first.SelectionContainer);
+            visual.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.End });
+            Assert.Equal(20, model.SelectedIndex);
+            Assert.Equal("Item 20", selection.GetSelection().Single().GetName());
+            Assert.Contains(peer.GetChildren()!, item => item.GetName() == "Item 20");
         }
         finally { window.Close(); }
         return true;

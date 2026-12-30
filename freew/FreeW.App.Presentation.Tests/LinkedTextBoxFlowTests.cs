@@ -1,0 +1,52 @@
+using FreeW.App.Presentation.DocumentView;
+
+namespace FreeW.App.Presentation.Tests;
+
+public sealed class LinkedTextBoxFlowTests
+{
+    private static (TextDocument Document, Shape Owner, Shape Next) Chain()
+    {
+        var owner = Shape.TextBoxWith("one\ntwo\nthree", 75, 18);
+        owner.TextBoxStoryId = 7;
+        owner.Placement = new() { Wrapping = ImageWrapping.Square };
+        var next = new Shape(ShapeKind.TextBox, 75, 18)
+        {
+            LinkedTextBox = new(7, 1), Placement = new() { Wrapping = ImageWrapping.Square }
+        };
+        var doc = new TextDocument();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromShape(owner));
+        paragraph.Runs.Add(Run.FromShape(next));
+        doc.Blocks.Add(paragraph);
+        return (doc, owner, next);
+    }
+
+    [Fact]
+    public void Flow_UsesSourceOffsetsAcrossFramesAndReflowsAfterEdit()
+    {
+        var (doc, owner, next) = Chain();
+        DrawingObjectTextLayoutPlan Layout(Shape shape) => DrawingObjectTextLayoutPlanner.LayoutPlan(
+            LinkedTextBoxFlowPlanner.BuildTextPlan(shape, doc)!, 100, 24,
+            (s, _) => s.Length * 5, _ => 12);
+        var first = Layout(owner);
+        var second = Layout(next);
+        string.Concat(first.Glyphs.Select(g => g.Text)).Should().Be("one");
+        string.Concat(second.Glyphs.Select(g => g.Text)).Should().Be("two");
+        second.CaretStops.First().Offset.Should().Be(4);
+        LinkedTextBoxFlowPlanner.BuildTextPlan(next, doc)!.LinkedFrame!.OwnerRunIndex.Should().Be(0);
+        owner.TextParagraphs[0].Runs[0].Text = "new\nnext";
+        string.Concat(Layout(next).Glyphs.Select(g => g.Text)).Should().Be("next");
+    }
+
+    [Fact]
+    public void AmbiguousOrIncompatibleChains_DoNotRedirect()
+    {
+        var (doc, owner, next) = Chain();
+        next.WidthPt = 76;
+        LinkedTextBoxStory.Resolve(doc, owner).Should().BeNull();
+        LinkedTextBoxFlowPlanner.BuildTextPlan(next, doc).Should().BeNull();
+        next.WidthPt = 75;
+        next.LinkedTextBox = new(7, 2);
+        LinkedTextBoxStory.Resolve(doc, next).Should().BeNull();
+    }
+}

@@ -708,6 +708,14 @@ public sealed partial class SetChartLayoutCommand
             var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
             chart.ComboLineSeriesIndexes = options.ComboLineSeriesIndexes.Where(index => index >= 0 && index < seriesCount).Distinct().Order().ToList();
         }
+        if (options.ComboScatterSeriesIndexes is not null || options.ComboAreaSeriesIndexes is not null)
+        {
+            var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
+            if (options.ComboScatterSeriesIndexes is { } scatter)
+                chart.ComboScatterSeriesIndexes = scatter.Where(index => index >= 0 && index < seriesCount).Distinct().Order().ToList();
+            if (options.ComboAreaSeriesIndexes is { } area)
+                chart.ComboAreaSeriesIndexes = area.Where(index => index >= 0 && index < seriesCount).Distinct().Order().ToList();
+        }
         if (options.SeriesFormats is not null)
         {
             var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);

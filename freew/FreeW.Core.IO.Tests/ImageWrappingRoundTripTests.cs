@@ -66,6 +66,31 @@ public class ImageWrappingRoundTripTests
     }
 
     [Fact]
+    public void TightAndThrough_PreserveAnchorAndWrapDistanceOverrides()
+    {
+        var spacing = new FloatingWrapSpacing(
+            new FloatingWrapDistances(95250, 47625, 190500, 66675),
+            new FloatingWrapDistances(142875, Right: 0));
+        foreach (var mode in new[] { ImageWrapping.Tight, ImageWrapping.Through })
+        {
+            var image = new InlineImage(MinimalPng(), 100, 80)
+            {
+                Wrapping = mode,
+                WrapSpacing = spacing,
+                WrapPolygon = new FloatingWrapPolygon([new(0, 0), new(21600, 0), new(0, 21600)], true)
+            };
+            var doc = DocumentWith(image);
+            var anchor = WriteDocumentXml(doc).Descendants(Wp + "anchor").Single();
+            anchor.Attribute("distL")!.Value.Should().Be("95250");
+            anchor.Attribute("distT")!.Value.Should().Be("47625");
+            var wrap = anchor.Element(Wp + (mode == ImageWrapping.Tight ? "wrapTight" : "wrapThrough"))!;
+            wrap.Attribute("distL")!.Value.Should().Be("142875");
+            wrap.Attribute("distR")!.Value.Should().Be("0");
+            ReadBackImage(doc).WrapSpacing.Should().Be(spacing);
+        }
+    }
+
+    [Fact]
     public void ThroughWrap_PreservesModeSideAndPolygon()
     {
         FloatingWrapPoint[] points = [new(0, 0), new(21600, 0), new(10000, 9000), new(21600, 21600), new(0, 21600)];

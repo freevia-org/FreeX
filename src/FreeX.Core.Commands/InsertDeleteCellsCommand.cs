@@ -1458,7 +1458,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Col < deletedStartCol) continue;
             if (range.Start.Col >= deletedStartCol && range.End.Col <= deletedEndCol)
             {
-                RowColumnShiftHelpers.ConvertNamedRangeToRefError(workbook, name);
+                RowColumnShiftHelpers.ConvertNamedRangeToRefError(workbook, name, sheetId);
                 continue;
             }
             if (range.Start.Col > deletedEndCol)
@@ -1483,7 +1483,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Col < deletedStartCol) continue;
             if (range.Start.Col >= deletedStartCol && range.End.Col <= deletedEndCol)
             {
-                RowColumnShiftHelpers.ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet);
+                RowColumnShiftHelpers.ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet, sheetId);
                 continue;
             }
             if (range.Start.Col > deletedEndCol)
@@ -1517,7 +1517,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Row < deletedStartRow) continue;
             if (range.Start.Row >= deletedStartRow && range.End.Row <= deletedEndRow)
             {
-                RowColumnShiftHelpers.ConvertNamedRangeToRefError(workbook, name);
+                RowColumnShiftHelpers.ConvertNamedRangeToRefError(workbook, name, sheetId);
                 continue;
             }
             if (range.Start.Row > deletedEndRow)
@@ -1542,7 +1542,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Row < deletedStartRow) continue;
             if (range.Start.Row >= deletedStartRow && range.End.Row <= deletedEndRow)
             {
-                RowColumnShiftHelpers.ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet);
+                RowColumnShiftHelpers.ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet, sheetId);
                 continue;
             }
             if (range.Start.Row > deletedEndRow)

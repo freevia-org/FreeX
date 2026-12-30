@@ -11,6 +11,14 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Rich shape text in the Avalonia worksheet inherits the shape’s horizontal alignment for paragraphs without an override, matching print layout. A headless check covers inherited and explicit alignment. Native Windows comparison remains open. No WPF tests ran.
+
+- Print submission requests the rendered worksheet paper size and actual-size output when selected pages share a physical paper size. Mixed paper sizes retain the document dimensions without imposing a single media ticket. Focused workflow checks cover landscape, mixed sizes and page ranges. Physical printer verification remains open. No WPF tests ran.
+
+- The Avalonia Combo Chart dialog converts imported area or scatter series to lines when selected. Other overlays remain intact, and undo restores the original series treatments. Focused planner and command checks cover conversion and undo. Native Windows comparison remains open. No WPF tests ran.
+
+- The Combo Chart dialog reads the rendered line and secondary-axis assignments, including implicit secondary-axis assignments. Applying an unchanged dialog preserves those assignments. Focused planner checks cover implicit and inactive stored settings. Native Windows comparison remains open. No WPF tests ran.
+
 - Avalonia Paste Special Text and Unicode Text use the plain-text clipboard representation even when HTML is present. Focused checks cover conflicting HTML cell boundaries and undo. No WPF tests ran.
 
 - Protected worksheets skip locked cells along the configured Enter direction in Avalonia, including Shift+Enter and edited cells. Focused headless checks cover all four directions. No WPF tests ran.
@@ -976,3 +984,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-31: Explicitly formatted category axes apply their authored number format to numeric labels while preserving text categories. Focused Avalonia checks cover cross-sheet sources and switching back to source-linked formatting. Native Windows comparison remains open. No WPF tests ran.
 
 - 2027-01-01: Legacy worksheet checkboxes, option buttons, dropdowns, lists, spinners and scrollbars expose Avalonia accessibility actions or values. Focused headless checks cover toggling, selection, expansion and bounded value changes. Native VoiceOver comparison remains open. No WPF tests ran.
+
+- 2027-01-02: Legacy worksheet list boxes expose visible items and their selection directly to accessibility clients. Focused headless checks cover selecting an item and navigating to an item outside the initial viewport. Native VoiceOver verification remains open. No WPF tests ran.

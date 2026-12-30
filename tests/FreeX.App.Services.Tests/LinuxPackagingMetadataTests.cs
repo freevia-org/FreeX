@@ -60,6 +60,9 @@ public sealed class LinuxPackagingMetadataTests
         entries["Terminal"].Should().Be("false");
         entries["StartupWMClass"].Should().Be("FreeX");
         entries["Categories"].Should().Contain("Office").And.Contain("Spreadsheet");
+        entries["GenericName[fr]"].Should().Be("Tableur");
+        entries["Comment[fr]"].Should().NotBeNullOrWhiteSpace();
+        entries["Keywords[fr]"].Should().EndWith(";");
 
         var mimeTypes = entries["MimeType"].Split(';', StringSplitOptions.RemoveEmptyEntries);
         mimeTypes.Should().Contain(NativeWorkbookMimeType);

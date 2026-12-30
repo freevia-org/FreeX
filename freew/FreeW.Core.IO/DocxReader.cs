@@ -5925,6 +5925,7 @@ public static partial class DocxReader
         placement.Wrapping = ReadWrapping(anchor);
         placement.WrapTextSide = ReadWrapTextSide(anchor);
         placement.WrapPolygon = ReadWrapPolygon(anchor);
+        placement.WrapSpacing = ReadWrapSpacing(anchor);
 
         if (anchor.Attribute("relativeHeight")?.Value is { } relH
             && int.TryParse(relH, NumberStyles.Integer, CultureInfo.InvariantCulture, out var zOrder))
@@ -5944,6 +5945,7 @@ public static partial class DocxReader
         image.Wrapping = ReadWrapping(anchor);
         image.WrapTextSide = ReadWrapTextSide(anchor);
         image.WrapPolygon = ReadWrapPolygon(anchor);
+        image.WrapSpacing = ReadWrapSpacing(anchor);
 
         // Z-order: relativeHeight is an integer on wp:anchor; default 0 when absent or unparseable.
         if (anchor.Attribute("relativeHeight")?.Value is { } relH
@@ -6285,6 +6287,23 @@ public static partial class DocxReader
         return OoxmlBooleanLexical.IsTrue(behindDoc) ? ImageWrapping.Behind : ImageWrapping.InFront;
     }
 
+    private static FloatingWrapSpacing? ReadWrapSpacing(XElement anchor)
+    {
+        var wrap = anchor.Element(Wp + "wrapTight") ?? anchor.Element(Wp + "wrapThrough");
+        if (wrap is null)
+            return null;
+
+        static uint? Distance(XElement element, string name) =>
+            uint.TryParse(element.Attribute(name)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                ? value : null;
+
+        var anchorDistances = new FloatingWrapDistances(Distance(anchor, "distL"), Distance(anchor, "distT"),
+            Distance(anchor, "distR"), Distance(anchor, "distB"));
+        var wrapDistances = new FloatingWrapDistances(Left: Distance(wrap, "distL"), Right: Distance(wrap, "distR"));
+        return new FloatingWrapSpacing(anchorDistances,
+            wrapDistances.Left is null && wrapDistances.Right is null ? null : wrapDistances);
+    }
+
     private static FloatingWrapPolygon? ReadWrapPolygon(XElement anchor)
     {
         var polygon = (anchor.Element(Wp + "wrapTight") ?? anchor.Element(Wp + "wrapThrough"))
@@ -6568,10 +6587,17 @@ public static partial class DocxReader
         var spPr = wsp.Element(Wps + "spPr");
         var preset = spPr?.Element(A + "prstGeom")?.Attribute("prst")?.Value;
         var custGeomEl = spPr?.Element(A + "custGeom");
-        var hasTextBody = wsp.Element(Wps + "txbx")?.Element(W + "txbxContent") is not null;
+        var linkElement = wsp.Element(Wps + "linkedTxbx");
+        var hasTextBody = wsp.Element(Wps + "txbx")?.Element(W + "txbxContent") is not null || linkElement is not null;
         var kind = ShapeKindFromPreset(preset, hasTextBody);
 
         var shape = new Shape(kind, widthPt, heightPt);
+        if (ushort.TryParse(wsp.Element(Wps + "txbx")?.Attribute("id")?.Value,
+                NumberStyles.None, CultureInfo.InvariantCulture, out var storyId))
+            shape.TextBoxStoryId = storyId;
+        if (ushort.TryParse(linkElement?.Attribute("id")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var linkId)
+            && ushort.TryParse(linkElement?.Attribute("seq")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var sequence))
+            shape.LinkedTextBox = new(linkId, sequence);
 
         // a:xfrm: rotation (degrees, stored as integer × 60000), flipH, flipV.
         var shapeXfrm = spPr?.Element(A + "xfrm");
