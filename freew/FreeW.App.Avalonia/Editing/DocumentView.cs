@@ -16336,7 +16336,7 @@ public sealed partial class DocumentView : Control
 
                 case DocumentFloatingObjectKind.Shape when run.Shape is { IsFloating: true } shape:
                     var shapeData = BuildFloatingShapeData(
-                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot),
+                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc),
                         snapshot.BlockIndex,
                         snapshot.RunIndex);
                     shapeData.TextLayout = BuildFloatingShapeTextLayout(shapeData, rect);
@@ -16384,7 +16384,7 @@ public sealed partial class DocumentView : Control
         var isRotated = plan.Direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
         var layoutWidth = isRotated ? rect.Height : rect.Width;
         var layoutHeight = isRotated ? rect.Width : rect.Height;
-        if (TryBuildNativeShapeText(plan, layoutWidth, layoutHeight, out var native, out var geometry))
+        if (plan.LinkedFrame is null && TryBuildNativeShapeText(plan, layoutWidth, layoutHeight, out var native, out var geometry))
         {
             shapeData.NativeShapeText = native;
             return geometry;
@@ -16417,9 +16417,10 @@ public sealed partial class DocumentView : Control
 
         foreach (var stop in layout.CaretStops)
         {
+            var owner = shapeData.TextPlan?.LinkedFrame;
             AddShapeTextCaretStop(
-                shapeData.BlockIndex,
-                shapeData.RunIndex,
+                owner?.OwnerBlockIndex ?? shapeData.BlockIndex,
+                owner?.OwnerRunIndex ?? shapeData.RunIndex,
                 stop.ParagraphIndex,
                 stop.RunIndex,
                 stop.Offset,
@@ -20980,6 +20981,14 @@ public sealed partial class DocumentView : Control
             return false;
         }
 
+        if (childPath is null && LinkedTextBoxStory.Resolve(_doc, shape) is { } chain)
+        {
+            var owner = chain[0];
+            blockIndex = owner.BlockIndex;
+            runIndex = owner.RunIndex;
+            shape = owner.Shape;
+        }
+
         if (shape.TextParagraphs.Count == 0
             || !TryGetShapeTextRun(blockIndex, runIndex, 0, 0, out var run, childPath))
             return false;
@@ -21035,11 +21044,27 @@ public sealed partial class DocumentView : Control
         }
         else
         {
-            if (!TryHitTestFloat(point, out var floatHit)
-                || floatHit.BlockIndex != active.BlockIndex
-                || floatHit.RunIndex != active.RunIndex
-                || floatHit.Kind != "Shape")
+            if (!TryHitTestFloat(point, out var floatHit) || floatHit.Kind != "Shape")
                 return false;
+            if (floatHit.BlockIndex != active.BlockIndex || floatHit.RunIndex != active.RunIndex
+                || (TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var activeRun)
+                    && activeRun.Shape is { } activeShape && LinkedTextBoxStory.Resolve(_doc, activeShape) is not null))
+            {
+                if (!TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var hitRun)
+                    || hitRun.Shape is not { } hitShape || LinkedTextBoxStory.Resolve(_doc, hitShape) is not { } chain
+                    || chain[0].BlockIndex != active.BlockIndex || chain[0].RunIndex != active.RunIndex)
+                    return false;
+                var frame = _floatingShapes.FirstOrDefault(s => s.BlockIndex == floatHit.BlockIndex && s.RunIndex == floatHit.RunIndex);
+                if (frame is null) return false;
+                localPoint = point;
+                var frameStops = _shapeTextCaretStops.Where(s => s.BlockIndex == active.BlockIndex
+                    && s.RunIndex == active.RunIndex && frame.Rect.Contains(new Point(s.X, s.Y))).ToArray();
+                if (frameStops.Length == 0) return false;
+                var nearest = frameStops.OrderBy(s => VerticalDistance(point.Y, s.Y, s.Height))
+                    .ThenBy(s => Math.Abs(point.X - s.X)).First();
+                resolved = (nearest.BlockIndex, nearest.RunIndex, nearest.TextParagraphIndex, nearest.TextRunIndex, nearest.Offset);
+                return true;
+            }
             localPoint = point;
         }
 
