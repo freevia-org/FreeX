@@ -206,6 +206,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _runFontsOverLimit;
         private int _tablesNotSaved;
         private int _tableFiltersDropped;
+        private int _sheetFiltersDropped;
 
         // Rich text (formatting runs inside one cell) of the sheet being written, captured before
         // its cells are cleared. FreeX does not model runs, so a cell whose text is unchanged gets
@@ -234,7 +235,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteDefinedNames();
             WritePrintNames();
             for (var index = 0; index < targetSheets.Count; index++)
+            {
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteAutoFilter(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
+            }
 
             RemoveDeletedNames();
             WriteWorkbookView();
@@ -487,6 +491,23 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return null;
         }
 
+        // The sheet AutoFilter: its range was never written, and its criteria were neither read nor
+        // written, so a filter made in FreeX, or an .xlsx filter saved as .xls, was lost, and a
+        // filter removed in FreeX came back.
+        private void WriteAutoFilter(Sheet sheet, HSSFSheet target, int index)
+        {
+            try
+            {
+                Warnings.AddRange(LegacyXlsAutoFilters.Write(sheet, _hssf, target, index, BiffMaxRows, BiffMaxColumns));
+                if (sheet.AutoFilter is null)
+                    ClearBuiltInNames(index, IsAutoFilterDefinedName);
+            }
+            catch (Exception exception) when (IsNameWriteFailure(exception))
+            {
+                Warnings.Add($"[{sheet.Name}]: The filter could not be written to the Excel 97-2003 format.");
+            }
+        }
+
         // Print areas and print titles are the built-in Print_Area and Print_Titles names. They
         // were never written, so an insert above them, or setting them in FreeX, was lost. A sheet
         // whose areas and titles are as the file has them keeps its records untouched.
@@ -669,6 +690,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
             _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, out var filtersDropped);
             _tableFiltersDropped += filtersDropped;
+            if (HasUnsavedSheetFilter(modelSheet, target))
+                _sheetFiltersDropped++;
         }
 
         private static Dictionary<(int Row, int Col), HSSFRichTextString> CaptureRichText(HSSFSheet target)
@@ -872,9 +895,23 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     target.SetColumnWidth(columnIndex, defaultWidth);
                 }
 
-                var hidden = modelSheet.HiddenCols.Contains(columnNumber);
+                // A column hidden by a collapsed outline group is a hidden column in the file, as for rows.
+                var hidden = modelSheet.HiddenCols.Contains(columnNumber) || modelSheet.GroupHiddenCols.Contains(columnNumber);
                 if (target.IsColumnHidden(columnIndex) != hidden)
                     target.SetColumnHidden(columnIndex, hidden);
+
+                // Outline levels and the collapsed mark on a group's summary column, so that Excel shows
+                // the group with its + button. A column the model has no level for is ungrouped.
+                var columnLevel = modelSheet.ColOutlineLevels.TryGetValue(columnNumber, out var colLevel)
+                    ? Math.Clamp(colLevel, 0, 7)
+                    : 0;
+                var columnCollapsed = modelSheet.CollapsedAnchorCols.Contains(columnNumber);
+                if (target.Sheet.ColumnInfos.FindColumnInfo(columnIndex) is { } columnInfo
+                        ? columnInfo.OutlineLevel != columnLevel || columnInfo.IsCollapsed != columnCollapsed
+                        : columnLevel > 0 || columnCollapsed)
+                {
+                    target.Sheet.ColumnInfos.SetColumn(columnIndex, null, null, columnLevel, null, columnCollapsed);
+                }
 
                 if (modelSheet.ColumnStyles.TryGetValue(columnNumber, out var columnStyleId) &&
                     columnStyleId != StyleId.Default &&
@@ -885,11 +922,38 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
         }
 
+        // Rows hidden by a sheet filter (not a table's: LegacyXlsStructuredTables saves or warns about
+        // those) on a sheet with no filter range to write. A sheet with a range gets its filter written
+        // by WriteAutoFilter, which warns itself about criteria the format cannot hold.
+        private static bool HasUnsavedSheetFilter(Sheet modelSheet, HSSFSheet target)
+        {
+            if (modelSheet.AutoFilter?.Reference is { Length: > 0 })
+                return false;
+            return modelSheet.FilterHiddenRows.Any(row => row is > 0 and <= BiffMaxRows &&
+                !modelSheet.StructuredTables.Any(table =>
+                    row >= table.Range.Start.Row && row <= table.Range.End.Row));
+        }
+
         private void WriteRows(Sheet modelSheet, HSSFSheet target)
         {
+            // Where a group's summary row and column sit. The model keeps no value when they are
+            // Excel's defaults (below and right); NPOI's new sheet has them above and left.
+            var summaryBelow = modelSheet.OutlineSummaryBelow ?? true;
+            if (target.RowSumsBelow != summaryBelow)
+                target.RowSumsBelow = summaryBelow;
+            var summaryRight = modelSheet.OutlineSummaryRight ?? true;
+            if (target.RowSumsRight != summaryRight)
+                target.RowSumsRight = summaryRight;
+            var showOutlineSymbols = modelSheet.ShowOutlineSymbols ?? true;
+            if (target.DisplayGuts != showOutlineSymbols)
+                target.DisplayGuts = showOutlineSymbols;
+
             var rowNumbers = new SortedSet<uint>(modelSheet.RowHeights.Keys);
             rowNumbers.UnionWith(modelSheet.HiddenRows);
+            rowNumbers.UnionWith(modelSheet.FilterHiddenRows);
+            rowNumbers.UnionWith(modelSheet.GroupHiddenRows);
             rowNumbers.UnionWith(modelSheet.RowOutlineLevels.Keys);
+            rowNumbers.UnionWith(modelSheet.CollapsedAnchorRows);
             rowNumbers.UnionWith(modelSheet.RowStyles.Keys);
 
             foreach (var rowNumber in rowNumbers)
@@ -905,9 +969,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             if (modelSheet.RowHeights.TryGetValue(rowNumber, out var heightPixels) && heightPixels > 0)
                 row.HeightInPoints = (float)PixelsToPoints(heightPixels);
-            row.ZeroHeight = modelSheet.HiddenRows.Contains(rowNumber);
+            // A row hidden by a filter or by a collapsed outline group is a hidden row in the file, as
+            // the .xlsx and .xlsb writers save it and as Excel writes it.
+            row.ZeroHeight = modelSheet.HiddenRows.Contains(rowNumber) ||
+                modelSheet.FilterHiddenRows.Contains(rowNumber) ||
+                modelSheet.GroupHiddenRows.Contains(rowNumber);
             if (modelSheet.RowOutlineLevels.TryGetValue(rowNumber, out var level) && row is HSSFRow hssfRow)
                 hssfRow.RowRecord.OutlineLevel = (short)Math.Clamp(level, 0, 7);
+            // The summary row of a collapsed group carries the collapsed mark, so Excel shows its +
+            // button.
+            if (row is HSSFRow anchorRow)
+                anchorRow.RowRecord.Colapsed = modelSheet.CollapsedAnchorRows.Contains(rowNumber);
             if (modelSheet.RowStyles.TryGetValue(rowNumber, out var styleId) &&
                 styleId != StyleId.Default &&
                 ResolveStyle(styleId) is { } rowStyle)
@@ -1496,7 +1568,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[xls-limits]: {_tableFiltersDropped:N0} filtered table{(_tableFiltersDropped == 1 ? " was" : "s were")} changed, and FreeX cannot save the filter settings of a changed table in the Excel 97-2003 format. The rows it hid stay hidden, with no filter showing why."));
+                    $"[xls-limits]: {_tableFiltersDropped:N0} table filter{(_tableFiltersDropped == 1 ? "" : "s")} use criteria the Excel 97-2003 format cannot hold (such as date groups or icons). The rows {(_tableFiltersDropped == 1 ? "it" : "they")} hid stay hidden, with no filter showing why."));
+            }
+
+            if (_sheetFiltersDropped > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: FreeX cannot yet save a sheet filter in the Excel 97-2003 format; the filter on {_sheetFiltersDropped:N0} sheet{(_sheetFiltersDropped == 1 ? " was" : "s were")} not saved. The rows it hid stay hidden, with no filter showing why."));
             }
 
             if (_runFontsOverLimit > 0)

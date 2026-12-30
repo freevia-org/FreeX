@@ -1765,7 +1765,9 @@ public sealed partial class SlideCanvas : Control
             || paragraph.BulletText.Length != 0
             || !MatchesImportedIncreasingCircleMetric(paragraph.SpaceBeforePt, 0.0)
             || !MatchesImportedIncreasingCircleMetric(paragraph.SpaceAfterPt, 0.0)
-            || paragraph.LineSpacingPercent is not null
+            || paragraph.SpaceBeforePercent != 0.0
+            || paragraph.SpaceAfterPercent != 35.0
+            || paragraph.LineSpacingPercent != 90.0
             || paragraph.LineSpacingPointsExact is not null
             || paragraph.TabStops.Count != 0
             || !MatchesImportedIncreasingCircleMetric(paragraph.IndentDip, 0.0)

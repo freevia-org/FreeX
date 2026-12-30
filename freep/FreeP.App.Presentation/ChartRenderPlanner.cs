@@ -3533,7 +3533,10 @@ public static partial class ChartRenderPlanner
         ChartShape chart,
         ChartFramePlan frame)
     {
-        if (!frame.HasPlot || frame.IsPie || frame.IsRadar || frame.IsScatterLike ||
+        if (frame.HasPlot && frame.IsScatterLike)
+            return BuildXyMinorGridLinePrimitivePlan(chart, frame.Plot);
+
+        if (!frame.HasPlot || frame.IsPie || frame.IsRadar ||
             !chart.ValueAxis.HasMinorGridlines)
             return EmptyMinorGridLinePrimitivePlan();
 
@@ -3583,6 +3586,64 @@ public static partial class ChartRenderPlanner
         return new ChartMajorGridLinePrimitivePlan(
             lines,
             new ChartStrokePlan(new SrgbColor(0xB7, 0xB7, 0xB7), Alpha: 170, Thickness: 0.75));
+    }
+
+    private static ChartMajorGridLinePrimitivePlan BuildXyMinorGridLinePrimitivePlan(
+        ChartShape chart, ChartPlanRect plot)
+    {
+        // Imported valAx elements may be in either document order. Prefer their
+        // positions when both are available; authored charts use category/value.
+        var (xAxis, yAxis) = chart.ValueAxis.AxisPosition is "b" or "t" &&
+            chart.SecondaryValueAxis is { AxisPosition: "l" or "r" } vertical
+            ? (chart.ValueAxis, vertical)
+            : chart.SecondaryValueAxis is { AxisPosition: "b" or "t" } horizontal &&
+                chart.ValueAxis.AxisPosition is "l" or "r"
+                ? (horizontal, chart.ValueAxis)
+                : (chart.CategoryAxis, chart.ValueAxis);
+        if (!xAxis.HasMinorGridlines && !yAxis.HasMinorGridlines)
+            return EmptyMinorGridLinePrimitivePlan();
+
+        var (xMin, xMax, xMajor) = chart.ChartType == ChartType.Bubble
+            ? ComputeBubbleXAxisRange(chart)
+            : ComputeScatterAxisRange(chart, useX: true);
+        var (yMin, yMax, yMajor) = ComputePrimaryValueAxisRange(chart);
+        if (!ReferenceEquals(xAxis, chart.CategoryAxis))
+            (xMin, xMax, xMajor) = ResolveXyScale(xMin, xMax, xAxis);
+        if (!ReferenceEquals(yAxis, chart.ValueAxis))
+            (yMin, yMax, yMajor) = ResolveXyScale(yMin, yMax, yAxis);
+        var lines = new List<ChartGridLinePlan>();
+        AddAxis(xAxis, xMin, xMax, xMajor, horizontal: true);
+        AddAxis(yAxis, yMin, yMax, yMajor, horizontal: false);
+        return new ChartMajorGridLinePrimitivePlan(lines, EmptyMinorGridLinePrimitivePlan().Stroke);
+
+        void AddAxis(ChartAxis axis, double min, double max, double major, bool horizontal)
+        {
+            if (!axis.HasMinorGridlines || !double.IsFinite(min) || !double.IsFinite(max) ||
+                !double.IsFinite(major) || major <= 0 || max <= min)
+                return;
+            double minor = axis.MinorUnit is > 0 ? axis.MinorUnit.Value : major / 5;
+            double steps = ResolveFiniteAxisStepCount(min, max, minor);
+            if (!double.IsFinite(steps) || steps <= 0)
+                return;
+            int count = ResolveBoundedAxisTickCount(steps);
+            for (int i = 1; i < count; i++)
+            {
+                double fraction = steps <= MaximumRenderedValueIntervals ? i / steps : i / (double)count;
+                double majorPosition = fraction * (max - min) / major;
+                if (Math.Abs(majorPosition - Math.Round(majorPosition)) < 0.0001)
+                    continue;
+                if (horizontal)
+                {
+                    double x = MapCartesianFractionToX(fraction, plot, axis.ReverseOrder);
+                    lines.Add(new ChartGridLinePlan(new(x, plot.Y), new(x, plot.Bottom)));
+                }
+                else
+                {
+                    double y = MapCartesianFractionToY(fraction, plot, axis.ReverseOrder);
+                    lines.Add(new ChartGridLinePlan(new(plot.X, y), new(plot.Right, y)));
+                }
+            }
+        }
     }
 
     public static ChartMajorAxisTickPrimitivePlan BuildMajorAxisTickPrimitivePlan(
