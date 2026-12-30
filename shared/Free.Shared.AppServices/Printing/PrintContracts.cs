@@ -9,6 +9,10 @@ public enum PrintOrientation
     Landscape,
 }
 
+public enum PrintPageScaling { Fit, ActualSize }
+
+public sealed record PrintPaperSize(double WidthPoints, double HeightPoints);
+
 /// <summary>Which sides of the paper a job prints on. <see cref="PrinterDefault"/> sends no preference.</summary>
 public enum PrintSides
 {
@@ -170,6 +174,9 @@ public sealed record PrintSelection(
     /// </summary>
     public PrintSides Sides { get; init; } = PrintSides.PrinterDefault;
 
+    public PrintPaperSize? Paper { get; init; }
+    public PrintPageScaling Scaling { get; init; } = PrintPageScaling.Fit;
+
     public PrintDestinationKind DestinationKind { get; init; } = PrintDestinationKind.Printer;
 
     /// <summary>Render the product's captured selection instead of the full document.</summary>
@@ -182,6 +189,11 @@ public sealed record PrintSelection(
 
     public void Validate()
     {
+        if (Paper is { } paper && (!double.IsFinite(paper.WidthPoints) || !double.IsFinite(paper.HeightPoints) ||
+            paper.WidthPoints <= 0 || paper.HeightPoints <= 0))
+            throw new ArgumentOutOfRangeException(nameof(Paper));
+        if (!Enum.IsDefined(Scaling) || !Enum.IsDefined(Orientation))
+            throw new ArgumentOutOfRangeException(nameof(Scaling));
         if (Copies is < 1 or > 999)
             throw new ArgumentOutOfRangeException(nameof(Copies), "Copies must be between 1 and 999.");
         EffectivePageRange.Validate();

@@ -5797,8 +5797,13 @@ public static partial class DocxWriter
             };
             foreach (var paragraph in shape.TextParagraphs)
                 txbxContent.Add(BuildParagraph(paragraph, nested, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
-            wsp.Add(new XElement(Wps + "txbx", txbxContent));
+            var txbx = new XElement(Wps + "txbx", txbxContent);
+            if (shape.TextBoxStoryId is { } storyId)
+                txbx.Add(new XAttribute("id", storyId));
+            wsp.Add(txbx);
         }
+        else if (shape.LinkedTextBox is { } link)
+            wsp.Add(new XElement(Wps + "linkedTxbx", new XAttribute("id", link.Id), new XAttribute("seq", link.Sequence)));
 
         // wps:bodyPr: required by the schema; carries text-direction attributes for text-box shapes.
         var bodyPr = new XElement(Wps + "bodyPr");

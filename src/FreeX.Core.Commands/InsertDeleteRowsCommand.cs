@@ -7,6 +7,10 @@ namespace FreeX.Core.Commands;
 /// <summary>Inserts <paramref name="count"/> blank rows before <paramref name="beforeRow"/>.</summary>
 public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand, IEstimatesMemory
 {
+    // Charts, held in pixels, put back on their moved cells after the insert or delete (see
+    // DrawingCellAnchorKeeper.Shift): hidden rows and columns, and their sizes, are measured as drawn.
+    private DrawingCellAnchorKeeper? _chartKeeper;
+
     // R120-commands-undo-byte-budget-2: mirrors DeleteRowsCommand's rationale -- _movedSnapshot
     // below retains a CellStateSnapshot for every occupied cell shifted down by the insert, plus
     // several companion per-cell dictionary snapshots. Estimated from _movedSnapshot.Count, known
@@ -27,6 +31,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
     private RowColumnMutationSnapshot? _mutationSnapshot;
     private List<Action>? _chartSeriesReferenceRestores;
     private List<KeyValuePair<uint, double>>? _rowHeightSnapshot;
+    private List<uint>? _autoFitRowsSnapshot;
     // R136-io-worksheet-props-col-row-default-style-shift: sheet.RowStyles is keyed by the same
     // absolute row index as RowHeights and must shift the same way, or a whole-row default style
     // (e.g. a customFormat row's "s" style) is left painting the wrong row after an insert --
@@ -105,6 +110,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
                 ErrorMessage: CommandGuards.CannotInsertRowsPastLastRow(_count));
 
         _detachedSpillAnchors = RowColumnShiftHelpers.DetachStraddlingDynamicSpills(sheet, shiftRegion);
+        _chartKeeper = DrawingCellAnchorKeeper.CaptureCharts(sheet);
         _mutationSnapshot = RowColumnMutationSnapshot.Capture(
             ctx.Workbook,
             sheet,
@@ -140,6 +146,11 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
 
         _rowHeightSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.RowHeights);
         RowColumnShiftHelpers.ShiftIndexesUp(sheet.RowHeights, _beforeRow, _count);
+        // Which rows are auto-fitted, and which row of the file each row was, follow the rows.
+        _autoFitRowsSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.AutoFitRowHeights);
+        RowColumnShiftHelpers.ShiftSetUpFrom(sheet.AutoFitRowHeights, _beforeRow, _count);
+        RowColumnShiftHelpers.ShiftIndexesUp(sheet.LoadedRowNumbers, _beforeRow, _count);
+        RowColumnShiftHelpers.ShiftIndexesUp(sheet.AutoFitHeightLoadedRows, _beforeRow, _count);
 
         // R136-io-worksheet-props-col-row-default-style-shift: sheet.RowStyles is the same
         // absolute-row key space as RowHeights above -- re-key it in lockstep or the whole-row
@@ -179,10 +190,6 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         _chartSeriesReferenceRestores = RowColumnShiftHelpers.GiveChartSeriesReferencesBeforeInteriorEdit(ctx.Workbook, sheet, rows: true, _beforeRow);
         RowColumnShiftHelpers.ShiftChartSeriesFormattingRowsUp(ctx.Workbook, _sheetId, _beforeRow, _count);
         RowColumnShiftHelpers.ShiftChartRowsUp(ctx.Workbook, _sheetId, _beforeRow, _count);
-        // R86-commands-insert-move-refadjust-5-1: see ShiftChartPositionRowsUp — rows before
-        // _beforeRow are untouched by this insert, so it is safe to read sheet.RowHeights here
-        // regardless of whether the RowHeights re-key above has already run.
-        RowColumnShiftHelpers.ShiftChartPositionRowsUp(sheet, _beforeRow, _count);
         RowColumnShiftHelpers.ShiftAddressBearingRowsUp(ctx.Workbook, sheet, _addressStateSnapshot, _beforeRow, _count);
 
         // R92-render-cellstyle-inheritance-5-2: Excel's Insert Sheet Rows default ("Insert
@@ -241,6 +248,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
                 .Concat(_tableCalculatedColumnFillSnapshot.Select(f => f.Address))
                 .Concat(VacatedAddressesForRelocatedFormulaCells(_sheetId, movedSnapshot)));
         if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
+        _chartKeeper.Reapply(new DrawingCellAnchorKeeper.Shift(true, _beforeRow, _count, Delete: false));
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -466,11 +474,17 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         RowColumnShiftHelpers.ShiftRowSetDictionaryDownFrom(sheet.ColumnFilterOwnedRows, _beforeRow + _count, _count);
 
         RowColumnShiftHelpers.RestoreDictionary(sheet.RowHeights, _rowHeightSnapshot);
+        RowColumnShiftHelpers.RestoreSet(sheet.AutoFitRowHeights, _autoFitRowsSnapshot);
+        // Shifted back rather than restored: a save in between makes the saved file what the
+        // numbers refer to (XlsxLoadedSheetLayout.RebaseLoadedRows), and a snapshot would undo that.
+        RowColumnShiftHelpers.ShiftIndexesDown(sheet.LoadedRowNumbers, _beforeRow, _count);
+        RowColumnShiftHelpers.ShiftIndexesDown(sheet.AutoFitHeightLoadedRows, _beforeRow, _count);
         RowColumnShiftHelpers.RestoreDictionary(sheet.RowStyles, _rowStyleSnapshot);
         _mutationSnapshot.RestoreCommonState(ctx.Workbook, sheet, restoreRulesInPlace: true);
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreSortedSet(sheet.RowPageBreaks, _rowPageBreakSnapshot);
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
+        _chartKeeper?.Restore();
         RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);
         _chartSeriesReferenceRestores = null;
         RowColumnShiftHelpers.RestoreAddressBearingState(ctx.Workbook, sheet, _addressStateSnapshot);

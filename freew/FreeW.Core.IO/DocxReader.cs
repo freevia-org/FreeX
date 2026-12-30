@@ -6587,10 +6587,17 @@ public static partial class DocxReader
         var spPr = wsp.Element(Wps + "spPr");
         var preset = spPr?.Element(A + "prstGeom")?.Attribute("prst")?.Value;
         var custGeomEl = spPr?.Element(A + "custGeom");
-        var hasTextBody = wsp.Element(Wps + "txbx")?.Element(W + "txbxContent") is not null;
+        var linkElement = wsp.Element(Wps + "linkedTxbx");
+        var hasTextBody = wsp.Element(Wps + "txbx")?.Element(W + "txbxContent") is not null || linkElement is not null;
         var kind = ShapeKindFromPreset(preset, hasTextBody);
 
         var shape = new Shape(kind, widthPt, heightPt);
+        if (ushort.TryParse(wsp.Element(Wps + "txbx")?.Attribute("id")?.Value,
+                NumberStyles.None, CultureInfo.InvariantCulture, out var storyId))
+            shape.TextBoxStoryId = storyId;
+        if (ushort.TryParse(linkElement?.Attribute("id")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var linkId)
+            && ushort.TryParse(linkElement?.Attribute("seq")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var sequence))
+            shape.LinkedTextBox = new(linkId, sequence);
 
         // a:xfrm: rotation (degrees, stored as integer × 60000), flipH, flipV.
         var shapeXfrm = spPr?.Element(A + "xfrm");

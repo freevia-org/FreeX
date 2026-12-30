@@ -12976,12 +12976,13 @@ public sealed partial class DocumentView : Control
     /// which never requires more than adjacency of the two paragraphs' boundary lines).
     /// </para>
     /// </summary>
-    private double MeasureKeepWithNextFollowOnHeight(int blockIndex, double textWidth)
+    private double MeasureKeepWithNextFollowOnHeight(int blockIndex, double textWidth, double? startContentY = null)
     {
         var height = 0d;
         while (blockIndex + 1 < _doc.Blocks.Count)
         {
-            var nextHeight = MeasureKeepWithNextParagraphHeight(blockIndex, textWidth, out var continues);
+            var nextHeight = MeasureKeepWithNextParagraphHeight(blockIndex, textWidth, out var continues,
+                (startContentY ?? _layoutContentY) + height);
             if (nextHeight <= 0)
                 break;
             height += nextHeight;
@@ -12994,7 +12995,7 @@ public sealed partial class DocumentView : Control
         return height;
     }
 
-    private double MeasureKeepWithNextParagraphHeight(int blockIndex, double textWidth, out bool continues)
+    private double MeasureKeepWithNextParagraphHeight(int blockIndex, double textWidth, out bool continues, double startContentY)
     {
         continues = false;
         if (blockIndex + 1 >= _doc.Blocks.Count)
@@ -13064,7 +13065,8 @@ public sealed partial class DocumentView : Control
             ? ParaCells(nextParagraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex + 1, nextParagraph, includeFlowBreaks: true);
         var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, nextParagraph, c.StyleId) }).ToList();
-        var nextSupportsCompleteParagraphPlanning = _wrapExclusions.Count == 0
+        var nextSupportsCompleteParagraphPlanning = _wrapExclusions.All(zone => zone.Wrapping is
+                ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through)
             && nextCells.All(cell =>
                 !cell.IsPageBreak && !cell.IsColumnBreak);
 
@@ -13116,7 +13118,10 @@ public sealed partial class DocumentView : Control
                 nextCells, nextMeasured, nextHeights, nextAvailableWidth, nextPf, _doc.Page,
                 nextNaturalLineHeightScale, nextAutomaticHyphenationText, nextAutomaticHyphenWidths,
                 Math.Max(0, nextPf.FirstLineIndentPt * PxPerPoint),
-                Math.Max(0, -nextPf.FirstLineIndentPt * PxPerPoint), nextIndentLeft);
+                Math.Max(0, -nextPf.FirstLineIndentPt * PxPerPoint), nextIndentLeft,
+                startContentY + nextPf.SpaceBeforePt * PxPerPoint,
+                nextPf.Alignment == TextAlignment.Left || nextCells.All(cell => cell.Ch != '\t'),
+                nextPf.Alignment != TextAlignment.Justify && CanShapeBidi(nextCells, 0, nextCells.Count, nextPf.Rtl));
             // Keep-lines needs the whole paragraph; widow control needs the lines the planner would keep
             // with the boundary: all of a paragraph of up to three lines, otherwise its first two lines.
             var reservedLines = nextKeepsTogether
@@ -13205,24 +13210,6 @@ public sealed partial class DocumentView : Control
         }
         return height;
     }
-
-    private double MeasurePlainParagraphHeight(
-        IReadOnlyList<Cell> cells,
-        IReadOnlyList<double> measured,
-        IReadOnlyList<double> heights,
-        double availableWidth,
-        ParagraphFormatting pf,
-        PageSettings page,
-        double naturalLineHeightScale,
-        string automaticHyphenationText,
-        IReadOnlyDictionary<int, double> automaticHyphenWidths,
-        double firstLineInset = 0,
-        double continuationInset = 0,
-        double paragraphLeftInset = 0) =>
-        MeasurePlainParagraphLineHeights(
-            cells, measured, heights, availableWidth, pf, page,
-            naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
-            firstLineInset, continuationInset, paragraphLeftInset).Sum();
 
     /// <summary>
     /// Returns the height of every wrapped line of an ordinary paragraph, in emission order, using the
@@ -13647,7 +13634,12 @@ public sealed partial class DocumentView : Control
             (ParagraphIndentPlanner.Resolve(pf, PhysicalPageAtContentY(y),
                 swapMirrorIndents: _doc.DoNotFlipMirrorIndents == true).LeftPt - pf.IndentLeftPt) * PxPerPoint;
         var anchorLeftInset = paraLeftInset + MirrorInsetDelta(anchorContentY);
-        CollectFloatingObjects(blockIndex, paragraph, anchorContentY);
+        // Use provisional exclusions while measuring. Keep-lines may move the paragraph and its
+        // paragraph-anchored objects to the next page, so publish the objects only after reservation.
+        var provisionalWrapStart = _wrapExclusions.Count;
+        var provisionalObjects = DocumentViewLayoutPlanner.BuildFloatingObjectSnapshots(
+            paragraph, blockIndex, anchorContentY, _surfacePlan, _colCount);
+        _wrapExclusions.AddRange(DocumentViewLayoutPlanner.BuildFloatingWrapExclusionZones(provisionalObjects));
         var dropCapPlan = DocumentViewLayoutPlanner.BuildDropCapLayoutPlan(
             paragraph,
             blockIndex,
@@ -13686,6 +13678,7 @@ public sealed partial class DocumentView : Control
                 : 0.0;
 
         var firstMarkerTextInset = 0.0;
+        var markerIndex = _markers.Count;
         if (marker is not null)
         {
             var markerFmt = paragraph.Runs.Count > 0
@@ -13846,7 +13839,8 @@ public sealed partial class DocumentView : Control
             && (alignment == TextAlignment.Left || cells.All(cell => cell.Ch != '\t'));
         var bidiThrough = alignment != TextAlignment.Justify && CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
         var supportsCompleteParagraphPlanning = dropCapPlan is null
-            && _wrapExclusions.Count == 0
+            && _wrapExclusions.All(zone => zone.Wrapping is
+                ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through)
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak);
         var supportsWidowOrphanPlanning = dropCapPlan is null
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak)
@@ -13854,13 +13848,15 @@ public sealed partial class DocumentView : Control
                 ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through);
         if ((keepParagraphTogether || keepWithNext) && supportsCompleteParagraphPlanning)
         {
-            var paragraphHeight = MeasurePlainParagraphHeight(
+            var paragraphHeight = MeasurePlainParagraphLineHeights(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
                 naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
-                firstLinePlanningInset, continuationPlanningInset, paraLeftInset);
+                firstLinePlanningInset, continuationPlanningInset, paraLeftInset, anchorContentY,
+                supportsThroughFragments, bidiThrough).Sum();
             if (keepWithNext)
             {
-                var followOnHeight = MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth);
+                var followOnHeight = MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth,
+                    anchorContentY + paragraphHeight + spaceAfter);
                 if (followOnHeight > 0)
                     paragraphHeight += spaceAfter + followOnHeight;
             }
@@ -13875,6 +13871,20 @@ public sealed partial class DocumentView : Control
                 supportsThroughFragments, bidiThrough);
             widowBreakBeforeLine = PlanWidowOrphanBreak(widowLineHeights);
         }
+
+        var finalAnchor = PeekFirstLineContentY(firstLineHeight);
+        if (marker is not null && _layoutTextAreaHeight > 0 && finalAnchor != anchorContentY)
+        {
+            var oldSlot = (int)(anchorContentY / _layoutTextAreaHeight);
+            var newSlot = (int)(finalAnchor / _layoutTextAreaHeight);
+            var dx = _columnPlan.LeftDip(_contentLeft, FlowColumn(newSlot))
+                - _columnPlan.LeftDip(_contentLeft, FlowColumn(oldSlot))
+                + MirrorInsetDelta(finalAnchor) - MirrorInsetDelta(anchorContentY);
+            var placedMarker = _markers[markerIndex];
+            _markers[markerIndex] = placedMarker with { X = placedMarker.X + dx, Y = ContentYToPageSpaceY(finalAnchor) };
+        }
+        _wrapExclusions.RemoveRange(provisionalWrapStart, _wrapExclusions.Count - provisionalWrapStart);
+        CollectFloatingObjects(blockIndex, paragraph, finalAnchor);
 
         void BreakForWidowOrphanPlan(int currentLine)
         {
@@ -16326,7 +16336,7 @@ public sealed partial class DocumentView : Control
 
                 case DocumentFloatingObjectKind.Shape when run.Shape is { IsFloating: true } shape:
                     var shapeData = BuildFloatingShapeData(
-                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot),
+                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc),
                         snapshot.BlockIndex,
                         snapshot.RunIndex);
                     shapeData.TextLayout = BuildFloatingShapeTextLayout(shapeData, rect);
@@ -16374,7 +16384,7 @@ public sealed partial class DocumentView : Control
         var isRotated = plan.Direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
         var layoutWidth = isRotated ? rect.Height : rect.Width;
         var layoutHeight = isRotated ? rect.Width : rect.Height;
-        if (TryBuildNativeShapeText(plan, layoutWidth, layoutHeight, out var native, out var geometry))
+        if (plan.LinkedFrame is null && TryBuildNativeShapeText(plan, layoutWidth, layoutHeight, out var native, out var geometry))
         {
             shapeData.NativeShapeText = native;
             return geometry;
@@ -16407,9 +16417,10 @@ public sealed partial class DocumentView : Control
 
         foreach (var stop in layout.CaretStops)
         {
+            var owner = shapeData.TextPlan?.LinkedFrame;
             AddShapeTextCaretStop(
-                shapeData.BlockIndex,
-                shapeData.RunIndex,
+                owner?.OwnerBlockIndex ?? shapeData.BlockIndex,
+                owner?.OwnerRunIndex ?? shapeData.RunIndex,
                 stop.ParagraphIndex,
                 stop.RunIndex,
                 stop.Offset,
@@ -20970,6 +20981,14 @@ public sealed partial class DocumentView : Control
             return false;
         }
 
+        if (childPath is null && LinkedTextBoxStory.Resolve(_doc, shape) is { } chain)
+        {
+            var owner = chain[0];
+            blockIndex = owner.BlockIndex;
+            runIndex = owner.RunIndex;
+            shape = owner.Shape;
+        }
+
         if (shape.TextParagraphs.Count == 0
             || !TryGetShapeTextRun(blockIndex, runIndex, 0, 0, out var run, childPath))
             return false;
@@ -21025,11 +21044,27 @@ public sealed partial class DocumentView : Control
         }
         else
         {
-            if (!TryHitTestFloat(point, out var floatHit)
-                || floatHit.BlockIndex != active.BlockIndex
-                || floatHit.RunIndex != active.RunIndex
-                || floatHit.Kind != "Shape")
+            if (!TryHitTestFloat(point, out var floatHit) || floatHit.Kind != "Shape")
                 return false;
+            if (floatHit.BlockIndex != active.BlockIndex || floatHit.RunIndex != active.RunIndex
+                || (TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var activeRun)
+                    && activeRun.Shape is { } activeShape && LinkedTextBoxStory.Resolve(_doc, activeShape) is not null))
+            {
+                if (!TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var hitRun)
+                    || hitRun.Shape is not { } hitShape || LinkedTextBoxStory.Resolve(_doc, hitShape) is not { } chain
+                    || chain[0].BlockIndex != active.BlockIndex || chain[0].RunIndex != active.RunIndex)
+                    return false;
+                var frame = _floatingShapes.FirstOrDefault(s => s.BlockIndex == floatHit.BlockIndex && s.RunIndex == floatHit.RunIndex);
+                if (frame is null) return false;
+                localPoint = point;
+                var frameStops = _shapeTextCaretStops.Where(s => s.BlockIndex == active.BlockIndex
+                    && s.RunIndex == active.RunIndex && frame.Rect.Contains(new Point(s.X, s.Y))).ToArray();
+                if (frameStops.Length == 0) return false;
+                var nearest = frameStops.OrderBy(s => VerticalDistance(point.Y, s.Y, s.Height))
+                    .ThenBy(s => Math.Abs(point.X - s.X)).First();
+                resolved = (nearest.BlockIndex, nearest.RunIndex, nearest.TextParagraphIndex, nearest.TextRunIndex, nearest.Offset);
+                return true;
+            }
             localPoint = point;
         }
 
@@ -33394,7 +33429,7 @@ public sealed partial class DocumentView : Control
     public (TextDocument Document, IReadOnlyList<DocumentFormattingTextRange> Ranges) GetSelectionRichSnapshot() =>
         (_doc, SelectionFormattingRanges());
 
-    internal Table? GetTableClipboardSelection()
+    internal Table? GetTableClipboardSelection(Action<Paragraph, Paragraph>? paragraphCloned = null)
     {
         if (_nestedBlockAnchor is { } anchor && _nestedCaret is { } active
             && SameNestedTable(anchor, active) && ResolveNestedTable(active) is { } nested)
@@ -33407,11 +33442,11 @@ public sealed partial class DocumentView : Control
                 TableGridProjection.StartColumn(nested.Rows[b.RowIndex], b.CellIndex));
             if (first is not { } x || last is not { } y) return null;
             return TableClipboardSlice.Create(nested, a.RowIndex, b.RowIndex,
-                Math.Min(x.StartColumn, y.StartColumn), Math.Max(x.EndColumnExclusive, y.EndColumnExclusive) - 1);
+                Math.Min(x.StartColumn, y.StartColumn), Math.Max(x.EndColumnExclusive, y.EndColumnExclusive) - 1, paragraphCloned);
         }
         if (SelectedCellRange is { } selection && selection.TableBlock >= 0
             && selection.TableBlock < _doc.Blocks.Count && _doc.Blocks[selection.TableBlock] is Table table)
-            return TableClipboardSlice.Create(table, selection.MinRow, selection.MaxRow, selection.MinCol, selection.MaxCol);
+            return TableClipboardSlice.Create(table, selection.MinRow, selection.MaxRow, selection.MinCol, selection.MaxCol, paragraphCloned);
         return null;
     }
 

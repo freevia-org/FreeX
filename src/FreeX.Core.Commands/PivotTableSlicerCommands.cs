@@ -51,7 +51,7 @@ file static class PivotTableSlicerCommandLookups
     }
 }
 
-public sealed class SetSlicerSelectionCommand : IWorkbookCommand
+public sealed class SetSlicerSelectionCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly string _slicerName;
     private readonly IReadOnlyList<string> _selectedItems;

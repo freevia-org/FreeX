@@ -16,7 +16,7 @@ namespace FreeX.Core.Commands;
 /// other sheets, or that go the opposite direction of the first summary found are ignored; nothing
 /// found fails with "Cannot create an outline.".
 /// </remarks>
-public sealed class AutoOutlineCommand : IWorkbookCommand
+public sealed class AutoOutlineCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     public const string NothingFoundMessage = "Cannot create an outline.";
     private const int MaxDepth = 7;

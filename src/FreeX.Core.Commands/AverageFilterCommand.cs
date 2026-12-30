@@ -3,7 +3,7 @@ using System.Buffers;
 
 namespace FreeX.Core.Commands;
 
-public sealed class AverageFilterCommand : IWorkbookCommand
+public sealed class AverageFilterCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _range;
