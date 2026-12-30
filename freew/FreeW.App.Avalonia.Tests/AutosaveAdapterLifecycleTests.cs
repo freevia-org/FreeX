@@ -56,7 +56,7 @@ public sealed class AutosaveAdapterLifecycleTests
             "FreeW.App.Avalonia",
             "MainWindow.cs");
 
-        source.Should().Contain("Closed += (_, _) => _autosave.Dispose();")
+        source.Should().MatchRegex(@"Closed \+= \(_, _\) =>\s*\{[^}]*_autosave\.Dispose\(\);[^}]*\};")
             .And.Contain("await _autosave.StopAsync();");
     }
 }

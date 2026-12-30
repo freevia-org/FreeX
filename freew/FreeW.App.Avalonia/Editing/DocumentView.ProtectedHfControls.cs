@@ -37,7 +37,7 @@ public sealed partial class DocumentView
 
     private void ReplaceHfControlSpan(HfControlTextSpan field, IReadOnlyList<Run> replacement, int offset)
     {
-        _bus.Execute(new ReplaceHeaderFooterContentControlRunSpanCommand(
+        MutationBus.Execute(new ReplaceHeaderFooterContentControlRunSpanCommand(
             field.Target.SectionIndex, field.Target.UseFinalSectionStore,
             HeaderFooterDialogPlanner.CommandSlotIndexFor(field.Target.Slot), field.Target.ParaIdx,
             field.RunIndex, field.RunCount, replacement));

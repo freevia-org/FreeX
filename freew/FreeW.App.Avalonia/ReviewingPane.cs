@@ -211,6 +211,7 @@ public sealed partial class ReviewingPane : SidePaneBase
     /// </summary>
     private bool ResolveEntry(RevisionEntry entry, bool accept)
     {
+        _editor.BeginExternalMutation();
         var applied = accept
             ? ReviewingPaneSession.Accept(_editor.Document, entry)
             : ReviewingPaneSession.Reject(_editor.Document, entry);

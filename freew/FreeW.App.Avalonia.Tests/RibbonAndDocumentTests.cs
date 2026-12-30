@@ -239,7 +239,7 @@ public class RibbonAndDocumentTests
         var nativeOpen = File.ReadAllText(FindRepoFile(
             "freew", "FreeW.App.Avalonia", "MainWindow.NativeFileActivation.cs"));
         nativeOpen.Should().Contain("_fileCommands.OpenSelectedPathAsync(path)");
-        mainWindow.Should().Contain("_fileCommands.SaveAsync()");
+        mainWindow.Should().Contain("RunSharedSaveAsync(_fileCommands.SaveAsync)");
         mainWindow.Should().Contain("_fileWorkflow.ConfirmCloseAllowedAsync(");
         mainWindow.Should().Contain("new SisterAvaloniaAsyncWindowCloseCoordinator(");
         mainWindow.Should().Contain("saveAsync: SaveAsync");

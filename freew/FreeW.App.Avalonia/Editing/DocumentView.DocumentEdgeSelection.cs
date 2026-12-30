@@ -548,7 +548,7 @@ public sealed partial class DocumentView
         }
         if (target is null) return false;
 
-        _bus.Execute(new ReplaceBlocksCommand(first, last - first + 1, [clone]));
+        MutationBus.Execute(new ReplaceBlocksCommand(first, last - first + 1, [clone]));
         _tableDocumentEdgeSelection = null;
         var offset = selection.ToEnd ? selection.Offset : 0;
         MoveCaretToBlock(first, 0);
