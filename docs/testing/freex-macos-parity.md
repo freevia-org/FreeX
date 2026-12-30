@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Print submission requests the rendered worksheet paper size and actual-size output when selected pages share a physical paper size. Mixed paper sizes retain the document dimensions without imposing a single media ticket. Focused workflow checks cover landscape, mixed sizes and page ranges. Physical printer verification remains open. No WPF tests ran.
+
 - The Avalonia Combo Chart dialog converts imported area or scatter series to lines when selected. Other overlays remain intact, and undo restores the original series treatments. Focused planner and command checks cover conversion and undo. Native Windows comparison remains open. No WPF tests ran.
 
 - The Combo Chart dialog reads the rendered line and secondary-axis assignments, including implicit secondary-axis assignments. Applying an unchanged dialog preserves those assignments. Focused planner checks cover implicit and inactive stored settings. Native Windows comparison remains open. No WPF tests ran.
