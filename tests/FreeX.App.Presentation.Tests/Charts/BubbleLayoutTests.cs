@@ -109,6 +109,31 @@ public sealed class BubbleLayoutTests
     }
 
     [Fact]
+    public void Hidden_bubbles_do_not_extend_axes_or_contribute_to_adornments()
+    {
+        var chart = Chart(ChartType.Bubble, c =>
+        {
+            c.ShowNegativeBubbles = false;
+            c.ShowLinearTrendline = true;
+            c.TrendlineType = ChartTrendlineType.Linear;
+            c.ShowErrorBars = true;
+            c.ErrorBarKind = ChartErrorBarKind.FixedValue;
+            c.ErrorBarValue = 2;
+        });
+        var baseline = BubbleSeries(0, "S1", [1, 2, 3], [10, 20, 30], [1, 1, 1]);
+        var hidden = BubbleSeries(0, "S1", [1, 2, 3, 1000], [10, 20, 30, 2000], [1, 1, 1, -100]);
+        var expected = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"], [baseline]));
+        var actual = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C", "D"], [hidden]));
+
+        actual.CategoryAxis!.Scale.Minimum.Should().Be(expected.CategoryAxis!.Scale.Minimum);
+        actual.CategoryAxis.Scale.Maximum.Should().Be(expected.CategoryAxis.Scale.Maximum);
+        actual.ValueAxis!.Scale.Minimum.Should().Be(expected.ValueAxis!.Scale.Minimum);
+        actual.ValueAxis.Scale.Maximum.Should().Be(expected.ValueAxis.Scale.Maximum);
+        actual.Series[0].Trendline!.Points.Should().Equal(expected.Series[0].Trendline!.Points);
+        actual.Series[0].ErrorBars!.Whiskers.Select(w => w.PointIndex).Should().Equal(0, 1, 2);
+    }
+
+    [Fact]
     public void Bubble_center_maps_through_value_axes()
     {
         var chart = Chart(ChartType.Bubble);
