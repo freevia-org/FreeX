@@ -686,7 +686,7 @@ static int RenderInputDocx(string outDir, InputDocxCaptureOptions input)
             pageCount: input.PageCount,
             alignViewportToRequestedPage: pageNumber > 1,
             forceWordComparablePageSurface: true,
-            useInputDocxSectionPageSurface: true,
+            // Render the original document so notes and other document-owned content survive.
             normalizeToWordBaselineRasterSurface: true,
             bypassScenarioSelection: true,
             bypassFixtureSource: true,

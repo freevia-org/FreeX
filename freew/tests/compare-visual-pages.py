@@ -15,10 +15,12 @@ def load_page(path):
 
 
 def ink_bounds(image):
-    mask = image.convert("L").point(lambda value: 255 if value < 235 else 0)
+    # Exclude the page outline drawn by the Linux surface.
+    inset = 4
+    mask = image.crop((inset, inset, image.width - inset, image.height - inset)).convert("L").point(lambda value: 255 if value < 235 else 0)
     if mask.histogram()[255] < 100:
         raise ValueError("capture has insufficient visible ink")
-    return mask.getbbox()
+    return tuple(value + inset for value in mask.getbbox())
 
 
 def normalized_bounds(bounds, size):
