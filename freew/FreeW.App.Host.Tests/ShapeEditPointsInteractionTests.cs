@@ -10,6 +10,31 @@ namespace FreeW.App.Host.Tests;
 public sealed class ShapeEditPointsInteractionTests
 {
     [StaFact]
+    public void LinkTextBoxes_WpfSelectionCreatesUndoableChain()
+    {
+        var source = Shape.TextBoxWith("story", 120, 60);
+        var target = Shape.TextBoxWith("", 120, 60);
+        source.Placement = new() { Wrapping = ImageWrapping.Square };
+        target.Placement = new() { Wrapping = ImageWrapping.Square };
+        var document = TextDocument.CreateEmpty();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromShape(source));
+        paragraph.Runs.Add(Run.FromShape(target));
+        document.Blocks.Add(paragraph);
+        var view = new DocumentView();
+        view.LoadModel(document);
+
+        view.SelectFloatingObject(source);
+        view.BeginLinkTextBoxes();
+        view.SelectFloatingObject(target);
+
+        LinkedTextBoxStory.Resolve(document, target)!.Select(frame => frame.Shape).Should().Equal(source, target);
+        view.Commands.Undo().Should().BeTrue();
+        target.LinkedTextBox.Should().BeNull();
+        target.TextParagraphs.Should().ContainSingle();
+    }
+
+    [StaFact]
     public void SetSelectedShapeTextDirection_updates_text_box_model_for_wpf_route()
     {
         var shape = Shape.TextBoxWith("Rotate me", widthPt: 120, heightPt: 60);

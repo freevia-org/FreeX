@@ -3,6 +3,47 @@ namespace FreeW.Core.Model.Tests;
 public sealed class TableFieldFormulaContextTests
 {
     [Fact]
+    public void BookmarkedTables_ResolveCellsRangesAndReferencedFormulas()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var source = Grid(["3", "4"], ["", "6"]);
+        source.Rows[0].Cells[0].Paragraphs[0].BookmarkName = "sales";
+        document.Blocks.Add(source);
+        SetField(source, 1, 0, " =R1C1*2 ", "stale");
+        var destination = Grid(["", ""]);
+        document.Blocks.Add(destination);
+        var cell = SetField(destination, 0, 0, " =sales R2C1+1 ", "cached");
+        var range = SetField(destination, 0, 1, " =SUM(sales R1C1:R2C2) ", "cached");
+
+        ComplexFieldEngine.Recompute(document, 1, cell).Should().Be("7");
+        ComplexFieldEngine.Recompute(document, 1, range).Should().Be("19");
+        var body = Run.ComplexFieldRun(" =sales R1C2 ", "cached");
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(body);
+        document.Blocks.Add(paragraph);
+        ComplexFieldEngine.Recompute(document, 2, body).Should().Be("4");
+    }
+
+    [Fact]
+    public void BookmarkedTables_MissingTargetsAndCrossTableCyclesKeepCachedResults()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var first = Grid([""]);
+        var second = Grid([""]);
+        first.Rows[0].Cells[0].Paragraphs[0].BookmarkName = "first";
+        second.Rows[0].Cells[0].Paragraphs[0].BookmarkName = "second";
+        document.Blocks.Add(first);
+        document.Blocks.Add(second);
+        var field = SetField(first, 0, 0, " =second R1C1 ", "cached");
+        SetField(second, 0, 0, " =first R1C1 ", "other");
+        ComplexFieldEngine.Recompute(document, 0, field).Should().Be("cached");
+        var missing = Run.ComplexFieldRun(" =missing R1C1 ", "missing cache");
+        ComplexFieldEngine.Recompute(document, 0, missing).Should().Be("missing cache");
+    }
+
+    [Fact]
     public void FormulaBookmarks_ResolveInBodyAndTableAndGuardMissingValues()
     {
         var document = TextDocument.CreateEmpty();

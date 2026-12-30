@@ -178,10 +178,10 @@ internal static class XlsxAutoFilterColorFilterDxfWriter
     // colorFilter.Color is null for "No Fill" (CellNoFillColorFilterCommand never sets one) --
     // CellStyle.Default there yields a childless <dxf/>, which is schema-valid and resolves back to
     // Color: null on reload since it defines no fill/font color at all.
+    // Excel keeps the color of a font-color filter in the dxf's fill too, and reads a dxf with only a
+    // font color as a filter by the automatic font color.
     private static CellStyle ToDxfStyle(WorksheetAutoFilterColorFilterModel colorFilter) =>
         colorFilter.Color is not { } color
             ? CellStyle.Default
-            : colorFilter.CellColor
-                ? new CellStyle { FillColor = color, FillPatternStyle = CellFillPatternStyle.Solid }
-                : new CellStyle { FontColor = color };
+            : new CellStyle { FillColor = color, FillPatternStyle = CellFillPatternStyle.Solid };
 }

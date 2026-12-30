@@ -66,6 +66,7 @@ public sealed class SlideShowMediaPlaybackHandle
     internal bool SeekAwaitingSubmission { get; set; }
     internal TimeSpan TrimSeekOrigin { get; set; }
     internal bool TrimSeekFailed { get; set; }
+    internal bool IsPaused { get; set; }
 }
 
 public sealed record SlideShowMediaEnterResult(
@@ -210,7 +211,10 @@ public sealed class SlideShowMediaPlaybackSession
         {
             handle.SupersedeCompletion();
             if (handle.Port.IsPlaying)
+            {
                 handle.Port.Pause();
+                handle.IsPaused = true;
+            }
             else
                 StartPlayback(handle);
 
@@ -374,6 +378,7 @@ public sealed class SlideShowMediaPlaybackSession
         }
 
         var action = SlideShowMediaInteractionPlanner.ResolveEndAction(handle.Media);
+        handle.IsPaused = false;
         try
         {
             switch (action)
@@ -473,8 +478,8 @@ public sealed class SlideShowMediaPlaybackSession
         return new SlideShowMediaPlaybackSnapshot(
             handle.ShapeId,
             isPlaying,
-            handle.Media.IsVideo && (isPlaying || handle.Media.ShowWhenStopped),
-            isPlaying && handle.Media.PlayFullScreen,
+            handle.Media.IsVideo && (isPlaying || handle.IsPaused || handle.Media.ShowWhenStopped),
+            (isPlaying || handle.IsPaused) && handle.Media.PlayFullScreen,
             handle.BaseVolumePercent,
             SlideShowMediaInteractionPlanner.ComputeEffectiveVolumePercent(
                 handle.Media,
@@ -527,6 +532,7 @@ public sealed class SlideShowMediaPlaybackSession
             throw new InvalidOperationException("Media could not seek to its trim start.");
         ApplyFade(handle, handle.PendingTrimSeek);
         handle.Port.Play();
+        handle.IsPaused = false;
     }
 
     private bool TrimSeekObserved(SlideShowMediaPlaybackHandle handle, TimeSpan target)

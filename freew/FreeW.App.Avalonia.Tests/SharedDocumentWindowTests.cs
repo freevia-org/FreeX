@@ -10,6 +10,8 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class SharedDocumentWindowTests
 {
+    // These editor tests do not exercise crash recovery. Do not scan or offer the
+    // machine's recovery snapshots while showing a headless window.
     [Fact]
     public Task PeerEdit_DiscardsTableDocumentEdgeProjection() =>
         HeadlessUiThread.RunAsync(async () =>
@@ -17,7 +19,8 @@ public sealed class SharedDocumentWindowTests
             using var temp = new TestTemporaryDirectory("FreeW.SharedEdge-");
             var first = new MainWindow([], new FreeWOptions(),
                 ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
-                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true);
             MainWindow? second = null;
             first.Show();
             try
@@ -72,7 +75,8 @@ public sealed class SharedDocumentWindowTests
             using var temp = new TestTemporaryDirectory("FreeW.SharedCells-");
             var first = new MainWindow([], new FreeWOptions(),
                 ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
-                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true);
             MainWindow? second = null;
             first.Show();
             try
@@ -132,7 +136,8 @@ public sealed class SharedDocumentWindowTests
             using var temp = new TestTemporaryDirectory("FreeW.PassivePeer-");
             var first = new MainWindow([], new FreeWOptions(),
                 ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
-                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true);
             MainWindow? second = null;
             first.Show();
             try
@@ -174,7 +179,8 @@ public sealed class SharedDocumentWindowTests
             using var temp = new TestTemporaryDirectory("FreeW.SharedSelection-");
             var first = new MainWindow([], new FreeWOptions(),
                 ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
-                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true);
             MainWindow? second = null;
             first.Show();
             try
@@ -252,7 +258,8 @@ public sealed class SharedDocumentWindowTests
             using var temp = new TestTemporaryDirectory("FreeW.SharedPreview-");
             var first = new MainWindow([], new FreeWOptions(),
                 ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
-                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true);
             MainWindow? second = null;
             first.Show();
             try
@@ -311,7 +318,8 @@ public sealed class SharedDocumentWindowTests
             var decision = SaveChangesPrompt.Cancel;
             var first = new MainWindow([], new FreeWOptions(),
                 ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json")),
-                promptSaveChangesAsync: _ => { prompts++; return Task.FromResult(decision); });
+                promptSaveChangesAsync: _ => { prompts++; return Task.FromResult(decision); },
+                suppressStartupRecoveryOffer: true);
             MainWindow? second = null;
             first.Show();
             try
