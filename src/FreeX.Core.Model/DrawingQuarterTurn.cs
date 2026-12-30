@@ -1,6 +1,4 @@
-using FreeX.Core.Model;
-
-namespace FreeX.Core.IO;
+namespace FreeX.Core.Model;
 
 /// <summary>
 /// Excel anchors a shape rotated by 45 to 135 degrees (or 225 to 315) by its rectangle turned a
@@ -32,11 +30,23 @@ internal static class DrawingQuarterTurn
         double width,
         double height)
     {
-        var left = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, anchor.Col > 0 ? anchor.Col - 1 : 0) + offsetX;
-        var top = WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, anchor.Row > 0 ? anchor.Row - 1 : 0) + offsetY;
+        var left = SumColumnPixels(sheet, anchor.Col > 0 ? anchor.Col - 1 : 0) + offsetX;
+        var top = SumRowPixels(sheet, anchor.Row > 0 ? anchor.Row - 1 : 0) + offsetY;
         var (column, columnOffset) = LocateColumn(sheet, Math.Max(0, left + (width - height) / 2));
         var (row, rowOffset) = LocateRow(sheet, Math.Max(0, top + (height - width) / 2));
         return (new CellAddress(anchor.Sheet, row, column), columnOffset, rowOffset, height, width);
+    }
+
+    /// <summary>
+    /// Whether the turned box would start above row 1 or left of column A, where <see cref="Turn"/>
+    /// clamps it, so turning it back would not give the object again. Excel never keeps such an
+    /// object: it shrinks the shape until its box starts at row 1.
+    /// </summary>
+    public static bool IsClamped(Sheet sheet, CellAddress anchor, double offsetX, double offsetY, double width, double height, bool absolute)
+    {
+        var left = (absolute ? 0 : SumColumnPixels(sheet, anchor.Col > 0 ? anchor.Col - 1 : 0)) + offsetX;
+        var top = (absolute ? 0 : SumRowPixels(sheet, anchor.Row > 0 ? anchor.Row - 1 : 0)) + offsetY;
+        return left + (width - height) / 2 < 0 || top + (height - width) / 2 < 0;
     }
 
     /// <summary>The same turn for an absolute anchor, whose offsets are sheet pixels.</summary>
@@ -47,13 +57,37 @@ internal static class DrawingQuarterTurn
         double height) =>
         (Math.Max(0, offsetX + (width - height) / 2), Math.Max(0, offsetY + (height - width) / 2), height, width);
 
+    private static double ColumnPixels(Sheet sheet, uint column) =>
+        sheet.IsColEffectivelyHidden(column)
+            ? 0
+            : ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth));
+
+    private static double RowPixels(Sheet sheet, uint row) =>
+        sheet.IsRowEffectivelyHidden(row) ? 0 : sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight);
+
+    private static double SumColumnPixels(Sheet sheet, uint count)
+    {
+        double total = 0;
+        for (var column = 1u; column <= count; column++)
+            total += ColumnPixels(sheet, column);
+        return total;
+    }
+
+    private static double SumRowPixels(Sheet sheet, uint count)
+    {
+        double total = 0;
+        for (var row = 1u; row <= count; row++)
+            total += RowPixels(sheet, row);
+        return total;
+    }
+
     private static (uint Column, double Offset) LocateColumn(Sheet sheet, double pixels)
     {
         uint column = 1;
         double left = 0;
         while (column < MaxColumn)
         {
-            var width = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, column, 1);
+            var width = ColumnPixels(sheet, column);
             if (left + width > pixels)
                 break;
             left += width;
@@ -69,7 +103,7 @@ internal static class DrawingQuarterTurn
         double top = 0;
         while (row < MaxRow)
         {
-            var height = WorksheetMetricSpanCalculator.SumRowPixels(sheet, row, 1);
+            var height = RowPixels(sheet, row);
             if (top + height > pixels)
                 break;
             top += height;

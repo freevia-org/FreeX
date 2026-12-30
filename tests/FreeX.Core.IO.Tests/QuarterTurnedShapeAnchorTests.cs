@@ -96,6 +96,86 @@ public sealed class QuarterTurnedShapeAnchorTests
         (SheetLeft(reloaded.GetSheetAt(0), resized.Anchor.Col) + resized.AnchorOffsetX).Should().BeApproximately(left, 0.5);
     }
 
+    // Pictures follow the same rule. Checked in Excel over COM: a 150 x 45 pt picture rotated 90
+    // degrees at Left 100 is anchored from 152.5 pt over 45 pt, as the rectangle is.
+    [Theory]
+    [InlineData(90)]
+    [InlineData(270)]
+    [InlineData(120)]
+    public void QuarterTurnedPicture_IsAnchoredByItsTurnedBox_AndLoadsBackWhereItWas(double rotation)
+    {
+        var (workbook, sheet) = WorkbookWithPicture(rotation);
+        var saved = Save(workbook);
+
+        var (from, ext) = ReadOnlyAnchor(saved);
+        var pictureLeft = SheetLeft(sheet, 3) + Left;
+        var pictureTop = SheetTop(sheet, 5) + Top;
+        (SheetLeft(sheet, from.Col) + from.ColOffset).Should().BeApproximately(pictureLeft + (Width - Height) / 2, 0.5);
+        (SheetTop(sheet, from.Row) + from.RowOffset).Should().BeApproximately(pictureTop + (Height - Width) / 2, 0.5);
+        ext.Width.Should().BeApproximately(Height, 0.5);
+        ext.Height.Should().BeApproximately(Width, 0.5);
+
+        var reloaded = Load(saved);
+        var reloadedSheet = reloaded.GetSheetAt(0);
+        var picture = reloadedSheet.Pictures.Single();
+        (SheetLeft(reloadedSheet, picture.Anchor.Col) + picture.AnchorOffsetX).Should().BeApproximately(pictureLeft, 0.5);
+        (SheetTop(reloadedSheet, picture.Anchor.Row) + picture.AnchorOffsetY).Should().BeApproximately(pictureTop, 0.5);
+        picture.Width.Should().BeApproximately(Width, 0.5);
+        picture.Height.Should().BeApproximately(Height, 0.5);
+    }
+
+    [Fact]
+    public void PictureTurnedLessThan45_IsAnchoredByItsOwnRectangle()
+    {
+        var (workbook, _) = WorkbookWithPicture(30);
+
+        var (from, ext) = ReadOnlyAnchor(Save(workbook));
+
+        from.Col.Should().Be(3u);
+        from.ColOffset.Should().BeApproximately(Left, 0.5);
+        ext.Width.Should().BeApproximately(Width, 0.5);
+    }
+
+    [Fact]
+    public void TwoCellAnchoredQuarterTurnedPicture_LoadsWhereExcelShowsIt_AndAResizeKeepsItsLeft()
+    {
+        var (workbook, _) = WorkbookWithPicture(90);
+        var loaded = Load(ToTwoCellAnchor(Save(workbook)));
+        var sheet = loaded.GetSheetAt(0);
+        var picture = sheet.Pictures.Single();
+        picture.Width.Should().BeApproximately(Width, 0.5);
+        picture.Height.Should().BeApproximately(Height, 0.5);
+        var left = SheetLeft(sheet, picture.Anchor.Col) + picture.AnchorOffsetX;
+        left.Should().BeApproximately(SheetLeft(sheet, 3) + Left, 0.5);
+        picture.Width += 40;
+
+        var reloaded = Load(Save(loaded)).GetSheetAt(0);
+
+        var resized = reloaded.Pictures.Single();
+        resized.Width.Should().BeApproximately(Width + 40, 0.5);
+        resized.Height.Should().BeApproximately(Height, 0.5);
+        (SheetLeft(reloaded, resized.Anchor.Col) + resized.AnchorOffsetX).Should().BeApproximately(left, 0.5);
+    }
+
+    private static (Workbook, Sheet) WorkbookWithPicture(double rotation)
+    {
+        var workbook = new Workbook("turned");
+        var sheet = workbook.AddSheet("S");
+        sheet.Pictures.Add(new PictureModel
+        {
+            Name = "Turned",
+            Anchor = new CellAddress(sheet.Id, 5, 3),
+            AnchorOffsetX = Left,
+            AnchorOffsetY = Top,
+            Width = Width,
+            Height = Height,
+            RotationDegrees = rotation,
+            ImageBytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="),
+            ContentType = "image/png",
+        });
+        return (workbook, sheet);
+    }
+
     private static (Workbook, Sheet) WorkbookWithShape(double rotation)
     {
         var workbook = new Workbook("turned");

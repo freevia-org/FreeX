@@ -1351,9 +1351,9 @@ internal static partial class RowColumnShiftHelpers
                 if (entry.TextBox.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
                 {
                     if (shift.Axis == AddressShiftAxis.Rows)
-                        entry.TextBox.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Height, shift);
+                        entry.TextBox.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.TextBox.AnchorOffsetY, entry.Height, shift);
                     else
-                        entry.TextBox.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Width, shift);
+                        entry.TextBox.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.TextBox.AnchorOffsetX, entry.Width, shift);
                 }
             }
             entry.TextBox.Hyperlink = ShiftDrawingObjectHyperlinkForShift(entry.Hyperlink, shift);
@@ -1395,9 +1395,9 @@ internal static partial class RowColumnShiftHelpers
                 if (entry.Shape.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
                 {
                     if (shift.Axis == AddressShiftAxis.Rows)
-                        entry.Shape.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Height, shift);
+                        entry.Shape.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Shape.AnchorOffsetY, entry.Height, shift);
                     else
-                        entry.Shape.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Width, shift);
+                        entry.Shape.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Shape.AnchorOffsetX, entry.Width, shift);
                 }
             }
             entry.Shape.Hyperlink = ShiftDrawingObjectHyperlinkForShift(entry.Hyperlink, shift);
@@ -1439,9 +1439,9 @@ internal static partial class RowColumnShiftHelpers
                 if (entry.Picture.DrawingAnchorKind == ChartDrawingAnchorKind.TwoCell)
                 {
                     if (shift.Axis == AddressShiftAxis.Rows)
-                        entry.Picture.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Height, shift);
+                        entry.Picture.Height = ResizeSpanForShift(sheet, entry.Anchor, entry.Picture.AnchorOffsetY, entry.Height, shift);
                     else
-                        entry.Picture.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Width, shift);
+                        entry.Picture.Width = ResizeSpanForShift(sheet, entry.Anchor, entry.Picture.AnchorOffsetX, entry.Width, shift);
                 }
             }
             var shiftedRange = entry.LinkedSourceRange is { } linkedRange
@@ -1653,16 +1653,20 @@ internal static partial class RowColumnShiftHelpers
         return total;
     }
 
-    private static double ResizeSpanForShift(Sheet sheet, CellAddress anchor, double currentSize, AddressShift shift)
+    // The object starts offset into its anchor cell, so a band inserted or deleted at the next cell
+    // starts that much less into it: without the offset a shape from far into column D to just into
+    // E was not widened by a column inserted at E, as Excel widens it.
+    private static double ResizeSpanForShift(Sheet sheet, CellAddress anchor, double offset, double currentSize, AddressShift shift)
     {
+        offset = double.IsFinite(offset) ? Math.Max(0, offset) : 0;
         // Distances are over the shown rows and columns, as the object is drawn: a hidden first
         // row or column is zero wide, so a band inserted at the first shown cell after it is inside
         // the object, not past its far edge.
         if (shift.Axis == AddressShiftAxis.Rows)
         {
             if (shift.Start <= anchor.Row) return currentSize; // anchor itself moves wholesale
-            var shiftTop = ShownSpan(anchor.Row, shift.Start, currentSize, sheet.IsRowEffectivelyHidden,
-                row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight));
+            var shiftTop = ShownSpan(anchor.Row, shift.Start, currentSize + offset, sheet.IsRowEffectivelyHidden,
+                row => sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight)) - offset;
             var anchorBottom = currentSize;
             if (shiftTop >= anchorBottom) return currentSize; // shift entirely past the far edge
 
@@ -1674,8 +1678,8 @@ internal static partial class RowColumnShiftHelpers
         else
         {
             if (shift.Start <= anchor.Col) return currentSize;
-            var shiftLeft = ShownSpan(anchor.Col, shift.Start, currentSize, sheet.IsColEffectivelyHidden,
-                col => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth)));
+            var shiftLeft = ShownSpan(anchor.Col, shift.Start, currentSize + offset, sheet.IsColEffectivelyHidden,
+                col => ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth))) - offset;
             var anchorRight = currentSize;
             if (shiftLeft >= anchorRight) return currentSize;
 
