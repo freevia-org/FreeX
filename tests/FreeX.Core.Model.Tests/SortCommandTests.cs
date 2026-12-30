@@ -238,25 +238,29 @@ public sealed class SortCommandTests
     }
 
     /// <summary>
-    /// A left-to-right sort moves visible column formatting with its content, and undo restores it.
+    /// A left-to-right sort leaves a column's width and whole-column format on the column, and the
+    /// cells take the format they showed with them, as a top-to-bottom sort does for rows. Checked
+    /// in Excel (column C bold and yellow and 15 wide, B 5 and D 25 wide): sorting B1:D3 by row 1
+    /// leaves the widths at 5, 15 and 25 and C10 bold and yellow, while C's cells move to B bold
+    /// and yellow.
     /// </summary>
     [Fact]
-    public void SortCommand_LeftToRight_ColumnFormattingFollowsItsColumnAndUndoRestoresIt()
+    public void SortCommand_LeftToRight_ColumnWidthAndFormatStay_CellsKeepTheFormatTheyShowed()
     {
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
         var ctx = new TestCommandContext(workbook);
         var sid = sheet.Id;
-        var range = new GridRange(new CellAddress(sid, 1, 1), new CellAddress(sid, 1, 3));
+        var range = new GridRange(new CellAddress(sid, 1, 1), new CellAddress(sid, 2, 3));
 
-        // Row 1 values across columns 1,2,3: 3, 1, 2 -- ascending Left-to-Right sort on that row
-        // moves column 3's value (2) into column 2, so column 3's formatting must follow it there.
+        // Row 1 values across columns 1,2,3: 3, 1, 2. Row 2 of column 3 is empty and only shows
+        // the column's format.
         sheet.SetCell(new CellAddress(sid, 1, 1), new NumberValue(3));
         sheet.SetCell(new CellAddress(sid, 1, 2), new NumberValue(1));
         sheet.SetCell(new CellAddress(sid, 1, 3), new NumberValue(2));
 
         sheet.ColumnWidths[3] = 30.0;
-        var columnStyle = new StyleId(9);
+        var columnStyle = workbook.RegisterStyle(new CellStyle { Bold = true });
         sheet.ColumnStyles[3] = columnStyle;
 
         var command = new SortCommand(sid, range, [new SortKey(0, true)], new SortOptions(LeftToRight: true));
@@ -267,22 +271,26 @@ public sealed class SortCommandTests
         sheet.GetValue(1, 2).Should().Be(new NumberValue(2));
         sheet.GetValue(1, 3).Should().Be(new NumberValue(3));
 
-        sheet.ColumnWidths.Should().ContainKey(2).WhoseValue.Should().Be(30.0,
-            "the formerly-30-wide column's value moved to column 2, so its width must move with it");
-        sheet.ColumnWidths.Should().NotContainKey(3,
-            "column 3 now holds a different column's value and must not keep the old width behind");
-        sheet.ColumnStyles.Should().ContainKey(2).WhoseValue.Should().Be(columnStyle);
-        sheet.ColumnStyles.Should().NotContainKey(3);
+        sheet.ColumnWidths.Should().ContainKey(3).WhoseValue.Should().Be(30.0);
+        sheet.ColumnWidths.Should().NotContainKey(2);
+        sheet.ColumnStyles.Should().ContainKey(3).WhoseValue.Should().Be(columnStyle);
+        sheet.ColumnStyles.Should().NotContainKey(2);
+        sheet.GetCell(new CellAddress(sid, 1, 2))!.StyleId.Should().Be(columnStyle, "the value 2 keeps the format it was shown in");
+        var landedInFormattedColumn = sheet.GetCell(new CellAddress(sid, 1, 3))!.StyleId;
+        landedInFormattedColumn.Should().NotBe(columnStyle).And.NotBe(StyleId.Default, "the value 3 stays plain in the bold column");
+        workbook.GetStyle(landedInFormattedColumn).Bold.Should().BeFalse();
+        sheet.GetStyleOnly(2, 2).Should().NotBe(columnStyle, "an empty cell that only showed its column's format moves nothing");
 
         command.Revert(ctx);
 
         sheet.ColumnWidths.Should().ContainKey(3).WhoseValue.Should().Be(30.0);
-        sheet.ColumnWidths.Should().NotContainKey(2);
         sheet.ColumnStyles.Should().ContainKey(3).WhoseValue.Should().Be(columnStyle);
         sheet.ColumnStyles.Should().NotContainKey(2);
         sheet.GetValue(1, 1).Should().Be(new NumberValue(3));
         sheet.GetValue(1, 2).Should().Be(new NumberValue(1));
         sheet.GetValue(1, 3).Should().Be(new NumberValue(2));
+        sheet.GetCell(new CellAddress(sid, 1, 1))!.StyleId.Should().Be(StyleId.Default);
+        sheet.GetCell(new CellAddress(sid, 1, 3))!.StyleId.Should().Be(StyleId.Default);
     }
 
     /// <summary>
