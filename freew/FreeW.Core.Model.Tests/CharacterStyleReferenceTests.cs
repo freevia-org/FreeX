@@ -48,4 +48,36 @@ public sealed class CharacterStyleReferenceTests
         Assert.Equal("cached", StyleReferencePageResolver.Resolve(document, field, 0,
             [new StyleReferencePageSpan(0, 1)], "cached"));
     }
+
+    [Theory]
+    [InlineData(true, "above")]
+    [InlineData(false, "below")]
+    public void PositionSwitch_UsesCharacterStyleLocation(bool before, string expected)
+    {
+        var document = CreateDocument();
+        var paragraph = new Paragraph();
+        var field = Run.ComplexFieldRun(@" STYLEREF Term \p ", "cached");
+        if (before) paragraph.Runs.Add(Term("term"));
+        paragraph.Runs.Add(field);
+        if (!before) paragraph.Runs.Add(Term("term"));
+        document.Blocks.Add(paragraph);
+
+        Assert.Equal(expected, ComplexFieldEngine.Recompute(document, 0, field));
+    }
+
+    [Theory]
+    [InlineData(true, "above")]
+    [InlineData(false, "below")]
+    public void PositionSwitch_UsesParagraphStyleLocation(bool before, string expected)
+    {
+        var document = CreateDocument();
+        var heading = new Paragraph("Heading") { StyleId = "Heading1" };
+        var field = Run.ComplexFieldRun(@" STYLEREF 1 \p ", "cached");
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(field);
+        document.Blocks.Add(before ? heading : paragraph);
+        document.Blocks.Add(before ? paragraph : heading);
+
+        Assert.Equal(expected, ComplexFieldEngine.Recompute(document, before ? 1 : 0, field));
+    }
 }
