@@ -117,8 +117,14 @@ public static class LegacyImplicitIntersectionRewriter
 
     private static Context ArgumentContext(ExcelFunctionInfo info, int index, Context context, bool passesReferenceThrough)
     {
-        if (context == Context.Array || info.ReturnClass == 'A')
+        if (context == Context.Array)
             return Context.Array;
+
+        // An array function (TRANSPOSE, LINEST, FREQUENCY, ...) evaluates its reference and array
+        // arguments as arrays, but still intersects a value argument: a plain =TRANSPOSE(A1:A3)
+        // in row 2 shows A2, as Excel's =@TRANSPOSE(@A1:A3) says.
+        if (info.ReturnClass == 'A')
+            return info.ParameterClass(index) == 'V' ? Context.Value : Context.Array;
 
         return info.ParameterClass(index) switch
         {
