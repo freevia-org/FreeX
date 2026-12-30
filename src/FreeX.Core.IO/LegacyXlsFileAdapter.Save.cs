@@ -54,7 +54,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
     private static NPOI.HSSF.Record.FilePassRecord PlainPropertiesFilePass()
     {
         var filePass = new NPOI.HSSF.Record.FilePassRecord(NPOI.POIFS.Crypt.EncryptionMode.CryptoAPI);
-        var info = filePass.GetEncryptionInfo();
+        // A 128-bit key from the Enhanced provider, as Excel writes it: NPOI's default 40-bit key
+        // opens in Excel but not in LibreOffice, which asks for a password nobody knows. The
+        // provider name must be the Enhanced one: Excel refuses a 128-bit key from the Base
+        // provider, which only offers 40-bit RC4 ("The encryption type used is not available").
+        var info = new NPOI.POIFS.Crypt.EncryptionInfo(
+            NPOI.POIFS.Crypt.EncryptionMode.CryptoAPI, NPOI.POIFS.Crypt.CipherAlgorithm.rc4,
+            NPOI.POIFS.Crypt.HashAlgorithm.sha1, 128, -1, null);
+        info.Header.CspName = "Microsoft Enhanced Cryptographic Provider v1.0";
+        typeof(NPOI.HSSF.Record.FilePassRecord)
+            .GetField("encryptionInfo", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?
+            .SetValue(filePass, info);
         info.Header.Flags |= DocumentPropertiesNotEncrypted;
         typeof(NPOI.POIFS.Crypt.EncryptionInfo)
             .GetField("_encryptionFlags", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?
