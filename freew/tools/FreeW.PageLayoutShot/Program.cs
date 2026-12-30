@@ -686,7 +686,7 @@ static int RenderInputDocx(string outDir, InputDocxCaptureOptions input)
             pageCount: input.PageCount,
             alignViewportToRequestedPage: pageNumber > 1,
             forceWordComparablePageSurface: true,
-            // Render the original document so notes and other document-owned content survive.
+            useInputDocxSectionPageSurface: true,
             normalizeToWordBaselineRasterSurface: true,
             bypassScenarioSelection: true,
             bypassFixtureSource: true,
@@ -1657,10 +1657,16 @@ static FreeWVisualSectionGeometrySurfacePlan? ResolveSectionPageSurfacePlan(
 static FreeWVisualSectionGeometrySurfacePlan? ResolveInputDocxSectionPageSurfacePlan(
     TextDocument document,
     int pageNumber,
-    int pageCount) =>
-    FreeWVisualEvidencePlanner
+    int pageCount)
+{
+    // A single-page capture must retain document-owned notes and the complete body flow.
+    if (pageCount == 1)
+        return null;
+
+    return FreeWVisualEvidencePlanner
         .BuildSectionGeometrySurfacePlans(document, pageCount)
         .FirstOrDefault(page => page.PageNumber == pageNumber);
+}
 
 static FreeWVisualPixelStats ComputePngPixelStats(byte[] pngBytes, int fallbackWidth, int fallbackHeight)
 {
