@@ -16,6 +16,8 @@ public sealed class DocumentViewSectionStoryGeometryTests
         var ran = await HeadlessUiThread.Run(() =>
         {
             var doc = TextDocument.CreateEmpty();
+            // Isolate continuous-section geometry from application-default line pitch.
+            doc.UseWordApplicationDefaultLineSpacing = false;
             doc.Blocks.Clear();
             doc.Page.ColumnCount = 1;
             doc.Page.ColumnsLineBetween = true;

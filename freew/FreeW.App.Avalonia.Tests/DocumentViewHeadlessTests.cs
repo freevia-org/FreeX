@@ -644,7 +644,7 @@ public sealed class DocumentViewHeadlessTests
     }
 
     [Fact]
-    public async Task Default_calibri_body_uses_the_word_single_line_box()
+    public async Task Default_calibri_body_uses_the_word_application_line_spacing()
     {
         double firstLineY = 0;
         double secondLineY = 0;
@@ -666,8 +666,8 @@ public sealed class DocumentViewHeadlessTests
         if (!ran)
             return;
 
-        (secondLineY - firstLineY).Should().BeInRange(28.3, 28.9,
-            "unstyled Calibri 11 body paragraphs should advance at Word's natural single-line cadence");
+        (secondLineY - firstLineY).Should().BeInRange(31.0, 31.6,
+            "unstyled Calibri 11 body paragraphs should use Word's default line multiple");
     }
 
     [Fact]
