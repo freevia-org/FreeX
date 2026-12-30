@@ -2262,7 +2262,10 @@ public static partial class WorkbookPdfContentBuilder
 
         var threeDBarDepth = chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar
             ? ChartBarShapeGeometry.ResolveChartDepth(chartLayout, chart.Type == ChartType.ThreeDBar, chart.ThreeDView) : null;
-        foreach (var series in chartLayout.Series)
+        // Combo overlays sit above the underlying stack even when declared first in the chart XML.
+        foreach (var series in chartLayout.Series.OrderBy(s =>
+                     ChartRenderPolicyPlanner.IsComboScatterSeries(chart, s.SeriesIndex) ||
+                     ChartRenderPolicyPlanner.IsComboLineSeries(chart, s.SeriesIndex) ? 1 : 0))
         {
             switch (series.Kind)
             {

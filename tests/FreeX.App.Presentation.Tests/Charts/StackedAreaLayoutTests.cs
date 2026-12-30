@@ -14,6 +14,23 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class StackedAreaLayoutTests
 {
     [Fact]
+    public void Percent_stacked_area_keeps_scatter_overlay_out_of_the_stack()
+    {
+        var chart = Chart(ChartType.PercentStackedArea, c => c.ComboScatterSeriesIndexes = [1]);
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "North", 10, 20), Series(1, "Markers", -30, 150), Series(2, "South", 30, 20)]));
+
+        layout.Series[0].Points.Select(p => p.DataY).Should().Equal(25, 50);
+        layout.Series[1].Kind.Should().Be(SeriesGeometryKind.ScatterPoints);
+        layout.Series[1].ConnectPoints.Should().BeFalse();
+        layout.Series[1].Points.Select(p => p.DataY).Should().Equal(-30, 150);
+        layout.Series[2].BaselinePoints.Select(p => p.DataY).Should().Equal(25, 50);
+        layout.Series[2].Points.Select(p => p.DataY).Should().Equal(100, 100);
+        layout.ValueAxis!.Scale.Minimum.Should().BeLessThanOrEqualTo(-30);
+        layout.ValueAxis.Scale.Maximum.Should().BeGreaterThanOrEqualTo(150);
+    }
+
+    [Fact]
     public void PercentStackedArea_excludes_combo_line_from_percentage_totals()
     {
         var chart = Chart(ChartType.PercentStackedArea, c =>
