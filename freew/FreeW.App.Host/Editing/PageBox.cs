@@ -935,6 +935,7 @@ internal sealed class PageBox : Border
         // package-authored header/footer wider than the body that shares its styles.
         wrapper.UseWordApplicationDefaultLineSpacing = sourceModel.UseWordApplicationDefaultLineSpacing;
         wrapper.UseWordApplicationDefaultRunFormatting = sourceModel.UseWordApplicationDefaultRunFormatting;
+        wrapper.IsWordPackageImport = sourceModel.IsWordPackageImport;
         if (inheritSourceStyles)
         {
             // Print composition resolves the slot's paragraphs against the real style catalog, so the

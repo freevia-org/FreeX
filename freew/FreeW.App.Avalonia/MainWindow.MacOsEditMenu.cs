@@ -29,11 +29,34 @@ public sealed partial class MainWindow
         Add("MacMenu_Cut", FreeWKeyboardCommand.Cut, Key.X);
         Add("MacMenu_Copy", FreeWKeyboardCommand.Copy, Key.C);
         Add("MacMenu_Paste", FreeWKeyboardCommand.Paste, Key.V);
+        Add("MacMenu_PasteAndMatchFormatting", FreeWKeyboardCommand.PasteTextOnly, Key.V, KeyModifiers.Meta | KeyModifiers.Shift);
         edit.Items.Add(new NativeMenuItemSeparator());
         Add("MacMenu_SelectAll", FreeWKeyboardCommand.SelectAll, Key.A);
         edit.Items.Add(new NativeMenuItemSeparator());
         edit.Items.Add(CreateMacOsFindMenu(command => _applicationCommands.Execute(command)));
         menu.Items.Add(new NativeMenuItem { Header = UiText.Get("MacMenu_Edit"), Menu = edit });
+    }
+
+    // macOS uses Command+Shift+Z for Redo and Command+Shift+V for plain-text paste.
+    // Handle the routed key as well as the native menu gesture, which is not guaranteed
+    // to reach the application on every Avalonia backend.
+    internal static bool TryDispatchMacOsEditShortcut(
+        bool isMacOS, Key key, KeyModifiers modifiers, Action<FreeWKeyboardCommand> execute)
+    {
+        if (!isMacOS || modifiers != (KeyModifiers.Meta | KeyModifiers.Shift))
+            return false;
+
+        var command = key switch
+        {
+            Key.Z => FreeWKeyboardCommand.Redo,
+            Key.V => FreeWKeyboardCommand.PasteTextOnly,
+            _ => (FreeWKeyboardCommand?)null
+        };
+        if (command is null)
+            return false;
+
+        execute(command.Value);
+        return true;
     }
 
     internal static NativeMenuItem CreateMacOsFindMenu(Action<FreeWKeyboardCommand> execute)
@@ -82,7 +105,8 @@ public sealed partial class MainWindow
                 case FreeWKeyboardCommand.Redo when !textBox.IsReadOnly: textBox.Redo(); break;
                 case FreeWKeyboardCommand.Cut when !textBox.IsReadOnly: textBox.Cut(); break;
                 case FreeWKeyboardCommand.Copy: textBox.Copy(); break;
-                case FreeWKeyboardCommand.Paste when !textBox.IsReadOnly: textBox.Paste(); break;
+                case FreeWKeyboardCommand.Paste when !textBox.IsReadOnly:
+                case FreeWKeyboardCommand.PasteTextOnly when !textBox.IsReadOnly: textBox.Paste(); break;
                 case FreeWKeyboardCommand.SelectAll: textBox.SelectAll(); break;
             }
             // A read-only input still owns the command. Do not send it to the document.

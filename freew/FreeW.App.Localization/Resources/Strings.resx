@@ -1523,4 +1523,5 @@
   <data name="MacMenu_ReplaceDialog" xml:space="preserve"><value>Replace…</value></data>
   <data name="MacMenu_OpenRecent" xml:space="preserve"><value>Open Recent</value></data>
   <data name="MacMenu_ShareUnavailable" xml:space="preserve"><value>The document could not be shared.</value></data>
+  <data name="MacMenu_PasteAndMatchFormatting" xml:space="preserve"><value>Paste and Match Formatting</value></data>
 </root>
