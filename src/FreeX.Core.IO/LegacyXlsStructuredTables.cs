@@ -65,8 +65,17 @@ internal static class LegacyXlsStructuredTables
     /// this reader does not understand stay as they are, so a SharePoint or XML table is never lost.
     /// Returns the number of tables that could not be written.
     /// </summary>
-    public static int Write(Workbook workbook, Sheet modelSheet, HSSFSheet target)
+    public static int Write(Workbook workbook, Sheet modelSheet, HSSFSheet target) =>
+        Write(workbook, modelSheet, target, out _);
+
+    /// <summary>
+    /// As <see cref="Write(Workbook, Sheet, HSSFSheet)"/>; <paramref name="filtersDropped"/> counts the
+    /// loaded tables that are rewritten while rows of theirs are hidden by a filter: their filter
+    /// criteria are not written, so in Excel the rows stay hidden with no filter showing why.
+    /// </summary>
+    public static int Write(Workbook workbook, Sheet modelSheet, HSSFSheet target, out int filtersDropped)
     {
+        filtersDropped = 0;
         var records = target.Sheet.Records;
         var existing = ReadTables(records);
         var usedIds = new HashSet<uint>(existing.Where(table => table.Model is null).Select(table => table.IdList));
@@ -83,7 +92,14 @@ internal static class LegacyXlsStructuredTables
 
         var removeRecords = new HashSet<RecordBase>(ReferenceEqualityComparer.Instance);
         foreach (var table in existing.Where(table => table.Model is not null && !unchanged.Contains(table.IdList)))
+        {
             removeRecords.UnionWith(table.Records);
+            if (modelSheet.StructuredTables.FirstOrDefault(model => model.Id == table.IdList) is { HasAutoFilter: true } rewritten &&
+                HasFilterHiddenRows(modelSheet, rewritten))
+            {
+                filtersDropped++;
+            }
+        }
         records.RemoveAll(record => removeRecords.Contains(record));
 
         var skipped = 0;
@@ -126,6 +142,19 @@ internal static class LegacyXlsStructuredTables
             at++;
         records.InsertRange(at, written);
         return skipped;
+    }
+
+    // A row of the table's data hidden in the sheet: as the .xls loader keeps a filter's result.
+    private static bool HasFilterHiddenRows(Sheet sheet, StructuredTableModel table)
+    {
+        var first = table.Range.Start.Row + (table.HeaderRowCount is 0 ? 0u : 1u);
+        for (var row = first; row <= table.Range.End.Row; row++)
+        {
+            if (sheet.HiddenRows.Contains(row) || sheet.FilterHiddenRows.Contains(row))
+                return true;
+        }
+
+        return false;
     }
 
     private static string Fingerprint(StructuredTableModel table)

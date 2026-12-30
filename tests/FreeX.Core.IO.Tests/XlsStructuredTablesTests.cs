@@ -174,6 +174,43 @@ public sealed class XlsStructuredTablesTests
         Records(stream.ToArray(), 0x0872).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FilteredTable_ChangedInFreeX_WarnsThatItsFilterIsNotSaved(bool renamed)
+    {
+        // The .xls loader keeps a filter's result as hidden rows; a rewritten table loses the
+        // criteria that explain them.
+        var workbook = Load(ExcelMadeFile());
+        var sheet = workbook.Sheets[0];
+        sheet.StructuredTables[0].HasAutoFilter.Should().BeTrue();
+        sheet.HiddenRows.Add(3);
+        if (renamed)
+        {
+            var loaded = sheet.StructuredTables[0];
+            var table = new StructuredTableModel
+            {
+                Id = loaded.Id,
+                Name = "Renamed",
+                DisplayName = "Renamed",
+                Range = loaded.Range,
+                HasAutoFilter = true,
+                TotalsRowShown = loaded.TotalsRowShown,
+                TotalsRowCount = loaded.TotalsRowCount,
+                StyleName = loaded.StyleName,
+                ShowRowStripes = loaded.ShowRowStripes,
+            };
+            table.Columns.AddRange(loaded.Columns);
+            sheet.StructuredTables[0] = table;
+        }
+
+        using var stream = new MemoryStream();
+        var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream);
+
+        result.Warnings.Any(warning => warning.Contains("filtered table was changed", StringComparison.Ordinal))
+            .Should().Be(renamed);
+    }
+
     private static byte[] ExcelMadeFile()
     {
         var hssf = new HSSFWorkbook();
