@@ -3,7 +3,7 @@ using FreeX.Core.Model;
 namespace FreeX.Core.Commands;
 
 /// <summary>Sets the outline level on a row range. Level 1–8; pass 0 to clear.</summary>
-public sealed class GroupRowsCommand : IWorkbookCommand
+public sealed class GroupRowsCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly uint _startRow, _endRow;
@@ -355,7 +355,7 @@ internal static class RowGroupAnchorHelper
 /// supplied, only the specific contiguous group at that selection is affected (matching Excel);
 /// omitting the selection preserves the legacy sheet-wide behavior for existing callers.
 /// </summary>
-public sealed class CollapseRowGroupCommand : IWorkbookCommand
+public sealed class CollapseRowGroupCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly int _level;
@@ -455,7 +455,7 @@ public sealed class CollapseRowGroupCommand : IWorkbookCommand
 /// supplied, only the specific contiguous group at that selection is affected (matching Excel);
 /// omitting the selection preserves the legacy sheet-wide behavior for existing callers.
 /// </summary>
-public sealed class ExpandRowGroupCommand : IWorkbookCommand
+public sealed class ExpandRowGroupCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly int _level;
@@ -569,7 +569,7 @@ public sealed class ExpandRowGroupCommand : IWorkbookCommand
     }
 }
 
-public sealed class SetRowOutlineGroupCollapsedCommand : IWorkbookCommand
+public sealed class SetRowOutlineGroupCollapsedCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly uint _startRow;

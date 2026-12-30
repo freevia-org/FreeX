@@ -1,0 +1,3 @@
+freew-fidelity-corpus/files/review/footnotes.docx
+freew-fidelity-corpus/files/review/header-footer-basic.docx
+freew-fidelity-corpus/files/tables/06-merged-cells.docx

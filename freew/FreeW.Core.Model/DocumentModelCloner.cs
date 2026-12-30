@@ -356,6 +356,8 @@ public static class DocumentModelCloner
             OutlineCompound = source.OutlineCompound,
             AltText = source.AltText,
             TextDirection = source.TextDirection,
+            TextBoxStoryId = source.TextBoxStoryId,
+            LinkedTextBox = source.LinkedTextBox,
             Placement = source.Placement?.Clone(),
             ExtendedFill = source.ExtendedFill is { } fill ? CloneShapeFill(fill) : null,
             Effects = source.Effects is { } effects ? CloneShapeEffects(effects) : null,

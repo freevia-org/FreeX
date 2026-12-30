@@ -477,6 +477,12 @@ public sealed class Shape
     /// </summary>
     public List<Paragraph> TextParagraphs { get; } = [];
 
+    /// <summary>Authored wps:txbx/@id on the first frame of a linked text story.</summary>
+    public ushort? TextBoxStoryId { get; set; }
+
+    /// <summary>Authored wps:linkedTxbx identity for a continuation frame.</summary>
+    public LinkedTextBoxReference? LinkedTextBox { get; set; }
+
     /// <summary>
     /// Optional outline color as an RRGGBB hex string. Null means no explicit outline.
     /// Maps onto <c>a:ln/a:solidFill/a:srgbClr/@val</c> in the shape properties.

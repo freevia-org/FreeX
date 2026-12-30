@@ -545,6 +545,7 @@ public sealed partial class MainWindow : Window
         // candidates this window's call is already working through.
         Opened += async (_, _) =>
         {
+            OpenMacOsDocumentWindowMetadata();
             try
             {
                 _autosave.Start();
@@ -583,6 +584,7 @@ public sealed partial class MainWindow : Window
         // Dirty-gate on close: cancel the synchronous event and let the shared async
         // coordinator resume the close only after the dirty decision settles.
         Closing += OnWindowClosing;
+        Closed += (_, _) => CloseMacOsDocumentWindowMetadata();
         Closed += (_, _) => _autosave.Dispose();
 
         var frame = SisterAppClientFrameBuilder.Build(SisterAppClientFrameSpec.ForWorkArea(
@@ -4741,6 +4743,7 @@ public sealed partial class MainWindow : Window
     private void OnFileWorkflowChanged()
     {
         RefreshDocumentWindowTitle();
+        RefreshMacOsDocumentWindowMetadata();
         _editor.CurrentFileName = _fileWorkflow.CurrentFileName;
         if (_splitEditor is { } split)
             split.CurrentFileName = _editor.CurrentFileName;

@@ -7,6 +7,10 @@ namespace FreeX.Core.Commands;
 /// <summary>Inserts <paramref name="count"/> blank columns before <paramref name="beforeCol"/>.</summary>
 public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsCommand, IEstimatesMemory
 {
+    // Charts, held in pixels, put back on their moved cells after the insert or delete (see
+    // DrawingCellAnchorKeeper.Shift): hidden rows and columns, and their sizes, are measured as drawn.
+    private DrawingCellAnchorKeeper? _chartKeeper;
+
     // R120-commands-undo-byte-budget-2: mirrors InsertRowsCommand's rationale -- _movedSnapshot
     // below retains a CellStateSnapshot for every occupied cell shifted right by the insert, plus
     // several companion per-cell dictionary snapshots. Estimated from _movedSnapshot.Count, known
@@ -102,6 +106,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
                 ErrorMessage: CommandGuards.CannotInsertColumnsPastLastColumn(_count));
 
         _detachedSpillAnchors = RowColumnShiftHelpers.DetachStraddlingDynamicSpills(sheet, insertColumnsShiftRegion);
+        _chartKeeper = DrawingCellAnchorKeeper.CaptureCharts(sheet);
         _mutationSnapshot = RowColumnMutationSnapshot.Capture(
             ctx.Workbook,
             sheet,
@@ -173,10 +178,6 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.ShiftChartSeriesFormattingColumnsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
         RowColumnShiftHelpers.ShiftChartColumnsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
         RowColumnShiftHelpers.ShiftChartSeriesColumnMappingsUp(ctx.Workbook, _sheetId, _beforeCol, _count);
-        // R86-commands-insert-move-refadjust-5-1: see ShiftChartPositionColumnsUp — columns before
-        // _beforeCol are untouched by this insert, so it is safe to read sheet.ColumnWidths here
-        // regardless of whether the ColumnWidths re-key above has already run.
-        RowColumnShiftHelpers.ShiftChartPositionColumnsUp(sheet, _beforeCol, _count);
         RowColumnShiftHelpers.ShiftAddressBearingColumnsUp(ctx.Workbook, sheet, _addressStateSnapshot, _beforeCol, _count);
 
         // R92-render-cellstyle-inheritance-5-2: Excel's Insert Sheet Columns default ("Insert
@@ -215,6 +216,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
             RelocatedFormulaCellsPendingDependencyRefresh(_sheetId, movedSnapshot, _count, _mutationSnapshot!.FormulaTexts)
                 .Concat(VacatedAddressesForRelocatedFormulaCells(_sheetId, movedSnapshot)));
         if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
+        _chartKeeper.Reapply(new DrawingCellAnchorKeeper.Shift(false, _beforeCol, _count, Delete: false));
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -405,6 +407,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreSortedSet(sheet.ColumnPageBreaks, _columnPageBreakSnapshot);
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
+        _chartKeeper?.Restore();
         RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);
         _chartSeriesReferenceRestores = null;
         RowColumnShiftHelpers.RestoreAddressBearingState(ctx.Workbook, sheet, _addressStateSnapshot);
@@ -543,6 +546,10 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
 /// <summary>Deletes <paramref name="count"/> columns starting at <paramref name="startCol"/>.</summary>
 public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsCommand, IEstimatesMemory
 {
+    // Charts, held in pixels, put back on their moved cells after the insert or delete (see
+    // DrawingCellAnchorKeeper.Shift): hidden rows and columns, and their sizes, are measured as drawn.
+    private DrawingCellAnchorKeeper? _chartKeeper;
+
     // R120-commands-undo-byte-budget-2: mirrors DeleteRowsCommand's rationale -- _deletedSnapshot/
     // _shiftedSnapshot below each retain a CellStateSnapshot for every occupied cell in the deleted
     // column band plus every occupied cell shifted left of it, plus several companion per-cell
@@ -655,6 +662,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         }
 
         _detachedSpillAnchors = RowColumnShiftHelpers.DetachStraddlingDynamicSpills(sheet, deletedColumnsShiftRegion);
+        _chartKeeper = DrawingCellAnchorKeeper.CaptureCharts(sheet);
         _mutationSnapshot = RowColumnMutationSnapshot.Capture(
             ctx.Workbook,
             sheet,
@@ -692,10 +700,6 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.DeleteSetRangeAndShiftDown(sheet.HiddenCols, _startCol, _count);
 
         _columnWidthSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.ColumnWidths);
-        // R86-commands-insert-move-refadjust-5-1: must run BEFORE sheet.ColumnWidths is re-keyed
-        // below — the deleted band's own widths are needed to measure the removed band's pixel
-        // width, and they are gone from the live dictionary once ShiftIndexesDown below has run.
-        RowColumnShiftHelpers.ShiftChartPositionColumnsDown(sheet, _startCol, _count, sheet.ColumnWidths, sheet.DefaultColumnWidth);
         RowColumnShiftHelpers.ShiftIndexesDown(sheet.ColumnWidths, _startCol, _count);
         _entryWidenedSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.EntryWidenedColumns);
         RowColumnShiftHelpers.DeleteSetRangeAndShiftDown(sheet.EntryWidenedColumns, _startCol, _count);
@@ -797,6 +801,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
             else if (sheet.ActiveValueFilterColumns.Count == 0 && filterRangeBefore is { } goneRange)
                 FilterCommand.RecomputeHiddenRows(sheet, goneRange);
         }
+        _chartKeeper.Reapply(new DrawingCellAnchorKeeper.Shift(false, _startCol, _count, Delete: true));
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -998,6 +1003,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         sheet.SetPrintAreas(_printAreaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreSortedSet(sheet.ColumnPageBreaks, _columnPageBreakSnapshot);
         _mutationSnapshot.RestoreChartStructuralState(ctx.Workbook);
+        _chartKeeper?.Restore();
         RowColumnShiftHelpers.RestoreChartSeriesBeforeReferenceErrors(_chartSeriesBeforeRefErrors);
         _chartSeriesBeforeRefErrors = null;
         RowColumnShiftHelpers.RestoreChartSeriesReferences(_chartSeriesReferenceRestores);

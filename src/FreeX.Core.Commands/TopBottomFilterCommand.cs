@@ -5,7 +5,7 @@ using System.Xml.Linq;
 
 namespace FreeX.Core.Commands;
 
-public sealed class TopBottomFilterCommand : IWorkbookCommand
+public sealed class TopBottomFilterCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _range;

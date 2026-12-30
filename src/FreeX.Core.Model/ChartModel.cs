@@ -1,7 +1,7 @@
 namespace FreeX.Core.Model;
 
 /// <summary>Lightweight chart definition stored on a Sheet.</summary>
-public sealed class ChartModel
+public sealed class ChartModel : IDrawingHiddenEdgeSpan
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string? Name { get; set; }
@@ -846,6 +846,23 @@ public sealed class ChartModel
     /// is twoCell); this behavior is distinct from <see cref="DrawingAnchorKind"/>, the physical element.
     /// </summary>
     public ChartDrawingAnchorEditAs? DrawingAnchorEditAs { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenColumnsAtRightEdge { get; set; }
+
+    /// <inheritdoc />
+    public uint HiddenRowsAtBottomEdge { get; set; }
+
+    /// <summary>
+    /// How many hidden columns at the chart's left edge it spans. A chart's position is held in
+    /// pixels, and a hidden column is zero pixels wide, so where the chart's first column is hidden
+    /// <see cref="Left"/> alone can't say the chart starts on it; Excel's from marker stays on that
+    /// column, and the chart grows back over it when it is shown.
+    /// </summary>
+    public uint HiddenColumnsAtLeftEdge { get; set; }
+
+    /// <summary>How many hidden rows at the chart's top edge it spans; see <see cref="HiddenColumnsAtLeftEdge"/>.</summary>
+    public uint HiddenRowsAtTopEdge { get; set; }
 
     public CellColor? ResolveChartDefaultTextColor(WorkbookTheme theme) =>
         ChartDefaultTextThemeColor?.Resolve(theme) ?? ChartDefaultTextColor;
