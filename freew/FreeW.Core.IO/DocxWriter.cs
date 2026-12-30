@@ -148,7 +148,8 @@ public static partial class DocxWriter
 
         // Emit a numbering part when a paragraph is decorated as a list or a chapter-numbered
         // section needs the linked heading-list definition.
-        var hasLists = EnumerateStoryParagraphs(document).Any(p => p.Formatting.ListKind != ListKind.None);
+        var hasLists = EnumerateStoryParagraphs(document).Any(p => p.Formatting.ListKind != ListKind.None
+            && p.InheritedNumbering?.Matches(p) != true);
         var includeFreeWNumbering = hasLists || chapterPageNumberingLevels.Count > 0;
 
         // Preserved numbering FreeW does not model: when the source carried a numbering.xml AND at least one
@@ -9603,6 +9604,7 @@ public static partial class DocxWriter
         var nextMarkerAbstractId = PreservedAbstractNumIdStart + (preserved?.AbstractNums.Count ?? 0);
         foreach (var paragraph in EnumerateStoryParagraphs(document))
         {
+            if (paragraph.InheritedNumbering?.Matches(paragraph) == true) continue;
             var f = paragraph.Formatting;
 
             if (f.ListKind is ListKind.Bullet or ListKind.Number)
