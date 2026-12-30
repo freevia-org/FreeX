@@ -2960,6 +2960,18 @@ public sealed partial class DocumentView : RichTextBox
 
     private (int BlockIndex, int RunIndex)? _linkTextBoxSource;
 
+    public bool CanBreakTextBoxLink() => !IsReadOnly && SelectedShapeLocation().Shape is { } shape
+        && BreakTextBoxLinkCommand.CanBreakAfter(_model, shape);
+
+    public void BreakTextBoxLink()
+    {
+        if (IsReadOnly) return;
+        CommitToModel();
+        var (block, run, _) = SelectedShapeLocation();
+        _commands.Execute(new BreakTextBoxLinkCommand(block, run));
+        Render();
+    }
+
     public void BeginLinkTextBoxes()
     {
         CommitToModel();

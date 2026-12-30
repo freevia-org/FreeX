@@ -40,6 +40,31 @@ public sealed class XlsHyperlinkTests
             new HyperlinkMetadata(HyperlinkTargetKind.EmailAddress, "Mail tip")));
     }
 
+    [Theory]
+    [InlineData(@"Папка\Отчёт.xlsx")]
+    [InlineData(@"..\Данные\Отчёт.xlsx")]
+    [InlineData(@"C:\Данные\Папка\Отчёт.xlsx")]
+    public void FileLinkWithNonLatinLetters_KeepsItsPath(string path)
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Links");
+        Link(sheet, 1, 1, path, new HyperlinkMetadata());
+        Link(sheet, 2, 1, path, new HyperlinkMetadata(Bookmark: "Sheet1!A1"));
+
+        var saved = Save(workbook, out var warnings);
+
+        warnings.Should().BeEmpty();
+        // Excel writes the 8-bit path with ? for each such letter, and the whole path in the file
+        // moniker's Unicode part: its size, the byte count, 0x0003, then UTF-16 with no NUL.
+        var link = SheetRecords(saved).OfType<HyperlinkRecord>().First();
+        var unicode = System.Text.Encoding.Unicode.GetBytes(path);
+        byte[] part = [.. BitConverter.GetBytes(unicode.Length + 6), .. BitConverter.GetBytes(unicode.Length), 3, 0, .. unicode];
+        link.Serialize().AsSpan().IndexOf(part).Should().BePositive();
+        var links = Load(saved).Sheets[0];
+        Target(links, 1, 1).Should().Be((path, new HyperlinkMetadata()));
+        Target(links, 2, 1).Should().Be((path, new HyperlinkMetadata(Bookmark: "Sheet1!A1")));
+    }
+
     [Fact]
     public void ScreenTip_IsWrittenAfterItsLink()
     {
