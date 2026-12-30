@@ -1394,6 +1394,18 @@ internal static class XlsxSourceDrawingGeometryRewriter
         double? sourceLoadedHeightPixels = null,
         IDrawingHiddenEdgeSpan? hiddenEdge = null)
     {
+        // A shape turned 45 to 135 degrees is anchored by its box turned a quarter (DrawingQuarterTurn),
+        // so its markers are measured from that box; the load turned it the other way.
+        if (hiddenEdge is DrawingShapeModel { } turnedShape && DrawingQuarterTurn.Applies(turnedShape.RotationDegrees) &&
+            widthPixels > 0 && heightPixels > 0)
+        {
+            if (anchor.Name == SpreadsheetDrawingNs + "absoluteAnchor")
+                (offsetXPixels, offsetYPixels, widthPixels, heightPixels) = DrawingQuarterTurn.TurnAbsolute(offsetXPixels, offsetYPixels, widthPixels, heightPixels);
+            else
+                (anchorCell, offsetXPixels, offsetYPixels, widthPixels, heightPixels) = DrawingQuarterTurn.Turn(sheet, anchorCell, offsetXPixels, offsetYPixels, widthPixels, heightPixels);
+            (sourceLoadedWidthPixels, sourceLoadedHeightPixels) = (sourceLoadedHeightPixels, sourceLoadedWidthPixels);
+        }
+
         // A shape's size comes from its xfrm extent, which may not match its markers; its markers'
         // span on load is what a kept size is checked against.
         var markerWidthAtLoad = (hiddenEdge as DrawingShapeModel)?.SourceLoadedMarkerWidthPixels;
