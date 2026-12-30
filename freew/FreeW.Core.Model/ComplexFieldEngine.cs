@@ -1497,7 +1497,6 @@ public static class ComplexFieldEngine
         var headingStyleId = argument.Length == 1 && argument[0] is >= '1' and <= '9'
             ? "Heading" + argument
             : null;
-        var wantsNumber = HasSwitch(field.Instruction, 'n');
 
         for (var b = Math.Min(blockIndex - 1, document.Blocks.Count - 1); b >= 0; b--)
         {
@@ -1505,7 +1504,7 @@ public static class ComplexFieldEngine
                 || !StyleRefMatches(document, paragraph, argument, headingStyleId))
                 continue;
 
-            return StyleRefResult(document, paragraph, b, wantsNumber, cached);
+            return StyleRefResult(document, paragraph, b, field.Instruction, cached);
         }
 
         for (var b = Math.Max(0, blockIndex + 1); b < document.Blocks.Count; b++)
@@ -1514,7 +1513,7 @@ public static class ComplexFieldEngine
                 || !StyleRefMatches(document, paragraph, argument, headingStyleId))
                 continue;
 
-            return StyleRefResult(document, paragraph, b, wantsNumber, cached);
+            return StyleRefResult(document, paragraph, b, field.Instruction, cached);
         }
 
         return cached;
@@ -1560,11 +1559,12 @@ public static class ComplexFieldEngine
     // paragraph carries one (reusing CrossReferences' heading-number computation, the same one that
     // backs REF's \n/\w "Insert as Heading number" switch), otherwise falling back to its plain text.
     internal static string StyleRefResult(
-        TextDocument document, Paragraph paragraph, int blockIndex, bool wantsNumber, string cached)
+        TextDocument document, Paragraph paragraph, int blockIndex, string instruction, string cached)
     {
-        if (wantsNumber)
+        var fullNumber = HasSwitch(instruction, 'w');
+        if (fullNumber || HasSwitch(instruction, 'n'))
         {
-            var number = CrossReferences.HeadingNumberAt(document, blockIndex);
+            var number = CrossReferences.HeadingNumberAt(document, blockIndex, currentLevelOnly: !fullNumber);
             if (number.Length > 0)
                 return number;
         }

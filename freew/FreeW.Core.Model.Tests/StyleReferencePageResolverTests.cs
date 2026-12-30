@@ -5,6 +5,20 @@ namespace FreeW.Core.Model.Tests;
 public sealed class StyleReferencePageResolverTests
 {
     [Theory]
+    [InlineData("n", "1")]
+    [InlineData("w", "1.1")]
+    public void HeaderNumberSwitch_UsesCurrentOrFullOutlineContext(string numberSwitch, string expected)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("Chapter") { StyleId = "Heading1" });
+        document.Blocks.Add(new Paragraph("Section") { StyleId = "Heading2" });
+        var field = new ComplexField($" STYLEREF 2 \\{numberSwitch} ");
+
+        Assert.Equal(expected, StyleReferencePageResolver.Resolve(document, field, 0, [0, 0], "cached"));
+    }
+
+    [Theory]
     [InlineData(0, false, "First")]
     [InlineData(0, true, "Second")]
     [InlineData(1, false, "Second")]

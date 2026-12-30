@@ -251,6 +251,16 @@ public sealed class MultiLevelListMarkerState
         return pattern is not null ? FormatFromLevelText(pattern, level) : FormatDefaultDottedOutline(level);
     }
 
+    /// <summary>Returns the numeric context after advancing, without marker decoration.</summary>
+    internal string NumberAt(int rawLevel, bool currentLevelOnly)
+    {
+        var level = Math.Clamp(rawLevel, 0, MultiLevelListFormat.LevelCount - 1);
+        var pattern = level < (_levelTexts?.Count ?? 0) ? _levelTexts![level] : null;
+        var includesAncestors = pattern is null || Enumerable.Range(1, level).Any(n => pattern.Contains($"%{n}", StringComparison.Ordinal));
+        return currentLevelOnly && !includesAncestors ? FormatAncestorValue(level)
+            : string.Join('.', Enumerable.Range(0, level + 1).Select(FormatAncestorValue));
+    }
+
     /// <summary>
     /// FreeW's own "Define new Multilevel list" styles (and any level whose source lvlText was not
     /// captured) never had a real DOCX lvlText to honour -- they only ever specify a

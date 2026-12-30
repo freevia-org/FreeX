@@ -61,8 +61,6 @@ public static class StyleReferencePageResolver
             }
             return (lastOnPage ? lastOnPageText : firstOnPage) ?? previous ?? next ?? cached;
         }
-        var wantsNumber = ComplexFieldEngine.HasSwitch(field.Instruction, 'n')
-            || ComplexFieldEngine.HasSwitch(field.Instruction, 'w');
         DocumentBodyParagraphLocation? onPage = null;
         DocumentBodyParagraphLocation? preceding = null;
         DocumentBodyParagraphLocation? following = null;
@@ -87,7 +85,7 @@ public static class StyleReferencePageResolver
 
         var match = onPage ?? preceding ?? following;
         return match is { } found
-            ? ComplexFieldEngine.StyleRefResult(document, found.Paragraph, found.BlockIndex, wantsNumber, cached)
+            ? ComplexFieldEngine.StyleRefResult(document, found.Paragraph, found.BlockIndex, field.Instruction, cached)
             : cached;
     }
 }

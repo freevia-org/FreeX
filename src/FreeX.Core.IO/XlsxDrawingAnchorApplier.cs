@@ -147,6 +147,11 @@ internal static class XlsxDrawingAnchorApplier
         // see this file's top doc comment for why the picture model needs its own copy of this now.
         picture.DrawingAnchorKind = BehaviourKind(anchor);
         var (width, height) = GetAnchorSize(anchor, sheet);
+        // A picture turned 45 to 135 degrees is anchored by its box turned a quarter, as a shape is
+        // (DrawingQuarterTurn): the box is as wide as the picture is high.
+        var quarterTurned = DrawingQuarterTurn.Applies(picture.RotationDegrees);
+        if (quarterTurned)
+            (width, height) = (height, width);
         if (width > 0)
             picture.Width = width;
         if (height > 0)
@@ -172,6 +177,19 @@ internal static class XlsxDrawingAnchorApplier
         // AbsoluteLeft/AbsoluteTop directly (see lines 30-31 above).
         picture.AnchorOffsetX = anchor.AbsoluteLeft ?? anchor.FromColumnOffset;
         picture.AnchorOffsetY = anchor.AbsoluteTop ?? anchor.FromRowOffset;
+        if (quarterTurned && picture.Width > 0 && picture.Height > 0)
+        {
+            if (anchor.AbsoluteLeft.HasValue || anchor.AbsoluteTop.HasValue)
+            {
+                (picture.AnchorOffsetX, picture.AnchorOffsetY, _, _) = DrawingQuarterTurn.TurnAbsolute(
+                    picture.AnchorOffsetX, picture.AnchorOffsetY, picture.Height, picture.Width);
+            }
+            else
+            {
+                (picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY, _, _) = DrawingQuarterTurn.Turn(
+                    sheet, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY, picture.Height, picture.Width);
+            }
+        }
     }
 
     public static void ApplyToTextBox(TextBoxModel textBox, XlsxDrawingAnchor? anchor, Sheet sheet)

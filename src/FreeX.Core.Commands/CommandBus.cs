@@ -22,6 +22,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
 
     // What each row/column layout command's last Apply did to drawing objects, for its Undo.
     private readonly ConditionalWeakTable<IWorkbookCommand, DrawingCellAnchorKeeper> _drawingAnchorKeepers = new();
+    private readonly ConditionalWeakTable<IWorkbookCommand, QuarterTurnedDrawingBoxes> _quarterTurnedDrawings = new();
 
     public CommandBus(
         Func<WorkbookId, ICommandContext> contextFactory,
@@ -102,9 +103,13 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
         try
         {
             RunBeforeMutation(workbookId, ctx);
+            // The turned objects the edit moved go into their box form as Apply left them (one it
+            // deleted comes back in that form), and are turned back after.
+            var turned = _quarterTurnedDrawings.TryGetValue(command, out var applied) ? applied.TurnIntoBoxesAgain() : null;
             command.Revert(ctx);
             if (_drawingAnchorKeepers.TryGetValue(command, out var keeper))
                 keeper.Restore();
+            turned?.TurnBack();
         }
         catch (Exception ex)
         {
@@ -205,6 +210,27 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
     /// columns are hidden (<see cref="IRowColumnLayoutCommand"/>), keeps drawing objects on their cells.
     /// </summary>
     private CommandOutcome ApplyKeepingDrawingAnchors(IWorkbookCommand command, ICommandContext ctx)
+    {
+        // A row or column edit moves and sizes a shape or picture turned 45 to 135 degrees by its
+        // turned box, as Excel anchors it; see QuarterTurnedDrawingBoxes.
+        if (!QuarterTurnedDrawingBoxes.IsRowColumnEdit(command))
+            return ApplyKeepingDrawingAnchorsCore(command, ctx);
+
+        var turned = QuarterTurnedDrawingBoxes.TurnIntoBoxes(ctx.Workbook);
+        try
+        {
+            var outcome = ApplyKeepingDrawingAnchorsCore(command, ctx);
+            if (!turned.IsEmpty && outcome.Success && !outcome.IsNoOp)
+                _quarterTurnedDrawings.AddOrUpdate(command, turned);
+            return outcome;
+        }
+        finally
+        {
+            turned.TurnBack();
+        }
+    }
+
+    private CommandOutcome ApplyKeepingDrawingAnchorsCore(IWorkbookCommand command, ICommandContext ctx)
     {
         if (RowColumnLayout(command) is not { } resizesCellAnchoredDrawings)
             return command.Apply(ctx);

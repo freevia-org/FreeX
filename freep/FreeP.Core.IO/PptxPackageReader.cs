@@ -1402,6 +1402,28 @@ public static class PptxPackageReader
         return percent is not null ? (null, percent) : (null, null);
     }
 
+    private static List<TabStop> ReadTabStops(XElement tabs)
+    {
+        var result = new List<TabStop>();
+        foreach (var tab in tabs.Elements(A + "tab"))
+        {
+            if (!long.TryParse(tab.Attribute("pos")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var position))
+                continue;
+            result.Add(new TabStop
+            {
+                PositionEmu = position,
+                Alignment = tab.Attribute("algn")?.Value switch
+                {
+                    "ctr" => TabStopAlignment.Center,
+                    "r" => TabStopAlignment.Right,
+                    "dec" => TabStopAlignment.Decimal,
+                    _ => TabStopAlignment.Left
+                }
+            });
+        }
+        return result;
+    }
+
     private static TextStyleLevel ReadTextStyleLevel(XElement lvlEl, PresentationColorScheme scheme)
     {
         var level = new TextStyleLevel();
@@ -1432,6 +1454,9 @@ public static class PptxPackageReader
         if (ParseLongNullable(lvlEl.Attribute("indent")?.Value) is { } ind) level.IndentEmu    = ind;
         if (ParseLongNullable(lvlEl.Attribute("defTabSz")?.Value) is > 0 and { } tabSize)
             level.DefaultTabSizeEmu = tabSize;
+
+        if (lvlEl.Element(A + "tabLst") is { } tabs)
+            level.TabStops = ReadTabStops(tabs);
 
         // Bullet
         if (lvlEl.Element(A + "buNone") is not null)
@@ -6819,22 +6844,8 @@ public static class PptxPackageReader
                 ReadSpacing(pPr.Element(A + "lnSpc"), preferPercent: true);
 
             // Wave 18B: tab stop list (a:tabLst)
-            var tabLst = pPr.Element(A + "tabLst");
-            if (tabLst is not null)
-            {
-                foreach (var tabEl in tabLst.Elements(A + "tab"))
-                {
-                    if (!long.TryParse(tabEl.Attribute("pos")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tabPos)) continue;
-                    var tabAlgn = tabEl.Attribute("algn")?.Value switch
-                    {
-                        "ctr"  => TabStopAlignment.Center,
-                        "r"    => TabStopAlignment.Right,
-                        "dec"  => TabStopAlignment.Decimal,
-                        _      => TabStopAlignment.Left
-                    };
-                    para.TabStops.Add(new TabStop { PositionEmu = tabPos, Alignment = tabAlgn });
-                }
-            }
+            if (pPr.Element(A + "tabLst") is { } tabLst)
+                para.TabStops.AddRange(ReadTabStops(tabLst));
         }
 
         foreach (var child in pEl.Elements())
