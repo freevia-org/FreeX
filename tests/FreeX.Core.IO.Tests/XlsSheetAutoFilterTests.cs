@@ -150,6 +150,46 @@ public sealed class XlsSheetAutoFilterTests
     }
 
     [Fact]
+    public void ValuesFromAnotherLocale_AreKeptAsTheFileHasThem()
+    {
+        // A file made with a decimal comma and day.month.year dates: "1,5" or "12.02.2026". The
+        // values match no cell as FreeX formats it, so the rows stay as the file has them hidden.
+        const string records = "9E:00000D00060200000000030100000602000000000A01000000312C350031322E30322E32303236";
+        var workbook = Load(ExcelFile(records, [3, 4, 5]));
+        var sheet = workbook.Sheets[0];
+
+        Describe(sheet.AutoFilter!.FilterColumns.Single()).Should().Be("c0 values 1,5,12.02.2026");
+        sheet.FilterHiddenRows.Should().BeEquivalentTo([3u, 4u, 5u]);
+
+        sheet.SetCell(new CellAddress(sheet.Id, 20, 1), new NumberValue(1));
+        var saved = Save(workbook);
+        RawFilterRecords(saved).Should().Contain(record => record.StartsWith("9E:", StringComparison.Ordinal) && record.EndsWith("00312C350031322E30322E32303236", StringComparison.Ordinal));
+        Load(saved).Sheets[0].FilterHiddenRows.Should().BeEquivalentTo([3u, 4u, 5u]);
+    }
+
+    [Fact]
+    public void FilterChangeUndoneBeforeTheSave_SavesTheFilterAsItWas()
+    {
+        // Both saves are of an edited workbook: a save with no edits keeps the file's own bytes.
+        var file = ExcelFile(TwoValues, [3, 4, 5, 7, 8, 11]);
+        var edited = Load(file);
+        edited.Sheets[0].SetCell(new CellAddress(edited.Sheets[0].Id, 20, 1), new NumberValue(1));
+        var before = RawFilterRecords(Save(edited));
+        var workbook = Load(file);
+        var sheet = workbook.Sheets[0];
+        sheet.SetCell(new CellAddress(sheet.Id, 20, 1), new NumberValue(1));
+        var hidden = sheet.FilterHiddenRows.Order().ToList();
+
+        var change = new FilterCommand(sheet.Id, GridRange.Parse("A1:E11", sheet.Id), 0, ["n3"]);
+        change.Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        RawFilterRecords(Save(workbook)).Should().NotEqual(before);
+        change.Revert(new TestCommandContext(workbook));
+
+        sheet.FilterHiddenRows.Order().Should().Equal(hidden);
+        RawFilterRecords(Save(workbook)).Should().Equal(before);
+    }
+
+    [Fact]
     public void RemovedFilter_RemovesItsRecordsAndRange()
     {
         var workbook = Load(ExcelFile(TwoValues, [3]));

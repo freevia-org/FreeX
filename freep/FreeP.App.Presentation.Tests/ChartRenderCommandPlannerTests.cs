@@ -7,6 +7,43 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartRenderCommandPlannerTests
 {
     [Theory]
+    [InlineData(ChartType.Scatter, false, false)]
+    [InlineData(ChartType.Scatter, true, false)]
+    [InlineData(ChartType.Scatter, false, true)]
+    [InlineData(ChartType.Scatter, true, true)]
+    [InlineData(ChartType.Bubble, false, false)]
+    [InlineData(ChartType.Bubble, true, false)]
+    [InlineData(ChartType.Bubble, false, true)]
+    [InlineData(ChartType.Bubble, true, true)]
+    public void XyMinorGridlines_AreIndependentBeforeAndAfterImport(ChartType type, bool x, bool y)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = type,
+            CategoryAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5, MinorUnit = 1, HasMinorGridlines = x },
+            ValueAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5, MinorUnit = 2, HasMinorGridlines = y }
+        };
+        chart.Series.Add(new ChartSeries { XValues = { 0, 10 }, Values = { 0, 10 }, BubbleSizes = { 1, 2 } });
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var lines = scene.MinorGridLines.GridLines;
+            Assert.Equal(x, lines.Any(line => line.Start.X == line.End.X));
+            Assert.Equal(y, lines.Any(line => line.Start.Y == line.End.Y));
+            Assert.Equal(x ? 8 : 0, lines.Count(line => line.Start.X == line.End.X));
+            Assert.Equal(y ? 4 : 0, lines.Count(line => line.Start.Y == line.End.Y));
+            foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+            {
+                var commands = ChartRenderCommandPlanner.Plan(scene, profile);
+                foreach (var line in lines)
+                    Assert.Contains(commands.OfType<ChartRenderCommand.Line>(), command =>
+                        command.Primitive.Start == line.Start && command.Primitive.End == line.End &&
+                        command.Primitive.Stroke == scene.MinorGridLines.Stroke);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SecondaryMarkedXy_NullYUsesWriterAxisBeforeAndAfterRoundTrip(bool hasNonXySecondary)
