@@ -1338,7 +1338,10 @@ public static class ComplexFieldEngine
         if (NumericIntegerPicture(instruction) is { } numeric)
             return TableFormulaEvaluator.Format(value, numeric.Replace("%", "\\%", StringComparison.Ordinal));
 
-        return SequencePicture(instruction) switch
+        var picture = SequencePicture(instruction);
+        if (WordEnglishNumberPicture.TryFormat(value, picture, out var words))
+            return words;
+        return picture switch
         {
             "ROMAN" => ToRoman(value),
             "roman" => ToRoman(value).ToLowerInvariant(),
@@ -1385,7 +1388,10 @@ public static class ComplexFieldEngine
             if (tokens[i] != "\\*" || tokens[i + 1].StartsWith('\\'))
                 continue;
 
-            if (tokens[i + 1] is "Arabic" or "ARABIC" or "ROMAN" or "roman" or "ALPHABETIC" or "alphabetic")
+            if (tokens[i + 1] is "Arabic" or "ARABIC" or "ROMAN" or "roman" or "ALPHABETIC" or "alphabetic"
+                || tokens[i + 1].Equals("Ordinal", StringComparison.OrdinalIgnoreCase)
+                || tokens[i + 1].Equals("CardText", StringComparison.OrdinalIgnoreCase)
+                || tokens[i + 1].Equals("OrdText", StringComparison.OrdinalIgnoreCase))
                 picture = tokens[i + 1];
         }
         return picture;

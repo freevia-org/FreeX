@@ -7,6 +7,22 @@ namespace FreeW.Core.Model.Tests;
 /// </summary>
 public class ComplexFieldEngineTests
 {
+    [Theory]
+    [InlineData(1, "Ordinal", "1st")]
+    [InlineData(12, "Ordinal", "12th")]
+    [InlineData(23, "ORDINAL", "23RD")]
+    [InlineData(0, "CardText", "Zero")]
+    [InlineData(125, "CardText", "One hundred twenty-five")]
+    [InlineData(42, "cardtext", "forty-two")]
+    [InlineData(21, "OrdText", "Twenty-first")]
+    [InlineData(1000, "ORDTEXT", "ONE THOUSANDTH")]
+    [InlineData(-12, "ordtext", "minus twelfth")]
+    public void IntegerPictures_FormatEnglishNumbers(int value, string picture, string expected)
+    {
+        ComplexFieldEngine.FormatIntegerFieldValue(value, " SEQ Figure \\* " + picture + " ")
+            .Should().Be(expected);
+    }
+
     [Fact]
     public void WithLock_PreservesFieldStorageFormAndDirtyState()
     {
