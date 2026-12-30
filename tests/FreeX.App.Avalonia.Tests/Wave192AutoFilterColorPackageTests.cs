@@ -139,11 +139,11 @@ public sealed class Wave192AutoFilterColorPackageTests
         var dxf = styles.Root!.Element(MainNs + "dxfs")!
             .Elements(MainNs + "dxf")
             .ElementAt(dxfId);
-        var color = cellColor
-            ? dxf.Element(MainNs + "fill")!.Element(MainNs + "patternFill")!
-                .Element(MainNs + "fgColor")!.Attribute("rgb")!.Value
-            : dxf.Element(MainNs + "font")!.Element(MainNs + "color")!
-                .Attribute("rgb")!.Value;
+        // Excel keeps the color of a font-color filter in the dxf's fill too, and reads a font-only
+        // dxf as a filter by the automatic font color.
+        dxf.Element(MainNs + "font").Should().BeNull();
+        var color = dxf.Element(MainNs + "fill")!.Element(MainNs + "patternFill")!
+            .Element(MainNs + "fgColor")!.Attribute("rgb")!.Value;
         color.Should().Be("FF00B050");
     }
 

@@ -84,8 +84,11 @@ internal static class XlsxAutoFilterXmlCodec
         CellColor? resolvedColor = null;
         if (dxfId is { } dxfIndex && differentialStyles is not null && dxfIndex >= 0 && dxfIndex < differentialStyles.Count)
         {
+            // Excel keeps a font-color filter's color in the dxf's fill, as for a cell-color filter;
+            // a dxf with a font color (as FreeX wrote it before) is read too. CellStyle.FontColor
+            // is black when the dxf has no font, so only the dxf's own font color counts.
             var dxfStyle = differentialStyles[dxfIndex];
-            resolvedColor = cellColor ? dxfStyle.FillColor : (CellColor?)dxfStyle.FontColor;
+            resolvedColor = cellColor ? dxfStyle.FillColor : dxfStyle.DxfFontColor ?? dxfStyle.FillColor;
         }
 
         return new WorksheetAutoFilterColorFilterModel(
