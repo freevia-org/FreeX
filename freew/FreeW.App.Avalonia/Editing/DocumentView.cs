@@ -33404,7 +33404,7 @@ public sealed partial class DocumentView : Control
     public (TextDocument Document, IReadOnlyList<DocumentFormattingTextRange> Ranges) GetSelectionRichSnapshot() =>
         (_doc, SelectionFormattingRanges());
 
-    internal Table? GetTableClipboardSelection()
+    internal Table? GetTableClipboardSelection(Action<Paragraph, Paragraph>? paragraphCloned = null)
     {
         if (_nestedBlockAnchor is { } anchor && _nestedCaret is { } active
             && SameNestedTable(anchor, active) && ResolveNestedTable(active) is { } nested)
@@ -33417,11 +33417,11 @@ public sealed partial class DocumentView : Control
                 TableGridProjection.StartColumn(nested.Rows[b.RowIndex], b.CellIndex));
             if (first is not { } x || last is not { } y) return null;
             return TableClipboardSlice.Create(nested, a.RowIndex, b.RowIndex,
-                Math.Min(x.StartColumn, y.StartColumn), Math.Max(x.EndColumnExclusive, y.EndColumnExclusive) - 1);
+                Math.Min(x.StartColumn, y.StartColumn), Math.Max(x.EndColumnExclusive, y.EndColumnExclusive) - 1, paragraphCloned);
         }
         if (SelectedCellRange is { } selection && selection.TableBlock >= 0
             && selection.TableBlock < _doc.Blocks.Count && _doc.Blocks[selection.TableBlock] is Table table)
-            return TableClipboardSlice.Create(table, selection.MinRow, selection.MaxRow, selection.MinCol, selection.MaxCol);
+            return TableClipboardSlice.Create(table, selection.MinRow, selection.MaxRow, selection.MinCol, selection.MaxCol, paragraphCloned);
         return null;
     }
 
