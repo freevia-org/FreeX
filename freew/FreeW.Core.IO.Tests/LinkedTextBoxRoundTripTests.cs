@@ -11,7 +11,7 @@ public sealed class LinkedTextBoxRoundTripTests
         var owner = Shape.TextBoxWith("First", 100, 30);
         owner.TextBoxStoryId = 42;
         owner.Placement = new() { Wrapping = ImageWrapping.Square };
-        var continuation = new Shape(ShapeKind.TextBox, 100, 30)
+        var continuation = new Shape(ShapeKind.TextBox, 65, 30)
         {
             LinkedTextBox = new(42, 1), Placement = new() { Wrapping = ImageWrapping.Square }
         };
@@ -39,6 +39,7 @@ public sealed class LinkedTextBoxRoundTripTests
         var shapes = read.Paragraphs.Single().Runs.Where(r => r.Shape is not null).Select(r => r.Shape!).ToArray();
         shapes[0].TextBoxStoryId.Should().Be(42);
         shapes[1].LinkedTextBox.Should().Be(new LinkedTextBoxReference(42, 1));
+        shapes[1].WidthPt.Should().BeApproximately(65, 0.01);
         shapes[1].TextParagraphs.Should().BeEmpty();
         LinkedTextBoxStory.Resolve(read, shapes[1])!.Select(f => f.Shape).Should().Equal(shapes);
         var bus = new DocumentCommandBus(new Context(read));

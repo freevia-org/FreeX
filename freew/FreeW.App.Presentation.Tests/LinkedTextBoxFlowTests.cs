@@ -39,10 +39,33 @@ public sealed class LinkedTextBoxFlowTests
     }
 
     [Fact]
+    public void UnequalWidths_ReflowRemainingTextWithoutLosingSourceOffsets()
+    {
+        var (doc, owner, next) = Chain();
+        owner.WidthPt = 30;
+        next.WidthPt = 100;
+        owner.TextParagraphs[0].Runs[0].Text = "one two three four";
+        var secondRun = new Run(" five");
+        owner.TextParagraphs[0].Runs.Add(secondRun);
+
+        DrawingObjectTextLayoutPlan Layout(Shape shape) => DrawingObjectTextLayoutPlanner.LayoutPlan(
+            LinkedTextBoxFlowPlanner.BuildTextPlan(shape, doc)!, shape.WidthPt * 96 / 72, shape.HeightPt * 96 / 72,
+            (s, _) => s.Length * 5, _ => 12);
+
+        var first = Layout(owner);
+        var second = Layout(next);
+        string.Concat(first.Glyphs.Select(g => g.Text)).Should().Be("one ");
+        string.Concat(second.Glyphs.Select(g => g.Text)).Should().Be("two three four five");
+        second.CaretStops.First().Offset.Should().Be(4);
+        second.Glyphs.Last().RunIndex.Should().Be(1);
+        second.Glyphs.Last().Offset.Should().Be(4);
+    }
+
+    [Fact]
     public void AmbiguousOrIncompatibleChains_DoNotRedirect()
     {
         var (doc, owner, next) = Chain();
-        next.WidthPt = 76;
+        next.WidthPt = 0;
         LinkedTextBoxStory.Resolve(doc, owner).Should().BeNull();
         LinkedTextBoxFlowPlanner.BuildTextPlan(next, doc).Should().BeNull();
         next.WidthPt = 75;
