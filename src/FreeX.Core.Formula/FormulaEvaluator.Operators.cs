@@ -748,7 +748,7 @@ public sealed partial class FormulaEvaluator
         // =@OFFSET($A$1,1,0,3,1), =@INDEX(A1:A3,0)) but the underlying RangeValue provenance is the
         // only way to tell that apart from, say, INDEX's array-constant form; CHOOSE similarly just
         // forwards whichever branch it selects, which may itself be a worksheet reference or a
-        // computed array. Only the resolved RangeValue's IsSheetReference provenance flag (already
+        // computed array (IF does the same with its two results: =@IF(B2>0,A1:A3,0) in row 2 is A2). Only the resolved RangeValue's IsSheetReference provenance flag (already
         // computed by EvaluateArrayOperand into `range` above) can tell the two apart, mirroring the
         // FunctionCallNode ANCHORARRAY-vs-plain-computed-array distinction made here already — and
         // matching the sibling ImplicitIntersectionOp(ScalarValue,...) overload used by SINGLE(),
@@ -759,7 +759,7 @@ public sealed partial class FormulaEvaluator
                 or StructuredReferenceNode or StructuredCurrentRowReferenceNode
                 or FunctionCallNode { FunctionName: "ANCHORARRAY" } => true,
             NamedRangeNode => range.IsSheetReference,
-            FunctionCallNode { FunctionName: "OFFSET" or "INDEX" or "INDIRECT" or "CHOOSE" } => range.IsSheetReference,
+            FunctionCallNode { FunctionName: "OFFSET" or "INDEX" or "INDIRECT" or "CHOOSE" or "IF" } => range.IsSheetReference,
             _ => false,
         };
 
