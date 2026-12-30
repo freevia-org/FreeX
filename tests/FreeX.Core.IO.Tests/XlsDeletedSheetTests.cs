@@ -20,8 +20,10 @@ public sealed class XlsDeletedSheetTests
 
         var saved = Save(workbook, out _);
 
+        // A name with names after it keeps its place as a hidden name (see the test below).
         using var hssf = new HSSFWorkbook(new MemoryStream(saved));
-        Enumerable.Range(0, hssf.NumberOfNames).Select(index => hssf.GetNameAt(index))
+        Enumerable.Range(0, hssf.NumberOfNames).Where(index => !hssf.Workbook.GetNameRecord(index).IsHiddenName)
+            .Select(index => hssf.GetNameAt(index))
             .Select(name => $"{name.SheetIndex}:{name.NameName}={name.RefersToFormula}")
             .Should().BeEquivalentTo(
                 "0:Local='S1'!$A$1",
@@ -52,6 +54,52 @@ public sealed class XlsDeletedSheetTests
         Save(workbook, out var warnings);
 
         warnings.Should().ContainSingle(warning => warning.StartsWith("[xls-save]:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NamesAfterTheDeletedSheetsNames_KeepTheirPlace()
+    {
+        // Validations, conditional formats and charts kept from the file name a name by its place in
+        // the NAME table. Removing a name from the middle of the table moved Glob's place to ToGone.
+        var hssf = new HSSFWorkbook();
+        foreach (var sheetName in new[] { "Keep", "Gone", "After" })
+        {
+            var sheet = hssf.CreateSheet(sheetName);
+            for (var row = 0; row < 3; row++)
+                sheet.CreateRow(row).CreateCell(0).SetCellValue(row + 1);
+        }
+
+        AddName(hssf, "Loc", 1, "Gone!$A$1");
+        AddName(hssf, "Glob", -1, "Keep!$A$1:$A$3");
+        AddName(hssf, "ToGone", -1, "Gone!$A$1");
+        AddName(hssf, "ALoc", 2, "After!$A$1:$A$2");
+        var keep = (HSSFSheet)hssf.GetSheetAt(0);
+        var helper = keep.GetDataValidationHelper();
+        keep.AddValidationData(helper.CreateValidation(
+            helper.CreateFormulaListConstraint("Glob"),
+            new NPOI.SS.Util.CellRangeAddressList(0, 2, 1, 1)));
+        var formatting = keep.SheetConditionalFormatting;
+        var rule = formatting.CreateConditionalFormattingRule("COUNT(Glob)>1");
+        rule.CreateFontFormatting().FontColorIndex = NPOI.HSSF.Util.HSSFColor.Red.Index;
+        formatting.AddConditionalFormatting([NPOI.SS.Util.CellRangeAddress.ValueOf("A1:A3")], rule);
+        using var file = new MemoryStream();
+        hssf.Write(file);
+
+        var workbook = Load(file.ToArray());
+        workbook.Sheets[0].SetCell(new CellAddress(workbook.Sheets[0].Id, 5, 1), new NumberValue(9));
+        new RemoveSheetCommand(workbook.Sheets[1].Id).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        var reloaded = Load(Save(workbook, out _)).Sheets[0];
+
+        reloaded.DataValidations.Single().Formula1.Should().Be("Glob");
+        reloaded.ConditionalFormats.Single().FormulaText.Should().Be("COUNT(Glob)>1");
+    }
+
+    private static void AddName(HSSFWorkbook hssf, string text, int sheetIndex, string formula)
+    {
+        var name = hssf.CreateName();
+        name.NameName = text;
+        name.SheetIndex = sheetIndex;
+        name.RefersToFormula = formula;
     }
 
     // Three sheets S1..S3, each with a print area, a local name and a conditional format.

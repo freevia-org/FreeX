@@ -278,16 +278,39 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (!keptSourceIndexes.Contains(index))
                 {
                     // Excel deletes the names local to a deleted sheet (its filter range, print area
-                    // and titles, and the user's names of that sheet); left in place they would lose
-                    // their sheet and stay in the file at #REF!.
+                    // and titles, and the user's names of that sheet); left as they are they would
+                    // lose their sheet and show in the file at #REF!. Removing a NAME record shifts
+                    // the index of every later name, which the conditional formats, validations and
+                    // charts kept from the file refer to names by, so only a name with no name after
+                    // it is removed. One with names after it keeps its place as a hidden name no
+                    // formula uses, under a name of its own so that it clashes with no other.
                     for (var nameIndex = _hssf.NumberOfNames - 1; nameIndex >= 0; nameIndex--)
                     {
-                        if (_hssf.GetNameAt(nameIndex).SheetIndex == index)
+                        if (_hssf.GetNameAt(nameIndex).SheetIndex != index)
+                            continue;
+                        if (nameIndex == _hssf.NumberOfNames - 1)
+                        {
                             _hssf.RemoveName(nameIndex);
+                            continue;
+                        }
+
+                        _hssf.GetNameAt(nameIndex).RefersToFormula = "#NAME?";
+                        var record = _hssf.Workbook.GetNameRecord(nameIndex);
+                        record.OptionFlag = (short)((record.OptionFlag & ~0x20) | 0x01); // not built in; hidden
+                        record.NameText = UnusedNameText();
                     }
 
                     _hssf.RemoveSheetAt(index);
                 }
+            }
+
+            // Place holders left by earlier saves go once no name follows them, so that deleting
+            // sheets save after save does not pile them up.
+            while (_hssf.NumberOfNames > 0 &&
+                _hssf.Workbook.GetNameRecord(_hssf.NumberOfNames - 1) is { IsHiddenName: true } last &&
+                last.NameText?.StartsWith(RemovedNamePrefix, StringComparison.Ordinal) == true)
+            {
+                _hssf.RemoveName(_hssf.NumberOfNames - 1);
             }
 
             // Give every remaining sheet a temporary unique name so renames that swap names, and
@@ -636,6 +659,22 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     _hssf.RemoveName(nameIndex);
                 else
                     name.RefersToFormula = "#NAME?";
+            }
+        }
+
+        private const string RemovedNamePrefix = "_FreeXRemoved";
+
+        // A name no NAME record uses, for a record kept only to hold its place in the table.
+        private string UnusedNameText()
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < _hssf.NumberOfNames; index++)
+                used.Add(_hssf.Workbook.GetNameRecord(index).NameText ?? "");
+            for (var number = 1; ; number++)
+            {
+                var text = RemovedNamePrefix + number.ToString(CultureInfo.InvariantCulture);
+                if (!used.Contains(text))
+                    return text;
             }
         }
 
