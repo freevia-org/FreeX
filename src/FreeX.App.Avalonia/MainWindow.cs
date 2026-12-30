@@ -33077,7 +33077,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 WorkbookExportPrintScope.ActiveSheet,
                 WorkbookExportPrintOutputKind.Pdf,
                 ActiveSheetIndex: ResolveActiveSheetIndex()),
-            WorkbookExportPrintSurface.MacOs);
+            AvaloniaExportSurface);
 
     private async Task ExportWorkbookFixedLayoutAsync(
         WorkbookExportPrintScope scope,
@@ -33290,7 +33290,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     : null,
                 UseSheetPageNumbering = groupedSheetIds is not null
             },
-            WorkbookExportPrintSurface.MacOs);
+            AvaloniaExportSurface);
         return outputKind == WorkbookExportPrintOutputKind.Xps
             ? PortablePdfExportPlanner.CreateXpsPlan(exportPrintPlan, workbook)
             : PortablePdfExportPlanner.CreatePlan(exportPrintPlan, workbook);
