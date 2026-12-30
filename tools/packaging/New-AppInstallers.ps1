@@ -318,7 +318,25 @@ function New-MacInstaller {
         Expand-Archive -LiteralPath $portable -DestinationPath $macos -Force
         Copy-Item -LiteralPath (Join-Path $repoRoot "shared/Free.Shared.Shell/Resources/$app.icns") -Destination (Join-Path $resources "$app.icns")
         $bundleId = "io.github.tony-xmelon.$($app.ToLowerInvariant())"
-        $plist = @"
+        if ($app -eq 'FreeW') {
+            # Launch Services reads document associations from the bundle plist. Keep the
+            # product's declarations in one place while substituting the release version.
+            $sourcePlist = Join-Path $repoRoot 'freew/FreeW.App.Avalonia/Packaging/macos/Info.plist'
+            $document = [System.Xml.XmlDocument]::new()
+            $document.PreserveWhitespace = $true
+            $document.XmlResolver = $null
+            $document.Load($sourcePlist)
+            foreach ($key in @('CFBundleShortVersionString', 'CFBundleVersion')) {
+                $value = $document.SelectSingleNode("/plist/dict/key[.='$key']/following-sibling::*[1]")
+                if ($null -eq $value -or $value.Name -ne 'string') {
+                    throw "FreeW Info.plist must declare a string '$key'."
+                }
+                $value.InnerText = $Version
+            }
+            $document.Save((Join-Path $bundle 'Contents/Info.plist'))
+        }
+        else {
+            $plist = @"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -334,7 +352,8 @@ function New-MacInstaller {
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 "@
-        $plist.TrimStart() | Set-Content -LiteralPath (Join-Path $bundle 'Contents/Info.plist') -Encoding utf8NoBOM
+            $plist.TrimStart() | Set-Content -LiteralPath (Join-Path $bundle 'Contents/Info.plist') -Encoding utf8NoBOM
+        }
         if (-not (Test-ToolIsWindows)) { & chmod +x (Join-Path $macos $app) }
     }
     $installLines = @('#!/usr/bin/env bash','set -euo pipefail','here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"','destination="${1:-$HOME/Applications}"','mkdir -p "$destination"')

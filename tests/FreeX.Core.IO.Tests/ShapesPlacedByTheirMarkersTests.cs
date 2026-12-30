@@ -62,6 +62,63 @@ public sealed class ShapesPlacedByTheirMarkersTests
         markers["OnePxInto5"].Should().Be((1, 1, 1, 4));
     }
 
+    [Fact]
+    public void ARowUnderAShapeWithAStaleExtentMadeTaller_GrowsItOnItsMarkers()
+    {
+        var (workbook, bus) = Load();
+        var sheet = workbook.GetSheetAt(0);
+
+        // Rows 8:10 under Stale (extent 100 px) and Zero: Excel keeps both to markers at row 11's start.
+        bus.Execute(workbook.Id, new SetRowHeightCommand(sheet.Id, 9, 9, 30)).Success.Should().BeTrue();
+        using var saved = Save(workbook);
+        var markers = Markers(saved);
+        markers["Stale"].Should().Be((1, 7, 2, 10));
+        markers["Zero"].Should().Be((3, 7, 4, 10));
+    }
+
+    [Fact]
+    public void AShapeWithAStaleExtent_GrownByARowInsertedInIt_IsDeletedWithAllItsRows()
+    {
+        var (workbook, bus) = Load();
+        var sheet = workbook.GetSheetAt(0);
+
+        bus.Execute(workbook.Id, new InsertRowsCommand(sheet.Id, beforeRow: 9, count: 1)).Success.Should().BeTrue();
+        bus.Execute(workbook.Id, new DeleteRowsCommand(sheet.Id, 8, 4)).Success.Should().BeTrue();
+        Names(sheet).Should().NotContain(["Stale", "Zero"]);
+    }
+
+    [Fact]
+    public void RotatedFlippedAndGroupedShapes_TakeTheSizeExcelDrawsThemAt()
+    {
+        // Saved by Excel: 150 x 60 pt rectangles (200 x 80 px). Up to 45 degrees (and flipped) the
+        // markers span the shape, here rows of 19 px in FreeX against Excel's 19.33, so 78.67 px
+        // down. At 60 degrees they span the quarter-turned box, and in a group the group's box.
+        var drawing =
+            """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"""
+            + Rotated(2, "R30", (0, 254000, 9, 120650), (3, 330200, 13, 146050), """ rot="1800000" """)
+            + Rotated(3, "R60", (1, 215900, 14, 152400), (2, 368300, 25, 31750), """ rot="3600000" """)
+            + Rotated(4, "FlipH", (6, 152400, 1, 69850), (9, 228600, 5, 95250), """ flipH="1" """)
+            + """<xdr:twoCellAnchor><xdr:from><xdr:col>6</xdr:col><xdr:colOff>152400</xdr:colOff><xdr:row>20</xdr:row><xdr:rowOff>127000</xdr:rowOff></xdr:from><xdr:to><xdr:col>10</xdr:col><xdr:colOff>254000</xdr:colOff><xdr:row>28</xdr:row><xdr:rowOff>50800</xdr:rowOff></xdr:to><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="7" name="Grp"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="3810000" y="3810000"/><a:ext cx="2540000" cy="1397000"/><a:chOff x="3810000" y="3810000"/><a:chExt cx="2540000" cy="1397000"/></a:xfrm></xdr:grpSpPr>"""
+            + """<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="5" name="GA"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="3810000" y="3810000"/><a:ext cx="1270000" cy="508000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp>"""
+            + """<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="6" name="GB"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="5334000" y="4572000"/><a:ext cx="1016000" cy="635000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp>"""
+            + """</xdr:grpSp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>""";
+        var (workbook, _) = Load(drawing);
+        var shapes = workbook.GetSheetAt(0).DrawingShapes.ToDictionary(shape => shape.Name!, shape => (shape.Width, shape.Height));
+
+        shapes["R30"].Width.Should().BeApproximately(200, 0.01);
+        shapes["R30"].Height.Should().BeApproximately(78.67, 0.01);
+        shapes["FlipH"].Width.Should().BeApproximately(200, 0.01);
+        shapes["FlipH"].Height.Should().BeApproximately(78.67, 0.01);
+        shapes["R60"].Should().Be((200, 80));
+        shapes["GA"].Width.Should().BeApproximately(133.33, 0.01);
+        shapes["GA"].Height.Should().BeApproximately(53.33, 0.01);
+        shapes["GB"].Width.Should().BeApproximately(106.67, 0.01);
+        shapes["GB"].Height.Should().BeApproximately(66.67, 0.01);
+
+        static string Rotated(int id, string name, (int, long, int, long) from, (int, long, int, long) to, string transform) =>
+            $"""<xdr:twoCellAnchor>{Marker("from", from)}{Marker("to", to)}<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{id}" name="{name}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm{transform.TrimEnd()}><a:off x="254000" y="254000"/><a:ext cx="1905000" cy="762000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>""";
+    }
+
     private static List<string> Names(Sheet sheet) =>
         sheet.DrawingShapes.Select(shape => shape.Name ?? "").Where(name => name is "OnePxInto5" or "Exact" or "Rectangle 3" or "Rectangle 4" or "Rectangle 5" or "Stale" or "Zero").ToList();
 
@@ -98,7 +155,7 @@ public sealed class ShapesPlacedByTheirMarkersTests
     private static string Marker(string name, (int Col, long ColOff, int Row, long RowOff) at) =>
         $"<xdr:{name}><xdr:col>{at.Col}</xdr:col><xdr:colOff>{at.ColOff}</xdr:colOff><xdr:row>{at.Row}</xdr:row><xdr:rowOff>{at.RowOff}</xdr:rowOff></xdr:{name}>";
 
-    private static (Workbook, CommandBus) Load()
+    private static (Workbook, CommandBus) Load(string? drawingOverride = null)
     {
         // Excel's own markers and extents (rows 14.5 pt; rows 2:4 are 43.5 pt, 552450 EMU), plus
         // two shapes on rows 8:10 whose extents another tool left at 100 px and at zero.
@@ -125,7 +182,7 @@ public sealed class ShapesPlacedByTheirMarkersTests
             ["xl/_rels/workbook.xml.rels"] = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>""",
             ["xl/worksheets/sheet1.xml"] = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetFormatPr defaultRowHeight="14.5"/><sheetData/><drawing r:id="rId1"/></worksheet>""",
             ["xl/worksheets/_rels/sheet1.xml.rels"] = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>""",
-            ["xl/drawings/drawing1.xml"] = drawing,
+            ["xl/drawings/drawing1.xml"] = drawingOverride ?? drawing,
         };
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))

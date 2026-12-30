@@ -69,7 +69,7 @@ public sealed class R81_ShapeResizeXfrmExtentTests
     private const string ShapeSecondAnchorXml = """
         <xdr:twoCellAnchor xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
           <xdr:from><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
-          <xdr:to><xdr:col>8</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+          <xdr:to><xdr:col>5</xdr:col><xdr:colOff>304800</xdr:colOff><xdr:row>5</xdr:row><xdr:rowOff>152400</xdr:rowOff></xdr:to>
           <xdr:sp macro="" textlink="">
             <xdr:nvSpPr><xdr:cNvPr id="3" name="Shape B"/><xdr:cNvSpPr/></xdr:nvSpPr>
             <xdr:spPr>

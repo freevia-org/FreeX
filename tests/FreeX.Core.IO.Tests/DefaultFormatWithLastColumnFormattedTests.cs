@@ -63,6 +63,48 @@ public sealed class DefaultFormatWithLastColumnFormattedTests
         reopenedSheet.RowHeights[3].Should().BeApproximately(30, 0.5);
     }
 
+    [Fact]
+    public void EveryColumnMadeWider_KeepsTheDefaultFormatAsFormatZero_AndTheWidth()
+    {
+        // Checked in Excel on FreeX's saved file: Normal is Arial 10, and A1, C5 and XFD9 are Arial 10
+        // in columns 100 wide.
+        var workbook = new Workbook("Arial", new CellStyle { FontName = "Arial", FontSize = 10 });
+        var sheet = workbook.AddSheet("Sheet1");
+        for (uint column = 1; column <= 16384; column++)
+            sheet.ColumnWidths[column] = 100;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        saved.Position = 0;
+        using (var archive = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            XDocument Part(string path)
+            {
+                using var stream = archive.GetEntry(path)!.Open();
+                return XDocument.Load(stream);
+            }
+
+            var styles = Part("xl/styles.xml");
+            var fontId = int.Parse(styles.Descendants(Main + "cellXfs").Single().Elements(Main + "xf").First().Attribute("fontId")!.Value);
+            styles.Descendants(Main + "fonts").Single().Elements(Main + "font").ElementAt(fontId)
+                .Element(Main + "name")!.Attribute("val")!.Value.Should().Be("Arial");
+
+            var worksheet = Part("xl/worksheets/sheet1.xml");
+            var col = worksheet.Descendants(Main + "col").Should().ContainSingle().Subject;
+            col.Attribute("style").Should().BeNull();
+            col.Attribute("customWidth")!.Value.Should().Be("1");
+            worksheet.Descendants(Main + "c").Single().Attribute("s").Should().BeNull();
+        }
+
+        saved.Position = 0;
+        var reopened = new XlsxFileAdapter().Load(saved);
+        var reopenedSheet = reopened.GetSheetAt(0);
+        Font(reopened, reopenedSheet, 1, 1).Should().Be(("Arial", 10, false));
+        Font(reopened, reopenedSheet, 9, 16384).Should().Be(("Arial", 10, false));
+        reopenedSheet.ColumnWidths[16384].Should().BeApproximately(100, 0.5);
+    }
+
     private static (string Name, double Size, bool Bold) Font(Workbook workbook, Sheet sheet, uint row, uint col)
     {
         var style = workbook.GetStyle(sheet.GetEffectiveStyleId(row, col));

@@ -15,8 +15,10 @@ public sealed class MacOsFileMenuTests
             {
                 var menu = window.CreateMacOsFileMenu();
                 var file = Assert.IsType<NativeMenuItem>(menu.Items[0]);
-                var commands = file.Menu!.Items.OfType<NativeMenuItem>().Where(item => item is not NativeMenuItemSeparator).ToArray();
+                var commands = file.Menu!.Items.OfType<NativeMenuItem>().Where(item => item.Gesture is not null).ToArray();
                 Assert.Equal(6, commands.Length);
+                var recent = Assert.Single(file.Menu.Items.OfType<NativeMenuItem>(), item => item.Menu is not null);
+                Assert.Null(recent.Gesture);
                 Assert.Equal(new[] { Key.N, Key.O, Key.S, Key.S, Key.W, Key.P },
                     commands.Select(item => item.Gesture!.Key));
                 Assert.Equal(KeyModifiers.Meta | KeyModifiers.Shift, commands[3].Gesture!.KeyModifiers);

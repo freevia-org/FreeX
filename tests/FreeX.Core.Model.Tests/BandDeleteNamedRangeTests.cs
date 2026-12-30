@@ -26,11 +26,11 @@ public sealed class BandDeleteNamedRangeTests
         command.Apply(context).Success.Should().BeTrue();
 
         workbook.NamedRanges.Should().NotContainKey("GlobalTarget");
-        workbook.NamedFormulas["GlobalTarget"].Should().Be("#REF!");
+        workbook.NamedFormulas["GlobalTarget"].Should().Be("Data!#REF!");   // as Excel keeps it
         workbook.TryGetNamedRangeMetadata("GlobalTarget", out var globalAfter).Should().BeTrue();
         globalAfter.Should().Be(globalMetadata);
         workbook.ScopedNamedRanges.Should().NotContainKey(("LocalTarget", report.Id));
-        workbook.ScopedNamedFormulas[("LocalTarget", report.Id)].Should().Be("#REF!");
+        workbook.ScopedNamedFormulas[("LocalTarget", report.Id)].Should().Be("Data!#REF!");
         workbook.TryGetScopedNamedRangeMetadata("LocalTarget", report.Id, out var scopedAfter).Should().BeTrue();
         scopedAfter.Should().Be(scopedMetadata);
         workbook.NamedRanges["OutsideTarget"].Should().Be(outside);

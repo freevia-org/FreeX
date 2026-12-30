@@ -262,7 +262,12 @@ internal sealed record XlsxShapePackagePart(
     DrawingShapeTextDocument? ShapeTextDocument = null,
     bool IsConnector = false,
     int? SourceDrawingObjectId = null,
-    IReadOnlyList<DrawingShapeAdjustValue>? WarpAdjustValues = null)
+    IReadOnlyList<DrawingShapeAdjustValue>? WarpAdjustValues = null,
+    /// <summary>
+    /// True for a shape inside a &lt;xdr:grpSp&gt;: its anchor is the group's, so its size comes from its
+    /// own &lt;a:xfrm&gt; scaled by the group, not from the anchor's markers.
+    /// </summary>
+    bool IsGroupMember = false)
 {
     public bool UsesThemeEffects => ThemeEffectStyleIndex > 0;
 }
@@ -1200,7 +1205,8 @@ internal static partial class XlsxWorksheetDrawingPartReader
                 ShapeTextInsets: ReadShapeTextInsets(txBodyElement, drawingNs),
                 ShapeTextDocument: XlsxShapeTextDocumentCodec.Read(txBodyElement, hyperlinkRelsById),
                 WarpAdjustValues: ReadAdjustValues(txBodyElement?.Element(drawingNs + "bodyPr")?
-                    .Element(drawingNs + "prstTxWarp")?.Element(drawingNs + "avLst"), drawingNs)));
+                    .Element(drawingNs + "prstTxWarp")?.Element(drawingNs + "avLst"), drawingNs),
+                IsGroupMember: shapeElement.Ancestors(spreadsheetDrawingNs + "grpSp").Any()));
     }
 
     /// <summary>
@@ -1524,7 +1530,8 @@ internal static partial class XlsxWorksheetDrawingPartReader
             DrawingLockAttributes: ReadOtherDrawingLockAttributes(cxnSpElement, "cxnSpLocks", includeAspect: false),
                 DrawingLockChildrenXml: ReadDrawingLockChildren(cxnSpElement, "cxnSpLocks"),
                 PrintObject: ReadPrintsWithSheet(cxnSpElement), IsConnector: true,
-                SourceDrawingObjectId: sourceDrawingObjectId));
+                SourceDrawingObjectId: sourceDrawingObjectId,
+                IsGroupMember: cxnSpElement.Ancestors(spreadsheetDrawingNs + "grpSp").Any()));
     }
 
     private static int ReadThemeEffectStyleIndex(
