@@ -195,8 +195,8 @@ public static class ComplexFieldEngine
                 ? ApplyTextGeneralFormats(lastSavedBy, field.Instruction)
                 : run.Text,
             "TEMPLATE" => ResolveTemplate(document, field, run.Text),
-            "NUMWORDS" => WordCount.Of(document).Words.ToString(CultureInfo.InvariantCulture),
-            "NUMCHARS" => WordCount.Of(document).CharactersWithoutSpaces.ToString(CultureInfo.InvariantCulture),
+            "NUMWORDS" => FormatIntegerFieldValue(WordCount.Of(document).Words, field.Instruction),
+            "NUMCHARS" => FormatIntegerFieldValue(WordCount.Of(document).CharactersWithoutSpaces, field.Instruction),
             "REVNUM" => ResolveRevisionNumber(document, field, run.Text),
             "EDITTIME" => ResolveEditTime(document, field, run.Text),
             "PRINTDATE" => ResolveDocumentDate(
