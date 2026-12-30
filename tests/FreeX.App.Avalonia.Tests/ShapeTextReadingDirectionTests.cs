@@ -15,6 +15,26 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class ShapeTextReadingDirectionTests
 {
     [Fact]
+    public Task RichShapeParagraphs_DoNotInheritFirstParagraphAlignment()
+    {
+        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+        return session.Dispatch(() =>
+        {
+            var document = new DrawingShapeTextDocument(
+                [new([new(DrawingShapeTextInlineKind.Run, "Centered")], DrawingShapeTextHAlign.Center),
+                 new([new(DrawingShapeTextInlineKind.Run, "Default")])]);
+            var bounds = new DrawingObjectBounds(SelectionPaneObjectKind.Shape, Guid.NewGuid(), "Shape",
+                1, 1, 0, 0, 200, 100, ShapeText: document.PlainText,
+                ShapeTextHAlign: DrawingShapeTextHAlign.Center) { ShapeTextDocument = document };
+            var create = typeof(MainWindow).GetMethod("CreateShapeTextOverlay", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var panel = (StackPanel)create.Invoke(null, [bounds, 200d, 100d, WorkbookTheme.Office, 1d, null, null])!;
+            panel.Children.OfType<TextBlock>().Select(block => block.TextAlignment)
+                .Should().Equal(TextAlignment.Center, TextAlignment.Left);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public Task RichShapeParagraphs_InheritShapeAlignmentUnlessExplicitlySet()
     {
         var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);

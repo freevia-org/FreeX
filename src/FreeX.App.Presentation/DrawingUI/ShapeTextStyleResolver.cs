@@ -66,6 +66,12 @@ public sealed record ResolvedShapeTextParagraph(
 /// <summary>Resolves DrawingML text defaults without inheriting formatting from sibling runs.</summary>
 public static class ShapeTextStyleResolver
 {
+    /// <summary>Resolves a document whose legacy alignment may have been read from its first paragraph.</summary>
+    public static ImmutableArray<ResolvedShapeTextParagraph> ResolveWithLegacyAlignment(
+        DrawingShapeTextDocument document, WorkbookTheme theme, DrawingShapeTextHAlign legacyAlignment) =>
+        Resolve(document, theme, baseAlignment: document.Paragraphs.FirstOrDefault()?.Alignment is null
+            ? legacyAlignment : null);
+
     /// <summary>Chooses the default text color for the shape's fill.</summary>
     public static CellColor DefaultTextColor(CellColor? fill)
     {
