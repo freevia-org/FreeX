@@ -48,7 +48,41 @@ done
 app_pid=$!
 window=$(timeout 30 xdotool search --sync --onlyvisible --name 'FreeW' | head -n 1)
 xdotool windowfocus --sync "$window"
-xdotool mousemove --window "$window" 400 400 click 1 key --clearmodifiers ctrl+a
+# Window visibility precedes editor creation on slower hosts. Focus the actual
+# document peer rather than clicking a coordinate that may still be ribbon chrome.
+python3 - <<'PY'
+import time
+import pyatspi
+
+def descendants(root):
+    pending = [root]
+    for _ in range(10000):
+        if not pending:
+            break
+        node = pending.pop()
+        try:
+            yield node
+            pending.extend(node.getChildAtIndex(i) for i in range(node.childCount))
+        except Exception:
+            continue
+
+deadline = time.monotonic() + 30
+while time.monotonic() < deadline:
+    for node in descendants(pyatspi.Registry.getDesktop(0)):
+        try:
+            if node.name == 'Document editor' and node.queryComponent().grabFocus():
+                if node.getState().contains(pyatspi.STATE_FOCUSED):
+                    break
+        except Exception:
+            continue
+    else:
+        time.sleep(0.2)
+        continue
+    break
+else:
+    raise SystemExit('Could not focus the document editor through AT-SPI')
+PY
+xdotool key --clearmodifiers ctrl+a
 sleep 1
 ibus engine m17n:hi:itrans || true
 sleep 1
