@@ -1912,10 +1912,7 @@ public static class ChartLayoutEngine
             var bubbles = new List<SeriesBubble>();
             for (var i = 0; i < series.Values.Count; i++)
             {
-                if (!TryGetScatterPoint(series, i, out var x, out var y))
-                    continue;
-                var rawSize = series.SizeValues is { } sizes && i < sizes.Count && sizes[i] is { } s ? s : 1;
-                if (rawSize < 0 && !chart.ShowNegativeBubbles)
+                if (!TryGetBubblePoint(series, i, chart.ShowNegativeBubbles, out var x, out var y, out var rawSize))
                     continue;
 
                 var center = new LayoutPoint(xScale.Transform(x), yScale.Transform(y));
@@ -1964,12 +1961,10 @@ public static class ChartLayoutEngine
         var max = 0.0;
         foreach (var series in request.Series)
         {
-            if (series.SizeValues is not { } sizes)
-                continue;
-            for (var i = 0; i < sizes.Count; i++)
+            for (var i = 0; i < series.Values.Count; i++)
             {
-                if (sizes[i] is { } s)
-                    max = Math.Max(max, Math.Abs(s));
+                if (TryGetBubblePoint(series, i, request.Chart.ShowNegativeBubbles, out _, out _, out var size))
+                    max = Math.Max(max, Math.Abs(size));
             }
         }
 
@@ -3455,6 +3450,13 @@ public static class ChartLayoutEngine
         x = series.XValues is { } xs && index < xs.Count ? xs[index] : index;
         y = series.Values[index] ?? double.NaN;
         return double.IsFinite(x) && double.IsFinite(y);
+    }
+
+    private static bool TryGetBubblePoint(ChartSeriesData series, int index, bool showNegative, out double x, out double y, out double size)
+    {
+        size = series.SizeValues is { } sizes && index < sizes.Count && sizes[index] is { } value ? value : 1;
+        return TryGetScatterPoint(series, index, out x, out y)
+            && double.IsFinite(size) && (size >= 0 || showNegative);
     }
 
     private static (double Min, double Max) ScatterRange(ChartLayoutRequest request, bool useX, Func<ChartSeriesData, bool>? include = null)
