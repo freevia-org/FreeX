@@ -34,6 +34,8 @@ public partial class MainWindow
             menu.Items,
             ribbonMenu.Items,
             action => ExecuteWorksheetContextMenuAction(action, actualAddr));
+        if (targetKind == WorksheetContextMenuTargetKind.Chart)
+            AddChartComboContextMenuItem(menu);
         WorksheetContextMenuRenderer.AddSearchBox(menu);
 
         MenuKeyTipAssigner.AssignUniqueKeyTips(menu.Items.OfType<MenuItem>()
