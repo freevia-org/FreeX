@@ -8,8 +8,8 @@ public sealed class MacOsDocumentAssociationTests
     [Fact]
     public void OpenDocumentTextAndTemplateAreRegisteredAsEditableAlternates()
     {
-        var plist = XDocument.Load(Path.Combine(RepositoryRoot(), "freew",
-            "FreeW.App.Avalonia", "Packaging", "macos", "Info.plist"));
+        var plist = XDocument.Load(TestWorkspaceFileLocator.Find(
+            "freew", "FreeW.App.Avalonia", "Packaging", "macos", "Info.plist"));
         var root = plist.Root!.Element("dict")!;
         var documentTypes = ValueFor(root, "CFBundleDocumentTypes").Elements("dict");
         var openDocument = Assert.Single(documentTypes, type =>
@@ -33,12 +33,4 @@ public sealed class MacOsDocumentAssociationTests
 
     private static XElement ValueFor(XElement dictionary, string key) =>
         dictionary.Elements("key").Single(element => element.Value == key).ElementsAfterSelf().First();
-
-    private static string RepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-            if (File.Exists(Path.Combine(directory.FullName, "FreeX.slnx")))
-                return directory.FullName;
-        throw new DirectoryNotFoundException("Could not locate the FreeX repository root.");
-    }
 }
