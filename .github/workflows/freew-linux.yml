@@ -243,6 +243,10 @@ jobs:
           chmod +x "$packaging_dir/build-deb.sh"
           deb="$("$packaging_dir/build-deb.sh" --runtime "$runtime" --published "$published" --version "$version" --output "$dist")"
           test -f "$deb"
+          recommends="$(dpkg-deb --field "$deb" Recommends)"
+          for font in fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation; do
+            [[ ",$recommends," == *", $font,"* ]] || { echo "Missing recommended font: $font" >&2; exit 1; }
+          done
           deb_name="$(basename "$deb")"
           (cd "$dist" && sha256sum "$deb_name" > "$deb_name.sha256")
           echo "deb_name=$deb_name" >> "$evidence_path"
