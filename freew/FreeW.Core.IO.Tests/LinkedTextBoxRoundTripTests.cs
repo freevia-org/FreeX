@@ -5,6 +5,38 @@ namespace FreeW.Core.IO.Tests;
 
 public sealed class LinkedTextBoxRoundTripTests
 {
+    [Fact]
+    public void BreakLink_WithImplicitZeroOwner_PreservesBothStoriesAfterSave()
+    {
+        var owner = Shape.TextBoxWith("Original", 100, 30);
+        var middle = new Shape(ShapeKind.TextBox, 100, 30) { LinkedTextBox = new(0, 1) };
+        var tail = new Shape(ShapeKind.TextBox, 100, 30) { LinkedTextBox = new(0, 2) };
+        var doc = new TextDocument();
+        var paragraph = new Paragraph();
+        foreach (var shape in new[] { owner, middle, tail })
+        {
+            shape.Placement = new() { Wrapping = ImageWrapping.Square };
+            paragraph.Runs.Add(Run.FromShape(shape));
+        }
+        doc.Blocks.Add(paragraph);
+        var bus = new DocumentCommandBus(new Context(doc));
+        bus.Execute(new BreakTextBoxLinkCommand(0, 1));
+        tail.TextBoxStoryId.Should().NotBe(0);
+        LinkedTextBoxStory.Resolve(doc, owner)!.Select(f => f.Shape).Should().Equal(owner, middle);
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        stream.Position = 0;
+        var read = DocxReader.Read(stream);
+        var shapes = read.Paragraphs.Single().Runs.Where(r => r.Shape is not null).Select(r => r.Shape!).ToArray();
+        LinkedTextBoxStory.Resolve(read, shapes[1])!.Select(f => f.Shape).Should().Equal(shapes[0], shapes[1]);
+        shapes[0].PlainText.Should().Be("Original");
+        shapes[2].PlainText.Should().BeEmpty();
+        shapes[2].LinkedTextBox.Should().BeNull();
+        bus.Undo().Should().BeTrue();
+        LinkedTextBoxStory.Resolve(doc, tail)!.Count.Should().Be(3);
+    }
+
     [Theory]
     [InlineData(ShapeTextDirection.Horizontal, ShapeTextDirection.Horizontal)]
     [InlineData(ShapeTextDirection.Rotate90, ShapeTextDirection.Rotate90)]
