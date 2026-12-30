@@ -202,6 +202,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadWorkbookProperties(hssf, workbook);
         LoadWorkbookProtection(hssf, workbook);
         LoadFileSharing(hssf, workbook);
+        LoadExternalLinks(sourceBytes, workbook);
         LoadCalculationOptions(hssf, workbook);
         if (hssf.ActiveSheetIndex >= 0 && hssf.ActiveSheetIndex < hssf.NumberOfSheets)
             workbook.ActiveSheetIndex = hssf.ActiveSheetIndex;
@@ -2962,7 +2963,35 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     private static string NormalizeFormula(string formula)
     {
         formula = formula.StartsWith('=') ? formula[1..] : formula;
-        return formula.Contains("://", StringComparison.Ordinal) ? WithoutWebAddressLength(formula) : formula;
+        if (formula.Contains("://", StringComparison.Ordinal))
+            formula = WithoutWebAddressLength(formula);
+
+        return formula.Contains(":", StringComparison.Ordinal) ? WithDriveRoot(formula) : formula;
+    }
+
+    // NPOI shows a linked workbook on a drive without the root folder's backslash
+    // ("[C:Data\Book.xlsx]"); Excel's path is C:\Data\Book.xlsx.
+    private static string WithDriveRoot(string formula)
+    {
+        var result = new StringBuilder(formula.Length + 2);
+        var inString = false;
+        for (var index = 0; index < formula.Length; index++)
+        {
+            var ch = formula[index];
+            if (ch == '"')
+                inString = !inString;
+
+            result.Append(ch);
+            if (!inString && ch == '[' && index + 3 < formula.Length &&
+                char.IsAsciiLetter(formula[index + 1]) && formula[index + 2] == ':' &&
+                formula[index + 3] is not ('\\' or '/' or ']'))
+            {
+                result.Append(formula[index + 1]).Append(":\\");
+                index += 2;
+            }
+        }
+
+        return result.ToString();
     }
 
     // An .xls keeps a linked workbook's web address as 0x05, the address's length and the address.

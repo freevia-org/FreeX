@@ -418,6 +418,9 @@ internal static class XlsxExternalLinkAuthoringWriter
                     new XAttribute("val", name)))));
         }
 
+        if (reference.CachedLink is { CachedSheetData.Count: > 0 } link)
+            externalBook.Add(CachedValues(link));
+
         var externalLinkXml = new XDocument(
             new XDeclaration("1.0", "UTF-8", "yes"),
             new XElement(
@@ -438,6 +441,46 @@ internal static class XlsxExternalLinkAuthoringWriter
                     new XAttribute("Target", ToRelationshipTarget(reference.Book)),
                     new XAttribute("TargetMode", "External"))));
         XlsxPackageXmlEditor.ReplaceXml(archive, relsPath, relsXml);
+    }
+
+    private static XElement CachedValues(ExternalLinkModel link) =>
+        new(
+            WorkbookNs + "sheetDataSet",
+            link.CachedSheetData
+                .OrderBy(sheet => sheet.SheetId)
+                .Select(sheet => new XElement(
+                    WorkbookNs + "sheetData",
+                    new XAttribute("sheetId", sheet.SheetId),
+                    sheet.Values
+                        .GroupBy(entry => entry.Key.Row)
+                        .OrderBy(row => row.Key)
+                        .Select(row => new XElement(
+                            WorkbookNs + "row",
+                            new XAttribute("r", row.Key),
+                            row.OrderBy(entry => entry.Key.Col).Select(entry => CachedCell(entry.Key.Row, entry.Key.Col, entry.Value)))))));
+
+    private static XElement CachedCell(uint row, uint column, ScalarValue value)
+    {
+        var cell = new XElement(
+            WorkbookNs + "cell",
+            new XAttribute("r", CellAddress.NumberToColumnName(column) + row.ToString(CultureInfo.InvariantCulture)));
+        switch (value)
+        {
+            case NumberValue number:
+                cell.Add(new XElement(WorkbookNs + "v", number.Value.ToString("R", CultureInfo.InvariantCulture)));
+                break;
+            case TextValue text:
+                cell.Add(new XAttribute("t", "str"), new XElement(WorkbookNs + "v", text.Value));
+                break;
+            case BoolValue boolean:
+                cell.Add(new XAttribute("t", "b"), new XElement(WorkbookNs + "v", boolean.Value ? "1" : "0"));
+                break;
+            case ErrorValue error:
+                cell.Add(new XAttribute("t", "e"), new XElement(WorkbookNs + "v", error.Code));
+                break;
+        }
+
+        return cell;
     }
 
     // Returns every book already backed by an existing <externalReference>'s part, keyed by
@@ -601,8 +644,28 @@ internal static class XlsxExternalLinkAuthoringWriter
         }
 
         return order
-            .Select(key => new ExternalReferenceGroup(key, groups[key].Book, groups[key].SheetNames))
+            .Select(key => WithCachedLink(workbook, new ExternalReferenceGroup(key, groups[key].Book, groups[key].SheetNames)))
             .ToList();
+    }
+
+    // A book whose link was read from an .xls keeps that link's sheet names, in their order, and
+    // its cached values, so Excel can show the values without updating the link.
+    private static ExternalReferenceGroup WithCachedLink(Workbook workbook, ExternalReferenceGroup reference)
+    {
+        var link = workbook.ExternalLinks.FirstOrDefault(candidate =>
+            candidate.TargetUri is { } target &&
+            string.Equals(NormalizeBookKey(target), reference.BookKey, StringComparison.OrdinalIgnoreCase));
+        if (link is null || link.SheetNames.Count == 0)
+            return reference;
+
+        var sheetNames = new List<string>(link.SheetNames);
+        foreach (var sheetName in reference.SheetNames)
+        {
+            if (!sheetNames.Contains(sheetName, StringComparer.OrdinalIgnoreCase))
+                sheetNames.Add(sheetName);
+        }
+
+        return reference with { SheetNames = sheetNames, CachedLink = link };
     }
 
     // R143-io-external-link-authoring-path-collision-1: this key MUST distinguish two different
@@ -643,5 +706,5 @@ internal static class XlsxExternalLinkAuthoringWriter
         return key.Replace('/', '\\');
     }
 
-    private readonly record struct ExternalReferenceGroup(string BookKey, string Book, List<string> SheetNames);
+    private readonly record struct ExternalReferenceGroup(string BookKey, string Book, List<string> SheetNames, ExternalLinkModel? CachedLink = null);
 }
