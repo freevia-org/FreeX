@@ -767,6 +767,42 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         LoadColumnOutlineLevels(sourceSheet, sheet);
         LoadOutlineSettings(sourceSheet, sheet);
+        LoadCollapsedOutlineGroups(sourceSheet, sheet);
+    }
+
+    // The collapsed mark on a group's summary row or column, and the hidden rows and columns it
+    // collapses, classified as the .xlsx reader does, so that the group expands in FreeX and is
+    // saved collapsed again.
+    private static void LoadCollapsedOutlineGroups(ISheet sourceSheet, Sheet sheet)
+    {
+        if (sourceSheet is not HSSFSheet hssfSheet)
+            return;
+
+        for (var rowIndex = sourceSheet.FirstRowNum; rowIndex <= sourceSheet.LastRowNum; rowIndex++)
+        {
+            if (sourceSheet.GetRow(rowIndex) is HSSFRow { RowRecord.Colapsed: true })
+                sheet.CollapsedAnchorRows.Add(ToModelIndex(rowIndex));
+        }
+
+        for (var columnIndex = 0; columnIndex <= LegacyXlsMaxColumnIndex; columnIndex++)
+        {
+            if (hssfSheet.Sheet.ColumnInfos.FindColumnInfo(columnIndex) is { IsCollapsed: true })
+                sheet.CollapsedAnchorCols.Add(ToModelIndex(columnIndex));
+        }
+
+        foreach (var anchor in sheet.CollapsedAnchorRows)
+        {
+            XlsxWorksheetRowColumnLayoutReader.ClassifyDetailRun(anchor, sheet.OutlineSummaryBelow ?? true,
+                FreeX.Core.Model.CellAddress.MaxRow, sheet.HiddenRows, sheet.RowOutlineLevels, sheet.GroupHiddenRows);
+        }
+        sheet.HiddenRows.ExceptWith(sheet.GroupHiddenRows);
+
+        foreach (var anchor in sheet.CollapsedAnchorCols)
+        {
+            XlsxWorksheetRowColumnLayoutReader.ClassifyDetailRun(anchor, sheet.OutlineSummaryRight ?? true,
+                FreeX.Core.Model.CellAddress.MaxCol, sheet.HiddenCols, sheet.ColOutlineLevels, sheet.GroupHiddenCols);
+        }
+        sheet.HiddenCols.ExceptWith(sheet.GroupHiddenCols);
     }
 
     // The inverse of BiffWorkbookWriter.ToBiffDefaultColumnWidth: characters plus the padding,
