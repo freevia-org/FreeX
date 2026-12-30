@@ -35,6 +35,47 @@ public sealed class R136_FillSeriesGroupedSheetTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task GroupedAutoFill_CarriesValidationLinksAndNotesAndRestoresThemOnUndo()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var active = window.Session.ActiveSheet;
+                var other = window.Session.Workbook.AddSheet("Other");
+                CellAddress At(Sheet sheet, uint row) => new(sheet.Id, row, 1);
+                var seed = At(active, 1);
+                active.SetCell(seed, new TextValue("Item 1"));
+                active.Hyperlinks[seed] = "https://example.com";
+                active.Comments[seed] = "Source note";
+                active.DataValidations.Add(new DataValidation
+                {
+                    AppliesTo = new GridRange(seed, seed), Type = DvType.List, Formula1 = "Yes,No"
+                });
+                other.Comments[At(other, 3)] = "Previous note";
+                var result = window.Session.ExecuteReviewCommand(new GroupedAutofillCommand(
+                    active.Id, [active.Id, other.Id],
+                    [(new GridRange(seed, seed), new GridRange(At(active, 2), At(active, 3)))]));
+                result.Success.Should().BeTrue();
+                other.Hyperlinks[At(other, 2)].Should().Be("https://example.com");
+                other.Comments[At(other, 3)].Should().Be("Source note");
+                var second = At(other, 2);
+                other.DataValidations.Should().Contain(rule => rule.AppliesTo.Contains(second) && rule.Formula1 == "Yes,No");
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                other.Comments[At(other, 3)].Should().Be("Previous note");
+                other.Hyperlinks.Should().NotContainKey(At(other, 2));
+                other.DataValidations.Should().BeEmpty();
+            }
+            finally
+            {
+                CloseWindowAndOwnedDialogs(window);
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task GroupedAutoFill_ProtectedDestination_RollsBackActiveSheet()
     {
         await Session.Dispatch(() =>
