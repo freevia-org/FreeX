@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param()
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("freew-macos-associations-" + [Guid]::NewGuid().ToString('N'))
 $version = '2.3.4'
