@@ -323,6 +323,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteAllowEditRanges(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteProtectionOptions(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
             }
 
             WriteCalculationOptions();

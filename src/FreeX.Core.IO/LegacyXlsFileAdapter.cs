@@ -721,6 +721,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadPageLayout(sourceSheet, sheet);
         LoadSheetView(sourceSheet, sheet, palette);
         LoadSheetProtection(sourceSheet, sheet);
+        if (sourceSheet is HSSFSheet protectedSource)
+            LoadProtectionOptions(protectedSource, sheet);
         LoadAllowEditRanges(sourceSheet, sheet);
         if (sourceSheet is HSSFSheet tableSheet)
             LegacyXlsStructuredTables.Load(tableSheet, sheet);
