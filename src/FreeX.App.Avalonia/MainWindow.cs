@@ -7038,7 +7038,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         WorkbookTheme theme, double defaultFontSize, IBrush defaultBrush, double zoomFactor, Thickness inset,
         AvaloniaVerticalAlignment verticalAlignment)
     {
-        return CreateResolvedShapeRichTextOverlay(ShapeTextStyleResolver.Resolve(document, theme), theme.MinorFontName,
+        return CreateResolvedShapeRichTextOverlay(ShapeTextStyleResolver.Resolve(document, theme, baseAlignment: bounds.ShapeTextHAlign), theme.MinorFontName,
             bounds.ShapeTextWrap, defaultFontSize, defaultBrush, zoomFactor, inset, verticalAlignment);
     }
 

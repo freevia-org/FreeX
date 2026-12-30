@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Rich shape text in the Avalonia worksheet inherits the shape’s horizontal alignment for paragraphs without an override, matching print layout. A headless check covers inherited and explicit alignment. Native Windows comparison remains open. No WPF tests ran.
+
 - Print submission requests the rendered worksheet paper size and actual-size output when selected pages share a physical paper size. Mixed paper sizes retain the document dimensions without imposing a single media ticket. Focused workflow checks cover landscape, mixed sizes and page ranges. Physical printer verification remains open. No WPF tests ran.
 
 - The Avalonia Combo Chart dialog converts imported area or scatter series to lines when selected. Other overlays remain intact, and undo restores the original series treatments. Focused planner and command checks cover conversion and undo. Native Windows comparison remains open. No WPF tests ran.
