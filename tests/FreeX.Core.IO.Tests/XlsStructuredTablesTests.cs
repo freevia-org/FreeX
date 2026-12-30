@@ -82,10 +82,9 @@ public sealed class XlsStructuredTablesTests
         var at = expected.AsSpan().IndexOf(qtyCriteria);
         at.Should().BePositive();
         expected = [.. expected[..at], .. Convert.FromHexString("00000000FFFF"), .. expected[(at + qtyCriteria.Length)..]];
-        // With no criteria the filter is not applied (fApplyAutoFilter), and FreeX does not know that
-        // Total is a calculated column (fAutoCreateCalcCol): its cells keep their formulas.
+        // With no criteria the filter is not applied (fApplyAutoFilter). Total stays a calculated
+        // column (fAutoCreateCalcCol): its formula is read from its first data row.
         ReplaceOnce(ref expected, "097800004608DF00", "097800004600DF00");
-        ReplaceOnce(ref expected, "FFFFFFFF01080000", "FFFFFFFF01000000");
         Records(saved, 0x0872).Should().ContainSingle().Which.Should().Equal(expected);
         Records(saved, 0x0877).Select(Convert.ToHexString).Should().Equal(
             ExcelList12BlockLevel,
@@ -95,6 +94,7 @@ public sealed class XlsStructuredTablesTests
         var reloaded = Load(saved).Sheets[0].StructuredTables.Should().ContainSingle().Subject;
         reloaded.Name.Should().Be("Orders");
         reloaded.Range.ToString().Should().Be("A1:C5");
+        reloaded.Columns[2].CalculatedColumnFormula.Should().Be("B2*2");
     }
 
     [Fact]
@@ -220,7 +220,9 @@ public sealed class XlsStructuredTablesTests
             var cells = sheet.CreateRow(row);
             for (var col = 0; col < 3; col++)
             {
-                if (row > 0 && col > 0)
+                if (row > 0 && col == 2)
+                    cells.CreateCell(col).SetCellFormula($"B{row + 1}*2");
+                else if (row > 0 && col > 0)
                     cells.CreateCell(col).SetCellValue(double.Parse(rows[row][col], System.Globalization.CultureInfo.InvariantCulture));
                 else
                     cells.CreateCell(col).SetCellValue(rows[row][col]);

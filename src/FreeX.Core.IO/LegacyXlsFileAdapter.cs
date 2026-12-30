@@ -223,6 +223,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             LoadSheetLayout(sourceSheet, sheet, palette);
             LoadMergedRegions(sourceSheet, sheet);
             LoadCells(hssf, sourceSheet, workbook, sheet, styleCache);
+            if (sourceSheet is HSSFSheet tableSheet)
+                LegacyXlsStructuredTables.LoadCalculatedColumns(tableSheet, sheet);
             LoadDrawingObjects(hssf, workbook, sourceSheet, sheet);
             LoadLegacyPivotTables(workbook, sourceSheet, sheet);
         }
