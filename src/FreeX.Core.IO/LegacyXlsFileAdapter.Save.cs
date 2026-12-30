@@ -318,6 +318,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
             RemoveDeletedNames();
             WriteExternalBookPaths();
+            WriteWorkbookProtection();
+            for (var index = 0; index < targetSheets.Count; index++)
+                WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
             WriteWorkbookView();
             CollectWarnings();
         }
@@ -422,6 +425,81 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             var trimmed = string.IsNullOrWhiteSpace(name) ? $"Sheet{index + 1}" : name;
             return trimmed.Length > 31 ? trimmed[..31] : trimmed;
+        }
+
+        // The workbook's Protect Workbook state, which an opened file used to keep from the source
+        // whatever was protected, changed or unprotected in FreeX.
+        private void WriteWorkbookProtection()
+        {
+            var records = _hssf.Workbook;
+            var lockWindows = IsWindowsLocked(_workbook);
+            var password = (_workbook.IsStructureProtected || lockWindows)
+                ? LegacyPasswordVerifier(_workbook.StructureProtectionPassword, "The workbook")
+                : 0;
+
+            if (records.FindFirstRecordBySid(NPOI.HSSF.Record.ProtectRecord.sid) is NPOI.HSSF.Record.ProtectRecord protect)
+                protect.Protect = _workbook.IsStructureProtected;
+            if (records.FindFirstRecordBySid(NPOI.HSSF.Record.WindowProtectRecord.sid) is NPOI.HSSF.Record.WindowProtectRecord windows)
+                windows.Protect = lockWindows;
+            if (records.FindFirstRecordBySid(NPOI.HSSF.Record.PasswordRecord.sid) is NPOI.HSSF.Record.PasswordRecord passwordRecord)
+                passwordRecord.Password = password;
+        }
+
+        // The sheet's Protect Sheet state. Only a sheet whose protection differs from its source
+        // records is rewritten, so the records of an unchanged sheet stay as the file had them.
+        private void WriteSheetProtection(Sheet sheet, HSSFSheet target)
+        {
+            var block = target.Sheet.ProtectionBlock;
+            var protectObjects = sheet.IsProtected && !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.EditObjects);
+            var protectScenarios = sheet.IsProtected && !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.EditScenarios);
+            var password = sheet.IsProtected ? LegacyPasswordVerifier(sheet.ProtectionPassword, $"[{sheet.Name}]: The sheet") : 0;
+            var current = block.IsSheetProtected || block.IsObjectProtected || block.IsScenarioProtected;
+            if (current == sheet.IsProtected &&
+                (!sheet.IsProtected ||
+                 (block.IsSheetProtected && block.IsObjectProtected == protectObjects &&
+                  block.IsScenarioProtected == protectScenarios && (block.PasswordHash & 0xFFFF) == password)))
+            {
+                return;
+            }
+
+            // NPOI turns object and scenario protection on but never off, so the block is cleared first.
+            block.ProtectSheet(null, false, false);
+            if (!sheet.IsProtected)
+                return;
+
+            block.ProtectSheet("", protectObjects, protectScenarios);
+            block.GetPasswordRecord().Password = password;
+        }
+
+        // The 16-bit verifier .xls keeps for a password. A password the model holds only as a modern
+        // (ISO 29500) hash has no such verifier, so the protection is written without it, with a warning.
+        private int LegacyPasswordVerifier(string? stored, string owner)
+        {
+            if (string.IsNullOrEmpty(stored))
+                return 0;
+
+            if (ProtectionPasswordHelper.IsLegacyPasswordHash(stored))
+                return int.Parse(stored, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+
+            Warnings.Add($"{owner}'s protection password could not be saved in the Excel 97-2003 format, so it is protected without a password.");
+            return 0;
+        }
+
+        private static bool IsWindowsLocked(Workbook workbook)
+        {
+            var raw = workbook.ProtectionMetadata?.Get("workbookProtection");
+            if (string.IsNullOrWhiteSpace(raw))
+                return false;
+
+            try
+            {
+                var value = System.Xml.Linq.XElement.Parse(raw).Attribute("lockWindows")?.Value;
+                return value is "1" or "true";
+            }
+            catch (System.Xml.XmlException)
+            {
+                return false;
+            }
         }
 
         private void WriteWorkbookView()
