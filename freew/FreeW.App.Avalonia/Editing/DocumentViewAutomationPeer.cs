@@ -275,7 +275,7 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
             .ToList();
         // A paragraph and its sole run can describe the same range. Prefer the paragraph
         // so the selection container does not report the same text twice.
-        if (_owner.AutomationBodyTextSelection is not null || _owner.HasAutomationCellTextSelection)
+        if (_owner.AutomationBodyTextSelection is not null || _owner.HasAutomationCellTextSelection || _owner.HasAutomationNestedTextSelection || _owner.HasAutomationStoryTextSelection)
         {
             var textNode = _semanticTree.ById.Values
                 .Where(node => !node.IsFloatingObject && _owner.IsAutomationTextNodeSelected(node))
@@ -291,7 +291,7 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
 
     private DocumentAccessibilityNode? UnrepresentedTextSelection()
     {
-        if ((_owner.AutomationBodyTextSelection is not null || _owner.HasAutomationCellTextSelection)
+        if ((_owner.AutomationBodyTextSelection is not null || _owner.HasAutomationCellTextSelection || _owner.HasAutomationNestedTextSelection || _owner.HasAutomationStoryTextSelection)
             && _semanticTree.ById.Values.Any(_owner.IsAutomationTextNodeSelected))
             return null;
         return _owner.AutomationTextSelectionNode();

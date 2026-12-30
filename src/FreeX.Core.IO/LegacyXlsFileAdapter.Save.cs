@@ -42,6 +42,36 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         "or charts were changed in FreeX. Saving to the Excel 97-2003 format does not write those " +
         "changes yet, so the file keeps the versions it was opened with. Save as .xlsx or .xlsm to keep them.";
 
+    // The password Excel encrypts a file with when only its workbook structure has a password.
+    private const string ExcelDefaultPassword = "VelvetSweatshop";
+
+    private const string EncryptedPropertiesStream = "encryption";
+
+    // fDocProps: the document properties stay in their own streams, unencrypted, as Excel keeps
+    // them. Without it NPOI moves them into an "encryption" stream, where Excel does not find them.
+    private const int DocumentPropertiesNotEncrypted = 0x08;
+
+    private static NPOI.HSSF.Record.FilePassRecord PlainPropertiesFilePass()
+    {
+        var filePass = new NPOI.HSSF.Record.FilePassRecord(NPOI.POIFS.Crypt.EncryptionMode.CryptoAPI);
+        // A 128-bit key from the Enhanced provider, as Excel writes it: NPOI's default 40-bit key
+        // opens in Excel but not in LibreOffice, which asks for a password nobody knows. The
+        // provider name must be the Enhanced one: Excel refuses a 128-bit key from the Base
+        // provider, which only offers 40-bit RC4 ("The encryption type used is not available").
+        var info = new NPOI.POIFS.Crypt.EncryptionInfo(
+            NPOI.POIFS.Crypt.EncryptionMode.CryptoAPI, NPOI.POIFS.Crypt.CipherAlgorithm.rc4,
+            NPOI.POIFS.Crypt.HashAlgorithm.sha1, 128, -1, null);
+        info.Header.CspName = "Microsoft Enhanced Cryptographic Provider v1.0";
+        typeof(NPOI.HSSF.Record.FilePassRecord)
+            .GetField("encryptionInfo", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?
+            .SetValue(filePass, info);
+        info.Header.Flags |= DocumentPropertiesNotEncrypted;
+        typeof(NPOI.POIFS.Crypt.EncryptionInfo)
+            .GetField("_encryptionFlags", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?
+            .SetValue(info, info.EncryptionFlags | DocumentPropertiesNotEncrypted);
+        return filePass;
+    }
+
     private const string MacrosNotCarriedWarning =
         "[macros]: The workbook's VBA macro project can only be kept when an Excel 97-2003 file is " +
         "saved back to the Excel 97-2003 format; it was not written to this file.";
@@ -87,9 +117,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return XlsxSaveResult.Clean;
         }
 
-        using var hssf = source is null
+        var sourceFileSystem = source is null ? null : new POIFSFileSystem(new MemoryStream(source.Bytes, writable: false));
+        using var hssf = sourceFileSystem is null
             ? new HSSFWorkbook()
-            : new HSSFWorkbook(new POIFSFileSystem(new MemoryStream(source.Bytes, writable: false)), preserveNodes: true);
+            : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
 
         var writer = new BiffWorkbookWriter(hssf, workbook, source);
         writer.Write();
@@ -111,7 +142,33 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         byte[] written;
         using (var buffer = new MemoryStream())
         {
-            hssf.Write(buffer, leaveOpen: true);
+            // Excel encrypts a file whose workbook structure is protected with a password, using
+            // its default password, and reads the notes of such a file unencrypted as garbled text.
+            // NPOI reads that encryption but writes the file plain, so it is written encrypted
+            // again, as Excel writes it.
+            var encrypt = hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.PasswordRecord.sid) is NPOI.HSSF.Record.PasswordRecord { Password: not 0 };
+
+            // NPOI writes only RC4 CryptoAPI encryption, not the older RC4 encryption Excel writes,
+            // so the source file's own encryption is replaced. Excel reads both.
+            if (hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.FilePassRecord.sid) is { } filePass)
+                hssf.Workbook.GetWorkbookRecordList().Remove(filePass);
+
+            if (sourceFileSystem?.Root.HasEntry(EncryptedPropertiesStream) == true)
+                sourceFileSystem.Root.GetEntry(EncryptedPropertiesStream).Delete();
+
+            if (encrypt)
+                hssf.Workbook.GetWorkbookRecordList().Add(1, PlainPropertiesFilePass());
+            var previousPassword = NPOI.HSSF.Record.Crypto.Biff8EncryptionKey.CurrentUserPassword;
+            NPOI.HSSF.Record.Crypto.Biff8EncryptionKey.CurrentUserPassword = encrypt ? ExcelDefaultPassword : null;
+            try
+            {
+                hssf.Write(buffer, leaveOpen: true);
+            }
+            finally
+            {
+                NPOI.HSSF.Record.Crypto.Biff8EncryptionKey.CurrentUserPassword = previousPassword;
+            }
+
             written = buffer.ToArray();
         }
 
