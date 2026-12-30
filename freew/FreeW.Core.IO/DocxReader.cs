@@ -8887,6 +8887,7 @@ public static partial class DocxReader
         // abstractNumId -> ListKind, taken from the format of its lowest level.
         var abstractKinds = new Dictionary<int, ListKind>();
         var abstractMultiLevelFormats = new Dictionary<int, IReadOnlyList<ListNumberFormat>>();
+        var editableMultiLevel = new HashSet<int>();
         // abstractNumId -> per-level lvlText pattern (e.g. "%1)", "%1.%2:"), captured alongside the number
         // formats above so a document's actual outline separator/prefix/suffix survives instead of being
         // discarded in favor of a hardcoded dotted "N.N.N." pattern (see MultiLevelListMarkerState).
@@ -8918,6 +8919,10 @@ public static partial class DocxReader
             {
                 abstractMultiLevelFormats[abstractNumId] = ReadMultiLevelNumberFormats(levels);
                 abstractMultiLevelLevelTexts[abstractNumId] = ReadMultiLevelLevelTexts(levels);
+                if (levels.All(level => (level.Element(W + "numFmt")?.Attribute(W + "val")?.Value ?? "decimal")
+                        is "decimal" or "lowerLetter" or "upperLetter" or "lowerRoman" or "upperRoman"
+                    && level.Element(W + "rPr")?.Element(W + "rFonts") is null))
+                    editableMultiLevel.Add(abstractNumId);
             }
             else
             {
@@ -8967,6 +8972,10 @@ public static partial class DocxReader
                 var isAdditionalMultiLevelDefinition = kind == ListKind.MultiLevel
                     && primaryMultiLevelAbstractNumId is { } primaryAbstractNumId
                     && abstractNumId != primaryAbstractNumId;
+                // Keep unsupported glyph formats and marker fonts on the display-only preservation path.
+                if (isAdditionalMultiLevelDefinition && (!editableMultiLevel.Contains(abstractNumId)
+                    || num.Elements(W + "lvlOverride").Any(o => o.Element(W + "lvl") is not null)))
+                    continue;
                 if (isAdditionalMultiLevelDefinition
                     && abstractMultiLevelFormats.TryGetValue(abstractNumId, out var additionalFormats)
                     && abstractMultiLevelLevelTexts.TryGetValue(abstractNumId, out var additionalTexts))

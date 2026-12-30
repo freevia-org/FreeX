@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Xml.Linq;
 using FreeW.App.Presentation.DocumentView;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.IO;
 
 namespace FreeW.App.Presentation.Tests;
@@ -169,10 +170,12 @@ public sealed class PreservedNumberingMultipleMultiLevelListsTests
         doc.MultiLevelList.LevelTexts[0].Should().Be("%1.");
         doc.MultiLevelList.LevelTexts[1].Should().Be("%1.%2.");
 
-        // --- Lists B and C are each a SECOND/THIRD, distinct multilevel abstractNum: routed to the
-        // preservation path instead of being folded into list A's single global format/counter. ---
+        // Lists B and C retain their own definitions and original DOCX numbering.
         foreach (var p in new[] { bTop1, bTop2, bSub1, cTop1, cSub1 })
-            p.Formatting.ListKind.Should().Be(ListKind.None);
+        {
+            p.Formatting.ListKind.Should().Be(ListKind.MultiLevel);
+            p.Formatting.ImportedMultiLevelList.Should().NotBeNull();
+        }
 
         bTop1.PreservedNumbering.Should().Be(new PreservedNumbering(61, 0));
         bTop2.PreservedNumbering.Should().Be(new PreservedNumbering(61, 0));
@@ -183,15 +186,18 @@ public sealed class PreservedNumberingMultipleMultiLevelListsTests
         // --- The real production renderer for the preservation path must show each list in ITS OWN
         // format, with each list's own counter starting fresh (not continuing list A's, nor list B's for
         // list C) — this is what "restarts its own counter" means in practice. ---
-        var plan = PreservedNumberingMarkerPlanner.BuildByParagraph(doc);
-        plan.Should().NotContainKey(aTop, "a native MultiLevel paragraph is not part of the preserved-numbering path");
-        plan.Should().NotContainKey(aSub);
+        static Dictionary<Paragraph, string?> Markers(TextDocument document)
+        {
+            var planner = new DocumentListMarkerSequencePlanner(document.MultiLevelList.NumberFormats, document.MultiLevelList.LevelTexts);
+            return document.Blocks.OfType<Paragraph>().ToDictionary(p => p, p => planner.Advance(p).MarkerText);
+        }
+        var plan = Markers(doc);
 
-        plan[bTop1].Text.Should().Be("a)");
-        plan[bTop2].Text.Should().Be("b)");
-        plan[bSub1].Text.Should().Be("b.i)");
-        plan[cTop1].Text.Should().Be("I.");
-        plan[cSub1].Text.Should().Be("I.A)");
+        plan[bTop1].Should().Be("a)");
+        plan[bTop2].Should().Be("b)");
+        plan[bSub1].Should().Be("b.i)");
+        plan[cTop1].Should().Be("I.");
+        plan[cSub1].Should().Be("I.A)");
 
         // --- Round trip: write, then re-read. Both lists must still exist as SEPARATE preserved
         // abstractNum/num definitions (not merged with each other or with list A), and the renderer must
@@ -231,11 +237,11 @@ public sealed class PreservedNumberingMultipleMultiLevelListsTests
         reBTop1.PreservedNumbering!.Value.NumId.Should().Be(reBTop2.PreservedNumbering!.Value.NumId);
         reBTop1.PreservedNumbering!.Value.NumId.Should().NotBe(reCTop1.PreservedNumbering!.Value.NumId);
 
-        var replan = PreservedNumberingMarkerPlanner.BuildByParagraph(reread);
-        replan[reBTop1].Text.Should().Be("a)");
-        replan[reBTop2].Text.Should().Be("b)");
-        replan[reBSub1].Text.Should().Be("b.i)");
-        replan[reCTop1].Text.Should().Be("I.");
-        replan[reCSub1].Text.Should().Be("I.A)");
+        var replan = Markers(reread);
+        replan[reBTop1].Should().Be("a)");
+        replan[reBTop2].Should().Be("b)");
+        replan[reBSub1].Should().Be("b.i)");
+        replan[reCTop1].Should().Be("I.");
+        replan[reCSub1].Should().Be("I.A)");
     }
 }
