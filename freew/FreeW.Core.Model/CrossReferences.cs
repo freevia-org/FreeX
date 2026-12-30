@@ -1008,7 +1008,7 @@ public static class CrossReferences
         return null;
     }
 
-    private static bool TryBookmarkedText(TextDocument doc, string name, out string text)
+    internal static bool TryBookmarkedText(TextDocument doc, string name, out string text)
     {
         text = string.Empty;
         if (string.IsNullOrEmpty(name))
