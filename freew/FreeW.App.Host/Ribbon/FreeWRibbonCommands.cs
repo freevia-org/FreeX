@@ -1549,7 +1549,9 @@ internal static partial class FreeWRibbonCommands
                     editor.SetSelectedShapePosition(position.HorizontalOffsetPt, position.VerticalOffsetPt, position.HorizontalAnchor, position.VerticalAnchor);
             },
             ToggleSelectionPane: toggleSelectionPane,
-            BeginLinkTextBoxes: editor.BeginLinkTextBoxes);
+            BeginLinkTextBoxes: editor.BeginLinkTextBoxes,
+            BreakTextBoxLink: editor.BreakTextBoxLink,
+            CanBreakTextBoxLink: editor.CanBreakTextBoxLink);
 
     private static FreeWRibbonImageExecutionPorts CreateImageExecutionPorts(DocumentView editor) =>
         new(

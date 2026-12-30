@@ -255,6 +255,17 @@ public class ComplexFieldEngineTests
     }
 
     [Fact]
+    public void DocumentStatisticFields_ApplyWordNumberPictures()
+    {
+        var doc = new TextDocument();
+        doc.Blocks.Add(new Paragraph("Hello world."));
+        AddField(doc, " NUMWORDS \\* Ordinal ", cached: "stale");
+        AddField(doc, " NUMCHARS \\# 0000 ", cached: "stale");
+        ComplexFieldEngine.Recompute(doc, 1, 0).Should().Be("4th");
+        ComplexFieldEngine.Recompute(doc, 2, 0).Should().Be("0021");
+    }
+
+    [Fact]
     public void DocumentStatisticFields_UsePreUpdateStoryCountsAndCharactersWithoutSpaces()
     {
         var doc = new TextDocument();
