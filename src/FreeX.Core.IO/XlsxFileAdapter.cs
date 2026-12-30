@@ -978,6 +978,23 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 }
             }
 
+            // A cell with no format (no s, or s="0") is plain in Excel, whatever its row's or
+            // column's format; in FreeX a cell with the default style shows its row's or column's.
+            // Such a cell in a formatted row or column gets an explicit plain format. Checked in
+            // Excel: after a sort, A1 in a bold row 1 holds s="0" and shows plain.
+            if (sheet.RowStyles.Count > 0 || sheet.ColumnStyles.Count > 0)
+            {
+                StyleId? plainStyleId = null;
+                foreach (var (address, cell) in sheet.EnumerateCells())
+                {
+                    if (cell.StyleId == StyleId.Default &&
+                        (sheet.RowStyles.ContainsKey(address.Row) || sheet.ColumnStyles.ContainsKey(address.Col)))
+                    {
+                        cell.StyleId = plainStyleId ??= workbook.RegisterExplicitPlainStyle();
+                    }
+                }
+            }
+
             foreach (var hyperlink in xlSheet.Hyperlinks)
             {
                 try

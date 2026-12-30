@@ -571,6 +571,8 @@ public sealed partial class SetChartLayoutCommand
         chart.ShowSecondaryAxis = snapshot.ShowSecondaryAxis ?? false;
         chart.SecondaryAxisSeriesIndexes = snapshot.SecondaryAxisSeriesIndexes?.ToList() ?? [];
         chart.ComboLineSeriesIndexes = snapshot.ComboLineSeriesIndexes?.ToList() ?? [];
+        chart.ComboScatterSeriesIndexes = snapshot.ComboScatterSeriesIndexes?.ToList() ?? [];
+        chart.ComboAreaSeriesIndexes = snapshot.ComboAreaSeriesIndexes?.ToList() ?? [];
         chart.SeriesFormats = snapshot.SeriesFormats?.ToList() ?? [];
         chart.SurfaceBandFormats = snapshot.SurfaceBandFormats?
             .Select(band => new ChartSurfaceBandFormatModel(band.Index, ClampSurfaceFormat(band.Format)))

@@ -49,6 +49,41 @@ public sealed class WordFadeAnimationTests
         """;
 
     [Theory]
+    [InlineData(false, AnimationKind.Entrance)]
+    [InlineData(true, AnimationKind.Exit)]
+    public void AccentedLetterFadePreservesSelectedUtf16Offsets(bool backwards, AnimationKind kind)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var runs = shape.TextBody!.Paragraphs[0].Runs;
+        runs[0].Text = "XCaf";
+        runs.Add(new Run { Text = "\u00e9\u010dY", Italic = true });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = kind, Preset = AnimationPreset.Fade,
+            DurationMs = 400, CharacterRangeStart = 1, CharacterRangeEnd = 5,
+            PreservedIterationXml = Iterator.Replace("wd", "lt").Replace("type=\"lt\"",
+                backwards ? "type=\"lt\" backwards=\"1\"" : "type=\"lt\"") };
+        slide.Animations.Add(animation);
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        var offsets = new[] { 1u, 2u, 3u, 4u, 5u };
+        if (backwards) Array.Reverse(offsets);
+        Assert.Equal(offsets, timing.Words.Select(w => w.Start));
+        Assert.All(timing.Words, w => Assert.Equal(w.Start, w.End));
+        Assert.Equal(new[] { 0, 200, 400, 600, 800 }, timing.Words.Select(w => w.OffsetMs));
+        var measured = new List<uint>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(SlideShowAnimationOverlayPlanner.Build(deck, slide),
+            _ => new object(), (_, _) => new object(), _ => { }, new SlideShowAnimationTargetRegistry<object>(),
+            new HashSet<uint>(), measureCharacters: (_, start, end) =>
+            { measured.Add(start); return [new LayoutRect(start * 10, 0, 10, 20)]; });
+        Assert.Equal(offsets, measured);
+
+        runs[1].Text = "e\u0301Y";
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        runs[1].Text = "\U0001F600Y";
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void LetterFadeAcrossFormattedRunsPreservesTargetOffsets(bool backwards)

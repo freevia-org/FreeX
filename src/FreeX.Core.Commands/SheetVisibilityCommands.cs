@@ -3,8 +3,11 @@ using FreeX.Core.Model;
 namespace FreeX.Core.Commands;
 
 /// <summary>Hides or unhides rows with undo support.</summary>
-public sealed class SetRowsHiddenCommand : IWorkbookCommand
+public sealed class SetRowsHiddenCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
+    /// <inheritdoc />
+    public bool ResizesCellAnchoredDrawings => true;
+
     private readonly SheetId _sheetId;
     private readonly uint _startRow;
     private readonly uint _endRow;
@@ -95,8 +98,11 @@ public sealed class SetRowsHiddenCommand : IWorkbookCommand
 }
 
 /// <summary>Hides or unhides columns with undo support.</summary>
-public sealed class SetColumnsHiddenCommand : IWorkbookCommand
+public sealed class SetColumnsHiddenCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
+    /// <inheritdoc />
+    public bool ResizesCellAnchoredDrawings => true;
+
     private readonly SheetId _sheetId;
     private readonly uint _startCol;
     private readonly uint _endCol;

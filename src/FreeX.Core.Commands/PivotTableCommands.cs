@@ -350,7 +350,7 @@ public sealed class AddPivotTableToNewWorksheetCommand : IWorkbookCommand
     }
 }
 
-public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemory
+public sealed class RefreshPivotTableCommand : IWorkbookCommand, IEstimatesMemory, IRowColumnLayoutCommand
 {
     // R125-commands-undo-byte-budget: _targetSnapshot below captures a (Cell?) per cell in the
     // pivot table's previously-rendered range, the same shape PasteCellsCommand/FillCellsCommand

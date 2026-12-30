@@ -2,7 +2,7 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
-public sealed class PasteColumnWidthsCommand : IWorkbookCommand
+public sealed class PasteColumnWidthsCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly SheetId _sheetId;
     private readonly GridRange _sourceRange;

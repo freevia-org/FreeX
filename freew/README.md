@@ -130,6 +130,10 @@ docx reader/writer; unsupported renderings are noted under [Known limitations](#
   (`wp:anchor` with `wp:positionH/V` + the matching wrap element; inline images stay `wp:inline`).
 - **Shapes & text boxes** — Rectangle / Rounded Rectangle / Ellipse / Text Box (`wps:wsp`, preset geometry,
   optional fill, `w:txbxContent` body).
+- **Linked text boxes** — preserves `wps:txbx` story IDs and `wps:linkedTxbx` links. Contiguous,
+  equal-width horizontal floating boxes in the main story flow complete lines from one editable source.
+  Unequal widths, rotated frames, other stories and link creation are not yet supported; unsupported
+  links retain their identities on save.
 - **WordArt** — decorative text presets (fill / gradient / outline / shadow) via DrawingML text effects.
 - **Equations** — inline OMML (`m:oMath`) with an Insert > Equation structure gallery: text, super/sub/sub-superscript
   (`m:sSup`/`m:sSub`/`m:sSubSup`), fractions (`m:f`), radicals (square & nth root, `m:rad`), n-ary operators
@@ -261,8 +265,8 @@ print-layout detail. The model/IO still round-trip these faithfully; the live vi
 
 FreeW targets the mainstream Word surface and deliberately excludes **cloud / Microsoft 365 integration**
 (online video, translate/research/editor services — FreeW is local-file by default) and **proprietary
-features** (macros/VBA, IRM, digital signatures, 3D models). Also out of scope by design: ink/handwriting,
-linked (overflowing) text boxes, and master/subdocuments.
+features** (macros/VBA, IRM, digital signatures, 3D models). Also out of scope by design: ink/handwriting
+and master/subdocuments.
 
 A few shipped features are **data-faithful but visually simplified**: charts embed their data as literal
 caches rather than an editable companion xlsx (Word's "Edit Data" is unavailable); SmartArt round-trips its

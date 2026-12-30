@@ -271,6 +271,14 @@ public sealed partial class Sheet
     public HashSet<uint> AutoFitRowHeights { get; } = [];
 
     /// <summary>
+    /// For an auto-fitted row (<see cref="AutoFitRowHeights"/>) whose height came from the loaded
+    /// file, the row of the file that height is from (current row → loaded row), so a save writes
+    /// the file's own value back while the height is unchanged, even after the row moved. Shifted by
+    /// row inserts and deletes and moved by a sort with the row's contents, as the height is.
+    /// </summary>
+    public Dictionary<uint, uint> AutoFitHeightLoadedRows { get; } = [];
+
+    /// <summary>
     /// For a sheet loaded from a file, the row number each row had in the file (current row →
     /// loaded row), so a save keeps Excel's own row attributes (thickBot, ph, its auto-fitted ht)
     /// on their row. Shifted by row inserts and deletes; a sort leaves it in place, as Excel leaves

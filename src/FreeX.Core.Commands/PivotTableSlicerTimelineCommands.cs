@@ -27,7 +27,7 @@ file static class PivotTableTimelineCommandLookups
     }
 }
 
-public sealed class SetTimelineRangeCommand : IWorkbookCommand
+public sealed class SetTimelineRangeCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     private readonly string _timelineName;
     private readonly string? _selectedStartDate;
@@ -415,7 +415,7 @@ public sealed class SetTimelineScrollPositionCommand(string timelineName, string
 }
 
 /// <summary>Updates the timeline's display granularity without changing its filter.</summary>
-public sealed class SetTimelineGranularityCommand : IWorkbookCommand
+public sealed class SetTimelineGranularityCommand : IWorkbookCommand, IRowColumnLayoutCommand
 {
     // OOXML level: 0=Years 1=Quarters 2=Months 3=Days (matches TimelineLayoutBuilder.LevelToGranularity).
     private const int MaxLevel = 3;

@@ -69,7 +69,7 @@ public sealed partial class MainWindow
         if (!IsCurrentChartTarget(chart))
             return;
 
-        ApplyChartLayout(command, chart, ChartComboPlanner.Plan(edited));
+        ApplyChartLayout(command, chart, ChartComboPlanner.Plan(edited, chart));
     }
 
     private async Task<ChartComboInput?> ShowChartComboDialogAsync(ChartComboInput current, Func<int, string?> resolveName)

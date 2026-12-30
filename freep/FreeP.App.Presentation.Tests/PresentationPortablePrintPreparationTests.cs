@@ -90,10 +90,74 @@ public sealed class PresentationPortablePrintPreparationTests
     }
 
     [Fact]
-    public void Unsupported_orientation_is_not_silently_ignored()
+    public void Native_orientation_is_preserved_in_prepared_request()
     {
-        var act = () => PresentationPortablePrintPreparation.Prepare(Deck(),
+        var prepared = PresentationPortablePrintPreparation.Prepare(Deck(),
             new(PresentationPrintLayoutKind.FullPageSlides), new(Orientation: PrintOrientation.Landscape));
-        act.Should().Throw<NotSupportedException>();
+        prepared.Orientation.Should().Be(PrintOrientation.Landscape);
+    }
+
+    [Theory]
+    [InlineData(PrintOrientation.Portrait, PresentationPrintScaling.Fit, 600, 800, 600, 300, 250)]
+    [InlineData(PrintOrientation.Landscape, PresentationPrintScaling.Fit, 800, 600, 800, 400, 100)]
+    [InlineData(PrintOrientation.Portrait, PresentationPrintScaling.ActualSize, 600, 800, 1000, 500, 150)]
+    public void Placement_respects_paper_orientation_and_scaling(PrintOrientation orientation,
+        PresentationPrintScaling scaling, double width, double height, double contentWidth,
+        double contentHeight, double top)
+    {
+        var placement = PresentationPrintPageLayout.Plan(1000, 500, new(600, 800), orientation, scaling);
+        placement.PageWidth.Should().Be(width);
+        placement.PageHeight.Should().Be(height);
+        placement.Width.Should().Be(contentWidth);
+        placement.Height.Should().Be(contentHeight);
+        placement.Y.Should().Be(top);
+    }
+
+    [Fact]
+    public void Invalid_paper_is_rejected()
+    {
+        var act = () => PresentationPrintPageLayout.Plan(100, 50, new(double.NaN, 20),
+            PrintOrientation.Document, PresentationPrintScaling.Fit);
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Selected_paper_and_scaling_reach_output_pages()
+    {
+        var deck = Deck();
+        var selection = new PrintSelection(Orientation: PrintOrientation.Landscape)
+        {
+            Paper = new(612, 792), Scaling = PrintPageScaling.ActualSize
+        };
+        var prepared = PresentationPortablePrintPreparation.Prepare(deck,
+            new(PresentationPrintLayoutKind.Handouts, HandoutSlidesPerPage: 2), selection);
+        PdfContentDocument? written = null;
+        PresentationPrintOutputPackageExecutor.BuildPackage(deck, prepared,
+            (_, _, _, _) => throw new InvalidOperationException(),
+            _ => throw new InvalidOperationException(),
+            document => { written = document; return []; });
+        written!.Pages.Should().OnlyContain(p => p.WidthPoints == 792 && p.HeightPoints == 612);
+        prepared.Scaling.Should().Be(PresentationPrintScaling.ActualSize);
+    }
+
+    [Fact]
+    public void Placement_maps_link_geometry_with_content()
+    {
+        var page = new PdfContentPage(100, 50, [], [new PdfLinkOverlay(10, 5, 20, 10, "https://example.com")]);
+        var result = PresentationPrintPageLayout.Apply(new([page]),
+            new(PresentationPrintLayoutKind.FullPageSlides) { Paper = new(200, 200) });
+        result.Pages[0].LinkOverlays![0].Should().Be(new PdfLinkOverlay(20, 60, 40, 20, "https://example.com"));
+    }
+
+    [Fact]
+    public void Prepared_paper_is_sent_to_cups_without_a_second_scaling_pass()
+    {
+        var selection = new PrintSelection("Office", Orientation: PrintOrientation.Landscape)
+        {
+            Paper = new(612, 792)
+        };
+        var handoff = PortablePrintSelectionHandoffPlanner.Build(selection, PrintRangeAndOrientationHandling.PreparedPdf);
+        var command = CupsPrintCommandPlanner.Submit("output.pdf", handoff.SubmissionSelection, "Office");
+        command.Arguments.Should().Contain("media=Custom.612x792pt").And.Contain("print-scaling=none");
     }
 }

@@ -54,7 +54,9 @@ public sealed class FloatingObjectRoundTripTests
         var placement = new FloatingPlacement
         {
             Wrapping = ImageWrapping.Tight,
-            WrapPolygon = new FloatingWrapPolygon(points, true)
+            WrapPolygon = new FloatingWrapPolygon(points, true),
+            WrapSpacing = new FloatingWrapSpacing(new FloatingWrapDistances(9525, Right: 19050),
+                new FloatingWrapDistances(Right: 28575))
         };
         var shape = new Shape(ShapeKind.Ellipse, 72, 36) { Placement = placement.Clone() };
         var recovered = RoundTrip(DocumentWith(Run.FromShape(shape)));
@@ -62,6 +64,8 @@ public sealed class FloatingObjectRoundTripTests
             .Shape!.Placement!.WrapPolygon!;
         polygon.Edited.Should().BeTrue();
         polygon.Points.Should().Equal(points);
+        ((Paragraph)recovered.Blocks[0]).Runs.Single(r => r.Shape is not null)
+            .Shape!.Placement!.WrapSpacing.Should().Be(placement.WrapSpacing);
     }
 
     [Fact]

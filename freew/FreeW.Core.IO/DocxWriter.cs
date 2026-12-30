@@ -5138,8 +5138,7 @@ public static partial class DocxWriter
         return new XElement(W + "drawing",
             new XElement(Wp + "anchor",
                 new XAttribute(XNamespace.Xmlns + "wp", Wp.NamespaceName),
-                new XAttribute("distT", 0), new XAttribute("distB", 0),
-                new XAttribute("distL", 0), new XAttribute("distR", 0),
+                WrapAnchorDistances(image.WrapSpacing),
                 new XAttribute("simplePos", 0),
                 new XAttribute("relativeHeight", image.ZOrderIndex),
                 new XAttribute("behindDoc", behindDoc),
@@ -5157,7 +5156,7 @@ public static partial class DocxWriter
                 new XElement(Wp + "effectExtent",
                     new XAttribute("l", 0), new XAttribute("t", 0),
                     new XAttribute("r", 0), new XAttribute("b", 0)),
-                BuildWrap(image.Wrapping, image.WrapTextSide, image.WrapPolygon),
+                BuildWrap(image.Wrapping, image.WrapTextSide, image.WrapPolygon, image.WrapSpacing),
                 BuildDocPr(part),
                 BuildPicGraphic(part, cx, cy)));
     }
@@ -5178,8 +5177,7 @@ public static partial class DocxWriter
         return new XElement(W + "drawing",
             new XElement(Wp + "anchor",
                 new XAttribute(XNamespace.Xmlns + "wp", Wp.NamespaceName),
-                new XAttribute("distT", 0), new XAttribute("distB", 0),
-                new XAttribute("distL", 0), new XAttribute("distR", 0),
+                WrapAnchorDistances(placement.WrapSpacing),
                 new XAttribute("simplePos", 0),
                 new XAttribute("relativeHeight", placement.ZOrderIndex),
                 new XAttribute("behindDoc", behindDoc),
@@ -5197,7 +5195,7 @@ public static partial class DocxWriter
                 new XElement(Wp + "effectExtent",
                     new XAttribute("l", 0), new XAttribute("t", 0),
                     new XAttribute("r", 0), new XAttribute("b", 0)),
-                BuildWrap(placement.Wrapping, placement.WrapTextSide, placement.WrapPolygon),
+                BuildWrap(placement.Wrapping, placement.WrapTextSide, placement.WrapPolygon, placement.WrapSpacing),
                 docPr,
                 graphic));
     }
@@ -5222,12 +5220,26 @@ public static partial class DocxWriter
     /// The single wrap element for a floating wrapping mode: wp:wrapSquare (square), wp:wrapTight (tight
     /// with a rectangular wrap polygon), wp:wrapTopAndBottom, or wp:wrapNone for the front/behind modes.
     /// </summary>
-    private static XElement BuildWrap(ImageWrapping wrapping, FloatingWrapTextSide wrapTextSide, FloatingWrapPolygon? polygon) => wrapping switch
+    private static IEnumerable<XAttribute> WrapAnchorDistances(FloatingWrapSpacing? spacing) =>
+        WrapDistanceAttributes(spacing?.Anchor ?? new FloatingWrapDistances(0, 0, 0, 0));
+
+    private static IEnumerable<XAttribute> WrapDistanceAttributes(FloatingWrapDistances distances)
+    {
+        if (distances.Left is { } left) yield return new XAttribute("distL", left);
+        if (distances.Top is { } top) yield return new XAttribute("distT", top);
+        if (distances.Right is { } right) yield return new XAttribute("distR", right);
+        if (distances.Bottom is { } bottom) yield return new XAttribute("distB", bottom);
+    }
+
+    private static XElement BuildWrap(ImageWrapping wrapping, FloatingWrapTextSide wrapTextSide,
+        FloatingWrapPolygon? polygon, FloatingWrapSpacing? spacing) => wrapping switch
     {
         ImageWrapping.Square => new XElement(Wp + "wrapSquare", new XAttribute("wrapText", WrapTextSideToken(wrapTextSide))),
         ImageWrapping.Tight or ImageWrapping.Through => new XElement(
             Wp + (wrapping == ImageWrapping.Tight ? "wrapTight" : "wrapThrough"),
             new XAttribute("wrapText", WrapTextSideToken(wrapTextSide)),
+            spacing?.Wrap is { } distances
+                ? WrapDistanceAttributes(new FloatingWrapDistances(distances.Left, Right: distances.Right)) : null,
             polygon is { Points.Count: >= 3 } ? BuildWrapPolygon(polygon) : BuildRectangularWrapPolygon()),
         ImageWrapping.TopAndBottom => new XElement(Wp + "wrapTopAndBottom"),
         _ => new XElement(Wp + "wrapNone"), // Behind / InFront both wrap none (distinguished by @behindDoc).
@@ -5785,8 +5797,13 @@ public static partial class DocxWriter
             };
             foreach (var paragraph in shape.TextParagraphs)
                 txbxContent.Add(BuildParagraph(paragraph, nested, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
-            wsp.Add(new XElement(Wps + "txbx", txbxContent));
+            var txbx = new XElement(Wps + "txbx", txbxContent);
+            if (shape.TextBoxStoryId is { } storyId)
+                txbx.Add(new XAttribute("id", storyId));
+            wsp.Add(txbx);
         }
+        else if (shape.LinkedTextBox is { } link)
+            wsp.Add(new XElement(Wps + "linkedTxbx", new XAttribute("id", link.Id), new XAttribute("seq", link.Sequence)));
 
         // wps:bodyPr: required by the schema; carries text-direction attributes for text-box shapes.
         var bodyPr = new XElement(Wps + "bodyPr");

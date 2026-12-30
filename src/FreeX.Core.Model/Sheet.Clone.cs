@@ -552,6 +552,8 @@ public sealed partial class Sheet
         foreach (var (row, height) in RowHeights)
             copy.RowHeights[row] = height;
         copy.AutoFitRowHeights.UnionWith(AutoFitRowHeights);
+        foreach (var (row, loadedRow) in AutoFitHeightLoadedRows)
+            copy.AutoFitHeightLoadedRows[row] = loadedRow;
         foreach (var (col, styleId) in ColumnStyles)
             copy.ColumnStyles[col] = styleId;
         foreach (var (row, styleId) in RowStyles)

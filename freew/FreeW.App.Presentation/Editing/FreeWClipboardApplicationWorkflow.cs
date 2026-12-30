@@ -371,7 +371,8 @@ public static class FreeWClipboardApplicationWorkflow
 
     public static TextDocument? BuildSelectionNativeDocument(
         TextDocument source, IReadOnlyList<DocumentFormattingTextRange>? ranges,
-        bool wholeBody, bool preserveSectionBreaks)
+        bool wholeBody, bool preserveSectionBreaks, bool preserveParagraphLayout = false,
+        Action<Paragraph, Paragraph>? paragraphCloned = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (wholeBody)
@@ -415,7 +416,11 @@ public static class FreeWClipboardApplicationWorkflow
                         && ReferenceEquals(item.Range.WholeTable, wholeTable)
                         && item.Range.StartOffset == 0 && item.Range.EndOffset == item.Paragraph.PlainText.Length))
             {
-                document.Blocks.Add(DocumentModelCloner.CloneBlock(wholeTable, RevisionClonePolicy.Preserve));
+                var clonedTable = (Table)DocumentModelCloner.CloneBlock(wholeTable, RevisionClonePolicy.Preserve);
+                document.Blocks.Add(clonedTable);
+                if (paragraphCloned is not null)
+                    foreach (var (original, copy) in tableParagraphs.Zip(TableContentProjection.Paragraphs(clonedTable)))
+                        paragraphCloned(original, copy);
                 wroteAnyContent = true;
                 rangeIndex += tableParagraphs.Length - 1;
                 continue;
@@ -429,6 +434,11 @@ public static class FreeWClipboardApplicationWorkflow
                 Formatting = paragraph.Formatting,
                 StyleId = paragraph.StyleId,
                 BlockContentControl = paragraph.BlockContentControl,
+                DropCap = preserveParagraphLayout && start == 0 ? paragraph.DropCap : null,
+                PreservedNumbering = preserveParagraphLayout ? paragraph.PreservedNumbering : null,
+                Frame = preserveParagraphLayout && start == 0 ? paragraph.Frame : null,
+                FrameHorizontalAlignment = preserveParagraphLayout && start == 0 ? paragraph.FrameHorizontalAlignment : null,
+                MarkFormatting = preserveParagraphLayout && range.IncludesParagraphMark ? paragraph.MarkFormatting : null,
                 SectionBreak = preserveSectionBreaks && range.IncludesParagraphMark
                     && rangeIndex < ranges.Count - 1 && paragraph.SectionBreak is { } section
                     ? new Section(section.Page.Clone(), section.BreakKind)
@@ -502,6 +512,7 @@ public static class FreeWClipboardApplicationWorkflow
                 }
 
                 document.Blocks.Add(sliced);
+                paragraphCloned?.Invoke(paragraph, sliced);
             }
         }
 

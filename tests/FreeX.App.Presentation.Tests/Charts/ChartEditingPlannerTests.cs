@@ -2022,7 +2022,9 @@ public sealed class ChartEditingPlannerTests
     public void Combo_Read_ReflectsStoredTreatmentIncludingFirstSeries()
     {
         var chart = MakeChartWithSeries(ChartType.Column, columns: 4); // 3 series: 0,1,2
+        chart.UseComboLineForSecondarySeries = true;
         chart.ComboLineSeriesIndexes = [0, 2];
+        chart.ShowSecondaryAxis = true;
         chart.SecondaryAxisSeriesIndexes = [0, 1];
 
         var input = ChartComboPlanner.Read(chart);
@@ -2033,6 +2035,69 @@ public sealed class ChartEditingPlannerTests
         input.Series[1].OnSecondaryAxis.Should().BeTrue();
         input.Series[2].AsLine.Should().BeTrue();
         input.Series[2].OnSecondaryAxis.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Combo_Read_PreservesImplicitSecondaryAxisAssignmentsOnApply()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Series");
+        var chart = CreateChartWithRange(sheet.Id, ChartType.Column, columns: 4);
+        sheet.Charts.Add(chart);
+        chart.ShowSecondaryAxis = true;
+        chart.SecondaryAxisSeriesIndexes = [];
+
+        var input = ChartComboPlanner.Read(chart);
+
+        input.Series.Select(row => row.OnSecondaryAxis).Should().Equal(false, true, true);
+        var result = new SetChartLayoutCommand(sheet.Id, chart.Id, ChartComboPlanner.Plan(input))
+            .Apply(new InMemoryCommandContext(workbook));
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        chart.ShowSecondaryAxis.Should().BeTrue();
+        chart.SecondaryAxisSeriesIndexes.Should().Equal(1, 2);
+    }
+
+    [Fact]
+    public void Combo_Read_IgnoresInactiveStoredAssignments()
+    {
+        var chart = MakeChartWithSeries(ChartType.Column, columns: 4);
+        chart.ComboLineSeriesIndexes = [0, 2];
+        chart.SecondaryAxisSeriesIndexes = [0, 1];
+        chart.UseComboLineForSecondarySeries = false;
+        chart.ShowSecondaryAxis = false;
+
+        var input = ChartComboPlanner.Read(chart);
+
+        input.Series.Should().OnlyContain(row => !row.AsLine && !row.OnSecondaryAxis);
+    }
+
+    [Fact]
+    public void Combo_ConvertingImportedOverlaysToLines_PreservesOtherSeriesAndUndo()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Series");
+        var chart = CreateChartWithRange(sheet.Id, ChartType.Column, columns: 5);
+        chart.ComboScatterSeriesIndexes = [0, 3];
+        chart.ComboAreaSeriesIndexes = [1, 2];
+        chart.UseComboLineForSecondarySeries = true;
+        chart.ComboLineSeriesIndexes = [0]; // Hidden by the scatter overlay.
+        sheet.Charts.Add(chart);
+        var input = ChartComboPlanner.Read(chart);
+        input.Series.Should().OnlyContain(row => !row.AsLine);
+        var edited = new ChartComboInput(input.Series.Select(row =>
+            row with { AsLine = row.SeriesIndex is 0 or 1 }).ToArray());
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, ChartComboPlanner.Plan(edited, chart));
+        var context = new InMemoryCommandContext(workbook);
+
+        command.Apply(context).Success.Should().BeTrue();
+        chart.ComboLineSeriesIndexes.Should().Equal(0, 1);
+        chart.ComboScatterSeriesIndexes.Should().Equal(3);
+        chart.ComboAreaSeriesIndexes.Should().Equal(2);
+
+        command.Revert(context);
+        chart.ComboLineSeriesIndexes.Should().Equal(0);
+        chart.ComboScatterSeriesIndexes.Should().Equal(0, 3);
+        chart.ComboAreaSeriesIndexes.Should().Equal(1, 2);
     }
 
     [Fact]
