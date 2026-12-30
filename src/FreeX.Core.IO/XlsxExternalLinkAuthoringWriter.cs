@@ -678,16 +678,30 @@ internal static class XlsxExternalLinkAuthoringWriter
     // into), only trimming incidental whitespace -- never trim away the directory.
     // A book path from a formula ("C:\\Data\\[Book.xlsx]" style, as "C:\\Data\\Book.xlsx") as the
     // externalLinkPath target Excel writes: a full path as a file:/// address, a relative one with
-    // forward slashes, and spaces escaped. A bare file name is written as it is.
+    // forward slashes, and spaces escaped. A web address keeps its slashes.
     private static string ToRelationshipTarget(string book)
     {
-        if (!book.Contains('\\') && !book.Contains(':'))
-            return book;
-
         var escaped = book.Replace("%", "%25").Replace(" ", "%20");
+        if (IsWebAddress(book))
+            return escaped;
+
+        escaped = ToWindowsPath(escaped);
         var absolute = escaped.StartsWith(@"\\", StringComparison.Ordinal) ||
                        escaped.Length >= 2 && escaped[1] == ':' && char.IsAsciiLetter(escaped[0]);
         return absolute ? "file:///" + escaped : escaped.Replace('\\', '/');
+    }
+
+    private static bool IsWebAddress(string book) => book.Contains("://", StringComparison.Ordinal);
+
+    // A file path with backslashes. An .xls stores a path from the root of its drive, and NPOI
+    // shows it as "C:Data/Book.xls"; that is "C:\\Data\\Book.xls", not a path relative to the
+    // drive's current folder.
+    private static string ToWindowsPath(string path)
+    {
+        path = path.Replace('/', '\\');
+        return path.Length > 2 && path[1] == ':' && char.IsAsciiLetter(path[0]) && path[2] != '\\'
+            ? path[..2] + "\\" + path[2..]
+            : path;
     }
 
     // Book paths compare the same whether they come from a formula or a relationship target.
@@ -703,7 +717,7 @@ internal static class XlsxExternalLinkAuthoringWriter
             catch (UriFormatException) { }
         }
 
-        return key.Replace('/', '\\');
+        return IsWebAddress(key) ? key.Replace('/', '\\') : ToWindowsPath(key);
     }
 
     private readonly record struct ExternalReferenceGroup(string BookKey, string Book, List<string> SheetNames, ExternalLinkModel? CachedLink = null);
