@@ -264,7 +264,7 @@ public static class WmfParser
                 }
                 case 0x02FB: // CREATEFONTINDIRECT, 16-bit LOGFONT
                 {
-                    if (r.Length != 50 || r[12] != 0 || I16(r, 4) != I16(r, 6)) return false;
+                    if (r.Length != 50 || I16(r, 0) == 0 || I16(r, 2) != 0 || r[12] != 0 || I16(r, 4) != I16(r, 6)) return false;
                     var faceBytes = r.Slice(18, 32);
                     var terminator = faceBytes.IndexOf((byte)0);
                     if (terminator >= 0) faceBytes = faceBytes[..terminator];
@@ -469,6 +469,9 @@ public static class WmfParser
                     dc.Background, null, 0, true));
             }
             if (text.Length == 0) return true;
+            // Implicit opaque text backgrounds depend on native font metrics, which the
+            // neutral display list cannot represent. Explicit ETO_OPAQUE supplies the rectangle.
+            if (dc.Opaque && (options & 2) == 0) return false;
             var (sx, sy) = Scale();
             if (sx <= 0 || sy <= 0) return false;
             var p = Point(x, y);

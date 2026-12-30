@@ -59,6 +59,7 @@ public sealed class WmfParserTests
         font[10] = 1;
         Encoding.ASCII.GetBytes("Arial").CopyTo(font, 18);
         var file = new Wmf().Record(0x02FB, font).Record(0x012D, Words(0))
+            .Record(0x0102, Words(1)) // transparent background
             .Record(0x012E, Words(6 | 24))
             .Record(0x0209, [0, 0, 255, 0])
             .Record(0x0521, [2, 0, 0xE9, (byte)'!', .. Words(50, 25)]).Build();
@@ -73,6 +74,13 @@ public sealed class WmfParserTests
         text.Anchor.Should().Be(MetafileTextAnchor.Center);
         text.Baseline.Should().Be(MetafileTextBaseline.Baseline);
         (text.X, text.Y).Should().Be((25, 50));
+    }
+
+    [Fact]
+    public void TryParse_RejectsImplicitOpaqueTextBackground()
+    {
+        var file = new Wmf().Record(0x0521, [1, 0, (byte)'A', 0, .. Words(20, 10)]).Build();
+        WmfParser.TryParse(file).Should().BeNull();
     }
 
     [Fact]
