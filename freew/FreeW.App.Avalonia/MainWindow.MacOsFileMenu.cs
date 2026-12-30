@@ -31,6 +31,7 @@ public sealed partial class MainWindow
         close.Click += (_, _) => Close();
         file.Items.Add(close);
         file.Items.Add(new NativeMenuItemSeparator());
+        file.Items.Add(CreateMacOsPageSetupItem(() => RunUiTask(() => OpenPageSetupDialogAsync())));
         file.Items.Add(Command("Print_Title", FreeWKeyboardCommand.PrintDocument, Key.P));
         var menu = new NativeMenu { Items = { new NativeMenuItem { Header = UiText.Get("MacMenu_File"), Menu = file } } };
         AddMacOsEditMenu(menu);
