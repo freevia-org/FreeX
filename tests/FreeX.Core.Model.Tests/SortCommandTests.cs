@@ -202,14 +202,12 @@ public sealed class SortCommandTests
     }
 
     /// <summary>
-    /// R136: a whole-row DEFAULT style (sheet.RowStyles -- the <c>&lt;row s customFormat&gt;</c> banner
-    /// format that a row's empty cells inherit) belongs to the row's content, so Sort must carry it to
-    /// the row's new position exactly as it already carries RowHeights. Left pinned to the physical row
-    /// number it paints whichever row happens to land there, and the viewport reads RowStyles directly,
-    /// so the wrong row is formatted on screen the instant the sort completes.
+    /// A whole-row default style (sheet.RowStyles -- the <c>&lt;row s customFormat&gt;</c> format a
+    /// row's empty cells show) belongs to the row, not its contents: checked in Excel, a sort leaves
+    /// it on its row, and a moved cell keeps the format it showed, as its own.
     /// </summary>
     [Fact]
-    public void SortCommand_RowDefaultStyleFollowsItsRowAndUndoRestoresIt()
+    public void SortCommand_RowDefaultStyleStaysOnItsRow_TheMovedValueKeepsItsLook_AndUndoRestoresIt()
     {
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
@@ -219,22 +217,24 @@ public sealed class SortCommandTests
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(1));
         sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(2));
 
-        // Row 3 (value 2) carries the banner style; ascending sort moves it to row 2.
+        // Row 3 (value 2) carries a banner style; an ascending sort moves the value to row 2.
+        // Checked in Excel: the row's own format stays on row 3, and the cell takes the format it
+        // showed with it.
         var bannerStyle = new StyleId(7);
         sheet.RowStyles[3] = bannerStyle;
 
         var command = new SortCommand(sheet.Id, range, [new SortKey(0, true)]);
         command.Apply(ctx);
 
-        sheet.RowStyles.Should().ContainKey(2).WhoseValue.Should().Be(bannerStyle,
-            "the styled row's value moved to row 2, so its whole-row default style must move with it");
-        sheet.RowStyles.Should().NotContainKey(3,
-            "row 3 now holds a different row's value and must not inherit the banner format left behind");
+        sheet.RowStyles.Should().ContainKey(3).WhoseValue.Should().Be(bannerStyle);
+        sheet.RowStyles.Should().NotContainKey(2);
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 1))!.StyleId.Should().Be(bannerStyle, "the value 2 keeps the format it was shown in");
 
         command.Revert(ctx);
 
         sheet.RowStyles.Should().ContainKey(3).WhoseValue.Should().Be(bannerStyle);
         sheet.RowStyles.Should().NotContainKey(2);
+        sheet.GetCell(new CellAddress(sheet.Id, 3, 1))!.StyleId.Should().Be(StyleId.Default);
     }
 
     /// <summary>

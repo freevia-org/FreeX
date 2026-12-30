@@ -1335,6 +1335,11 @@ public sealed partial class XlsxFileAdapter
 
         // Slow path (first cell for this StyleId): apply via individual setters and, if the
         // fast-path delegates are available, capture the resulting XLStyleValue for reuse.
+        // ApplyStyle only sets what differs from the default, so the cell starts from the default:
+        // in a formatted row or column it already holds that format (written first, above), and a
+        // plain or italic cell in a bold row would otherwise be saved bold. The fast path replays
+        // a whole style, so only this first cell needs it.
+        xlCell.Style = xlCell.Worksheet.Workbook.Style;
         XlsxClosedXmlCellMapper.ApplyStyle(xlCell, style);
 
         if (xlStyleValueCache is not null)
