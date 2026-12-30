@@ -22,6 +22,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
 
     // What each row/column layout command's last Apply did to drawing objects, for its Undo.
     private readonly ConditionalWeakTable<IWorkbookCommand, DrawingCellAnchorKeeper> _drawingAnchorKeepers = new();
+    private readonly ConditionalWeakTable<IWorkbookCommand, QuarterTurnedDrawingBoxes> _quarterTurnedDrawings = new();
 
     public CommandBus(
         Func<WorkbookId, ICommandContext> contextFactory,
@@ -102,16 +103,13 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
         try
         {
             RunBeforeMutation(workbookId, ctx);
-            // Turned objects go into their box form as Apply saw them; one the edit deleted comes back in
-            // that form, so every turned object present afterwards is turned back.
-            var turned = QuarterTurnedDrawingBoxes.IsRowColumnEdit(command);
-            if (turned)
-                QuarterTurnedDrawingBoxes.Turn(ctx.Workbook);
+            // The turned objects the edit moved go into their box form as Apply left them (one it
+            // deleted comes back in that form), and are turned back after.
+            var turned = _quarterTurnedDrawings.TryGetValue(command, out var applied) ? applied.TurnIntoBoxesAgain() : null;
             command.Revert(ctx);
             if (_drawingAnchorKeepers.TryGetValue(command, out var keeper))
                 keeper.Restore();
-            if (turned)
-                QuarterTurnedDrawingBoxes.Turn(ctx.Workbook);
+            turned?.TurnBack();
         }
         catch (Exception ex)
         {
@@ -215,25 +213,21 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
     {
         // A row or column edit moves and sizes a shape or picture turned 45 to 135 degrees by its
         // turned box, as Excel anchors it; see QuarterTurnedDrawingBoxes.
-        var turned = TurnQuarterTurnedDrawings(command, ctx);
+        if (!QuarterTurnedDrawingBoxes.IsRowColumnEdit(command))
+            return ApplyKeepingDrawingAnchorsCore(command, ctx);
+
+        var turned = QuarterTurnedDrawingBoxes.TurnIntoBoxes(ctx.Workbook);
         try
         {
-            return ApplyKeepingDrawingAnchorsCore(command, ctx);
+            var outcome = ApplyKeepingDrawingAnchorsCore(command, ctx);
+            if (!turned.IsEmpty && outcome.Success && !outcome.IsNoOp)
+                _quarterTurnedDrawings.AddOrUpdate(command, turned);
+            return outcome;
         }
         finally
         {
-            if (turned)
-                QuarterTurnedDrawingBoxes.Turn(ctx.Workbook);
+            turned.TurnBack();
         }
-    }
-
-    private static bool TurnQuarterTurnedDrawings(IWorkbookCommand command, ICommandContext ctx)
-    {
-        if (!QuarterTurnedDrawingBoxes.IsRowColumnEdit(command) || !QuarterTurnedDrawingBoxes.Applies(ctx.Workbook))
-            return false;
-
-        QuarterTurnedDrawingBoxes.Turn(ctx.Workbook);
-        return true;
     }
 
     private CommandOutcome ApplyKeepingDrawingAnchorsCore(IWorkbookCommand command, ICommandContext ctx)

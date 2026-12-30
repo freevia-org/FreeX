@@ -505,7 +505,13 @@ internal static class DrawingAnchorResizeHelper
             for (uint index = 1; index < anchorIndex; index++)
                 anchorLeft += oldSize(index);
 
-            var itemStart = anchorLeft + getOffset(item);
+            // The offset into the anchor cell is kept as it is, as Excel's marker keeps it, but the
+            // item is drawn from no further than the cell's far edge. Checked in Excel: a shape 37.5 pt
+            // into a 48 pt column D starts at D's edge when D is made 14.5 pt wide, and back at
+            // 37.5 pt, as wide as before, when D is widened again.
+            var storedOffset = getOffset(item);
+            var anchorSize = oldSize(anchorIndex);
+            var itemStart = anchorLeft + (anchorSize > 0 ? Math.Min(storedOffset, anchorSize) : storedOffset);
             var extent = getExtent(item);
             var itemEnd = itemStart + extent;
             var hiddenAtEdge = getHiddenAtEdge(item);
@@ -529,14 +535,14 @@ internal static class DrawingAnchorResizeHelper
                         break;
                     var overlap = Math.Min(itemEnd, position + size) - Math.Max(itemStart, position);
                     seenVisible = true;
-                    if (overlap <= 0)
+                    if (overlap <= 0 && !(isResized && index == anchorIndex))
                     {
                         position += size;
                         continue;
                     }
 
-                    fraction = overlap / size;
-                    overlapInCell = overlap;
+                    fraction = Math.Max(0, overlap) / size;
+                    overlapInCell = Math.Max(0, overlap);
                 }
                 else if (position > itemStart + EdgeTolerancePixels && position < itemEnd - EdgeTolerancePixels)
                 {
@@ -564,7 +570,7 @@ internal static class DrawingAnchorResizeHelper
                     // cell grows, and one it ends in leaves it as it was. Checked in Excel: a shape
                     // from 8.5 pt into column D to 5.25 pt into E grows by D's whole change, and not
                     // at all with E's.
-                    var startInCell = Math.Max(0, itemStart - position);
+                    var startInCell = index == anchorIndex ? Math.Max(0, storedOffset) : Math.Max(0, itemStart - position);
                     var newStart = Math.Min(startInCell, resized);
                     var newEnd = itemEnd < position + size ? Math.Min(itemEnd - position, resized) : resized;
                     totalDelta += Math.Max(0, newEnd - newStart) - overlapInCell;

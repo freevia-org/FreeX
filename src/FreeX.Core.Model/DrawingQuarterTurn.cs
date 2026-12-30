@@ -37,6 +37,18 @@ internal static class DrawingQuarterTurn
         return (new CellAddress(anchor.Sheet, row, column), columnOffset, rowOffset, height, width);
     }
 
+    /// <summary>
+    /// Whether the turned box would start above row 1 or left of column A, where <see cref="Turn"/>
+    /// clamps it, so turning it back would not give the object again. Excel never keeps such an
+    /// object: it shrinks the shape until its box starts at row 1.
+    /// </summary>
+    public static bool IsClamped(Sheet sheet, CellAddress anchor, double offsetX, double offsetY, double width, double height, bool absolute)
+    {
+        var left = (absolute ? 0 : SumColumnPixels(sheet, anchor.Col > 0 ? anchor.Col - 1 : 0)) + offsetX;
+        var top = (absolute ? 0 : SumRowPixels(sheet, anchor.Row > 0 ? anchor.Row - 1 : 0)) + offsetY;
+        return left + (width - height) / 2 < 0 || top + (height - width) / 2 < 0;
+    }
+
     /// <summary>The same turn for an absolute anchor, whose offsets are sheet pixels.</summary>
     public static (double OffsetX, double OffsetY, double Width, double Height) TurnAbsolute(
         double offsetX,
