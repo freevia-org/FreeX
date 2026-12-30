@@ -42,6 +42,7 @@ public static class FreeXRibbonCommandIds
     public const string PageLayoutThemeEffectsSubtle = "pageLayout.themeEffects.subtle";
     public const string PageLayoutThemeEffectsRefined = "pageLayout.themeEffects.refined";
     public const string PageLayoutThemeEffectsCustomize = "pageLayout.themeEffects.customize";
+    public const string PageLayoutThemeBrowse = "pageLayout.theme.browse";
     public const string PageLayoutThemeCustomize = "pageLayout.theme.customize";
     public const string PageLayoutThemeColorsCustomize = "pageLayout.themeColors.customize";
     public const string PageLayoutMarginsNormal = "pageLayout.margins.normal";
