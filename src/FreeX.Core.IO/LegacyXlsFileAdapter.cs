@@ -2966,7 +2966,46 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (formula.Contains("://", StringComparison.Ordinal))
             formula = WithoutWebAddressLength(formula);
 
+        if (formula.Contains('/') && formula.Contains("'[", StringComparison.Ordinal))
+            formula = WithBackslashBookPaths(formula);
+
         return formula.Contains(":", StringComparison.Ordinal) ? WithDriveRoot(formula) : formula;
+    }
+
+    // NPOI joins a linked workbook's folders with the platform's separator, so the same .xls shows
+    // "[C:Data/Book.xlsx]" on Linux and macOS. The path is shown with backslashes everywhere, as
+    // Excel does; a web address keeps its slashes.
+    private static string WithBackslashBookPaths(string formula)
+    {
+        var result = new StringBuilder(formula);
+        var inString = false;
+        for (var index = 0; index < formula.Length; index++)
+        {
+            if (formula[index] == '"')
+                inString = !inString;
+            if (inString || formula[index] != '[' || index == 0 || formula[index - 1] != '\'')
+                continue;
+
+            var end = formula.IndexOf(']', index + 1);
+            if (end < 0)
+                break;
+
+            if (formula.AsSpan(index + 1, end - index - 1).Contains("://", StringComparison.Ordinal))
+            {
+                index = end;
+                continue;
+            }
+
+            for (var position = index + 1; position < end; position++)
+            {
+                if (result[position] == '/')
+                    result[position] = '\\';
+            }
+
+            index = end;
+        }
+
+        return result.ToString();
     }
 
     // NPOI shows a linked workbook on a drive without the root folder's backslash

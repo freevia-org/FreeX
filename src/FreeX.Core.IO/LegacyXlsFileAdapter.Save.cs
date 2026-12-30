@@ -1478,9 +1478,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (!name.Contains('\'') && !sheet.Contains('\''))
                     return $"'[{name}]{sheet}'!";
 
+                // NPOI reads the book name in a quoted reference up to its closing bracket, so an
+                // apostrophe in it stays single there.
                 return sheet.All(ch => char.IsLetterOrDigit(ch) || ch is '_' or '.')
                     ? $"[{name}]{sheet}!"
-                    : match.Value;
+                    : $"'[{name}]{sheet.Replace("'", "''")}'!";
             });
         }
 

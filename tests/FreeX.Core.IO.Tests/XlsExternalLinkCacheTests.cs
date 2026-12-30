@@ -81,6 +81,27 @@ public sealed class XlsExternalLinkCacheTests
         reloaded.GetCell(new CellAddress(reloaded.Id, 1, 2))!.FormulaText.Should().Be($"'[{quoted}]Sheet1'!$A$1+1");
     }
 
+    [Fact]
+    public void ABookWithAnApostrophe_AndASheetWithASpace_StaysAFormulaWhenEdited()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Data");
+        var link = new ExternalLinkModel { TargetUri = @"\\server\share\O'Brien v2.xlsx", TargetMode = "External" };
+        link.SheetNames.Add("Data Sheet");
+        workbook.ExternalLinks.Add(link);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new Cell { FormulaText = "'[1]Data Sheet'!$A$1", Value = new NumberValue(42) });
+        var loaded = Load(SaveXls(workbook));
+        var edited = loaded.Sheets[0];
+        edited.SetCell(new CellAddress(edited.Id, 5, 5), new Cell { Value = new NumberValue(1) });
+
+        using var stream = new MemoryStream();
+        var result = new LegacyXlsFileAdapter().SaveWithWarnings(loaded, stream);
+        var reloaded = Load(stream.ToArray()).Sheets[0];
+
+        result.Warnings.Should().BeEmpty();
+        reloaded.GetCell(new CellAddress(reloaded.Id, 1, 1))!.FormulaText.Should().EndWith("O''Brien v2.xlsx]Data Sheet'!$A$1");
+    }
+
     private static Workbook LinkedWorkbook(string target = "file:///C:\\Data\\Budget%202.xlsx")
     {
         var workbook = new Workbook("Book1");
