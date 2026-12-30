@@ -50,6 +50,8 @@ public sealed class SetPageBreaksCommand : IWorkbookCommand
     private List<uint>? _previousRowBreaks;
     private List<uint>? _previousColumnBreaks;
 
+    public const int MaxManualBreaks = 1023;
+
     public string Label => "Page Breaks";
 
     public SetPageBreaksCommand(SheetId sheetId, IReadOnlyCollection<uint> rowBreaks, IReadOnlyCollection<uint> columnBreaks)
@@ -68,6 +70,14 @@ public sealed class SetPageBreaksCommand : IWorkbookCommand
         }
 
         var sheet = ctx.GetSheet(_sheetId);
+        // Checked in Excel: adding page breaks stops at 1,023 in each direction, and Excel cannot
+        // open an .xlsx with more than 1,024 (or an .xls with more than 1,026).
+        if (_rowBreaks.Distinct().Count() is var rows && rows > MaxManualBreaks && rows > sheet.RowPageBreaks.Count ||
+            _columnBreaks.Distinct().Count() is var columns && columns > MaxManualBreaks && columns > sheet.ColumnPageBreaks.Count)
+        {
+            return new CommandOutcome(false, "A worksheet can have at most 1,023 horizontal and 1,023 vertical page breaks.");
+        }
+
         // r216: compared against the SORTED input, because that is what Apply writes -- the same
         // breaks supplied in a different order are genuinely no change.
         if (sheet.RowPageBreaks.SequenceEqual(_rowBreaks.Order())

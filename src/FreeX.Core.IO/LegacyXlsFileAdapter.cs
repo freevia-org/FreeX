@@ -1442,20 +1442,49 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
     internal static int PageBreakToNpoi(uint modelBreak) => (int)modelBreak - 2;
 
+    private static readonly PropertyInfo? RowBreaksRecordProperty =
+        typeof(NPOI.HSSF.Record.Aggregates.PageSettingsBlock).GetProperty("RowBreaksRecord", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+    private static readonly PropertyInfo? ColumnBreaksRecordProperty =
+        typeof(NPOI.HSSF.Record.Aggregates.PageSettingsBlock).GetProperty("ColumnBreaksRecord", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+    // A break set inside a print area spans only its columns (or rows); that span is kept as the
+    // break's min and max, as .xlsx keeps it (zero-based), so a save writes it back.
     private static void LoadManualPageBreaks(ISheet sourceSheet, Sheet sheet)
     {
-        foreach (var rowBreak in sourceSheet.RowBreaks)
-        {
-            var modelRow = PageBreakToModel(rowBreak);
-            if (modelRow is >= 2 and <= ModelCellAddress.MaxRow)
-                sheet.RowPageBreaks.Add(modelRow);
-        }
+        var pageSettings = (sourceSheet as HSSFSheet)?.Sheet.PageSettings;
+        LoadPageBreaks(
+            pageSettings is null ? null : RowBreaksRecordProperty?.GetValue(pageSettings) as PageBreakRecord,
+            sourceSheet.RowBreaks, sheet.RowPageBreaks, ModelCellAddress.MaxRow, 255,
+            metadata => sheet.RowPageBreaksMetadata ??= metadata);
+        LoadPageBreaks(
+            pageSettings is null ? null : ColumnBreaksRecordProperty?.GetValue(pageSettings) as PageBreakRecord,
+            sourceSheet.ColumnBreaks, sheet.ColumnPageBreaks, ModelCellAddress.MaxCol, 65535,
+            metadata => sheet.ColumnPageBreaksMetadata ??= metadata);
+    }
 
-        foreach (var columnBreak in sourceSheet.ColumnBreaks)
+    private static void LoadPageBreaks(
+        PageBreakRecord? record, int[] breaks, SortedSet<uint> modelBreaks, uint max, int fullSpanEnd,
+        Func<WorksheetPageBreaksMetadataModel, WorksheetPageBreaksMetadataModel> metadata)
+    {
+        foreach (var npoiBreak in breaks)
         {
-            var modelColumn = PageBreakToModel(columnBreak);
-            if (modelColumn is >= 2 and <= ModelCellAddress.MaxCol)
-                sheet.ColumnPageBreaks.Add(modelColumn);
+            var modelBreak = PageBreakToModel(npoiBreak);
+            if (modelBreak is < 2 || modelBreak > max)
+                continue;
+
+            modelBreaks.Add(modelBreak);
+            if (record?.GetBreak(npoiBreak) is not { } span || (span.subFrom == 0 && span.subTo >= fullSpanEnd))
+                continue;
+
+            var attributes = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["max"] = span.subTo.ToString(CultureInfo.InvariantCulture),
+                ["man"] = "1",
+            };
+            if (span.subFrom > 0)
+                attributes["min"] = span.subFrom.ToString(CultureInfo.InvariantCulture);
+            metadata(new WorksheetPageBreaksMetadataModel()).BreakNativeAttributes[modelBreak] = attributes;
         }
     }
 
@@ -2242,6 +2271,25 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
     }
 
+    // A name deleted in FreeX stays in an opened .xls as a hidden NAME record at #NAME? (see
+    // RemoveDeletedNames), so the records after it keep their indexes.
+    private static bool IsDeletedInFreeX(NPOIWorkbook sourceWorkbook, int index, IName definedName) =>
+        sourceWorkbook is HSSFWorkbook hssf &&
+        hssf.Workbook.GetNameRecord(index).IsHiddenName &&
+        string.Equals(NormalizeFormula(definedName.RefersToFormula ?? "").Trim(), "#NAME?", StringComparison.Ordinal);
+
+    // Whether the loader makes a FreeX name of a NAME record (built-in, reserved, function, invalid
+    // and #REF! names it leaves to the file).
+    internal static bool IsLoadedDefinedName(Workbook workbook, IName definedName) =>
+        !definedName.IsDeleted &&
+        !definedName.IsFunctionName &&
+        !IsPrintAreaDefinedName(definedName.NameName) &&
+        !IsPrintTitlesDefinedName(definedName.NameName) &&
+        !IsAutoFilterDefinedName(definedName.NameName) &&
+        !IsExcelReservedDefinedName(definedName.NameName) &&
+        workbook.ValidateNamedRangeName(definedName.NameName) is null &&
+        !string.IsNullOrWhiteSpace(NormalizeFormula(definedName.RefersToFormula ?? ""));
+
     private static void LoadDefinedNames(NPOIWorkbook sourceWorkbook, Workbook workbook)
     {
         for (var index = 0; index < sourceWorkbook.NumberOfNames; index++)
@@ -2249,7 +2297,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var definedName = sourceWorkbook.GetNameAt(index);
             if (definedName is null ||
                 definedName.IsDeleted ||
-                definedName.IsFunctionName)
+                definedName.IsFunctionName ||
+                IsDeletedInFreeX(sourceWorkbook, index, definedName))
             {
                 continue;
             }
