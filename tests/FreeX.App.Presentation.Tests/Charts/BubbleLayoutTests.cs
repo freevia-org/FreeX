@@ -72,6 +72,43 @@ public sealed class BubbleLayoutTests
     }
 
     [Fact]
+    public void Bubble_scale_uses_only_plottable_points_across_series()
+    {
+        var chart = Chart(ChartType.Bubble, c => c.ShowNegativeBubbles = false);
+        var first = BubbleSeries(0, "S1", [1, 2, 3], [10, null, 30], [4, 1000, -900]);
+        var second = BubbleSeries(1, "S2", [4, double.NaN], [40, 50], [16, 2000]);
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"], [first, second]));
+
+        layout.Series[0].Bubbles.Should().ContainSingle();
+        layout.Series[0].Bubbles[0].Radius.Should().BeApproximately(10, 1e-9);
+        layout.Series[1].Bubbles.Should().ContainSingle();
+        layout.Series[1].Bubbles[0].Radius.Should().BeApproximately(20, 1e-9);
+    }
+
+    [Fact]
+    public void Bubble_scale_includes_default_sizes_and_visible_negative_sizes()
+    {
+        var chart = Chart(ChartType.Bubble, c => c.ShowNegativeBubbles = true);
+        var series = BubbleSeries(0, "S1", [1, 2, 3, 4], [10, 20, 30, 40], [null, -4, double.NaN, double.PositiveInfinity]);
+        var bubbles = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C", "D"], [series])).Series[0].Bubbles;
+
+        bubbles.Should().HaveCount(2);
+        bubbles[0].Radius.Should().BeApproximately(10, 1e-9);
+        bubbles[1].Radius.Should().BeApproximately(20, 1e-9);
+    }
+
+    [Fact]
+    public void Bubble_scale_defaults_to_one_when_sizes_are_missing()
+    {
+        var chart = Chart(ChartType.Bubble);
+        var series = BubbleSeries(0, "S1", [1, 2], [10, 20], []);
+        var bubbles = ChartLayoutEngine.Layout(Request(chart, ["A", "B"], [series])).Series[0].Bubbles;
+
+        bubbles.Should().HaveCount(2);
+        bubbles.Should().OnlyContain(b => b.Radius == 20);
+    }
+
+    [Fact]
     public void Bubble_center_maps_through_value_axes()
     {
         var chart = Chart(ChartType.Bubble);

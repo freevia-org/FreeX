@@ -40,16 +40,17 @@ public static partial class ChartRenderer
         // shift every Y/size column lookup below by one and silently drop every point.
         var xCol = sharedXCol;
 
-        // Matches the Avalonia ChartLayoutEngine.LayoutBubble reference: the bubble radius scale is
-        // derived from the largest size value across every series in the chart, not just the current
-        // one, so a first pass collects that shared maximum before any points are laid out.
+        // Scale against the same points that can be drawn, including default sizes.
         var maxSize = 0.0;
-        for (var sizeScanCol = xCol + 2; sizeScanCol <= endCol; sizeScanCol += 2)
+        for (var yCol = xCol + 1; yCol + 1 <= endCol; yCol += 2)
         {
             for (uint row = dataStartRow; row <= endRow; row++)
             {
-                if (TryGetNumericCell(cellLookup, row, sizeScanCol, out var scannedSize))
-                    maxSize = Math.Max(maxSize, Math.Abs(scannedSize));
+                if (!TryGetNumericCell(cellLookup, row, yCol, out var y) || !double.IsFinite(y))
+                    continue;
+                var size = TryGetNumericCell(cellLookup, row, yCol + 1, out var value) ? value : 1;
+                if (double.IsFinite(size) && (size >= 0 || chart.ShowNegativeBubbles))
+                    maxSize = Math.Max(maxSize, Math.Abs(size));
             }
         }
 
@@ -92,7 +93,8 @@ public static partial class ChartRenderer
                 if (!TryGetNumericCell(cellLookup, row, yCol, out var y))
                     continue;
                 var rawSize = TryGetNumericCell(cellLookup, row, sizeCol, out var sizeValue) ? sizeValue : 1;
-                if (rawSize < 0 && !chart.ShowNegativeBubbles)
+                if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(rawSize)
+                    || (rawSize < 0 && !chart.ShowNegativeBubbles))
                     continue;
                 var size = ChartRenderPolicyPlanner.ResolveBubbleRadius(
                     Math.Abs(rawSize),
