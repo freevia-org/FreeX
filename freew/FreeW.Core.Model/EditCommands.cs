@@ -2738,9 +2738,10 @@ public sealed class ToggleObjectWrappingCommand(
 /// Apply a formatting transform to every run in a paragraph (e.g. toggle bold), snapshotting
 /// each run's prior formatting. The building block the ribbon will call for selection-wide format.
 /// </summary>
-public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunFormatting, RunFormatting> transform) : IDocumentCommand
+public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunFormatting, RunFormatting> transform, bool clearStyle = false) : IDocumentCommand
 {
     private RunFormatting[]? _previous;
+    private string?[]? _previousStyles;
     private FormatRevision?[]? _previousRevisions;
 
     public string Label => "Format";
@@ -2750,17 +2751,27 @@ public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunForma
         if (!SetParagraphFormattingCommand.TryGetParagraph(context, paragraphIndex, out var runsOwner)) return;
         var runs = runsOwner.Runs;
         _previous = runs.Select(r => r.Formatting).ToArray();
+        _previousStyles = runs.Select(r => r.StyleId).ToArray();
         _previousRevisions = runs.Select(r => r.FormatRevision).ToArray();
         for (var i = 0; i < runs.Count; i++)
         {
             var run = runs[i];
             var formatting = transform(run.Formatting);
             run.Formatting = formatting;
+            if (clearStyle)
+            {
+                if (run.StyleId is not null && run.FormatRevision is { HasPreviousStyleId: false } existing)
+                    run.FormatRevision = existing with { PreviousStyleId = run.StyleId, HasPreviousStyleId = true };
+                run.StyleId = null;
+            }
             if (TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
-                && formatting != _previous[i]
+                && (formatting != _previous[i] || (clearStyle && _previousStyles[i] is not null))
                 && run.FormatRevision is null)
             {
-                run.FormatRevision = TrackedFormattingRevisionFactory.ForRun(_previous[i], context.RevisionAuthor);
+                var revision = TrackedFormattingRevisionFactory.ForRun(_previous[i], context.RevisionAuthor);
+                run.FormatRevision = clearStyle
+                    ? revision with { PreviousStyleId = _previousStyles[i], HasPreviousStyleId = true }
+                    : revision;
             }
         }
     }
@@ -2774,6 +2785,7 @@ public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunForma
         for (var i = 0; i < runs.Count && i < _previous.Length; i++)
         {
             runs[i].Formatting = _previous[i];
+            runs[i].StyleId = _previousStyles?[i];
             runs[i].FormatRevision = _previousRevisions?[i];
         }
     }

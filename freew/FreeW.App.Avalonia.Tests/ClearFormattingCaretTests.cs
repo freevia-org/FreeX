@@ -73,6 +73,125 @@ public sealed class ClearFormattingCaretTests
         Assert.False(view.CanUndo);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CharacterStyleOnlyIsClearedAndRestored(bool selected, bool track)
+    {
+        var (document, view, paragraph) = CreateView();
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run("abcd") { StyleId = "Emphasis" });
+        paragraph.Runs.Add(new Run("ef") { StyleId = "Strong" });
+        if (track)
+        {
+            view.RevisionAuthor = "Reviewer";
+            view.ToggleTrackChanges();
+        }
+        if (selected) view.SetSelectionRangePublic(0, 3, 0, 1);
+        else view.MoveCaretToBlockForTest(0, 2);
+
+        view.ClearFormatting();
+
+        var cleared = Assert.Single(paragraph.Runs, r => r.Text == (selected ? "bc" : "abcd"));
+        Assert.Null(cleared.StyleId);
+        if (selected)
+        {
+            Assert.Equal("Emphasis", paragraph.Runs[0].StyleId);
+            Assert.Equal("Strong", paragraph.Runs[^1].StyleId);
+        }
+        else Assert.Null(paragraph.Runs[1].StyleId);
+        if (track)
+        {
+            Assert.Equal("Emphasis", cleared.FormatRevision?.PreviousStyleId);
+            Assert.True(cleared.FormatRevision?.HasPreviousStyleId);
+        }
+        view.Undo();
+        Assert.Equal("Emphasis", paragraph.Runs[0].StyleId);
+        Assert.Equal("Strong", paragraph.Runs[1].StyleId);
+        view.Redo();
+        if (track)
+        {
+            TrackChanges.RejectAll(document);
+            Assert.Equal("Emphasis", paragraph.Runs[0].StyleId);
+            Assert.Equal("Strong", paragraph.Runs[^1].StyleId);
+            if (selected) Assert.Equal("Emphasis", cleared.StyleId);
+        }
+    }
+
+    [Fact]
+    public void AlreadyUnstyledCaretDoesNotAddHistory()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("plain"));
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.MoveCaretToBlockForTest(0, 1);
+        view.ClearFormatting();
+        Assert.False(view.CanUndo);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClearingStyleOnExistingRevisionPreservesOriginalSnapshot(bool selected)
+    {
+        var (document, view, paragraph) = CreateView();
+        paragraph.Runs.Clear();
+        var originalFormat = RunFormatting.Default with { Bold = true };
+        var originalRevision = new FormatRevision(originalFormat, "Original reviewer", "2026-01-01T00:00:00Z");
+        paragraph.Runs.Add(new Run("abcd")
+        {
+            StyleId = "Strong",
+            FormatRevision = originalRevision
+        });
+        if (selected) view.SetSelectionRangePublic(0, 3, 0, 1);
+        else view.MoveCaretToBlockForTest(0, 2);
+
+        view.ClearFormatting();
+        var changed = Assert.Single(paragraph.Runs, r => r.Text == (selected ? "bc" : "abcd"));
+        Assert.Null(changed.StyleId);
+        Assert.Equal("Strong", changed.FormatRevision?.PreviousStyleId);
+        Assert.True(changed.FormatRevision?.HasPreviousStyleId);
+        Assert.Equal(originalFormat, changed.FormatRevision?.PreviousFormatting);
+        Assert.Equal(originalRevision.Author, changed.FormatRevision?.Author);
+        Assert.Equal(originalRevision.DateXml, changed.FormatRevision?.DateXml);
+
+        view.Undo();
+        var restored = Assert.Single(paragraph.Runs);
+        Assert.Equal("Strong", restored.StyleId);
+        Assert.Equal(originalRevision, restored.FormatRevision);
+        view.Redo();
+
+        using var stream = new System.IO.MemoryStream();
+        FreeW.Core.IO.DocxWriter.Write(document, stream);
+        stream.Position = 0;
+        var reloaded = FreeW.Core.IO.DocxReader.Read(stream);
+        TrackChanges.RejectAll(reloaded);
+        var rejected = Assert.Single(reloaded.Paragraphs.First().Runs, r => r.Text == (selected ? "bc" : "abcd"));
+        Assert.Equal("Strong", rejected.StyleId);
+        Assert.Equal(originalFormat, rejected.Formatting);
+        Assert.Null(rejected.FormatRevision);
+    }
+
+    [Fact]
+    public void ClearingStyleKeepsAlreadyCapturedPreviousStyle()
+    {
+        var (_, view, paragraph) = CreateView();
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run("abcd")
+        {
+            StyleId = "Strong",
+            FormatRevision = new FormatRevision(RunFormatting.Default, "Reviewer", null)
+            { PreviousStyleId = "Emphasis", HasPreviousStyleId = true }
+        });
+        view.MoveCaretToBlockForTest(0, 2);
+        view.ClearFormatting();
+        Assert.Equal("Emphasis", paragraph.Runs[0].FormatRevision?.PreviousStyleId);
+    }
+
     private static (TextDocument Document, DocumentView View, Paragraph Paragraph) CreateView()
     {
         var document = TextDocument.CreateEmpty();

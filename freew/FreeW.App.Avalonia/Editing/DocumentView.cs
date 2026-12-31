@@ -30165,13 +30165,18 @@ public sealed partial class DocumentView : Control
         {
             var indices = SelectedParagraphIndices()
                 .Where(index => _doc.Blocks[index] is Paragraph p
-                    && p.Runs.Any(run => run.Formatting != RunFormatting.Default))
+                    && p.Runs.Any(run => run.Formatting != RunFormatting.Default || run.StyleId is not null))
                 .ToArray();
             if (indices.Length > 0)
-                MutationSession.FormatParagraphRuns(indices, _ => RunFormatting.Default, "Clear Formatting");
+                MutationSession.FormatParagraphRuns(indices, _ => RunFormatting.Default, "Clear Formatting", clearStyle: true);
             _pendingRunFmt = null;
             return;
         }
+
+        if (_cellCaret is null && SelectedCellRange is null && _nestedCaret is null
+            && _hfCaret is null && _shapeCaret is null && NormalizedSelection() is { } selection
+            && MutationSession.TryClearRunFormatting(BodyTextRanges(selection)))
+            return;
 
         ApplyRunFormatting(_ => RunFormatting.Default);
     }
