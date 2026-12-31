@@ -58,7 +58,7 @@ public sealed class NestedImagePasteUndoTests
             Assert.DoesNotContain(cell.Paragraphs.Single().Runs, run => run.Image is not null);
             view.Redo();
             Assert.Equal(expected, cell.Paragraphs.Select(p => p.PlainText));
-            Assert.Single(cell.Paragraphs.SelectMany(p => p.Runs).Where(run => run.Image is not null));
+            Assert.Single(cell.Paragraphs.SelectMany(p => p.Runs), run => run.Image is not null);
         });
         Assert.True(ran);
     }
