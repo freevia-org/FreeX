@@ -136,6 +136,51 @@ public sealed class DocumentViewTablePageBreakTests
         Assert.True(ran);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task History_restores_table_selection_and_leaves_other_story(bool nested, bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var (document, table, view) = CreateTableDocument(nested);
+            if (nested)
+            {
+                var start = view.NestedCaretStopsForTest.First(stop => stop.Text == "target" && stop.Offset == 1);
+                var end = view.NestedCaretStopsForTest.First(stop => stop.Text == "target" && stop.Offset == 4);
+                Assert.True(view.PlaceNestedCaretForTest(start.Point));
+                Assert.True(view.PlaceNestedCaretForTest(end.Point, extend: true));
+            }
+            else
+                view.SetCellTextSelectionForTest(1, 0, 0, 0, 1, 0, 0, 0, 4);
+
+            Assert.Equal("arg", view.SelectedText);
+            view.InsertPageBreak();
+            var inserted = Assert.IsType<Paragraph>(document.Blocks[2]);
+
+            // History may be invoked after navigating to a different story.
+            view.PlaceCaretInHeaderFooter(footer);
+            Assert.NotNull(view.HeaderFooterCaretInfo);
+            view.Undo();
+            Assert.Null(view.HeaderFooterCaretInfo);
+            Assert.Equal("arg", view.SelectedText);
+            Assert.Same(table, document.Blocks[1]);
+
+            view.PlaceCaretInHeaderFooter(!footer);
+            Assert.NotNull(view.HeaderFooterCaretInfo);
+            view.Redo();
+            Assert.Null(view.HeaderFooterCaretInfo);
+            view.InsertText("X");
+            Assert.Equal("X", inserted.PlainText);
+            var cell = table.Rows[0].Cells[0];
+            Assert.Equal("target", nested ? cell.NestedTables[0].Rows[0].Cells[0].Paragraphs[0].PlainText
+                : cell.Paragraphs[0].PlainText);
+        });
+        Assert.True(ran);
+    }
+
     private static (TextDocument Document, Table Table, DocumentView View) CreateTableDocument(bool nested)
     {
         var table = Table.Create(1, 1);

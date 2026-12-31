@@ -9,7 +9,11 @@ public sealed partial class DocumentView
         Table Table,
         Paragraph Break,
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellCaret,
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellAnchor,
         NestedCaretStop? NestedCaret,
+        NestedCaretStop? NestedBlockAnchor,
+        int NestedAnchor,
+        int? NestedAnchorParagraph,
         DocPosition BodyCaret);
 
     // History owns the command. Do not retain discarded redo entries or old documents.
@@ -34,18 +38,29 @@ public sealed partial class DocumentView
         }
 
         var command = new InsertBlockCommand(block + 1, pageBreak);
-        _tablePageBreakHistory.Add(command, new(table, pageBreak, _cellCaret, _nestedCaret, _caret));
+        _tablePageBreakHistory.Add(command, new(table, pageBreak, _cellCaret, _cellAnchor,
+            _nestedCaret, _nestedBlockAnchor, _nestedAnchor, _nestedAnchorParagraph, _caret));
         MutationBus.Execute(command);
+        ClearTablePageBreakStoryState();
+        _caret = new DocPosition(block + 1, 0);
+        _selectionAnchor = _caret;
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+    }
+
+    private void ClearTablePageBreakStoryState()
+    {
         _cellCaret = null;
         _cellAnchor = null;
         ClearCellBlockSelection();
         _nestedCaret = null;
         _nestedBlockAnchor = null;
         _nestedAnchorParagraph = null;
-        _caret = new DocPosition(block + 1, 0);
-        _selectionAnchor = _caret;
-        InvalidateVisual();
-        CaretMoved?.Invoke();
+        _nestedPendingFormat = null;
+        _nestedPreferredX = null;
+        _hfCaret = null;
+        _hfSelectionAnchor = null;
+        _selectionAnchor = null;
     }
 
     private void RestoreTablePageBreakCaret(TablePageBreakHistory? history, bool undo)
@@ -60,9 +75,7 @@ public sealed partial class DocumentView
             {
                 // Undo restored the table caret. Redo returns to the body break,
                 // so subsequent typing must no longer route to the nested story.
-                _nestedCaret = null;
-                _nestedBlockAnchor = null;
-                _nestedAnchorParagraph = null;
+                ClearTablePageBreakStoryState();
                 _caret = new DocPosition(breakIndex, 0);
                 _selectionAnchor = _caret;
                 InvalidateVisual();
@@ -71,6 +84,7 @@ public sealed partial class DocumentView
             return;
         }
 
+        ClearTablePageBreakStoryState();
         var tableIndex = _doc.Blocks.IndexOf(history.Table);
         if (tableIndex >= 0)
         {
@@ -82,9 +96,21 @@ public sealed partial class DocumentView
                     _caret = history.BodyCaret with { Block = tableIndex };
                     _selectionAnchor = _caret;
                     _nestedCaret = restored;
-                    _nestedAnchor = restored.Offset;
-                    _nestedAnchorParagraph = null;
-                    _nestedBlockAnchor = null;
+                    _nestedAnchor = history.NestedAnchor;
+                    _nestedAnchorParagraph = history.NestedAnchorParagraph;
+                    if (history.NestedBlockAnchor is { } anchor)
+                    {
+                        var restoredAnchor = anchor with { Block = tableIndex };
+                        if (ReferenceEquals(ResolveNestedParagraph(restoredAnchor), anchor.Paragraph)
+                            && SameNestedTable(restoredAnchor, restored))
+                            _nestedBlockAnchor = restoredAnchor;
+                        else
+                        {
+                            _nestedAnchor = restored.Offset;
+                            _nestedAnchorParagraph = null;
+                        }
+                    }
+                    ClampNestedCaret();
                     InvalidateVisual();
                     CaretMoved?.Invoke();
                     return;
@@ -94,7 +120,18 @@ public sealed partial class DocumentView
             {
                 PlaceCaretInCell(tableIndex, cell.Row, cell.Col, cell.ParaIdx, cell.Offset);
                 if (_cellCaret is not null)
+                {
+                    if (history.CellAnchor is { } anchor && anchor.TableBlock == cell.TableBlock
+                        && anchor.Row == cell.Row && anchor.Col == cell.Col
+                        && GetCellParagraph(tableIndex, anchor.Row, anchor.Col, anchor.ParaIdx) is { } paragraph)
+                    {
+                        _cellAnchor = (tableIndex, anchor.Row, anchor.Col, anchor.ParaIdx,
+                            Math.Clamp(anchor.Offset, 0, ParaCells(paragraph).Count));
+                        InvalidateVisual();
+                        CaretMoved?.Invoke();
+                    }
                     return;
+                }
             }
         }
 
