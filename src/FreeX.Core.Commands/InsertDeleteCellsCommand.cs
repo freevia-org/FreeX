@@ -104,6 +104,8 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // the shifted band still moves as one atomic unit — see ArrayMembersWithinShiftRegion.
             if (CommandGuards.RejectIfSplitsArray(sheet, ArrayMembersWithinShiftRegion(sheet, shiftRegion)) is { } splitsArrayRejection)
                 return splitsArrayRejection;
+            if (CellShiftDataTables.RejectIfSplits(sheet, shiftRegion, deleted: null) is { } dataTableRejection)
+                return dataTableRejection;
             // Shifting cells through a pivot report would split it; Excel refuses.
             if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(new CellAddress(sheet.Id, shiftRegion.StartRow, shiftRegion.StartCol), new CellAddress(sheet.Id, shiftRegion.EndRow, shiftRegion.EndCol))) is { } pivotRejection)
                 return pivotRejection;
@@ -216,6 +218,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // link whose Bookmark text points at a cell inside the shifted band keeps pointing at
             // the same logical cell, matching whole-row/whole-column insert.
             _mutationSnapshot!.RewriteReferences(ctx.Workbook, sheet, insertRightOp);
+            CellShiftDataTables.Shift(sheet, shiftRegion, rows: 0, columns: (int)width, deleted: null);
         }
         else
         {
@@ -225,6 +228,8 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // R23-array-formula-legacy-cse-1: see the Shift-Right branch above.
             if (CommandGuards.RejectIfSplitsArray(sheet, ArrayMembersWithinShiftRegion(sheet, shiftRegion)) is { } splitsArrayRejection)
                 return splitsArrayRejection;
+            if (CellShiftDataTables.RejectIfSplits(sheet, shiftRegion, deleted: null) is { } dataTableRejection)
+                return dataTableRejection;
             // Shifting cells through a pivot report would split it; Excel refuses.
             if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(new CellAddress(sheet.Id, shiftRegion.StartRow, shiftRegion.StartCol), new CellAddress(sheet.Id, shiftRegion.EndRow, shiftRegion.EndCol))) is { } pivotRejection)
                 return pivotRejection;
@@ -310,6 +315,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // link whose Bookmark text points at a cell inside the shifted band keeps pointing at
             // the same logical cell, matching whole-row/whole-column insert.
             _mutationSnapshot!.RewriteReferences(ctx.Workbook, sheet, insertDownOp);
+            CellShiftDataTables.Shift(sheet, shiftRegion, rows: (int)height, columns: 0, deleted: null);
         }
 
         // R98-commands-dependency-vacated-2: mirror InsertRowsCommand's
@@ -2078,6 +2084,8 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // InsertCellsCommand.ArrayMembersWithinShiftRegion.
             if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, shiftRegion)) is { } splitsArrayRejection)
                 return splitsArrayRejection;
+            if (CellShiftDataTables.RejectIfSplits(sheet, shiftRegion, _range) is { } dataTableRejection)
+                return dataTableRejection;
             // Shifting cells through a pivot report would split it; Excel refuses.
             if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(new CellAddress(sheet.Id, shiftRegion.StartRow, shiftRegion.StartCol), new CellAddress(sheet.Id, shiftRegion.EndRow, shiftRegion.EndCol))) is { } pivotRejection)
                 return pivotRejection;
@@ -2169,6 +2177,7 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // This Document" link whose Bookmark text points at a cell after the deleted band keeps
             // pointing at the same logical cell, matching whole-row/whole-column delete.
             _mutationSnapshot!.RewriteReferences(ctx.Workbook, sheet, deleteLeftOp);
+            CellShiftDataTables.Shift(sheet, shiftRegion, rows: 0, columns: -(int)_range.ColCount, _range);
         }
         else
         {
@@ -2177,6 +2186,8 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // R23-array-formula-legacy-cse-1: see the Shift-Left branch above.
             if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, shiftRegion)) is { } splitsArrayRejection)
                 return splitsArrayRejection;
+            if (CellShiftDataTables.RejectIfSplits(sheet, shiftRegion, _range) is { } dataTableRejection)
+                return dataTableRejection;
             // Shifting cells through a pivot report would split it; Excel refuses.
             if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(new CellAddress(sheet.Id, shiftRegion.StartRow, shiftRegion.StartCol), new CellAddress(sheet.Id, shiftRegion.EndRow, shiftRegion.EndCol))) is { } pivotRejection)
                 return pivotRejection;
@@ -2255,6 +2266,7 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // This Document" link whose Bookmark text points at a cell after the deleted band keeps
             // pointing at the same logical cell, matching whole-row/whole-column delete.
             _mutationSnapshot!.RewriteReferences(ctx.Workbook, sheet, deleteUpOp);
+            CellShiftDataTables.Shift(sheet, shiftRegion, rows: -(int)_range.RowCount, columns: 0, _range);
         }
 
         // R98-commands-dependency-vacated-2: mirror InsertCellsCommand's Apply-side fix (above).

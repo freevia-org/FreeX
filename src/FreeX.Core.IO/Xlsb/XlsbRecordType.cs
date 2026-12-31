@@ -21,6 +21,7 @@ internal static class XlsbRecordType
     public const int CellMeta = 0x0031;
     public const int ValueMeta = 0x0032;
     public const int ShrFmla = 0x01AB;
+    public const int Table = 0x01AC; // BrtTable: a what-if data table, before its first result cell
 
     // Shared strings
     public const int SstItem = 0x0013;

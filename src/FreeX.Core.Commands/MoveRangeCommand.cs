@@ -68,6 +68,7 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     // data instead of the now-blank source cells. _destTablesSnapshot is populated only for a
     // cross-sheet move (source and destination are different Sheet instances).
     private List<StructuredTableModel>? _sourceTablesSnapshot;
+    private List<DataTableRegistration>? _dataTablesSnapshot;
     private List<StructuredTableModel>? _destTablesSnapshot;
     // R16-structural-edit-shift-sweep-1/2/3 + R16-chart-datasource-editing-2: a plain (non-verbatim)
     // chart.DataRange, workbook/sheet-scoped defined names, and a moved cell's sparkline are all
@@ -211,6 +212,18 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
             .Where(table => !movingTables.Contains(table) && targetRange.Overlaps(table.Range)).ToArray();
         if (destinationTables.Length > 0 && (movingTables.Count > 0 || destinationTables.Any(table => !CanMovePartial(targetRange, table))))
             return new CommandOutcome(false, "Cannot move a range that intersects a table.");
+
+        // A What-If Data Table moves only whole, like Excel's: cutting part of one, or pasting over
+        // one, is refused ("Can't change part of a data table"). It stays on its sheet, by its
+        // input cells.
+        var movingDataTables = isCrossSheet
+            ? []
+            : sourceSheet.DataTableRegistrations.Where(table => _sourceRange.Contains(table.TableRange)).ToList();
+        if (sourceSheet.DataTableRegistrations.Any(table => !movingDataTables.Contains(table) && _sourceRange.Overlaps(table.BodyRange)) ||
+            destSheet.DataTableRegistrations.Any(table => !movingDataTables.Contains(table) && targetRange.Overlaps(table.BodyRange)))
+        {
+            return CommandGuards.RejectChangesPartOfDataTable();
+        }
 
         var affected = CreateAffectedCellList(_sourceRange, targetRange);
         var sourceCells = _sourceRange.AllCells().ToList();
@@ -541,6 +554,25 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
             }
         }
 
+        if (movingDataTables.Count > 0)
+        {
+            _dataTablesSnapshot = [.. sourceSheet.DataTableRegistrations];
+            var rows = (long)targetRange.Start.Row - _sourceRange.Start.Row;
+            var columns = (long)targetRange.Start.Col - _sourceRange.Start.Col;
+            CellAddress Move(CellAddress address) => _sourceRange.Contains(address)
+                ? new CellAddress(address.Sheet, (uint)(address.Row + rows), (uint)(address.Col + columns))
+                : address;
+            sourceSheet.ReplaceDataTableRanges(sourceSheet.DataTableRegistrations.Select(table => movingDataTables.Contains(table)
+                ? table with
+                {
+                    TableRange = new GridRange(Move(table.TableRange.Start), Move(table.TableRange.End)),
+                    FormulaCell = Move(table.FormulaCell),
+                    InputCell = Move(table.InputCell),
+                    SecondInputCell = table.SecondInputCell is { } second ? Move(second) : null,
+                }
+                : table));
+        }
+
         try { _headerRename?.Apply(ctx); }
         catch (InvalidOperationException ex) { Revert(ctx); return new CommandOutcome(false, ex.Message); }
         _affectedCells = MergeAffectedCells(affected, _formulaSnapshot.Keys)
@@ -597,6 +629,9 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                     return false;
             }
         }
+
+        if (_dataTablesSnapshot is not null && !_dataTablesSnapshot.SequenceEqual(sourceSheet.DataTableRegistrations))
+            return false;
 
         // Conservative: a non-empty rewrite map means a rule formula or threshold was rewritten.
         if (_cfFormulaSnapshot is { Count: > 0 } || _cfThresholdSnapshot is { Count: > 0 } || _dvFormulaSnapshot is { Count: > 0 })
@@ -814,6 +849,8 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         _headerRename?.Revert();
         var sourceSheet = ctx.GetSheet(_sheetId);
+        if (_dataTablesSnapshot is not null)
+            sourceSheet.ReplaceDataTableRanges(_dataTablesSnapshot);
         var isCrossSheet = _destination.Sheet != _sheetId;
         var destSheet = isCrossSheet ? ctx.GetSheet(_destination.Sheet) : sourceSheet;
         Sheet ResolveSheet(SheetId id) => id == _sheetId ? sourceSheet : destSheet;
