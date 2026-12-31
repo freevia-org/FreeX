@@ -27243,7 +27243,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private static bool HasVerbatimRunText(Paragraph paragraph) =>
         paragraph.Runs.All(r => r.Image is null && r.Equation is null && r.FieldKind == RunFieldKind.None
-            && r.ComplexField is null && r.FootnoteId is null && r.EndnoteId is null
+            && r.ComplexField is null && r.CrossReference is null && r.FootnoteId is null && r.EndnoteId is null
             && !IsFloatingDrawingRun(r));
 
     /// <summary>
