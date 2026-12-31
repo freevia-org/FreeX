@@ -209,12 +209,15 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         var styleCache = new Dictionary<short, StyleId>();
         var palette = hssf.GetCustomPalette();
+        var sheetObjects = new List<(SheetObjectCounts File, Sheet Sheet)>();
         for (var sheetIndex = 0; sheetIndex < hssf.NumberOfSheets; sheetIndex++)
         {
             var sourceSheet = hssf.GetSheetAt(sheetIndex);
             var sheet = workbook.AddSheet(string.IsNullOrWhiteSpace(sourceSheet.SheetName)
                 ? $"Sheet{sheetIndex + 1}"
                 : sourceSheet.SheetName);
+            if (sourceSheet is HSSFSheet objectSheet)
+                sheetObjects.Add((CountSheetObjects(objectSheet), sheet));
 
             var visibility = hssf.GetSheetVisibility(sheetIndex);
             sheet.IsHidden = visibility is SheetVisibility.Hidden or SheetVisibility.VeryHidden;
@@ -240,21 +243,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadDefinedNames(hssf, workbook);
         LoadTableFilterRows(workbook);
 
-        // R92-io-legacy-format-read-5-3: legacy BIFF embedded charts are anchored via internal
-        // "_xlchart.N" defined names (see IsExcelReservedDefinedName below, which exists only to
-        // hide them from the user-visible Name Manager) but the chart sub-streams themselves are
-        // never modeled -- LoadDrawingObjects only reads pictures/simple shapes. Report the loss so
-        // it isn't silent, since no XlsxFeatureReport gate exists for a legacy .xls/.xlsb open.
-        var embeddedChartCount = CountEmbeddedLegacyCharts(hssf);
-        if (embeddedChartCount > 0)
-        {
-            warnings.Add(
-                $"[charts]: This workbook contains {embeddedChartCount} embedded chart" +
-                (embeddedChartCount == 1 ? "" : "s") +
-                " that FreeX cannot yet read from legacy .xls/.xlsb files; " +
-                (embeddedChartCount == 1 ? "it was" : "they were") +
-                " dropped and will not appear after loading.");
-        }
+        // Charts, and any picture, shape, text box or control the reader could not take in, stay
+        // in the file but are not shown. Charts anchored only by an "_xlchart.N" name count too.
+        var namedCharts = CountEmbeddedLegacyCharts(hssf);
+        if (namedCharts > 0 && sheetObjects.Sum(pair => pair.File.Charts) == 0 && sheetObjects.Count > 0)
+            sheetObjects[0].File.Charts = namedCharts;
+        AddUnshownObjectsWarning(sheetObjects, warnings);
 
         LoadLinkedWorkbookNameFormulas(hssf, workbook, linkTable);
 
