@@ -9,6 +9,32 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewCharacterScaleTests
 {
+    [Fact]
+    public async Task Scaled_literal_cell_generated_hyphen_uses_the_run_scale_in_pdf()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 100;
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 20;
+            doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 20;
+            doc.Page.AutoHyphenation = true;
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0] = new TableCell("characteristically");
+            table.Rows[0].Cells[0].Paragraphs[0].Runs[0].Formatting =
+                RunFormatting.Default with { FontSizePt = 18, CharacterScalePercent = 150 };
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(400, 4000));
+            Assert.NotEmpty(view.AutomaticHyphenGlyphs);
+            var pdf = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>();
+            Assert.Contains(pdf, op => op.Text.Contains('-') && op.HorizontalScale == 1.5);
+        }));
+    }
+
     [Theory]
     [InlineData(50)]
     [InlineData(150)]

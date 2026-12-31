@@ -4335,7 +4335,7 @@ public sealed partial class DocumentView : Control
 
         // Group consecutive same-line, same-format glyphs (excluding the page-left offset) into runs.
         var glyphs = _placed
-            .Where(p => !p.Sentinel && !p.IsBidiGlyph && p.Ch != '\0' && !p.Fmt.Hidden
+            .Where(p => !p.Sentinel && !p.IsBidiGlyph && !p.IsTextElementContinuation && p.Ch != '\0' && !p.Fmt.Hidden
                 && reviewPolicy.RevisionDecision(p.Revision).IsTextVisible)
             .Concat(_automaticHyphenGlyphs
                 .Where(glyph => !glyph.Fmt.Hidden
@@ -4359,7 +4359,7 @@ public sealed partial class DocumentView : Control
                     PaintClip: glyph.PaintClip,
                     CellTextDirection: glyph.CellTextDirection,
                     CellTextRotationCenter: glyph.CellTextRotationCenter,
-                    CellTextClip: glyph.CellTextClip)))
+                    CellTextClip: glyph.CellTextClip, CharacterScale: glyph.CharacterScale)))
             .OrderBy(p => p.Y)
             .ThenBy(p => p.X)
             .ToList();
@@ -4680,7 +4680,7 @@ public sealed partial class DocumentView : Control
                 runCellTextClip = g.CellTextClip;
             }
 
-            runText.Append(g.Ch);
+            runText.Append(g.TextElement ?? g.Ch.ToString());
             runEndX = Math.Max(runEndX, g.X + Math.Max(1, g.W));
             runLineHeight = Math.Max(runLineHeight, g.LineHeight);
         }
@@ -13424,7 +13424,8 @@ public sealed partial class DocumentView : Control
                 .Distinct()
                 .ToDictionary(
                     offset => offset,
-                    offset => BuildForLayout("-", nextCells[offset - 1].Fmt).WidthIncludingTrailingWhitespace);
+                    offset => BuildForLayout("-", nextCells[offset - 1].Fmt).WidthIncludingTrailingWhitespace
+                        * nextCells[offset - 1].CharacterScale);
 
             var nextLineHeights = MeasurePlainParagraphLineHeights(
                 nextCells, nextMeasured, nextHeights, nextAvailableWidth, nextPf, _doc.Page,
@@ -14149,7 +14150,8 @@ public sealed partial class DocumentView : Control
             .Distinct()
             .ToDictionary(
                 offset => offset,
-                offset => BuildForLayout("-", cells[offset - 1].Fmt).WidthIncludingTrailingWhitespace);
+                offset => BuildForLayout("-", cells[offset - 1].Fmt).WidthIncludingTrailingWhitespace
+                    * cells[offset - 1].CharacterScale);
 
         // Keep the full paragraph together for the ordinary text path when keep-lines-together applies,
         // without changing tabs, equations, drop caps, or wrapped float layout.
@@ -15105,7 +15107,7 @@ public sealed partial class DocumentView : Control
                 sourceCell.Revision,
                 sourceCell.RevisionAuthor,
                 sourceCell.Link,
-                sourceCell.FormatRevision));
+                sourceCell.FormatRevision, CharacterScale: sourceCell.CharacterScale));
             x += automaticHyphenWidth;
         }
 
@@ -16128,6 +16130,10 @@ public sealed partial class DocumentView : Control
 
                         if (line.AutomaticHyphenWidth > 0)
                         {
+                            var lastItem = line.Items[^1];
+                            var hyphenFormat = lastItem.CharacterScale != 1
+                                ? ResolveCellRunFmt(cellModel.Paragraphs[pIdx].Runs[lastItem.RunIndex],
+                                    cellModel.Paragraphs[pIdx], cellEffectiveBold, cellStyle) : fmt;
                             _automaticHyphenGlyphs.Add(new AutomaticHyphenGlyph(
                                 blockIndex,
                                 glyphOffset,
@@ -16135,7 +16141,7 @@ public sealed partial class DocumentView : Control
                                 paintY,
                                 line.AutomaticHyphenWidth,
                                 lineHeight,
-                                fmt,
+                                hyphenFormat,
                                 CommentId: null,
                                 Revision: RevisionKind.None,
                                 RevisionAuthor: null,
@@ -16143,7 +16149,8 @@ public sealed partial class DocumentView : Control
                                 FormatRevision: null,
                                 CellTextDirection: cellModel.TextDirection,
                                 CellTextRotationCenter: rotatedCell ? rect.Center : null,
-                                CellTextClip: rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null));
+                                CellTextClip: rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null,
+                                CharacterScale: lastItem.CharacterScale));
                         }
 
                         ty += line.Height;
@@ -17298,7 +17305,10 @@ public sealed partial class DocumentView : Control
             .Distinct()
             .ToDictionary(
                 offset => offset,
-                _ => Build("-", fmt).WidthIncludingTrailingWhitespace);
+                offset => scaleLiteralCell
+                    ? Build("-", ResolveCellRunFmt(paragraph.Runs[items[offset - 1].RunIndex], paragraph,
+                        forceBold, tableStyle)).WidthIncludingTrailingWhitespace * items[offset - 1].CharacterScale
+                    : Build("-", fmt).WidthIncludingTrailingWhitespace);
 
         var lineStart = 0;
         var currentWidth = 0.0;
@@ -18518,7 +18528,7 @@ public sealed partial class DocumentView : Control
             }
 
             drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
-            context.DrawText(Build("-", drawFmt), new Point(glyph.X, drawY));
+            DrawCharacterScaledText(context, "-", drawFmt, glyph.X, drawY, glyph.CharacterScale);
 
             var placedGlyph = new PlacedChar(
                 glyph.Block,
@@ -37611,7 +37621,8 @@ public sealed partial class DocumentView : Control
         (double Top, double Bottom)? PaintClip = null,
         CellTextDirection CellTextDirection = CellTextDirection.Horizontal,
         Point? CellTextRotationCenter = null,
-        Rect? CellTextClip = null);
+        Rect? CellTextClip = null,
+        double CharacterScale = 1);
 
     private readonly record struct CellWrappedItem(
         char Ch,
