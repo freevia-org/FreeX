@@ -99,9 +99,9 @@ public sealed partial class XlsxBroaderRetentionChecksTests
         // The native "NativeMultiArea" range's sqref ("C1 D1") is modeled as one AllowEditRange per
         // area (so CommandGuards.CanEditCell enforces both, not just the first) and re-emitted from
         // the model on save, rather than round-tripped as an inert, unenforced native-only
-        // passthrough copy of the original element.
-        worksheetText.Should().Contain("sqref=\"C1:C1\"");
-        worksheetText.Should().Contain("sqref=\"D1:D1\"");
+        // passthrough copy of the original element. Its areas are joined back into one element
+        // with its name: Excel repairs two ranges of the same name by removing the protection.
+        worksheetText.Should().Contain("name=\"NativeMultiArea\" sqref=\"C1:C1 D1:D1\"");
         worksheetText.Should().NotContain("nativeUnsupportedRange");
 
         worksheetText.Should().Contain("ignoredErrors");

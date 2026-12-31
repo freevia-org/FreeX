@@ -236,20 +236,40 @@ internal static class XlsbPackageWriter
         var sharedStrings = XlsbSharedStringTable.FromXml(sstRel is null ? null : package.LoadXml(sstRel.TargetPath), styles);
 
         // Dynamic-array formulas: their cell metadata becomes the .xlsb metadata part.
+        // A part with only dynamic arrays and rich values (a #SPILL! cached as #VALUE!, a picture in a
+        // cell) is written whole, and the rich data parts it points into are kept as they are.
         IReadOnlySet<int> dynamicArrayCellMetadata = new HashSet<int>();
+        var keepsAllMetadata = false;
         foreach (var entry in package.PartPaths)
         {
             if (renamed.ContainsKey(entry) || dropped.Contains(entry) ||
                 package.GetContentType(entry)?.Contains(".sheetmetadata+xml", StringComparison.OrdinalIgnoreCase) != true)
                 continue;
-            dynamicArrayCellMetadata = XlsbCellMetadata.DynamicArrayIndexes(package.LoadXml(entry));
+            var metadataXml = package.LoadXml(entry);
+            var metadataPath = ChangeExtension(entry, ".bin");
+            dynamicArrayCellMetadata = XlsbCellMetadata.DynamicArrayIndexes(metadataXml);
+            if (XlsbCellMetadata.ToBinary(metadataXml) is { } whole)
+            {
+                keepsAllMetadata = true;
+                renamed[entry] = metadataPath;
+                converted[metadataPath] = (whole, XlsbCellMetadata.BinaryContentType);
+                break;
+            }
+
             if (dynamicArrayCellMetadata.Count == 0)
                 continue;
-            var metadataPath = ChangeExtension(entry, ".bin");
             renamed[entry] = metadataPath;
             converted[metadataPath] = (XlsbCellMetadata.WriteDynamicArray(), XlsbCellMetadata.BinaryContentType);
             break;
         }
+
+        var richDataHoldsOnlyErrors = package.PartPaths
+            .Where(path => package.GetContentType(path)?.Contains("rdrichvaluestructure", StringComparison.OrdinalIgnoreCase) == true)
+            .Select(path => package.LoadXml(path)?.Root)
+            .Where(root => root is not null)
+            .SelectMany(root => root!.Elements().Select(structure => (string?)structure.Attribute("t")))
+            .DefaultIfEmpty("_error")
+            .All(type => type == "_error");
 
         // Decide which other parts survive, before converting sheets (sheets need the dropped relationship ids).
         foreach (var entry in package.PartPaths)
@@ -257,6 +277,14 @@ internal static class XlsbPackageWriter
             if (renamed.ContainsKey(entry) || dropped.Contains(entry))
                 continue;
             var contentType = package.GetContentType(entry);
+            if (keepsAllMetadata && IsRichDataPart(contentType))
+                continue; // the metadata part that points into it is written whole
+            if (IsRichDataPart(contentType) && richDataHoldsOnlyErrors)
+            {
+                // Only the details of errors such as #SPILL!, which Excel works out again.
+                dropped.Add(entry);
+                continue;
+            }
             if (IsDroppedSpreadsheetPart(entry, contentType, out var description))
             {
                 dropped.Add(entry);
@@ -288,6 +316,7 @@ internal static class XlsbPackageWriter
             var bytes = new XlsbWorksheetWriter(sheetXml, i, sheet.Name, formulas, sharedStrings, styles, warnings, droppedIds)
             {
                 DynamicArrayCellMetadata = dynamicArrayCellMetadata,
+                KeepsAllMetadata = keepsAllMetadata,
             }.Write();
             converted[newPath] = (bytes, WorksheetContentType);
 
@@ -357,6 +386,11 @@ internal static class XlsbPackageWriter
     }
 
     internal sealed record SheetEntry(XElement Element, OpcRelationship Rel, string Name, bool IsChartsheet = false);
+
+    private static bool IsRichDataPart(string? contentType) =>
+        contentType is not null &&
+        (contentType.Contains("richdata", StringComparison.OrdinalIgnoreCase) || contentType.Contains("rdrichvalue", StringComparison.OrdinalIgnoreCase) ||
+         contentType.Contains("rdarray", StringComparison.OrdinalIgnoreCase) || contentType.Contains("rdsupportingproperty", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsDroppedSpreadsheetPart(string path, string? contentType, out string? description)
     {

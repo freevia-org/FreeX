@@ -2397,7 +2397,7 @@ public partial class XlsxCorpusRunnerTests
         var protectedRanges = worksheetXml.Root!.Element(worksheetNs + "protectedRanges");
         protectedRanges.Should().NotBeNull(because);
         var ranges = protectedRanges!.Elements(worksheetNs + "protectedRange").ToArray();
-        ranges.Should().HaveCount(3, because);
+        ranges.Should().HaveCount(2, because);
 
         var editableRange = ranges.Should()
             .ContainSingle(element => (string?)element.Attribute("name") == "NativeEditableRange", because)
@@ -2407,11 +2407,13 @@ public partial class XlsxCorpusRunnerTests
         editableRange.Attribute("securityDescriptor")!.Value.Should().Be("D:PAI", because);
         editableRange.HasElements.Should().BeFalse(because);
 
-        var multiAreaRanges = ranges.Where(element => (string?)element.Attribute("name") != "NativeEditableRange").ToArray();
-        multiAreaRanges.Should().HaveCount(2, because);
-        multiAreaRanges.Select(element => element.Attribute("sqref")!.Value)
-            .Should().BeEquivalentTo(["B2:B2", "C3:C3"], because);
-        multiAreaRanges.Should().OnlyContain(element => element.Attribute("password")!.Value == "1234", because);
+        // The multi-area range is written back as the one element it was: Excel repairs two ranges
+        // with the same name by removing the sheet's protection.
+        var multiAreaRange = ranges.Should()
+            .ContainSingle(element => (string?)element.Attribute("name") != "NativeEditableRange", because)
+            .Subject;
+        multiAreaRange.Attribute("sqref")!.Value.Should().Be("B2:B2 C3:C3", because);
+        multiAreaRange.Attribute("password")!.Value.Should().Be("1234", because);
     }
 
     private static void AssertWorksheetProtectedRangesModel(Sheet sheet, string because)
