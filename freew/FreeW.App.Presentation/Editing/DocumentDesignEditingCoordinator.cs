@@ -48,6 +48,40 @@ public sealed class DocumentDesignEditingCoordinator
         return Execute(new SetPageSettingsCommand(settings.Clone(), sectionIndex, label));
     }
 
+    /// <summary>Applies dialog values to the chosen sections as one undoable edit.</summary>
+    public DocumentDesignEditResult ApplyPageSetup(PageSetupDialogResult result, int sectionIndex, bool wholeDocument)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var sections = _session.Document.Sections;
+        var current = Math.Clamp(sectionIndex, 0, sections.Count - 1);
+        var commands = new List<IDocumentCommand>();
+        for (var index = 0; index < sections.Count; index++)
+        {
+            if (!wholeDocument && index != current) continue;
+            var settings = sections[index].Page.Clone();
+            PageSetupDialogPlanner.ApplyToPageSettings(settings, result);
+            commands.Add(new SetPageSettingsCommand(settings, index));
+        }
+
+        // Odd/even headers are a document-wide setting stored on the final page.
+        if (!wholeDocument && current != sections.Count - 1)
+        {
+            var final = _session.Document.Page.Clone();
+            final.DifferentOddEvenPages = result.DifferentOddEvenPages;
+            commands.Add(new SetPageSettingsCommand(final, sections.Count - 1));
+        }
+
+        // A marker describes the start of the following section. Preserve other
+        // boundaries when the dialog's section-start selection was unchanged.
+        var currentStart = current > 0 ? sections[current - 1].BreakKind : SectionBreakKind.NextPage;
+        if (result.SectionStart != currentStart)
+            for (var index = 0; index < sections.Count - 1; index++)
+                if (wholeDocument || index + 1 == current)
+                    commands.Add(new SetSectionBreakKindCommand(index, result.SectionStart));
+
+        return Execute(new CompositeDocumentCommand("Page Setup", commands));
+    }
+
     public DocumentDesignEditResult ApplyTheme(DocumentTheme theme) =>
         ApplyCatalog("Apply Theme", theme, static (document, value) => DocumentTheme.Apply(document, value));
 
