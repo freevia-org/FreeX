@@ -4714,7 +4714,8 @@ public sealed partial class DocumentView : Control
 
         void EmitBidi(int page, double x, double y, double width, double height, double baseline,
             RunFormatting format, string text, IReadOnlyList<PdfGlyphPlacement>? glyphs,
-            (double Top, double Bottom)? clip, LinkInfo? link, CellTextDirection direction, Point? center, Rect? cellClip)
+            (double Top, double Bottom)? clip, LinkInfo? link, CellTextDirection direction, Point? center, Rect? cellClip,
+            double horizontalScale)
         {
             runPageIndex = page;
             runStartX = x;
@@ -4723,6 +4724,7 @@ public sealed partial class DocumentView : Control
             runLineHeight = height;
             runBaselineDip = baseline;
             runFmt = format;
+            runHorizontalScale = horizontalScale;
             runText.Append(text);
             runGlyphs = glyphs;
             runClip = clip;
@@ -13863,12 +13865,18 @@ public sealed partial class DocumentView : Control
             !cell.IsTextElementContinuation && (cell.TextElement ?? cell.Ch.ToString()) == capText);
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveParagraphFmt(paragraph);
-        // Width scaling currently applies to simple LTR body text. Keep structured, bidi,
-        // drop-cap and complex-script paragraphs on their existing shaping path.
+        // Uniform LTR body text can retain native shaping. Structured, bidi, drop-cap,
+        // and mixed-scale Unicode paragraphs keep their existing layout path.
         var scaleBodyText = !pf.Rtl && paragraph.DropCap is null && IsPlainTextEditable(paragraph)
-            && cells.All(cell => cell.Fmt.TextEffects is null)
+            && cells.All(cell => cell.Fmt.TextEffects is null && cell.Control is null
+                && cell.Revision == RevisionKind.None && !char.IsControl(cell.Ch) && !IsRubyBidiText(cell.Ch)
+                && System.Globalization.CharUnicodeInfo.GetUnicodeCategory(cell.Ch) != System.Globalization.UnicodeCategory.Format)
             && paragraph.Runs.All(run => run.Ruby is null
-                && run.Text.All(ch => ch is >= ' ' and <= '~'));
+                && run.Text.All(ch => !char.IsControl(ch)));
+        // A uniform scale lets the native shaper retain ligatures and grapheme clusters.
+        // Mixed-scale Unicode requires per-run shaping transforms and remains on the existing path.
+        if (cells.Any(c => c.Ch > 127) && cells.Select(c => BodyCharacterScale(c.Fmt)).Distinct().Count() > 1)
+            scaleBodyText = false;
         if (scaleBodyText)
             for (var index = 0; index < cells.Count; index++)
                 cells[index] = cells[index] with { CharacterScale = BodyCharacterScale(cells[index].Fmt) };
@@ -14081,9 +14089,12 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        var scaledLtr = ScaledLtrShapeFactor(cells);
         var shapeBidi = CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
         if (shapeBidi)
             MeasureBidiElements(ShapeBidiLine(cells, 0, cells.Count, pf.Rtl), measured, 0);
+        else if (scaledLtr != 1)
+            MeasureBidiElements(ScaleLtrShape(ShapeBidiLine(cells, 0, cells.Count, false), scaledLtr), measured, 0);
         else if (!pf.Rtl && !cells.Any(cell => IsRubyBidiText(cell.Ch)))
         {
             for (var start = 0; start < cells.Count;)
@@ -14684,7 +14695,15 @@ public sealed partial class DocumentView : Control
             : inlineFlowPlan.SourceOffsetAtBoundary(boundaryIndex);
 
         BidiLine? bidiLine = null;
-        if ((dropCapPlan is null || dropCapStart < from || dropCapStart >= to)
+        var scaledLtr = ScaledLtrShapeFactor(cells);
+        if (scaledLtr != 1 && from < to && _wrapExclusions.Count == 0
+            && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks))
+        {
+            bidiLine = ScaleLtrShape(ShapeBidiLine(cells, from, to, false,
+                alignment == TextAlignment.Justify && !isLast ? availableWidth / scaledLtr : 0), scaledLtr);
+            MeasureBidiElements(bidiLine, measured, from);
+        }
+        else if ((dropCapPlan is null || dropCapStart < from || dropCapStart >= to)
             && automaticHyphenWidth == 0 && _wrapExclusions.Count == 0
             && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks)
             && CanShapeBidi(cells, from, to, pf.Rtl))

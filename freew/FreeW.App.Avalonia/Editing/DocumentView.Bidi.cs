@@ -14,7 +14,20 @@ public sealed partial class DocumentView
 {
     private readonly record struct BidiElement(int Start, int Length, double X, double Width, bool Rtl);
     private sealed record BidiLine(TextLayout Layout, BidiElement[] Elements,
-        Dictionary<IBrush, RunFormatting> Formats, TrackedShapeLine? Tracking = null);
+        Dictionary<IBrush, RunFormatting> Formats, TrackedShapeLine? Tracking = null, double HorizontalScale = 1);
+
+    private static BidiLine ScaleLtrShape(BidiLine line, double scale) => line with
+    {
+        Elements = line.Elements.Select(e => e with { X = e.X * scale, Width = e.Width * scale }).ToArray(),
+        HorizontalScale = scale
+    };
+
+    private static double ScaledLtrShapeFactor(IReadOnlyList<Cell> cells)
+    {
+        if (cells.Count == 0 || !cells.Any(c => c.Ch > 127)) return 1;
+        var scale = cells[0].CharacterScale;
+        return scale != 1 && cells.All(c => c.CharacterScale == scale) ? scale : 1;
+    }
     private IReadOnlyDictionary<string, string>? _bidiRevisionColors;
 
     private bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)

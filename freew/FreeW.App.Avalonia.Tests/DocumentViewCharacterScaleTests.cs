@@ -36,7 +36,7 @@ public sealed class DocumentViewCharacterScaleTests
     }
 
     [Fact]
-    public async Task Expanded_body_text_wraps_earlier_and_complex_text_keeps_existing_path()
+    public async Task Expanded_body_text_wraps_earlier_and_rtl_keeps_existing_path()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
         {
@@ -47,9 +47,31 @@ public sealed class DocumentViewCharacterScaleTests
                 .Where(g => g.Ch == 'w').Select(g => g.Y).Distinct().Count();
             Assert.True(Lines(expanded) > Lines(normal));
 
-            var (complex, _) = CreateView(150, "caf\u00e9");
-            var pdf = complex.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().Single();
-            Assert.Equal(1, pdf.HorizontalScale);
+            var (complex, _) = CreateView(150, "\u05e9\u05dc\u05d5\u05dd");
+            var pdf = complex.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
+            Assert.NotEmpty(pdf);
+            Assert.All(pdf, op => Assert.Equal(1, op.HorizontalScale));
+        }));
+    }
+
+    [Fact]
+    public async Task Uniform_scaled_unicode_keeps_shaped_clusters_and_pdf_scale()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            const string text = "e\u0301cole office";
+            var (normal, _) = CreateView(100, text);
+            var (scaled, _) = CreateView(150, text);
+            var natural = normal.GetPlacedForBlock(0).Where(g => g.Ch == 'c').First().X
+                - normal.GetPlacedForBlock(0).First(g => g.Ch == 'e').X;
+            var expanded = scaled.GetPlacedForBlock(0).Where(g => g.Ch == 'c').First().X
+                - scaled.GetPlacedForBlock(0).First(g => g.Ch == 'e').X;
+            Assert.Equal(natural * 1.5, expanded, 1);
+            var ops = scaled.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
+            Assert.NotEmpty(ops);
+            Assert.All(ops, op => Assert.Equal(1.5, op.HorizontalScale));
+            Assert.Equal(text, string.Concat(ops.Select(op => op.Text)));
+            Assert.Contains(ops, op => op.Glyphs is { Count: > 0 });
         }));
     }
 

@@ -163,6 +163,13 @@ public sealed partial class DocumentView
 
     private void DrawBidiWithEffects(DrawingContext context, BidiLine line, Point origin)
     {
+        if (line.HorizontalScale != 1)
+        {
+            using var transform = context.PushTransform(Matrix.CreateTranslation(-origin.X, 0)
+                * Matrix.CreateScale(line.HorizontalScale, 1) * Matrix.CreateTranslation(origin.X, 0));
+            DrawBidiWithEffects(context, line with { HorizontalScale = 1 }, origin);
+            return;
+        }
         if (line.Tracking is { } tracking)
         {
             foreach (var run in tracking.Runs)
