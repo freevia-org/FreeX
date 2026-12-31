@@ -97,6 +97,47 @@ public sealed class AllowEditRangeTitleAndUsersTests
     }
 
     [Fact]
+    public void UsersThatCannotBeWritten_OnARangeWithAPassword_AreNamedInAWarning()
+    {
+        var workbook = ProtectedWorkbook();
+        var sheet = workbook.Sheets[0];
+        Add(sheet, Range(sheet, 1, 1, 1, 1), "Users and password", password: "83AF", users: [1, 2, 3]);
+
+        using var stream = new MemoryStream();
+        var warnings = new XlsxFileAdapter().SaveWithWarnings(workbook, stream).Warnings;
+
+        ProtectedRanges(stream.ToArray()).Should().Equal("Users and password|A1:A1|83AF|");
+        warnings.Should().Contain(warning => warning.Contains("\"Users and password\"") && warning.Contains("everyone will need the range's password"));
+    }
+
+    [Fact]
+    public void ARemovedOrClearedRange_LeavesNoTitleOrUsersForCellsAddedAgain()
+    {
+        var workbook = ProtectedWorkbook();
+        var sheet = workbook.Sheets[0];
+        var cell = Range(sheet, 2, 1, 2, 1);
+        Add(sheet, cell, "Users only", users: EveryoneBinary);
+        var context = new TestCommandContext(workbook);
+
+        var remove = new RemoveAllowEditRangeCommand(sheet.Id, cell);
+        remove.Apply(context).Success.Should().BeTrue();
+        sheet.AllowEditRangeInfo.Should().BeEmpty();
+        remove.Revert(context);
+        sheet.AllowEditRangeInfo[cell].HasUsers.Should().BeTrue();
+
+        var clear = new ClearAllowEditRangesCommand(sheet.Id);
+        clear.Apply(context).Success.Should().BeTrue();
+        sheet.AllowEditRangeInfo.Should().BeEmpty();
+        clear.Revert(context);
+        sheet.AllowEditRangeInfo[cell].HasUsers.Should().BeTrue();
+
+        sheet.AllowEditRanges.Remove(cell);
+        new AllowEditRangeCommand(sheet.Id, cell).Apply(context).Success.Should().BeTrue();
+        sheet.AllowEditRangeInfo.Should().BeEmpty();
+        CommandGuards.CanEditCell(workbook, sheet, CellAddress.Parse("A2", sheet.Id)).Should().BeTrue();
+    }
+
+    [Fact]
     public void TitlesAndUsers_SurviveTheNativeFormat()
     {
         var workbook = ProtectedWorkbook();

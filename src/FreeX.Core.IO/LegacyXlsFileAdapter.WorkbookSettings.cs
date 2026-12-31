@@ -103,10 +103,14 @@ public sealed partial class LegacyXlsFileAdapter
                 }
 
                 var users = AllowEditRangeGroups.UsersBinary(group.Info);
-                if (group.Info is { HasUsers: true } && users is null && password == 0)
+                if (group.Info is { HasUsers: true } && users is null)
                 {
-                    withoutUsers.Add(group.Title);
-                    continue;
+                    if (password == 0)
+                    {
+                        withoutUsers.Add(group.Title);
+                        continue;
+                    }
+                    Warnings.Add($"[{sheet.Name}]: The users allowed to edit range \"{group.Title}\" without its password could not be saved in the Excel 97-2003 format; everyone will need the range's password.");
                 }
 
                 wanted.Add((group with { Areas = areas }, password, users));

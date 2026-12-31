@@ -132,6 +132,8 @@ internal static class XlsxAllowEditRangeMapper
         {
             foreach (var group in AllowEditRangeGroups.For(sheet, GeneratedTitlePrefix))
             {
+                if (group.Info is { HasUsers: true } && group.Password is not null && AllowEditRangeGroups.UsersSddl(group.Info) is null)
+                    warnings.Add($"[{sheet.Name}]: The users allowed to edit range \"{group.Title}\" without its password could not be saved here; everyone will need the range's password.");
                 if (AllowEditRangeGroups.UsersCannotBeKept(group, binary: false))
                     warnings.Add($"[{sheet.Name}]: Range \"{group.Title}\" can be edited only by the users listed for it, which could not be saved here; it was left out, so its cells stay locked while the sheet is protected.");
             }
