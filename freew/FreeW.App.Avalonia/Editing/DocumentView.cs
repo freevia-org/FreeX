@@ -9988,7 +9988,8 @@ public sealed partial class DocumentView : Control
                 .SelectMany(cell => cell.Paragraphs)
                 .Any(HasVisibleSectionPagesField),
             _ => false,
-        });
+        }) || _doc.Footnotes.Values.Any(note => note.Content.Any(HasVisibleSectionPagesField))
+           || _doc.Endnotes.Values.Any(note => note.Content.Any(HasVisibleSectionPagesField));
 
     private bool HasVisibleBodyNumPagesFields() =>
         _doc.Blocks.Any(block => block switch
@@ -11515,6 +11516,9 @@ public sealed partial class DocumentView : Control
     {
         if (run.Image is not null)
             return "\uFFFC";
+        if (run.ComplexField is { ShowCode: false, IsLocked: false } sectionField
+            && ComplexFieldDisplayPlanner.IsPageSectionField(sectionField.Keyword))
+            return _notePageFieldValues.GetValueOrDefault(run, run.Text);
         if (IsLivePageReference(run))
             return _notePageFieldValues.GetValueOrDefault(run, run.Text);
         if (IsLivePageField(run))
@@ -11536,7 +11540,7 @@ public sealed partial class DocumentView : Control
     private bool UpdateNotePageFieldValues()
     {
         var fields = _noteItems.Where(item => item.SourceRun is { } run
-            && (IsLivePageField(run) || IsLivePageReference(run))).ToArray();
+            && (IsLivePageField(run) || IsLivePageReference(run) || IsLiveNoteSectionField(run))).ToArray();
         if (fields.Length == 0)
         {
             var hadValues = _notePageFieldValues.Count != 0;
@@ -11552,6 +11556,16 @@ public sealed partial class DocumentView : Control
         {
             var run = item.SourceRun!;
             var sourcePage = PhysicalPageAt(new Point(item.X, item.Y));
+            if (IsLiveNoteSectionField(run))
+            {
+                var sectionPage = Math.Clamp(sourcePage, 0, sections.Count - 1);
+                var section = sections[sectionPage].SectionIndex;
+                var count = section >= 0 && section < _bodySectionPageCounts.Length
+                    ? _bodySectionPageCounts[section] : 0;
+                values.TryAdd(run, ComplexFieldDisplayPlanner.ResolvePageSectionField(
+                    run.ComplexField!, run.Text, section + 1, count));
+                continue;
+            }
             if (IsLivePageReference(run))
             {
                 var referenceField = run.ComplexField!;
@@ -11584,6 +11598,10 @@ public sealed partial class DocumentView : Control
         _notePageFieldValues = values;
         return changed;
     }
+
+    private static bool IsLiveNoteSectionField(Run run) =>
+        run.ComplexField is { ShowCode: false, IsLocked: false } field
+        && ComplexFieldDisplayPlanner.IsPageSectionField(field.Keyword);
 
     private static IEnumerable<(string Text, RunFormatting Format, Equation? Equation, Run? Source)> SliceNoteSpans(
         IReadOnlyList<(string Text, RunFormatting Format, Equation? Equation, Run? Source)> spans, int start, int length)

@@ -27,6 +27,35 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Fact]
+    public async Task FootnoteSectionFields_UsePhysicalSectionPageCount()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var runs = doc.Footnotes[1].Content[0].Runs;
+            runs.Clear();
+            runs.Add(Run.ComplexFieldRun(" SECTION ", "old-section"));
+            runs.Add(new Run("/"));
+            var count = Run.ComplexFieldRun(" SECTIONPAGES ", "old-count");
+            runs.Add(count);
+            runs.Add(new Run("/"));
+            runs.Add(Run.ComplexFieldRun(" SECTIONPAGES ", "locked",
+                sequence: new ComplexFieldSequenceMetadata(IsLocked: true)));
+            doc.Blocks.Add(new Paragraph("Second page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<PdfText>().Select(op => op.Text));
+            Assert.Contains("1/2/locked", text);
+            Assert.Equal("old-count", count.Text);
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
