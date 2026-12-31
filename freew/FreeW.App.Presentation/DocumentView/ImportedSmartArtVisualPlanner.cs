@@ -346,12 +346,28 @@ internal static class ImportedSmartArtVisualPlanner
                 var inset = Math.Min(w, h) * Math.Clamp(Guide("adj", 0.5), 0, 1);
                 polygon = Points((0, 0), (w - inset, 0), (w, h / 2), (w - inset, h), (0, h), (inset, h / 2));
                 return true;
-            case "rightArrow" when Only("adj1", "adj2"):
+            case "rightArrow" or "leftArrow" or "upArrow" or "downArrow" or "leftRightArrow" or "upDownArrow"
+                when Only("adj1", "adj2"):
+                var vertical = kind is "upArrow" or "downArrow" or "upDownArrow";
+                var doubleHead = kind is "leftRightArrow" or "upDownArrow";
+                var length = vertical ? h : w;
+                var breadth = vertical ? w : h;
                 var shaft = Math.Clamp(Guide("adj1", 0.5), 0, 1);
-                var head = Math.Min(w, h) * Math.Clamp(Guide("adj2", 0.5), 0, 1);
-                var shoulder = h * (1 - shaft) / 2;
-                polygon = Points((0, shoulder), (w - head, shoulder), (w - head, 0), (w, h / 2),
-                    (w - head, h), (w - head, h - shoulder), (0, h - shoulder));
+                var head = Math.Clamp(Math.Min(w, h) * Guide("adj2", 0.5), 0, length / (doubleHead ? 2 : 1));
+                var shoulder = breadth * (1 - shaft) / 2;
+                (double X, double Y)[] arrow = doubleHead
+                    ? [(0, breadth / 2), (head, 0), (head, shoulder), (length - head, shoulder),
+                        (length - head, 0), (length, breadth / 2), (length - head, breadth),
+                        (length - head, breadth - shoulder), (head, breadth - shoulder), (head, breadth)]
+                    : [(0, shoulder), (length - head, shoulder), (length - head, 0), (length, breadth / 2),
+                        (length - head, breadth), (length - head, breadth - shoulder), (0, breadth - shoulder)];
+                polygon = arrow.Select(p => kind switch
+                {
+                    "leftArrow" => new SmartArtLayoutPoint(x + length - p.X, y + p.Y),
+                    "upArrow" => new SmartArtLayoutPoint(x + p.Y, y + length - p.X),
+                    "downArrow" or "upDownArrow" => new SmartArtLayoutPoint(x + p.Y, y + p.X),
+                    _ => new SmartArtLayoutPoint(x + p.X, y + p.Y)
+                }).ToList();
                 return true;
             default:
                 return false;

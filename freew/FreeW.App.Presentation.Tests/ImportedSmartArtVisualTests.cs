@@ -123,6 +123,31 @@ public sealed class ImportedSmartArtVisualTests
     }
 
     [Theory]
+    [InlineData("rightArrow", 20d, 20d)]
+    [InlineData("leftArrow", 100d, 20d)]
+    [InlineData("upArrow", 40d, 50d)]
+    [InlineData("downArrow", 40d, 10d)]
+    [InlineData("leftRightArrow", 20d, 30d)]
+    [InlineData("upDownArrow", 60d, 10d)]
+    public void ImportedArrowPreservesDirectionAndAdjustment(string preset, double firstX, double firstY)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>",
+            $"<a:prstGeom prst=\"{preset}\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 50000\"/>"
+            + "<a:gd name=\"adj2\" fmla=\"val 50000\"/></a:avLst></a:prstGeom>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var points = plan.LayoutGeometry!.Nodes.Single().PolygonPoints;
+        points.Should().HaveCount(preset is "leftRightArrow" or "upDownArrow" ? 10 : 7);
+        points[0].Should().Be(new SmartArtLayoutPoint(firstX, firstY));
+        points.All(p => p.X >= 20 && p.X <= 100 && p.Y >= 10 && p.Y <= 50).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("lgDashDot", true)]
     [InlineData("unknownDash", false)]
     public void ImportedOutlineDash_PreservesSupportedPresets(string dash, bool supported)
