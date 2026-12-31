@@ -132,6 +132,8 @@ public sealed class WorkbookSaveService
                     using var structuredReferenceScope = IsLegacyExcelFormat(path)
                         ? FreeX.Core.Commands.StructuredReferenceSaveScope.LowerForLegacyFormat(workbook)
                         : null;
+                    // Links kept relative to the opened file are written for the folder saved to.
+                    using var linkPathScope = ExternalLinkSavePathScope.Begin(workbook, path);
                     if (adapter is IWarningCollectingFileAdapter warningAdapter)
                     {
                         var result = warningAdapter.SaveWithWarnings(workbook, file);
@@ -573,4 +575,23 @@ public sealed class WorkbookExternallyModifiedException(string path)
     : Exception($"'{path}' was modified by another program since it was opened.")
 {
     public string Path { get; } = path;
+}
+
+/// <summary>Tells the writers the path a save writes, for the paths of links to other workbooks
+/// (see <see cref="Workbook.ExternalLinkSavePath"/>), and clears it afterwards.</summary>
+internal sealed class ExternalLinkSavePathScope : IDisposable
+{
+    private readonly Workbook _workbook;
+    private readonly string? _previous;
+
+    private ExternalLinkSavePathScope(Workbook workbook, string path)
+    {
+        _workbook = workbook;
+        _previous = workbook.ExternalLinkSavePath;
+        workbook.ExternalLinkSavePath = Path.GetFullPath(path);
+    }
+
+    public static ExternalLinkSavePathScope Begin(Workbook workbook, string path) => new(workbook, path);
+
+    public void Dispose() => _workbook.ExternalLinkSavePath = _previous;
 }

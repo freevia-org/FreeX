@@ -20,6 +20,14 @@ namespace FreeX.App.Avalonia;
 // the paste another way (values, formulas, transpose, ...). Mirrors WPF's MainWindow.PasteOptions.
 public partial class MainWindow
 {
+    private sealed record PasteSourceSnapshot(
+        WorkbookSession Session, long UndoVersion, string? Text, string? Marker, string? Html);
+
+    private PasteSourceSnapshot? _lastPasteSource;
+
+    private void RememberPasteSource(WorkbookSession session, WorkbookClipboardReadObservation text, string? html) =>
+        _lastPasteSource = new(session, session.UndoStackVersion, text.Text, text.Marker, html);
+
     private sealed record PasteReplacementContext(
         WorkbookSession Session, GridRange Range, CellAddress ActiveCell, long UndoVersion, SheetId[] SheetIds,
         IPlatformClipboard Clipboard);
@@ -344,30 +352,36 @@ public partial class MainWindow
         var beforeVersion = session.UndoStackVersion;
         var beforeSheets = session.GetCurrentGroupedEditSheetIds().ToArray();
         var clipboard = new PasteReplacementClipboard();
+        if (_drawingClipboardWrite is { } pendingCopy)
+            await pendingCopy;
+        await clipboard.CaptureAsync(_platformClipboard, WorkbookClipboardSession.PasteReadRequest);
+        await clipboard.CaptureAsync(_platformClipboard, new PlatformClipboardReadRequest(
+            CustomFormats: [HtmlClipboardFormat, HtmlWindowsClipboardFormat]));
         if (ribbonCommandId is "Paste Link" or "Picture" or "Linked Picture")
-        {
             await clipboard.CaptureAsync(_platformClipboard, PlatformClipboardReadRequest.Text);
-        }
-        else
-        {
-            if (_drawingClipboardWrite is { } pendingCopy)
-                await pendingCopy;
-            await clipboard.CaptureAsync(_platformClipboard, WorkbookClipboardSession.PasteReadRequest);
-            await clipboard.CaptureAsync(_platformClipboard, new PlatformClipboardReadRequest(
-                CustomFormats: [HtmlClipboardFormat, HtmlWindowsClipboardFormat]));
-            if (ribbonCommandId == "Paste")
-            {
-                var observation = WorkbookClipboardSession.Observe(await clipboard.ReadAsync(WorkbookClipboardSession.PasteReadRequest));
-                if (session.ShouldPreferExternalClipboardImage(observation.Text))
-                    await clipboard.CaptureAsync(_platformClipboard, PlatformClipboardReadRequest.Image);
-            }
-        }
+        var observation = WorkbookClipboardSession.Observe(await clipboard.ReadAsync(WorkbookClipboardSession.PasteReadRequest));
+        if (ribbonCommandId == "Paste" && session.ShouldPreferExternalClipboardImage(observation.Text))
+            await clipboard.CaptureAsync(_platformClipboard, PlatformClipboardReadRequest.Image);
+        var htmlRead = await clipboard.ReadAsync(new PlatformClipboardReadRequest(
+            CustomFormats: [HtmlClipboardFormat, HtmlWindowsClipboardFormat]));
+        var html = htmlRead.Status == PlatformClipboardReadStatus.Success
+            ? htmlRead.Value?.GetText(HtmlClipboardFormat.Name) ?? htmlRead.Value?.GetText(HtmlWindowsClipboardFormat.Name)
+            : null;
 
         if (!ReferenceEquals(_session, session) || session.UndoStackVersion != beforeVersion ||
             session.SelectedRange != beforeRange || session.ActiveCell != beforeCell ||
             !session.GetCurrentGroupedEditSheetIds().SequenceEqual(beforeSheets) ||
             session.LastPasteRange != pastedRange || _isOpening || _isSaving)
             return;
+
+        if (_lastPasteSource is { } source && ReferenceEquals(source.Session, session) &&
+            source.UndoVersion == beforeVersion &&
+            (!observation.Available || observation.ReadFailed || source.Text != observation.Text ||
+             source.Marker != observation.Marker || source.Html != html))
+        {
+            ShowEditIssue(UiText.Get("MainLoc_PasteSpecialFailed"));
+            return;
+        }
 
         _pasteOptionsTracker.Dismiss();
         var undo = session.UndoLastPasteForOptions();

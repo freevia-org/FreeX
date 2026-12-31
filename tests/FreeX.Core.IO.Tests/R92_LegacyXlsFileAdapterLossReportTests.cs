@@ -97,8 +97,8 @@ public sealed class R92_LegacyXlsFileAdapterLossReportTests
         var result = adapter.LoadWithWarnings(stream);
 
         result.Warnings.Should().Contain(warning =>
-            warning.Contains("[charts]", StringComparison.Ordinal) &&
-            warning.Contains("1 embedded chart", StringComparison.OrdinalIgnoreCase));
+            warning.Contains("[drawings]", StringComparison.Ordinal) &&
+            warning.Contains("1 chart that FreeX cannot show yet", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class R92_LegacyXlsFileAdapterLossReportTests
 
         var result = adapter.LoadWithWarnings(stream);
 
-        result.Warnings.Should().NotContain(warning => warning.Contains("[charts]", StringComparison.Ordinal));
+        result.Warnings.Should().NotContain(warning => warning.Contains("[drawings]", StringComparison.Ordinal));
         result.Workbook.NamedRanges.Should().ContainKey("MyRange");
     }
 

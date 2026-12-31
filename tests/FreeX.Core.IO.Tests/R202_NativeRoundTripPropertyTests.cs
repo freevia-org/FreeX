@@ -42,6 +42,8 @@ public sealed class R202_NativeRoundTripPropertyTests
         ["Workbook.Name"] = "set from the file name by the caller, not from the payload",
         ["Workbook.ActiveSheetIndex"] = "must stay in range of the sheets actually present",
         ["Workbook.FilePath"] = "not serialized (see R201's exemption list)",
+        ["Workbook.ExternalLinkBasePath"] = "not serialized (see R201's exemption list)",
+        ["Workbook.ExternalLinkSavePath"] = "not serialized (see R201's exemption list)",
         ["Workbook.HasPendingManualRecalculation"] = "not serialized (see R201's exemption list)",
         ["Workbook.NextStructuredTableIdWatermark"] = "deliberately not persisted -- see R109",
         ["Cell.CachedAst"] = "an opaque parse cache, not serialized",

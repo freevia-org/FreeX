@@ -5,6 +5,28 @@ namespace FreeP.App.Avalonia.Tests;
 
 public sealed class SlideShowAnimationTimingParityTests
 {
+    [Fact]
+    public void PulseVideoScaleMatchesSlideshowTracks()
+    {
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1 });
+        var animation = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Emphasis,
+            Preset = AnimationPreset.Pulse, DurationMs = 400 };
+        slide.Animations.Add(animation);
+        var video = PresentationVideoShapeAnimationPlanner.Plan(slide, 800, 800, 600, 120);
+        video.CanRender.Should().BeTrue();
+        var playback = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 0);
+        var tracks = SlideShowAnimationEffectTrackPlanner.Build(playback)!;
+        foreach (int time in new[] { 0, 100, 200, 300, 400 })
+        {
+            var state = video.SampleAt(time).Single();
+            foreach (var (kind, actual) in new[] { (SlideShowAnimationScalarPropertyKind.ScaleX, state.ScaleX),
+                         (SlideShowAnimationScalarPropertyKind.ScaleY, state.ScaleY) })
+                actual.Should().BeApproximately(SlideShowAnimationEffectTrackPlanner.Sample(
+                    tracks.FindTrack(kind)!, time / 400.0), 1e-6);
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

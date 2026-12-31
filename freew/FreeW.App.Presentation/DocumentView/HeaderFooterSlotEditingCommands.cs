@@ -3,6 +3,31 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.DocumentView;
 
+/// <summary>Commits a pane edit to the owning slot, preserving linked sections and undo identity.</summary>
+public sealed class CommitHeaderFooterPaneCommand(
+    IReadOnlyList<Section> sections, int sectionIndex, HeaderFooterSlotKind slot, HeaderFooter value) : IDocumentCommand
+{
+    private int _owner = -1;
+    private HeaderFooter? _previous;
+    public string Label => "Edit header/footer";
+    public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyText;
+    public bool HasEffect(IDocumentCommandContext context) =>
+        value is not null && (HeaderFooterSectionLinkPlanner.Describe(sections, sectionIndex, slot).Content is not null
+            || !value.IsEmpty || value.Table is not null || value.WatermarkOptions is not null);
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        _previous = HeaderFooterSectionLinkPlanner.Describe(sections, sectionIndex, slot).Content;
+        _owner = HeaderFooterSectionLinkPlanner.CommitSlotContent(sections, sectionIndex, slot, value);
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_owner >= 0)
+            HeaderFooterDialogPlanner.SetSlot(sections[_owner].HeadersFooters, slot, _previous);
+    }
+}
+
 /// <summary>Materializes a virtual header or footer slot as an undoable edit.</summary>
 public sealed class SetHeaderFooterSlotCommand(
     SectionHeadersFooters store, HeaderFooterSlotKind slot, HeaderFooter value) : IDocumentCommand

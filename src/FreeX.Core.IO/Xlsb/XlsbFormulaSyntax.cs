@@ -30,7 +30,12 @@ internal sealed record XlsbMissingExpr : XlsbExpr;
 internal sealed record XlsbArrayExpr(IReadOnlyList<IReadOnlyList<XlsbExpr>> Rows) : XlsbExpr;
 
 /// <summary>A sheet prefix: one sheet ("Sheet1!") or a span ("Sheet1:Sheet3!").</summary>
-internal sealed record XlsbSheetSpec(string FirstSheet, string? LastSheet);
+internal sealed record XlsbSheetSpec(string FirstSheet, string? LastSheet)
+{
+    /// <summary>The linked workbook's formula number ([1]Sheet1!A1); 0 for this workbook. A name of the
+    /// linked workbook itself ([1]!Total) has an empty <see cref="FirstSheet"/>.</summary>
+    public int Book { get; init; }
+}
 
 /// <summary>One end of a reference. Row or column is null for whole-column / whole-row references.</summary>
 internal readonly record struct XlsbRefPoint(int Row, int Column, bool RowAbsolute, bool ColumnAbsolute);
@@ -46,7 +51,14 @@ internal sealed record XlsbNameExpr(XlsbSheetSpec? Sheet, string Name) : XlsbExp
 
 internal sealed record XlsbStructuredRefExpr(string TableName, string Specifier) : XlsbExpr;
 
-internal sealed record XlsbFunctionExpr(string Name, IReadOnlyList<XlsbExpr> Arguments) : XlsbExpr;
+internal sealed record XlsbFunctionExpr(string Name, IReadOnlyList<XlsbExpr> Arguments) : XlsbExpr
+{
+    /// <summary>The linked workbook or add-in that defines the function ([1]!Func(1)); null otherwise.</summary>
+    public XlsbSheetSpec? Linked { get; init; }
+}
+
+/// <summary>A call of the function another call returns: LAMBDA(x,x*2)(3).</summary>
+internal sealed record XlsbCallExpr(XlsbExpr Callee, IReadOnlyList<XlsbExpr> Arguments) : XlsbExpr;
 
 internal enum XlsbBinaryOperator
 {
@@ -340,7 +352,28 @@ internal sealed class XlsbFormulaTextParser
         }
 
         if (ch == '[')
-            throw new XlsbFormulaException("External workbook references are not supported in .xlsb formulas.");
+        {
+            // A linked workbook: [1]Sheet1!A1, [1]Jan:Mar!A1 or [1]!Total.
+            var book = ReadBookNumber();
+            if (Peek() == '!')
+            {
+                _pos++;
+                return ParseQualified(new XlsbSheetSpec(string.Empty, null) { Book = book });
+            }
+
+            var first = ReadWhile(IsNameChar);
+            string? last = null;
+            if (Peek() == ':')
+            {
+                _pos++;
+                last = ReadWhile(IsNameChar);
+            }
+
+            if (first.Length == 0 || last is { Length: 0 })
+                throw new XlsbFormulaException("Expected a sheet name after the linked workbook's number.");
+            Expect('!');
+            return ParseQualified(new XlsbSheetSpec(first, last) { Book = book });
+        }
 
         // Quoted sheet name.
         if (ch == '\'')
@@ -485,6 +518,21 @@ internal sealed class XlsbFormulaTextParser
         return _text[start.._pos];
     }
 
+    // [1]: the number a linked workbook goes by in a formula.
+    private int ReadBookNumber()
+    {
+        _pos++;
+        var digits = ReadWhile(char.IsAsciiDigit);
+        if (digits.Length == 0 || Peek() != ']' ||
+            !int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var book) || book < 1)
+        {
+            throw new XlsbFormulaException("External workbook references are written by number in .xlsb formulas.");
+        }
+
+        _pos++;
+        return book;
+    }
+
     private static bool IsNameChar(char ch) =>
         char.IsLetterOrDigit(ch) || ch is '_' or '.' or '\\' or '?' or '$' || ch > 127;
 
@@ -512,12 +560,21 @@ internal sealed class XlsbFormulaTextParser
         }
         Expect('!');
         var name = builder.ToString();
+        var book = 0;
         if (name.StartsWith('['))
-            throw new XlsbFormulaException("External workbook references are not supported in .xlsb formulas.");
+        {
+            // '[1]My Sheet'!A1: a sheet of a linked workbook.
+            var end = name.IndexOf(']');
+            if (end < 2 || !int.TryParse(name.AsSpan(1, end - 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out book) || book < 1)
+                throw new XlsbFormulaException("External workbook references are written by number in .xlsb formulas.");
+            name = name[(end + 1)..];
+            if (name.Length == 0)
+                return new XlsbSheetSpec(string.Empty, null) { Book = book };
+        }
         var colon = name.IndexOf(':');
         return colon > 0
-            ? new XlsbSheetSpec(name[..colon], name[(colon + 1)..])
-            : new XlsbSheetSpec(name, null);
+            ? new XlsbSheetSpec(name[..colon], name[(colon + 1)..]) { Book = book }
+            : new XlsbSheetSpec(name, null) { Book = book };
     }
 
     private XlsbExpr ParseIdentifierOperand()
@@ -550,7 +607,14 @@ internal sealed class XlsbFormulaTextParser
         if (Peek() == '(')
         {
             _pos++;
-            return new XlsbFunctionExpr(word, ParseArguments());
+            XlsbExpr call = new XlsbFunctionExpr(word, ParseArguments());
+            // LAMBDA(x,x*2)(3) calls the function the first call returns.
+            while (Peek() == '(')
+            {
+                _pos++;
+                call = new XlsbCallExpr(call, ParseArguments());
+            }
+            return call;
         }
 
         // Structured reference: Table1[Column] / Table1[[#This Row],[Column]]
@@ -608,6 +672,12 @@ internal sealed class XlsbFormulaTextParser
             throw new XlsbFormulaException("Expected a reference after the sheet name.");
         if (sheet.LastSheet is not null)
             throw new XlsbFormulaException("A sheet span cannot qualify a name.");
+        if (sheet.Book > 0 && Peek() == '(')
+        {
+            // A function of a linked workbook or an add-in: [1]!Func(1).
+            _pos++;
+            return new XlsbFunctionExpr(name, ParseArguments()) { Linked = sheet };
+        }
         return new XlsbNameExpr(sheet, name);
     }
 

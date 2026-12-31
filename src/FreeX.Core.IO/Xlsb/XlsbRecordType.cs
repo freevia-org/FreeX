@@ -18,6 +18,7 @@ internal static class XlsbRecordType
     public const int FmlaError = 0x000B;
     public const int CellRString = 0x003E;
     public const int ArrFmla = 0x01AA;
+    public const int CellMeta = 0x0031;
     public const int ShrFmla = 0x01AB;
 
     // Shared strings
@@ -81,6 +82,7 @@ internal static class XlsbRecordType
     public const int BeginSupBooks = 0x0161;
     public const int EndSupBooks = 0x0162;
     public const int SupSelf = 0x0165;
+    public const int SupBookSrc = 0x0163;
     public const int ExternSheet = 0x016A;
     public const int BookProtection = 0x0216;
     public const int FileSharing = 0x0224;
