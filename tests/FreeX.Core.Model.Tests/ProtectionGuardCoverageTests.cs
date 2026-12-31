@@ -263,6 +263,7 @@ public class ProtectionGuardCoverageTests
         ["ProtectWorkbookCommand"] = "Is the workbook protect command; does not guard against itself.",
         ["UnprotectWorkbookCommand"] = "Is the workbook un-protect command; does not guard against itself.",
         ["AllowEditRangeCommand"] = "Adds an allowed-edit range; part of protection setup, not blocked.",
+        ["ModifyAllowEditRangeCommand"] = "Modifies an allowed-edit range; part of protection setup.",
         ["RemoveAllowEditRangeCommand"] = "Removes an allowed-edit range; part of protection setup.",
         ["ClearAllowEditRangesCommand"] = "Clears allowed-edit ranges; part of protection setup.",
         ["SetAllowEditRangePasswordCommand"] = "Sets allowed-edit range credentials; part of protection setup.",
