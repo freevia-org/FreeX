@@ -407,7 +407,7 @@ public sealed partial class DocumentView
                             }
                         }
                         _markers.Add(new TextMarker(x, y, item.TextElement ?? item.Ch.ToString(), format,
-                            clip is { } markerClip ? (markerClip.Top - y, markerClip.Bottom - y) : null));
+                            clip is { } markerClip ? (markerClip.Top - y, markerClip.Bottom - y) : null, line.Height));
                     }
                     offset = caret.End;
                     x += item.Width;
