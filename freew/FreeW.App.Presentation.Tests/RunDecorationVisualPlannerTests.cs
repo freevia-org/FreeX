@@ -7,25 +7,25 @@ public sealed class RunDecorationVisualPlannerTests
     [Fact]
     public void DoubleBorderStrokes_DrawsInsetAndOuterEdges()
     {
-        var strokes = RunDecorationVisualPlanner.DoubleBorderStrokes(
+        var strokes = BorderStrokePlanner.DoubleBorderStrokes(
             0, 0, 100, 20, 2, true, true, true, true);
 
         strokes.Should().HaveCount(8);
-        strokes.Should().Contain(new RunBorderStroke(0, 0, 100, 0));
-        strokes.Should().Contain(new RunBorderStroke(3, 3, 97, 3));
-        strokes.Should().Contain(new RunBorderStroke(97, 3, 97, 17));
+        strokes.Should().Contain(new BorderStroke(0, 0, 100, 0));
+        strokes.Should().Contain(new BorderStroke(3, 3, 97, 3));
+        strokes.Should().Contain(new BorderStroke(97, 3, 97, 17));
     }
 
     [Fact]
     public void DoubleBorderStrokes_RespectsOpenEdgesAndNarrowGlyphs()
     {
-        var strokes = RunDecorationVisualPlanner.DoubleBorderStrokes(
+        var strokes = BorderStrokePlanner.DoubleBorderStrokes(
             0, 0, 3, 20, 2, true, false, true, false);
 
         strokes.Should().HaveCount(4);
-        strokes.Should().Contain(new RunBorderStroke(0, 3, 3, 3));
-        strokes.Should().Contain(new RunBorderStroke(0, 17, 3, 17));
-        RunDecorationVisualPlanner.DoubleBorderStrokes(0, 0, 0, 20, 2,
+        strokes.Should().Contain(new BorderStroke(0, 3, 3, 3));
+        strokes.Should().Contain(new BorderStroke(0, 17, 3, 17));
+        BorderStrokePlanner.DoubleBorderStrokes(0, 0, 0, 20, 2,
             true, true, true, true).Should().BeEmpty();
     }
 

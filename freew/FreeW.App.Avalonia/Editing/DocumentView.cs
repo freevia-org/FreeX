@@ -4547,7 +4547,7 @@ public sealed partial class DocumentView : Control
 
                 if (border.LineStyle == BorderLineStyle.Double)
                 {
-                    foreach (var stroke in RunDecorationVisualPlanner.DoubleBorderStrokes(
+                    foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
                                  0, 0, (right - left) * PxPerPoint, (top - bottom) * PxPerPoint,
                                  decorationPlan.BorderWidthDip, decorationPlan.DrawTopBorder,
                                  decorationPlan.DrawLeftBorder, decorationPlan.DrawBottomBorder, decorationPlan.DrawRightBorder))
@@ -6655,25 +6655,31 @@ public sealed partial class DocumentView : Control
             var right = x + width;
             var bottom = y;
             var top = y + height;
-            if (border.Top
-                && !border.BottomOnly
-                && rect.Top >= pageTopDip - 0.01
-                && rect.Top <= pageBottomDip + 0.01)
-                AddEdge(left, top, right, top);
-            if ((border.Bottom || border.BottomOnly)
-                && rect.Bottom >= pageTopDip - 0.01
-                && rect.Bottom <= pageBottomDip + 0.01)
+            var drawTop = border.Top && !border.BottomOnly
+                && rect.Top >= pageTopDip - 0.01 && rect.Top <= pageBottomDip + 0.01;
+            var drawBottom = (border.Bottom || border.BottomOnly)
+                && rect.Bottom >= pageTopDip - 0.01 && rect.Bottom <= pageBottomDip + 0.01;
+            var drawLeft = border.Left && !border.BottomOnly;
+            var drawRight = border.Right && !border.BottomOnly;
+            var widthPt = Math.Max(0.5 / PxPerPoint, border.WidthPt);
+            if (border.LineStyle == BorderLineStyle.Double)
             {
-                AddEdge(left, bottom, right, bottom);
+                foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
+                             0, 0, clipped.Width, clipped.Height, widthPt * PxPerPoint,
+                             drawTop, drawLeft, drawBottom, drawRight))
+                    AddEdge(left + stroke.X1 / PxPerPoint, top - stroke.Y1 / PxPerPoint,
+                        left + stroke.X2 / PxPerPoint, top - stroke.Y2 / PxPerPoint);
             }
-            if (border.Left && !border.BottomOnly)
-                AddEdge(left, bottom, left, top);
-            if (border.Right && !border.BottomOnly)
-                AddEdge(right, bottom, right, top);
+            else
+            {
+                if (drawTop) AddEdge(left, top, right, top);
+                if (drawBottom) AddEdge(left, bottom, right, bottom);
+                if (drawLeft) AddEdge(left, bottom, left, top);
+                if (drawRight) AddEdge(right, bottom, right, top);
+            }
             if (contours.Count == 0)
                 continue;
 
-            var widthPt = Math.Max(0.5 / PxPerPoint, border.WidthPt);
             var dash = border.LineStyle switch
             {
                 BorderLineStyle.Dashed => new Free.Shared.Pdf.PdfDashPattern([4 * widthPt, 3 * widthPt]),
@@ -17680,6 +17686,15 @@ public sealed partial class DocumentView : Control
             return;
 
         var pen = ParagraphBorderPen(border);
+        if (border.LineStyle == BorderLineStyle.Double)
+        {
+            foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
+                         rect.Left, rect.Top, rect.Right, rect.Bottom, pen.Thickness,
+                         border.Top && !border.BottomOnly, border.Left && !border.BottomOnly,
+                         border.Bottom || border.BottomOnly, border.Right && !border.BottomOnly))
+                context.DrawLine(pen, new Point(stroke.X1, stroke.Y1), new Point(stroke.X2, stroke.Y2));
+            return;
+        }
         if (border.Top && !border.BottomOnly)
             context.DrawLine(pen, new Point(rect.Left, rect.Top), new Point(rect.Right, rect.Top));
         if (border.Bottom || border.BottomOnly)
@@ -17720,7 +17735,7 @@ public sealed partial class DocumentView : Control
 
         if (plan.Border.LineStyle == BorderLineStyle.Double)
         {
-            foreach (var stroke in RunDecorationVisualPlanner.DoubleBorderStrokes(
+            foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
                          rect.Left, rect.Top, rect.Right, rect.Bottom, plan.BorderWidthDip,
                          plan.DrawTopBorder, drawLeft, plan.DrawBottomBorder, drawRight))
                 context.DrawLine(pen, new Point(stroke.X1, stroke.Y1), new Point(stroke.X2, stroke.Y2));
