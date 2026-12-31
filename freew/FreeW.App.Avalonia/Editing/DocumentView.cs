@@ -31405,24 +31405,13 @@ public sealed partial class DocumentView : Control
                 && (selection.Start.Block != hostIndex || selection.End.Block != hostIndex))
             return;
 
-        var plan = CrossReferences.PlanInsertion(_doc, type, target, insertAs, hyperlink, _caret.Block);
-        if (plan.BookmarkNameToAdd is not null)
-        {
-            Paragraph? bookmarkOwner;
-            if (plan.TargetNoteId is { } noteId && plan.TargetIsFootnote is { } footnote)
-                bookmarkOwner = TextDocumentStoryTraversal.EnumerateBlockParagraphs(_doc.Blocks,
-                        TextDocumentStoryTraversalOptions.IncludeNestedTables
-                        | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
-                    .FirstOrDefault(p => p.Runs.Any(r => (footnote ? r.FootnoteId : r.EndnoteId) == noteId));
-            else
-                bookmarkOwner = plan.Target.BlockIndex is { } index && index >= 0 && index < _doc.Blocks.Count
-                    ? _doc.Blocks[index] as Paragraph : null;
-
-            if (bookmarkOwner is null
+        var bookmarkOwner = MutationReferences.CrossReferenceBookmarkOwner(
+            _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
+        if (needsBookmark
+            && (bookmarkOwner is null
                 || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
-                || HasLockedContentControl(bookmarkOwner))
-                return;
-        }
+                || HasLockedContentControl(bookmarkOwner)))
+            return;
 
         var result = MutationReferences.InsertCrossReference(
             _caret.Block,
