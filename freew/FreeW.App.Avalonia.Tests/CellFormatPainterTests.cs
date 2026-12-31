@@ -43,6 +43,36 @@ public sealed class CellFormatPainterTests
     }
 
     [Fact]
+    public async Task InheritedTargetColorRejectsWholeGestureWithoutConsumingPainter()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, table) = CreateView();
+            var body = (Paragraph)view.Document.Blocks[0];
+            body.Runs[0].Formatting = RunFormatting.Default;
+            view.Document.Styles["Red"] = new DocumentStyle
+            {
+                Id = "Red", Name = "Red", Type = StyleType.Character,
+                Run = RunFormatting.Default with { ColorHex = "#FF0000" }
+            };
+            var second = table.Rows[0].Cells[1].Paragraphs[0];
+            second.Runs[0].StyleId = "Red";
+            var first = table.Rows[0].Cells[0].Paragraphs[0];
+            var original = first.Formatting;
+            view.SetSelectionRangePublic(0, 0, 0, 6);
+            view.ArmFormatPainter();
+            view.SetCellTextSelectionForTest(1, 0, 0, 0, 1, 0, 1, 0, 3);
+
+            Assert.False(view.ApplyFormatPainterToSelection());
+            Assert.True(view.IsFormatPainterArmed);
+            Assert.Equal(original, first.Formatting);
+            Assert.Equal("abcd", Assert.Single(first.Runs).Text);
+            Assert.Equal("Red", Assert.Single(second.Runs).StyleId);
+            Assert.False(view.CanUndo);
+        }));
+    }
+
+    [Fact]
     public async Task ImportedCellStyleIsCapturedAndPlainSourceOverridesInheritedBold()
     {
         Assert.True(await HeadlessUiThread.Run(() =>

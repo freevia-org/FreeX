@@ -70,7 +70,10 @@ public sealed partial class DocumentView
         var targets = CellPainterParagraphTargets();
         if (targets.Count == 0 || targets.Any(t => !IsEditableCellParagraph(t.Paragraph)))
             return false;
-        if (SelectedCellRange is null && CellFormattingRanges().Count == 0)
+        var ranges = CellFormattingRanges();
+        if (SelectedCellRange is null && ranges.Count == 0)
+            return false;
+        if (ranges.Any(range => !CanApplyCellPainterRun(range, painter)))
             return false;
 
         var ownsGroup = !_bus.IsUndoGroupOpen;
@@ -89,6 +92,28 @@ public sealed partial class DocumentView
             throw;
         }
         InvalidateLayoutAndVisual();
+        return true;
+    }
+
+    private bool CanApplyCellPainterRun(CellFormatRange range, FormatPainterClipboard painter)
+    {
+        var style = CellRunStyle(range.Block, range.Row, range.Col);
+        var offset = 0;
+        foreach (var run in range.Paragraph.Runs)
+        {
+            var end = offset + run.Text.Length;
+            if (end > range.Start && offset < range.End)
+            {
+                var direct = ApplyCellPainterRun(painter.ApplyTo(run.Formatting));
+                var effective = DocumentRunFormattingResolver.Resolve(
+                    _doc, range.Paragraph, direct, run.StyleId, style);
+                // Nullable direct properties cannot clear every inherited style value. Refuse the
+                // entire gesture when the existing target cascade would change the painted result.
+                if (effective != (painter.Run with { ExplicitlyOff = RunToggleOverrides.None }))
+                    return false;
+            }
+            offset = end;
+        }
         return true;
     }
 
