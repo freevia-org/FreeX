@@ -653,7 +653,8 @@ public sealed class LegacyXlsFileAdapterTests
                 ViewStateFingerprints: ReadImportedViewStateFingerprints(workbook),
                 AutoFilterFingerprints: ReadImportedAutoFilterFingerprints(workbook),
                 SheetProtectionFingerprints: ReadImportedSheetProtectionFingerprints(workbook),
-                DataValidationFingerprints: ReadImportedDataValidationFingerprints(workbook));
+                DataValidationFingerprints: ReadImportedDataValidationFingerprints(workbook),
+                ConditionalFormatFingerprints: ReadImportedConditionalFormatFingerprints(workbook));
 
             imported.Sheets.Should().Be(source.Sheets, imported.File);
             imported.Cells.Should().Be(source.Cells, imported.File);
@@ -744,6 +745,7 @@ public sealed class LegacyXlsFileAdapterTests
                 imported.AutoFilterFingerprints.Should().BeEquivalentTo(source.AutoFilterFingerprints, imported.File);
                 imported.SheetProtectionFingerprints.Should().BeEquivalentTo(source.SheetProtectionFingerprints, imported.File);
                 imported.DataValidationFingerprints.Should().BeEquivalentTo(source.DataValidationFingerprints, imported.File);
+                imported.ConditionalFormatFingerprints.Should().BeEquivalentTo(source.ConditionalFormatFingerprints, imported.File);
                 imported.Styles.Should().BeGreaterThanOrEqualTo(source.Styles, imported.File);
                 imported.Dimensions.Should().BeGreaterThanOrEqualTo(source.Dimensions, imported.File);
             }
@@ -1311,6 +1313,7 @@ public sealed class LegacyXlsFileAdapterTests
         var autoFilterFingerprints = new List<string>();
         var sheetProtectionFingerprints = new List<string>();
         var dataValidationFingerprints = new List<string>();
+        var conditionalFormatFingerprints = new List<string>();
         var activeSheetIndex = hssf.ActiveSheetIndex >= 0 && hssf.ActiveSheetIndex < hssf.NumberOfSheets
             ? hssf.ActiveSheetIndex
             : (int?)null;
@@ -1524,11 +1527,33 @@ public sealed class LegacyXlsFileAdapterTests
 
                 try
                 {
-                    // One rule for each rule of a block, whatever its ranges; what each rule means is
+                    // One rule for each rule of a block, on the block's ranges, of the record's kind and
+                    // operator (NPOI reads those right). What each rule means -- formulas relative to
+                    // the range, the place in the order, the colors, the kinds Excel 2007 added -- is
                     // checked in XlsConditionalFormatTests, on records as Excel writes them.
                     var sheetFormats = hssfSheet.SheetConditionalFormatting;
                     for (var formatIndex = 0; formatIndex < sheetFormats.NumConditionalFormattings; formatIndex++)
-                        conditionalFormats += sheetFormats.GetConditionalFormattingAt(formatIndex).NumberOfRules;
+                    {
+                        var block = sheetFormats.GetConditionalFormattingAt(formatIndex);
+                        var ranges = block.GetFormattingRanges().Select(range => range.FormatAsString());
+                        for (var ruleIndex = 0; ruleIndex < block.NumberOfRules; ruleIndex++)
+                        {
+                            var rule = ((HSSFConditionalFormattingRule)block.GetRule(ruleIndex)).CfRuleRecord;
+                            conditionalFormats++;
+                            conditionalFormatFingerprints.Add(CreateConditionalFormatFingerprint(
+                                sheetIndex,
+                                ranges,
+                                rule.ConditionType switch
+                                {
+                                    1 => "value",
+                                    3 => "scale",
+                                    4 => "bar",
+                                    6 => "icons",
+                                    _ => "rule",
+                                },
+                                rule.ConditionType == 1 ? SourceConditionalFormatOperator(rule.ComparisonOperation) : ""));
+                        }
+                    }
                 }
                 catch
                 {
@@ -1630,7 +1655,8 @@ public sealed class LegacyXlsFileAdapterTests
             ViewStateFingerprints: viewStateFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
             AutoFilterFingerprints: orderedAutoFilterFingerprints,
             SheetProtectionFingerprints: sheetProtectionFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
-            DataValidationFingerprints: dataValidationFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray());
+            DataValidationFingerprints: dataValidationFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
+            ConditionalFormatFingerprints: conditionalFormatFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray());
     }
 
     private static LegacyXlsCorpusSummary ReadExcelDataReaderSourceSummary(string path, Stream stream)
@@ -1804,7 +1830,8 @@ public sealed class LegacyXlsFileAdapterTests
             ViewStateFingerprints: [],
             AutoFilterFingerprints: [],
             SheetProtectionFingerprints: [],
-            DataValidationFingerprints: []);
+            DataValidationFingerprints: [],
+            ConditionalFormatFingerprints: []);
     }
 
     private static IReadOnlyList<string> ReadImportedSheetVisibilityFingerprints(Workbook workbook) =>
@@ -2838,6 +2865,45 @@ public sealed class LegacyXlsFileAdapterTests
             .Select(value => value!)
             .OrderBy(value => value, StringComparer.Ordinal)
             .ToArray();
+
+    private static IReadOnlyList<string> ReadImportedConditionalFormatFingerprints(Workbook workbook) =>
+        workbook.Sheets
+            .SelectMany((sheet, sheetIndex) => sheet.ConditionalFormats
+                .Select(format => CreateConditionalFormatFingerprint(
+                    sheetIndex,
+                    format.AllRanges.Select(range => range.Start == range.End ? range.Start.ToA1() : range.ToString()),
+                    format.RuleType switch
+                    {
+                        CfRuleType.CellValue => "value",
+                        CfRuleType.ColorScale => "scale",
+                        CfRuleType.DataBar => "bar",
+                        CfRuleType.IconSet => "icons",
+                        _ => "rule",
+                    },
+                    format.RuleType == CfRuleType.CellValue ? format.Operator.ToString() : "")))
+            .OrderBy(value => value, StringComparer.Ordinal)
+            .ToArray();
+
+    // Each block's ranges, in any order, as one rule of the record's kind: a cell value rule with
+    // its operator, a color scale, data bar or icon set, or any other ("rule": a formula, which is
+    // also how Excel writes the kinds Excel 2007 added, or a top/bottom rule in a CF12 record).
+    private static string CreateConditionalFormatFingerprint(int sheetIndex, IEnumerable<string> ranges, string kind, string comparison) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"{sheetIndex}|{string.Join(",", ranges.Order(StringComparer.Ordinal))}|{kind}|{comparison}");
+
+    private static string SourceConditionalFormatOperator(byte comparison) => comparison switch
+    {
+        1 => nameof(CfOperator.Between),
+        2 => nameof(CfOperator.NotBetween),
+        3 => nameof(CfOperator.Equal),
+        4 => nameof(CfOperator.NotEqual),
+        5 => nameof(CfOperator.GreaterThan),
+        6 => nameof(CfOperator.LessThan),
+        7 => nameof(CfOperator.GreaterThanOrEqual),
+        8 => nameof(CfOperator.LessThanOrEqual),
+        _ => "none",
+    };
 
     private static IReadOnlyList<string> ReadImportedDataValidationFingerprints(Workbook workbook) =>
         workbook.Sheets
@@ -4791,7 +4857,8 @@ public sealed class LegacyXlsFileAdapterTests
         IReadOnlyList<string>? ViewStateFingerprints = null,
         IReadOnlyList<string>? AutoFilterFingerprints = null,
         IReadOnlyList<string>? SheetProtectionFingerprints = null,
-        IReadOnlyList<string>? DataValidationFingerprints = null);
+        IReadOnlyList<string>? DataValidationFingerprints = null,
+        IReadOnlyList<string>? ConditionalFormatFingerprints = null);
 
     public static TheoryData<object, double> AdditionalNumericValues() => new()
     {

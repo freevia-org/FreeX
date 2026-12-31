@@ -134,6 +134,43 @@ public sealed class XlsDataValidationTests
     }
 
     [Theory]
+    // Excel refused the whole file for these ("Office has detected a problem with this file").
+    [InlineData("OR(A1={1,2})")]
+    [InlineData("SUM((A1,B1))>1")]
+    [InlineData("A1>'[ext.xls]Sheet1'!$A$1")]
+    public void AFormulaExcelWouldRefuse_LeavesOutOnlyItsRule_WithAWarning(string formula)
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        Add(sheet, "C1", DvType.Custom, formula);
+        Add(sheet, "A2", DvType.WholeNumber, "1", "3");
+
+        var (saved, warnings) = Save(workbook);
+
+        warnings.Should().ContainSingle().Which.Should().StartWith("[xls-limits]: 1 data validation rule is");
+        Rules(Load(saved)).Should().Equal("A2 WholeNumber 1 3");
+    }
+
+    [Fact]
+    public void AFunctionNewerThanTheFormat_IsCalledThroughAHiddenName_AsExcelWritesIt()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        Add(sheet, "C1", DvType.Custom, "AGGREGATE(9,6,A1:A5)>0");
+
+        var (saved, _) = Save(workbook);
+
+        // As an add-in call (NPOI's NameX) Excel showed the rule but never applied it.
+        using var book = new HSSFWorkbook(new MemoryStream(saved));
+        var tokens = RecordsOf((HSSFSheet)book.GetSheetAt(0)).Single().Formula1;
+        var name = tokens.OfType<NamePtg>().Should().ContainSingle().Subject;
+        var record = book.Workbook.GetNameRecord(name.Index);
+        (record.NameText, record.OptionFlag).Should().Be(("_xlfn.AGGREGATE", (short)0x000B));
+        tokens.OfType<AreaPtgBase>().Single().PtgClass.Should().Be(Ptg.CLASS_REF);
+        Rules(Load(saved)).Should().Equal("C1 Custom AGGREGATE(9,6,A1:A5)>0 -");
+    }
+
+    [Theory]
     [InlineData("title")]
     [InlineData("prompt")]
     [InlineData("error title")]

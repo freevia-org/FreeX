@@ -51,6 +51,8 @@ public sealed partial class LegacyXlsFileAdapter
         typeof(CFRule12Record).GetField("template_type", BindingFlags.NonPublic | BindingFlags.Instance);
     private static readonly FieldInfo? Cf12TemplateParamsField =
         typeof(CFRule12Record).GetField("template_params", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly FieldInfo? Cf12FilterField =
+        typeof(CFRule12Record).GetField("filter_data", BindingFlags.NonPublic | BindingFlags.Instance);
     private static readonly FieldInfo? Cf12FormattingField =
         typeof(CFRule12Record).GetField("ext_formatting_data", BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -204,7 +206,12 @@ public sealed partial class LegacyXlsFileAdapter
                 format.RuleType = CfRuleType.Formula;
                 format.FormulaText = formula1;
                 var template = Cf12TemplateField?.GetValue(rule) is int type ? type : 1;
-                var parameters = Cf12TemplateParamsField?.GetValue(rule) as byte[] ?? [];
+                // A top/bottom rule keeps its flags and number in the CF12 record's filter block
+                // (cbFilter, a reserved byte, then the flags and the number), not in its template
+                // parameters, which Excel leaves zero.
+                var parameters = rule.ConditionType == 5 && Cf12FilterField?.GetValue(rule) is byte[] { Length: >= 6 } filter
+                    ? filter[3..]
+                    : Cf12TemplateParamsField?.GetValue(rule) as byte[] ?? [];
                 ApplyTemplate(format, template, parameters, rule.ParsedExpression1);
                 return format;
             default:
@@ -388,31 +395,35 @@ public sealed partial class LegacyXlsFileAdapter
         for (var index = 0; index < ptgs.Length; index++)
         {
             var ptg = ptgs[index];
-            if (ptg is RefNPtg or AreaNPtg)
-            {
-                ptg = (Ptg)ptg.Clone();
-                if (ptg is RefPtgBase reference)
-                {
-                    if (reference.IsRowRelative)
-                        reference.Row = WrapBiff8(reference.Row + rows, MaxRowsBiff8);
-                    if (reference.IsColRelative)
-                        reference.Column = WrapBiff8(reference.Column + cols, MaxColumnsBiff8);
-                }
-                else if (ptg is AreaPtgBase area)
-                {
-                    if (area.IsFirstRowRelative)
-                        area.FirstRow = WrapBiff8(area.FirstRow + rows, MaxRowsBiff8);
-                    if (area.IsLastRowRelative)
-                        area.LastRow = WrapBiff8(area.LastRow + rows, MaxRowsBiff8);
-                    if (area.IsFirstColRelative)
-                        area.FirstColumn = WrapBiff8(area.FirstColumn + cols, MaxColumnsBiff8);
-                    if (area.IsLastColRelative)
-                        area.LastColumn = WrapBiff8(area.LastColumn + cols, MaxColumnsBiff8);
-                }
-            }
-            moved[index] = ptg;
+            moved[index] = ptg is RefNPtg or AreaNPtg ? RelocateRelativeParts(ptg, rows, cols) : ptg;
         }
         return moved;
+    }
+
+    // Moves the relative parts of a reference by the given rows and columns, wrapping as the
+    // format does; the absolute parts stay. Works on a copy.
+    private static Ptg RelocateRelativeParts(Ptg ptg, int rows, int cols)
+    {
+        ptg = (Ptg)ptg.Clone();
+        if (ptg is RefPtgBase reference)
+        {
+            if (reference.IsRowRelative)
+                reference.Row = WrapBiff8(reference.Row + rows, MaxRowsBiff8);
+            if (reference.IsColRelative)
+                reference.Column = WrapBiff8(reference.Column + cols, MaxColumnsBiff8);
+        }
+        else if (ptg is AreaPtgBase area)
+        {
+            if (area.IsFirstRowRelative)
+                area.FirstRow = WrapBiff8(area.FirstRow + rows, MaxRowsBiff8);
+            if (area.IsLastRowRelative)
+                area.LastRow = WrapBiff8(area.LastRow + rows, MaxRowsBiff8);
+            if (area.IsFirstColRelative)
+                area.FirstColumn = WrapBiff8(area.FirstColumn + cols, MaxColumnsBiff8);
+            if (area.IsLastColRelative)
+                area.LastColumn = WrapBiff8(area.LastColumn + cols, MaxColumnsBiff8);
+        }
+        return ptg;
     }
 
     private static int WrapBiff8(int value, int size) => ((value % size) + size) % size;
