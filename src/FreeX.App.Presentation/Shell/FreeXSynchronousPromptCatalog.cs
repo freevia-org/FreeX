@@ -15,6 +15,7 @@ public enum FreeXSynchronousPromptKind
     UpdateDiscardsOtherWindowChanges,
     UpdateApplyFailed,
     SortAdjacentData,
+    RemoveDuplicatesAdjacentData,
     ConvertTableToRange,
     DeleteSheet,
     DeleteSheetBlocked,
@@ -140,6 +141,15 @@ public static class FreeXSynchronousPromptCatalog
             UserMessageButtons.YesNo,
             UserMessageIcon.Warning,
             UserMessageResult.No);
+
+    public static FreeXSynchronousPromptDescriptor ForRemoveDuplicatesAdjacentData() =>
+        new(
+            FreeXSynchronousPromptKind.RemoveDuplicatesAdjacentData,
+            LocalizedTextDescriptor.Resource("MainWindowMessage_RemoveDuplicatesTitle"),
+            LocalizedTextDescriptor.Resource("MainWindowMessage_RemoveDuplicatesAdjacentDataBody"),
+            UserMessageButtons.YesNoCancel,
+            UserMessageIcon.Warning,
+            UserMessageResult.Cancel);
 
     public static FreeXSynchronousPromptDescriptor ForConvertTableToRange() =>
         new(
