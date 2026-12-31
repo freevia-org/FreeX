@@ -17,7 +17,8 @@ internal sealed class WorksheetBorderStyleResolver
         _workbook = workbook;
         if (sheet.ConditionalFormats.Any(rule => rule.FormatIfTrue is { } style &&
             (style.BorderTop.Style != BorderStyle.None || style.BorderRight.Style != BorderStyle.None ||
-             style.BorderBottom.Style != BorderStyle.None || style.BorderLeft.Style != BorderStyle.None)))
+             style.BorderBottom.Style != BorderStyle.None || style.BorderLeft.Style != BorderStyle.None ||
+             style.BorderDiagonalDown.Style != BorderStyle.None || style.BorderDiagonalUp.Style != BorderStyle.None)))
             _formats = new ConditionalFormatRenderEvaluator(sheet, workbook);
     }
 
@@ -38,13 +39,16 @@ internal sealed class WorksheetBorderStyleResolver
             _formats.Evaluate(new CellAddress(_sheet.Id, row, col), _sheet.GetValue(row, col)).Style is { } cf)
         {
             if (cf.BorderTop.Style != BorderStyle.None || cf.BorderRight.Style != BorderStyle.None ||
-                cf.BorderBottom.Style != BorderStyle.None || cf.BorderLeft.Style != BorderStyle.None)
+                cf.BorderBottom.Style != BorderStyle.None || cf.BorderLeft.Style != BorderStyle.None ||
+                cf.BorderDiagonalDown.Style != BorderStyle.None || cf.BorderDiagonalUp.Style != BorderStyle.None)
             {
                 style = (style ?? CellStyle.Default).Clone();
                 if (cf.BorderTop.Style != BorderStyle.None) style.BorderTop = cf.BorderTop;
                 if (cf.BorderRight.Style != BorderStyle.None) style.BorderRight = cf.BorderRight;
                 if (cf.BorderBottom.Style != BorderStyle.None) style.BorderBottom = cf.BorderBottom;
                 if (cf.BorderLeft.Style != BorderStyle.None) style.BorderLeft = cf.BorderLeft;
+                if (cf.BorderDiagonalDown.Style != BorderStyle.None) style.BorderDiagonalDown = cf.BorderDiagonalDown;
+                if (cf.BorderDiagonalUp.Style != BorderStyle.None) style.BorderDiagonalUp = cf.BorderDiagonalUp;
             }
         }
 

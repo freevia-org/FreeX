@@ -32,6 +32,27 @@ public sealed class WorksheetBorderStyleResolverTests
     }
 
     [Fact]
+    public void ConditionalDiagonalsOverrideOnlySpecifiedDirections()
+    {
+        var workbook = new Workbook("Borders");
+        var sheet = workbook.AddSheet("Sheet1");
+        var target = new CellAddress(sheet.Id, 1, 1);
+        var red = new CellBorder(BorderStyle.Thin, new CellColor(220, 20, 20));
+        var blue = new CellBorder(BorderStyle.Thick, new CellColor(20, 40, 220));
+        sheet.SetCell(target, new NumberValue(5));
+        sheet.GetCell(target)!.StyleId = workbook.RegisterStyle(new CellStyle { BorderDiagonalUp = red });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.CellValue, Operator = CfOperator.GreaterThan, Value1 = "1",
+            AppliesTo = new GridRange(target, target), FormatIfTrue = new CellStyle { BorderDiagonalDown = blue }
+        });
+
+        var resolved = new WorksheetBorderStyleResolver(sheet, workbook).Resolve(1, 1)!;
+        Assert.Equal(blue, resolved.BorderDiagonalDown);
+        Assert.Equal(red, resolved.BorderDiagonalUp);
+    }
+
+    [Fact]
     public void StyleOnlyCellsRetainTheirBorders()
     {
         var workbook = new Workbook("Borders");
