@@ -88,6 +88,44 @@ public sealed class XlsObjectsAfterAChartTests
         DrawingRecords(output.ToArray()).Should().Equal(DrawingRecords(source));
     }
 
+    [Fact]
+    public void AShapeWithoutText_IsRead()
+    {
+        using var hssf = new HSSFWorkbook();
+        var drawing = (HSSFPatriarch)hssf.CreateSheet("Sheet1").CreateDrawingPatriarch();
+        drawing.CreateSimpleShape(new HSSFClientAnchor(0, 0, 0, 0, 1, 1, 3, 4)).ShapeType = HSSFSimpleShape.OBJECT_TYPE_OVAL;
+        using var file = new MemoryStream();
+        hssf.Write(file);
+
+        var adapter = new LegacyXlsFileAdapter();
+        var sheet = adapter.Load(new MemoryStream(file.ToArray())).Sheets[0];
+
+        sheet.DrawingShapes.Should().ContainSingle().Which.ShapeText.Should().BeNull();
+        adapter.SaveWithWarnings(adapter.Load(new MemoryStream(file.ToArray())), new MemoryStream())
+            .Warnings.Should().BeEmpty("the workbook was read in full, not as values only");
+    }
+
+    [Fact]
+    public void AnObjectThatCannotBeRead_IsNamed_AndTheOthersAreRead()
+    {
+        using var hssf = new HSSFWorkbook();
+        var drawing = (HSSFPatriarch)hssf.CreateSheet("Sheet1").CreateDrawingPatriarch();
+        var first = drawing.CreateSimpleShape(new HSSFClientAnchor(0, 0, 0, 0, 1, 1, 3, 4));
+        var second = drawing.CreateSimpleShape(new HSSFClientAnchor(0, 0, 0, 0, 4, 1, 6, 4));
+        var read = new List<HSSFSimpleShape>();
+        var unread = new List<string>();
+
+        LegacyXlsFileAdapter.ReadEachDrawingObject([first, second], shape =>
+        {
+            if (shape == first)
+                throw new NullReferenceException("as NPOI throws for a shape it cannot take apart");
+            read.Add(shape);
+        }, unread);
+
+        read.Should().Equal(second);
+        unread.Should().Equal("a shape");
+    }
+
     // The sheet's drawing, note and chart records, in order, as the file has them.
     private static List<string> DrawingRecords(byte[] file)
     {
