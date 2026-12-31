@@ -12,6 +12,28 @@ namespace FreeW.App.Host.Tests;
 public sealed class HeaderFooterSectionPaneTests
 {
     [StaFact]
+    public void LinkToggle_UsesBodyHistoryAndRestoresTheIndependentDefinition()
+    {
+        Run(window =>
+        {
+            var body = window.BodyEditorForTests;
+            body.LoadModel(ThreeSections(firstHeader: "one", finalHeader: null));
+            body.MoveCaretToBlockForTest(1, 0);
+            window.OpenHeaderFooterPaneForTests("header");
+            window.ToggleHeaderFooterLinkToPreviousForTests();
+            var own = body.Model.Sections[1].HeadersFooters.Header;
+            own!.PlainText.Should().Be("one");
+            window.ToggleHeaderFooterLinkToPreviousForTests();
+            body.Model.Sections[1].HeadersFooters.Header.Should().BeNull();
+            body.Commands.Undo().Should().BeTrue();
+            body.Model.Sections[1].HeadersFooters.Header.Should().BeSameAs(own);
+            body.Commands.Redo().Should().BeTrue();
+            body.Model.Sections[1].HeadersFooters.Header.Should().BeNull();
+            body.Model.Sections[0].HeadersFooters.Header!.PlainText.Should().Be("one");
+        });
+    }
+
+    [StaFact]
     public void UnsupportedPaneLayout_BlocksNavigationCloseAndSaveWithoutDiscardingEdits()
     {
         Run(window =>
