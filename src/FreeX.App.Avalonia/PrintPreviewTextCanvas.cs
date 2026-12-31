@@ -196,27 +196,31 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         var bestDx = double.PositiveInfinity;
         for (var i = 0; i < _runs.Count; i++)
         {
-            if (i == index) continue;
             var candidate = _runs[i].Block;
             var layout = candidate.TextLayout;
-            var start = layout.HitTestTextPosition(0);
-            if (candidate.TranslatePoint(new Point(start.X, start.Y + start.Height / 2), this) is not { } center)
-                continue;
-            var dy = (center.Y - origin.Y) * (down ? 1 : -1);
-            // Adjacent formatted runs can have slightly different baselines on the same line.
-            if (dy <= Math.Min(caret.Height, start.Height) * 0.5) continue;
-            if (this.TranslatePoint(new Point(x, center.Y), candidate) is not { } local) continue;
-            var hit = layout.HitTestPoint(local);
-            var position = Math.Clamp(hit.TextPosition, 0, _logicalText[candidate].Length);
-            var hitCaret = layout.HitTestTextPosition(position);
-            if (candidate.TranslatePoint(new Point(hitCaret.X, hitCaret.Y + hitCaret.Height / 2), this) is not { } hitPoint)
-                continue;
-            var dx = Math.Abs(hitPoint.X - x);
-            if (dy < bestDy - 2 || (Math.Abs(dy - bestDy) <= 2 && dx < bestDx))
+            var lineTop = 0d;
+            foreach (var line in layout.TextLines)
             {
-                best = new TextPosition(i, position);
-                bestDy = dy;
-                bestDx = dx;
+                var start = layout.HitTestTextPosition(line.FirstTextSourceIndex);
+                var localCenter = new Point(start.X, lineTop + line.Height / 2);
+                lineTop += line.Height;
+                if (candidate.TranslatePoint(localCenter, this) is not { } center) continue;
+                var dy = (center.Y - origin.Y) * (down ? 1 : -1);
+                // Adjacent formatted runs can have slightly different baselines on the same line.
+                if (dy <= Math.Min(caret.Height, line.Height) * 0.5) continue;
+                if (this.TranslatePoint(new Point(x, center.Y), candidate) is not { } local) continue;
+                var hit = layout.HitTestPoint(new Point(local.X, localCenter.Y));
+                var position = Math.Clamp(hit.TextPosition, 0, _logicalText[candidate].Length);
+                var hitCaret = layout.HitTestTextPosition(position);
+                if (candidate.TranslatePoint(new Point(hitCaret.X, hitCaret.Y + hitCaret.Height / 2), this) is not { } hitPoint)
+                    continue;
+                var dx = Math.Abs(hitPoint.X - x);
+                if (dy < bestDy - 2 || (Math.Abs(dy - bestDy) <= 2 && dx < bestDx))
+                {
+                    best = new TextPosition(i, position);
+                    bestDy = dy;
+                    bestDx = dx;
+                }
             }
         }
         return best;
