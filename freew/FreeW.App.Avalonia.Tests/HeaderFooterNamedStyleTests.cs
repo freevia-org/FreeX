@@ -114,6 +114,78 @@ public sealed class HeaderFooterNamedStyleTests
         }));
     }
 
+    [Fact]
+    public async Task Cancelled_preview_does_not_seed_the_document_catalog()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (doc, story, view) = Create(false);
+            Assert.False(doc.Styles.ContainsKey("NoSpacing"));
+            view.PlaceCaretInHeaderFooter(false, 0, 0);
+            view.PreviewParagraphStyle("NoSpacing");
+            Assert.Equal("NoSpacing", story.Paragraphs[0].StyleId);
+            view.CancelParagraphStylePreview();
+            Assert.Null(story.Paragraphs[0].StyleId);
+            Assert.False(doc.Styles.ContainsKey("NoSpacing"));
+        }));
+    }
+
+    [Fact]
+    public async Task Linked_preview_formats_only_selected_text_and_restores_original_runs()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (doc, story, view) = Create(false);
+            doc.Styles["Linked"] = new DocumentStyle { Id = "Linked", Name = "Linked", LinkedStyleId = "LinkedChar" };
+            doc.Styles["LinkedChar"] = new DocumentStyle
+            {
+                Id = "LinkedChar", Name = "Linked Char", Type = StyleType.Character,
+                Run = new RunFormatting { Bold = true }
+            };
+            var original = story.Paragraphs[0].Runs[0];
+            view.PlaceCaretInHeaderFooter(false, 0, 0);
+            view.SimulateKeyForTest(Key.Right, shift: true);
+            view.SimulateKeyForTest(Key.Right, shift: true);
+            Assert.Equal("fi", view.SelectedText);
+            view.PreviewParagraphStyle("Linked");
+            Assert.Null(story.Paragraphs[0].StyleId);
+            Assert.Equal("fi", story.Paragraphs[0].Runs.Single(r => r.StyleId == "LinkedChar").Text);
+            Assert.True(story.Paragraphs[0].Runs.Single(r => r.StyleId == "LinkedChar").Formatting.Bold);
+            view.PreviewParagraphStyle("Normal");
+            Assert.Equal("Normal", story.Paragraphs[0].StyleId);
+            view.CancelParagraphStylePreview();
+            Assert.Null(story.Paragraphs[0].StyleId);
+            Assert.Same(original, story.Paragraphs[0].Runs[0]);
+            Assert.Equal("fi", view.SelectedText);
+        }));
+    }
+
+    [Fact]
+    public async Task Tracked_linked_style_records_format_revision_and_undo_restores_it()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (doc, story, view) = Create(true);
+            doc.Styles["Linked"] = new DocumentStyle { Id = "Linked", Name = "Linked", LinkedStyleId = "LinkedChar" };
+            doc.Styles["LinkedChar"] = new DocumentStyle
+            {
+                Id = "LinkedChar", Name = "Linked Char", Type = StyleType.Character,
+                Run = new RunFormatting { Bold = true }
+            };
+            view.ToggleTrackChanges();
+            view.PlaceCaretInHeaderFooter(true, 0, 0);
+            view.SimulateKeyForTest(Key.Right, shift: true);
+            Assert.Equal("Linked", view.ApplyNamedStyle("Linked"));
+            var styled = story.Paragraphs[0].Runs.Single(r => r.StyleId == "LinkedChar");
+            Assert.NotNull(styled.FormatRevision);
+            Assert.False(styled.FormatRevision!.PreviousFormatting.Bold);
+            view.Undo();
+            Assert.All(story.Paragraphs[0].Runs, run => Assert.Null(run.FormatRevision));
+            view.Redo();
+            Assert.NotNull(story.Paragraphs[0].Runs.Single(r => r.StyleId == "LinkedChar").FormatRevision);
+        }));
+    }
+
     private static (TextDocument Document, HeaderFooter Story, DocumentView View) Create(bool footer)
     {
         var doc = TextDocument.CreateEmpty();

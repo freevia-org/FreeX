@@ -7,6 +7,8 @@ public sealed partial class DocumentView
 {
     private ((HfTarget Target, int Offset) Caret, (HfTarget Target, int Offset)? Anchor)?
         _hfStylePreviewSelection;
+    private (Paragraph Paragraph, int Start, int End, bool CanFormat)[] _hfStylePreviewRanges = [];
+    private bool _hfStylePreviewHasSelection;
 
     private HfTarget[] HeaderFooterStyleTargets()
     {
@@ -81,28 +83,81 @@ public sealed partial class DocumentView
         if (IsEditingLocked || _hfCaret is not { } caret)
             return;
 
-        if (!ParagraphStylePreviews.HasExternalPreview)
+        var previews = ParagraphStylePreviews;
+        var firstHover = !previews.HasExternalPreview;
+        if (firstHover && previews.HasActivePreview)
+            previews.Cancel();
+
+        var existingStyles = _doc.Styles.Keys.ToHashSet(StringComparer.Ordinal);
+        BuiltInStyles.EnsureSeeded(_doc, styleId);
+        var seeded = _doc.Styles.Keys.Where(key => !existingStyles.Contains(key)).ToArray();
+        var selection = NormalizedHfSelection();
+        var hasSelection = firstHover ? selection is not null : _hfStylePreviewHasSelection;
+        var plan = NamedStyleApplicationPlanner.Resolve(_doc, styleId, hasSelection);
+        if (plan is null)
         {
-            if (ParagraphStylePreviews.HasActivePreview)
-                ParagraphStylePreviews.Cancel();
-            BuiltInStyles.EnsureSeeded(_doc, styleId);
-            var paragraphs = HeaderFooterStyleTargets()
-                .Select(GetHfParagraph)
-                .OfType<Paragraph>()
-                .ToArray();
-            if (!ParagraphStylePreviews.PreviewExternal(styleId, paragraphs))
-                return;
-            _hfStylePreviewSelection = (caret, _hfSelectionAnchor);
-        }
-        else
-        {
-            BuiltInStyles.EnsureSeeded(_doc, styleId);
-            // The first hover owns the target even when the selection has since moved.
-            if (!ParagraphStylePreviews.PreviewExternal(styleId, []))
-                return;
+            foreach (var key in seeded) _doc.Styles.Remove(key);
+            return;
         }
 
+        if (firstHover)
+        {
+            _hfStylePreviewRanges = HeaderFooterStyleTargets()
+                .Select(target =>
+                {
+                    var paragraph = GetHfParagraph(target);
+                    var start = selection is { } span && target.ParaIdx == span.Start.ParagraphIndex
+                        ? span.Start.Offset : 0;
+                    var end = selection is { } endSpan && target.ParaIdx == endSpan.End.ParagraphIndex
+                        ? endSpan.End.Offset : paragraph?.PlainText.Length ?? 0;
+                    return (Paragraph: paragraph, Start: start, End: end,
+                        CanFormat: end > start && HfEditIsAllowed(target, start, end));
+                })
+                .Where(range => range.Paragraph is not null)
+                .Select(range => (range.Paragraph!, range.Start, range.End, range.CanFormat))
+                .ToArray();
+        }
+
+        var paragraphs = _hfStylePreviewRanges.Select(range => range.Paragraph).ToArray();
+        var applied = previews.PreviewExternal(styleId, paragraphs, () =>
+        {
+            foreach (var range in _hfStylePreviewRanges)
+            {
+                if (plan.Kind == NamedStyleApplicationKind.Paragraph)
+                    range.Paragraph.StyleId = plan.EffectiveStyle.Id;
+                else if (range.CanFormat)
+                {
+                    RevisionEditPlanner.ApplyFormattingRange(range.Paragraph, range.Start, range.End,
+                        format => NamedStyleApplicationPlanner.OverlayCharacterStyle(format, plan.EffectiveStyle.Run));
+                    SetHeaderFooterRunStyle(range.Paragraph, range.Start, range.End, plan.EffectiveStyle.Id);
+                }
+            }
+        });
+        if (!applied)
+        {
+            foreach (var key in seeded) _doc.Styles.Remove(key);
+            return;
+        }
+
+        previews.RegisterExternalSeededStyles(seeded);
+        if (firstHover)
+        {
+            _hfStylePreviewSelection = (caret, _hfSelectionAnchor);
+            _hfStylePreviewHasSelection = hasSelection;
+        }
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
+    }
+
+    private static void SetHeaderFooterRunStyle(Paragraph paragraph, int start, int end, string styleId)
+    {
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var next = offset + run.Text.Length;
+            if (next > offset && offset >= start && next <= end)
+                run.StyleId = styleId;
+            offset = next;
+        }
     }
 }

@@ -2806,17 +2806,11 @@ public sealed partial class DocumentView : Control
             if (story is not null) index = story.Paragraphs.IndexOf(paragraph);
             if (ranges.TryGetValue(index, out var range))
             {
-                RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform);
+                RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform,
+                    styleId is null ? null : _doc, RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
                 if (styleId is not null)
                 {
-                    var offset = 0;
-                    foreach (var run in paragraph.Runs)
-                    {
-                        var end = offset + run.Text.Length;
-                        if (end > offset && offset >= range.Start && end <= range.End)
-                            run.StyleId = styleId;
-                        offset = end;
-                    }
+                    SetHeaderFooterRunStyle(paragraph, range.Start, range.End, styleId);
                 }
             }
         });
