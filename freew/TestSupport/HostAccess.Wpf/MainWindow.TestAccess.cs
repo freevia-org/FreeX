@@ -68,7 +68,7 @@ public sealed partial class MainWindow
     internal bool SaveNotesCopyForTest(string path) => _file.SaveCopyToPath(path);
     internal void DeleteNoteForTest() => DeleteSelectedNote();
     internal AutosaveCoordinator CreateNotesAutosaveForTest(Free.Shared.AppServices.AutosaveSnapshotStore store) =>
-        new(_editor, _file, ports => new FreeWAutosaveSession(ports, store), commitPendingPanes: CommitPendingPaneEdits);
+        new(_editor, _file, ports => new FreeWAutosaveSession(ports, store), commitPendingPanes: CommitPendingPaneEditsForAutosave);
     internal void SelectNotesFilterForTests(int index) => _notesFilterBox.SelectedIndex = index;
     internal void ToggleNotesPaneForTests() => ToggleNotesPane();
 
