@@ -3074,9 +3074,16 @@ public sealed record TableBorders
     public TableBorderEdge? Right { get; init; }
     public TableBorderEdge? InsideHorizontal { get; init; }
     public TableBorderEdge? InsideVertical { get; init; }
+    public bool NoTop { get; init; }
+    public bool NoLeft { get; init; }
+    public bool NoBottom { get; init; }
+    public bool NoRight { get; init; }
+    public bool NoInsideHorizontal { get; init; }
+    public bool NoInsideVertical { get; init; }
 
     public bool IsEmpty => Top is null && Left is null && Bottom is null && Right is null
-        && InsideHorizontal is null && InsideVertical is null;
+        && InsideHorizontal is null && InsideVertical is null
+        && !NoTop && !NoLeft && !NoBottom && !NoRight && !NoInsideHorizontal && !NoInsideVertical;
 }
 
 public sealed record TableBorderEdge(
