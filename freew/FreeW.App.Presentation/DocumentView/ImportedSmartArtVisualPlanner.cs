@@ -502,8 +502,23 @@ internal static class ImportedSmartArtVisualPlanner
                 resolved = DrawingMlColorTransform.ApplyLuminance(resolved, 0, amount);
             else if (transform.Name == A + "satMod")
                 resolved = DrawingMlColorTransform.ApplySaturation(resolved, amount);
+            else if (transform.Name == A + "sat")
+                resolved = DrawingMlColorTransform.SetSaturation(resolved, amount);
+            else if (transform.Name == A + "satOff")
+                resolved = DrawingMlColorTransform.OffsetSaturation(resolved, amount);
             else if (transform.Name == A + "hueMod")
                 resolved = DrawingMlColorTransform.ApplyHue(resolved, amount);
+            else if (transform.Name == A + "hue" || transform.Name == A + "hueOff")
+                resolved = DrawingMlColorTransform.SetOrOffsetHue(resolved, raw / 21600000d, transform.Name == A + "hueOff");
+            else if (transform.Name.Namespace == A && transform.Name.LocalName is
+                "red" or "redMod" or "redOff" or "green" or "greenMod" or "greenOff" or "blue" or "blueMod" or "blueOff")
+            {
+                var name = transform.Name.LocalName;
+                var channel = name.StartsWith("red", StringComparison.Ordinal) ? 0
+                    : name.StartsWith("green", StringComparison.Ordinal) ? 1 : 2;
+                resolved = DrawingMlColorTransform.TransformChannel(resolved, channel, amount,
+                    name.EndsWith("Mod", StringComparison.Ordinal), name.EndsWith("Off", StringComparison.Ordinal));
+            }
             else if (transform.Name == A + "tint")
                 resolved = DrawingMlColorTransform.ApplyTint(resolved, amount);
             else if (transform.Name == A + "shade")

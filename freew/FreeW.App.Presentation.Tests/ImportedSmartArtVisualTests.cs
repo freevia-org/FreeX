@@ -58,6 +58,24 @@ public sealed class ImportedSmartArtVisualTests
         node.FillGradient!.GradientStops.Select(stop => stop.Opacity).Should().Equal(firstOpacity, lastOpacity);
     }
 
+    [Theory]
+    [InlineData("<a:redOff val=\"20000\"/><a:greenMod val=\"50000\"/><a:blue val=\"100000\"/>", "#451AFF")]
+    [InlineData("<a:hue val=\"7200000\"/>", "#00FF00")]
+    [InlineData("<a:sat val=\"0\"/>", "#808080")]
+    [InlineData("<a:hueOff val=\"7200000\"/>", "#00FF00")]
+    public void ImportedColor_ResolvesOrderedChannelTransforms(string transforms, string expected)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        var drawing = Drawing.Replace("<a:srgbClr val=\"123456\"/>",
+            $"<a:srgbClr val=\"FF0000\">{transforms}</a:srgbClr>");
+        if (transforms.Contains("redOff", StringComparison.Ordinal))
+            drawing = drawing.Replace("val=\"FF0000\"", "val=\"123456\"", StringComparison.Ordinal);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        plan.Nodes.Single().FillHex.Should().Be(expected);
+    }
+
     [Fact]
     public void ImportedOutline_ResolvesAlphaIndependentlyOfFill()
     {
