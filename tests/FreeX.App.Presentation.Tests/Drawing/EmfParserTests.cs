@@ -62,6 +62,88 @@ public sealed class EmfParserTests
     }
 
     [Theory]
+    [InlineData(32)] // xSrc
+    [InlineData(36)] // ySrc
+    [InlineData(40)] // cxSrc
+    [InlineData(44)] // cySrc
+    [InlineData(64)] // DIB_PAL_COLORS
+    public void SupportedRecords_RejectsPartialOrUnsupportedDibSource(int fieldOffset)
+    {
+        var emf = new EmfBuilder(100, 100);
+        emf.StretchDiBits(0, 0, 10, 10, Dib24(2, 1, [(255, 0, 0), (0, 0, 255)]), 0x00CC0020);
+        var bytes = emf.Build();
+        BitConverter.GetBytes(fieldOffset == 44 ? 2 : 1).CopyTo(bytes, 88 + fieldOffset);
+        EmfParser.TryParseSupportedRecords(bytes).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(80, 68)] // start scan
+    [InlineData(80, 72)] // scan count
+    [InlineData(77, 44)] // xSrc
+    [InlineData(77, 52)] // source transform
+    [InlineData(114, 100)] // source width
+    public void SupportedRecords_RejectsPartialScansAndTransformedSources(int type, int field)
+    {
+        var dib = Dib24(2, 1, [(255, 0, 0), (0, 0, 255)]);
+        var fixedSize = type == 80 ? 76 : 108;
+        var record = new byte[fixedSize + dib.Header.Length + dib.Bits.Length];
+        void Put(int offset, int value) => BitConverter.GetBytes(value).CopyTo(record, offset);
+        if (type == 80)
+        {
+            Put(40, 2); Put(44, 1);
+            Put(48, fixedSize); Put(52, dib.Header.Length);
+            Put(56, fixedSize + dib.Header.Length); Put(60, dib.Bits.Length);
+            Put(72, 1);
+        }
+        else
+        {
+            Put(32, 2); Put(36, 1);
+            Put(40, type == 77 ? unchecked((int)0x00CC0020) : 0);
+            Put(52, BitConverter.SingleToInt32Bits(1));
+            Put(64, BitConverter.SingleToInt32Bits(1));
+            Put(84, fixedSize); Put(88, dib.Header.Length);
+            Put(92, fixedSize + dib.Header.Length); Put(96, dib.Bits.Length);
+            Put(100, 2); Put(104, 1);
+        }
+        dib.Header.CopyTo(record, fixedSize);
+        dib.Bits.CopyTo(record, fixedSize + dib.Header.Length);
+        var valid = new EmfBuilder(100, 100);
+        valid.Record((uint)type, record[8..]);
+        EmfParser.TryParseSupportedRecords(valid.Build()).Should().NotBeNull();
+        Put(field, field == 72 ? 0 : 1);
+        var invalid = new EmfBuilder(100, 100);
+        invalid.Record((uint)type, record[8..]);
+        EmfParser.TryParseSupportedRecords(invalid.Build()).Should().BeNull();
+    }
+
+    [Fact]
+    public void SupportedRecords_RejectsAggregateBitmapAllocationBeforeDecoding()
+    {
+        // Two 4096x4096 1-bit DIBs fit in ~4 MiB of input but would allocate
+        // 128 MiB of decoded BGRA pixels. Strict parsing allows 16 Mi pixels total.
+        var header = new byte[48]; // BITMAPINFOHEADER plus two palette entries
+        BitConverter.GetBytes(40).CopyTo(header, 0);
+        BitConverter.GetBytes(4096).CopyTo(header, 4);
+        BitConverter.GetBytes(4096).CopyTo(header, 8);
+        BitConverter.GetBytes((short)1).CopyTo(header, 12);
+        BitConverter.GetBytes((short)1).CopyTo(header, 14);
+        var bits = new byte[4096 * 4096 / 8];
+        var emf = new EmfBuilder(100, 100);
+        emf.StretchDiBits(0, 0, 10, 10, (header, bits), 0x00CC0020);
+        emf.StretchDiBits(0, 0, 10, 10, (header, bits), 0x00CC0020);
+        EmfParser.TryParseSupportedRecords(emf.Build()).Should().BeNull();
+    }
+
+    [Fact]
+    public void SupportedRecords_RejectsTruncatedDibPixels()
+    {
+        var emf = new EmfBuilder(100, 100);
+        var dib = Dib24(2, 1, [(255, 0, 0), (0, 0, 255)]);
+        emf.StretchDiBits(0, 0, 10, 10, (dib.Header, dib.Bits[..1]), 0x00CC0020);
+        EmfParser.TryParseSupportedRecords(emf.Build()).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(0x04)] // ETO_CLIPPED
     [InlineData(0x10)] // ETO_GLYPH_INDEX
     [InlineData(0x2000)] // ETO_PDY
@@ -338,7 +420,8 @@ public sealed class EmfParserTests
             var payload = new List<byte>();
             payload.AddRange(Ints(0, 0, 0, 0));                       // bounds
             payload.AddRange(Ints(x, y, 0, 0));                       // xDest yDest xSrc ySrc
-            payload.AddRange(Ints(cx, cy));                           // cxSrc cySrc (unused here)
+            payload.AddRange(Ints(BitConverter.ToInt32(dib.Header, 4),
+                Math.Abs(BitConverter.ToInt32(dib.Header, 8))));       // full source bitmap
             payload.AddRange(Ints(offBmi, dib.Header.Length, offBits, dib.Bits.Length, 0, (int)rop));
             payload.AddRange(Ints(cx, cy));                           // cxDest cyDest
             payload.AddRange(dib.Header);
