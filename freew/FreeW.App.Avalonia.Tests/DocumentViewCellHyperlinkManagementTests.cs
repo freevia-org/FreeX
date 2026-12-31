@@ -145,6 +145,35 @@ public sealed class DocumentViewCellHyperlinkManagementTests
         }));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unrelated_nested_or_move_revision_prevents_lossy_link_edit(bool move)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, table) = Create();
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            var adjacent = paragraph.Runs[2];
+            if (move)
+                adjacent.MoveRevisionId = 42;
+            else
+                adjacent.NestedRevision = new NestedRevisionInfo(RevisionKind.Inserted, "Reviewer", null);
+            view.MoveCaretToBlockForTest(1, 4);
+            view.InsertText("X");
+            view.PlaceCaretInCell(0, 0, 0, 0, 1);
+            view.EditHyperlink("https://new.example/");
+            view.SetHyperlinkTooltip("new");
+            view.RemoveHyperlink();
+            Assert.Contains(paragraph.Runs, run => run.HyperlinkUrl == "https://old.example/");
+            Assert.Same(adjacent, paragraph.Runs[2]);
+            view.Undo();
+            Assert.Equal("body", ((Paragraph)document.Blocks[1]).PlainText);
+            Assert.Equal(move ? 42 : null, adjacent.MoveRevisionId);
+            Assert.Equal(move ? null : "Reviewer", adjacent.NestedRevision?.Author);
+        }));
+    }
+
     private static (DocumentView, TextDocument, Table) Create()
     {
         var table = Table.Create(1, 2);

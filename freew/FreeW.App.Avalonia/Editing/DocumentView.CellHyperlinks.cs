@@ -64,10 +64,16 @@ public sealed partial class DocumentView
         CellHyperlinkSpan span, Func<LinkInfo, LinkInfo?> transform, string? displayText = null)
     {
         var paragraph = GetCellParagraph(span.TableBlock, span.Row, span.Col, span.ParagraphIndex);
+        // SetRuns rebuilds the whole paragraph. Refuse structures whose ownership cannot
+        // survive the character projection, including metadata outside the linked span.
         if (paragraph is null || !IsEditableCellParagraph(paragraph)
             || paragraph.Runs.Any(run => run.Shape is not null || run.Chart is not null
                 || run.WordArt is not null || run.SmartArt is not null || run.DrawingGroup is not null
-                || run.EmbeddedObject is not null || run.Equation is not null))
+                || run.EmbeddedObject is not null || run.Equation is not null
+                || run.PreservedDrawing is not null || run.PreservedDrawingPreview is not null
+                || run.SubDocument is not null || run.TableFormula is not null || run.Citation is not null
+                || run.CrossReference is not null || run.Ruby is not null || run.PositionalTab is not null
+                || run.NestedRevision is not null || run.MoveRevisionId is not null))
             return;
 
         var oldText = string.Concat(span.Cells.Skip(span.Start).Take(span.End - span.Start).Select(cell => cell.Ch));
