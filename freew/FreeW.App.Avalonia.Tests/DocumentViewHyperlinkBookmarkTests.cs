@@ -266,6 +266,23 @@ public sealed class DocumentViewHyperlinkBookmarkTests
     }
 
     [Fact]
+    public async Task EditingInsideCrossReferenceResult_keepsTheField()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = Build("Reference", "Target");
+            var field = new CrossReferenceField(CrossRefFieldKind.Ref, "target", CrossRefInsertAs.Text, true);
+            ((Paragraph)view.Document.Blocks[0]).Runs[0].CrossReference = field;
+            view.MoveCaretToBlock(0, 3);
+            view.InsertText("X");
+            var edited = (Paragraph)view.Document.Blocks[0];
+            Assert.Single(edited.Runs, run => run.CrossReference == field && run.Text == "RefXerence");
+            Assert.Equal("RefXerence", edited.PlainText);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task EditingBesideCrossReference_preservesItsFieldMetadata()
     {
         var ran = await OnUiThread(() =>
