@@ -652,8 +652,8 @@ internal static partial class RowColumnShiftHelpers
 
     // A What-If Data Table moves with its cells, like Excel's: the save writes its dataTable formula
     // at the table's own place, so one left at its old address would replace the formulas that
-    // moved there. A table whose cells or input cells are deleted is dropped; its body keeps the
-    // formulas it holds.
+    // moved there. A table whose cells are deleted is dropped; its body keeps the formulas it holds.
+    // One whose input cell is deleted stays, marked, as Excel keeps it (=TABLE(,#REF!)).
     private static List<DataTableRegistration> ShiftDataTables(IReadOnlyList<DataTableRegistration> tables, AddressShift shift)
     {
         var shifted = new List<DataTableRegistration>(tables.Count);
@@ -662,21 +662,22 @@ internal static partial class RowColumnShiftHelpers
             if (shift.ShiftRange(table.TableRange) is not { } range ||
                 RowCount(range) != RowCount(table.TableRange) ||
                 ColumnCount(range) != ColumnCount(table.TableRange) ||
-                shift.ShiftAddress(table.FormulaCell) is not { } formulaCell ||
-                shift.ShiftAddress(table.InputCell) is not { } inputCell)
+                shift.ShiftAddress(table.FormulaCell) is not { } formulaCell)
             {
                 continue;
             }
 
-            CellAddress? secondInputCell = null;
-            if (table.SecondInputCell is { } second)
+            var inputCell = table.InputCellDeleted ? null : shift.ShiftAddress(table.InputCell);
+            var secondInputCell = table.SecondInputCell is { } second && !table.SecondInputCellDeleted ? shift.ShiftAddress(second) : null;
+            shifted.Add(table with
             {
-                if (shift.ShiftAddress(second) is not { } shiftedSecond)
-                    continue;
-                secondInputCell = shiftedSecond;
-            }
-
-            shifted.Add(table with { TableRange = range, FormulaCell = formulaCell, InputCell = inputCell, SecondInputCell = secondInputCell });
+                TableRange = range,
+                FormulaCell = formulaCell,
+                InputCell = inputCell ?? table.InputCell,
+                InputCellDeleted = table.InputCellDeleted || inputCell is null,
+                SecondInputCell = table.SecondInputCell is null ? null : secondInputCell ?? table.SecondInputCell,
+                SecondInputCellDeleted = table.SecondInputCell is not null && (table.SecondInputCellDeleted || secondInputCell is null),
+            });
         }
 
         return shifted;

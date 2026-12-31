@@ -2571,7 +2571,8 @@ public sealed partial class DocumentView : Control
         // Cell carries it, so a w:sdt in a header/footer survives the atom round-trip. Without it the
         // rebuild flattened the field into ordinary text on the first keystroke anywhere in the story.
         ModelContentControl? Control = null,
-        LinkInfo? Link = null)
+        LinkInfo? Link = null,
+        Run? LiteralSource = null)
     {
         public bool IsAtomic => AtomicRun is not null;
         public int ModelLength => AtomicRun?.Text.Length ?? 1;
@@ -2591,7 +2592,7 @@ public sealed partial class DocumentView : Control
             else
             {
                 foreach (var ch in run.Text)
-                    atoms.Add(new HfAtom(ch, run.Formatting, null, run.Control, HfRunLink(run)));
+                    atoms.Add(new HfAtom(ch, run.Formatting, null, run.Control, HfRunLink(run), run));
             }
         }
         return atoms;
@@ -2622,17 +2623,21 @@ public sealed partial class DocumentView : Control
                    && !atoms[i].IsAtomic
                    && atoms[i].Fmt.Equals(fmt)
                    && SameContentControl(atoms[i].Control, control)
-                   && atoms[i].Link == atoms[start].Link)
+                   && atoms[i].Link == atoms[start].Link
+                   && ReferenceEquals(atoms[i].LiteralSource, atoms[start].LiteralSource))
                 i++;
             var text = new string(atoms.Skip(start).Take(i - start).Select(a => a.Ch).ToArray());
             var link = atoms[start].Link;
-            para.Runs.Add(new Run(text, fmt)
-            {
-                Control = control,
-                HyperlinkUrl = link?.Url,
-                HyperlinkAnchor = link?.Anchor,
-                HyperlinkTooltip = link?.Tooltip
-            });
+            // Keep each literal source's style and revision metadata through the atom rebuild.
+            var run = atoms[start].LiteralSource is { } source
+                ? RevisionEditPlanner.CloneRunWithText(source, text)
+                : new Run(text, fmt);
+            run.Formatting = fmt;
+            run.Control = control;
+            run.HyperlinkUrl = link?.Url;
+            run.HyperlinkAnchor = link?.Anchor;
+            run.HyperlinkTooltip = link?.Tooltip;
+            para.Runs.Add(run);
         }
     }
 
@@ -2929,9 +2934,16 @@ public sealed partial class DocumentView : Control
 
             LinkInfo? link = idx > 0 && idx < atoms.Count && atoms[idx - 1].Link == atoms[idx].Link
                 ? atoms[idx].Link : null;
+            Run? literalSource = null;
+            if (idx > 0 && !atoms[idx - 1].IsAtomic && atoms[idx - 1].Fmt.Equals(fmt)
+                && SameContentControl(atoms[idx - 1].Control, control) && atoms[idx - 1].Link == link)
+                literalSource = atoms[idx - 1].LiteralSource;
+            else if (idx < atoms.Count && !atoms[idx].IsAtomic && atoms[idx].Fmt.Equals(fmt)
+                && SameContentControl(atoms[idx].Control, control) && atoms[idx].Link == link)
+                literalSource = atoms[idx].LiteralSource;
             var at = idx;
             foreach (var ch in text)
-                atoms.Insert(at++, new HfAtom(ch, fmt, null, control, link));
+                atoms.Insert(at++, new HfAtom(ch, fmt, null, control, link, literalSource));
         }, offset + text.Length);
         if (ownsUndoGroup)
             MutationBus.CommitUndoGroup("Replace header/footer selection");
@@ -31405,24 +31417,13 @@ public sealed partial class DocumentView : Control
                 && (selection.Start.Block != hostIndex || selection.End.Block != hostIndex))
             return;
 
-        var plan = CrossReferences.PlanInsertion(_doc, type, target, insertAs, hyperlink, _caret.Block);
-        if (plan.BookmarkNameToAdd is not null)
-        {
-            Paragraph? bookmarkOwner;
-            if (plan.TargetNoteId is { } noteId && plan.TargetIsFootnote is { } footnote)
-                bookmarkOwner = TextDocumentStoryTraversal.EnumerateBlockParagraphs(_doc.Blocks,
-                        TextDocumentStoryTraversalOptions.IncludeNestedTables
-                        | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
-                    .FirstOrDefault(p => p.Runs.Any(r => (footnote ? r.FootnoteId : r.EndnoteId) == noteId));
-            else
-                bookmarkOwner = plan.Target.BlockIndex is { } index && index >= 0 && index < _doc.Blocks.Count
-                    ? _doc.Blocks[index] as Paragraph : null;
-
-            if (bookmarkOwner is null
+        var bookmarkOwner = MutationReferences.CrossReferenceBookmarkOwner(
+            _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
+        if (needsBookmark
+            && (bookmarkOwner is null
                 || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
-                || HasLockedContentControl(bookmarkOwner))
-                return;
-        }
+                || HasLockedContentControl(bookmarkOwner)))
+            return;
 
         var result = MutationReferences.InsertCrossReference(
             _caret.Block,

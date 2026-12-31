@@ -7,8 +7,8 @@ using CellAddress = FreeX.Core.Model.CellAddress;
 namespace FreeX.Core.IO.Tests;
 
 /// <summary>
-/// The .xls writer does not write conditional formats, validations, charts, pictures, shapes,
-/// controls, pivot tables or sparklines from the model, and the reader does not show every
+/// The .xls writer does not write charts, pictures, shapes, controls, pivot tables or sparklines
+/// from the model (conditional formats and validations it does), and the reader does not show every
 /// drawing object an .xls holds. Each case is named to the user instead of being lost silently.
 /// </summary>
 public sealed class LegacyXlsObjectWarningTests
@@ -40,16 +40,17 @@ public sealed class LegacyXlsObjectWarningTests
     }
 
     [Fact]
-    public void ChangingAnObjectFromTheXls_NamesTheKindThatChanged()
+    public void ChangingAConditionalFormatFromTheXls_IsSaved_WithoutAWarning()
     {
         var adapter = new LegacyXlsFileAdapter();
         var workbook = adapter.Load(new MemoryStream(XlsWithValidationAndRule()));
         workbook.Sheets[0].ConditionalFormats[0].Value1 = "20";
 
-        var result = adapter.SaveWithWarnings(workbook, new MemoryStream());
+        using var saved = new MemoryStream();
+        var result = adapter.SaveWithWarnings(workbook, saved);
 
-        result.Warnings.Should().ContainSingle().Which.Should()
-            .StartWith("[xls-save]: The conditional formats were changed in FreeX.");
+        result.Warnings.Should().BeEmpty();
+        adapter.Load(new MemoryStream(saved.ToArray())).Sheets[0].ConditionalFormats[0].Value1.Should().Be("20");
     }
 
     [Fact]
