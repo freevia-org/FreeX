@@ -21,6 +21,21 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal Point? LinkedFrameBoundaryPointForTest(int block, int run) => _shapeTextCaretStops
+        .Where(s => s.FrameBlockIndex == block && s.FrameRunIndex == run)
+        .Where(s => _shapeTextCaretStops.Any(other => other.BlockIndex == s.BlockIndex
+            && other.RunIndex == s.RunIndex && other.TextParagraphIndex == s.TextParagraphIndex
+            && other.TextRunIndex == s.TextRunIndex && other.Offset == s.Offset
+            && (other.FrameBlockIndex != block || other.FrameRunIndex != run)))
+        .Select(s => (Point?)new Point(s.X, s.Y + s.Height / 2)).FirstOrDefault();
+
+    internal int ShapeTextSelectionGlyphCountForTest(int block, int run) => _floatingShapes
+        .Where(s => s.BlockIndex == block && s.RunIndex == run && s.TextLayout is not null)
+        .Sum(s => ShapeTextSelectionBounds(s, s.TextLayout!, ShapeTextLayoutOrigin(s.Rect, s.TextLayout!)).Count());
+
+    internal (int Block, int Run)? ActiveShapeCaretFrameForTest() =>
+        TryGetActiveShapeCaretStop(out var stop) ? (stop.FrameBlockIndex, stop.FrameRunIndex) : null;
+
     internal IReadOnlyList<Point> ShapeNoteReferenceHitPointsForTest() => ShapeNoteReferenceRegions()
         .Select(hit => RotateAround(hit.Bounds.Center, hit.Center, hit.Rotation)).ToArray();
 

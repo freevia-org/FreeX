@@ -198,7 +198,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (hasVbaProjectPackage)
             warnings.Add(MacroProjectNotPreservedWarning);
 
-        using var hssf = new HSSFWorkbook(OpenHssfFileSystem(sourceBytes), preserveNodes: true);
+        using var hssf = new HSSFWorkbook(OpenHssfFileSystem(sourceBytes, out var moduleSheetIndexes), preserveNodes: true);
         // Reading adds nothing to the lists; a save checks it could isolate them.
         NpoiSharedValues.TryIsolate(hssf);
         var workbook = new Workbook("Untitled")
@@ -250,6 +250,16 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var visibility = hssf.GetSheetVisibility(sheetIndex);
             sheet.IsHidden = visibility is SheetVisibility.Hidden or SheetVisibility.VeryHidden;
             sheet.IsVeryHidden = visibility is SheetVisibility.VeryHidden;
+            // An Excel 5 module has no cells; Excel lists it among the workbook's sheets but never
+            // shows it, and its code is in the VBA project. It stays in the workbook, hidden, so
+            // that a save keeps it where the file has it.
+            if (moduleSheetIndexes.Contains(sheetIndex))
+            {
+                sheet.IsHidden = true;
+                sheet.IsVeryHidden = true;
+                continue;
+            }
+
             sheet.CodeName = ReadHssfSheetCodeName(sourceSheet);
 
             LoadSheetLayout(sourceSheet, sheet, palette);
@@ -364,16 +374,27 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         return count;
     }
 
+    internal static POIFSFileSystem OpenHssfFileSystem(byte[] bytes) => OpenHssfFileSystem(bytes, out _);
+
     /// <summary>
-    /// The file's compound document, as NPOI should read it. NPOI 2.8.1 reads an encrypted
-    /// Workbook stream as if it never ended: after the last EOF it takes the next four bytes from
-    /// what is left of the previous 1,024-byte block as another record header. When those bytes
-    /// happen to read as a BOF (about one encrypted file in 65,536, Excel's or FreeX's own), NPOI
-    /// fails on the file and it opens as values only. Four zero bytes after the stream give NPOI a
-    /// real header that ends the read. Only the copy NPOI reads is changed, never the file.
+    /// The file's compound document, as NPOI should read it. Only the copy NPOI reads is changed,
+    /// never the file:
+    /// <list type="bullet">
+    /// <item>NPOI 2.8.1 reads an encrypted Workbook stream as if it never ended: after the last EOF
+    /// it takes the next four bytes from what is left of the previous 1,024-byte block as another
+    /// record header. When those bytes happen to read as a BOF (about one encrypted file in 65,536,
+    /// Excel's or FreeX's own), NPOI fails on the file and it opens as values only. Four zero bytes
+    /// after the stream give NPOI a real header that ends the read.</item>
+    /// <item>NPOI skips the sheet of an Excel 5 module (a BOF of type VBModule) but keeps its entry
+    /// in the sheet list, so every later sheet is read under the name of the sheet before it, the
+    /// last one is lost, and a save writes a sheet list Excel cannot open. The module's BOF is read
+    /// as a worksheet's instead; <paramref name="moduleSheetIndexes"/> names those sheets, so that a
+    /// save can write them as modules again (see <see cref="WriteModuleSheetsAsModules"/>).</item>
+    /// </list>
     /// </summary>
-    internal static POIFSFileSystem OpenHssfFileSystem(byte[] bytes)
+    internal static POIFSFileSystem OpenHssfFileSystem(byte[] bytes, out IReadOnlySet<int> moduleSheetIndexes)
     {
+        moduleSheetIndexes = new HashSet<int>();
         var fileSystem = new POIFSFileSystem(new MemoryStream(bytes, writable: false));
         if (!fileSystem.Root.HasEntry(WorkbookStreamName))
             return fileSystem;
@@ -386,20 +407,93 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             workbookStream = copy.ToArray();
         }
 
-        // FILEPASS (0x002F) follows the first BOF of an encrypted workbook.
-        if (workbookStream.Length < 8)
-            return fileSystem;
-        var bofLength = BitConverter.ToUInt16(workbookStream, 2);
-        var next = 4 + bofLength;
-        if (BitConverter.ToUInt16(workbookStream, 0) != BOFRecord.sid ||
-            next + 2 > workbookStream.Length ||
-            BitConverter.ToUInt16(workbookStream, next) != FilePassRecord.sid)
+        if (workbookStream.Length < 8 || BitConverter.ToUInt16(workbookStream, 0) != BOFRecord.sid)
             return fileSystem;
 
-        var padded = new byte[workbookStream.Length + 4];
-        workbookStream.CopyTo(padded, 0);
-        fileSystem.Root.CreateOrUpdateDocument(WorkbookStreamName, new MemoryStream(padded, writable: false));
+        var modules = ReadModuleSheetsAsWorksheets(workbookStream);
+        moduleSheetIndexes = modules;
+
+        // FILEPASS (0x002F) follows the first BOF of an encrypted workbook.
+        var bofLength = BitConverter.ToUInt16(workbookStream, 2);
+        var next = 4 + bofLength;
+        var encrypted = next + 2 <= workbookStream.Length &&
+            BitConverter.ToUInt16(workbookStream, next) == FilePassRecord.sid;
+        if (!encrypted && modules.Count == 0)
+            return fileSystem;
+
+        var read = workbookStream;
+        if (encrypted)
+        {
+            read = new byte[workbookStream.Length + 4];
+            workbookStream.CopyTo(read, 0);
+        }
+
+        fileSystem.Root.CreateOrUpdateDocument(WorkbookStreamName, new MemoryStream(read, writable: false));
         return fileSystem;
+    }
+
+    private const ushort BofTypeVBModule = 0x0006;
+    private const ushort BofTypeWorksheet = 0x0010;
+
+    // Reads the workbook's sheet list (BOUNDSHEET, whose stream position is never encrypted) and
+    // turns each Excel 5 module's BOF (never encrypted either) into a worksheet's, in place.
+    // Returns the sheet indexes of the modules.
+    private static HashSet<int> ReadModuleSheetsAsWorksheets(byte[] workbookStream)
+    {
+        var modules = new HashSet<int>();
+        var sheetIndex = 0;
+        var offset = 0;
+        while (offset + 4 <= workbookStream.Length)
+        {
+            var sid = BitConverter.ToUInt16(workbookStream, offset);
+            var length = BitConverter.ToUInt16(workbookStream, offset + 2);
+            if (sid == EOFRecord.sid)
+                break;
+            if (sid == BoundSheetRecord.sid && length >= 4 && offset + 8 <= workbookStream.Length)
+            {
+                var position = (int)BitConverter.ToUInt32(workbookStream, offset + 4);
+                if (position >= 0 && position + 8 <= workbookStream.Length &&
+                    BitConverter.ToUInt16(workbookStream, position) == BOFRecord.sid &&
+                    BitConverter.ToUInt16(workbookStream, position + 2) >= 4 &&
+                    BitConverter.ToUInt16(workbookStream, position + 6) == BofTypeVBModule)
+                {
+                    workbookStream[position + 6] = (byte)BofTypeWorksheet;
+                    workbookStream[position + 7] = 0;
+                    modules.Add(sheetIndex);
+                }
+
+                sheetIndex++;
+            }
+
+            offset += 4 + length;
+        }
+
+        return modules;
+    }
+
+    private static readonly FieldInfo? InternalSheetRowsField =
+        typeof(InternalSheet).GetField("_rowsAggregate", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// Writes the sheets that were read from Excel 5 modules (see <see cref="OpenHssfFileSystem(byte[], out IReadOnlySet{int})"/>)
+    /// as modules again, as Excel keeps them when it saves the file. NPOI gives every sheet it
+    /// reads a cell table (DIMENSIONS, and the INDEX it writes after the BOF); Excel does not open
+    /// a file whose module has one, so the module is written with the records the file gave it.
+    /// Returns false when a module cannot be written that way.
+    /// </summary>
+    internal static bool WriteModuleSheetsAsModules(IEnumerable<HSSFSheet> moduleSheets)
+    {
+        foreach (var sheet in moduleSheets)
+        {
+            var records = sheet.Sheet.Records;
+            if (records.Count == 0 || records[0] is not BOFRecord bof || InternalSheetRowsField is null)
+                return false;
+            bof.Type = BOFRecordType.VBModule;
+            records.RemoveAll(record => record is DimensionsRecord or NPOI.HSSF.Record.Aggregates.RowRecordsAggregate);
+            InternalSheetRowsField.SetValue(sheet.Sheet, null);
+        }
+
+        return true;
     }
 
     private const string WorkbookStreamName = "Workbook";

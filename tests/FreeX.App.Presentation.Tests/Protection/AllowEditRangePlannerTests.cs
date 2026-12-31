@@ -112,14 +112,62 @@ public sealed class AllowEditRangePlannerTests
             sheet.Id,
             AllowEditRangePlanner.CreateModifyResult(original, updated),
             password: null,
-            passwordChanged: false,
-            existingPasswords: sheet.AllowEditRangePasswords);
+            passwordChanged: false);
         var outcome = plan!.Command.Apply(context);
 
         outcome.Success.Should().BeTrue();
         sheet.AllowEditRanges.Should().ContainSingle().Which.Should().Be(updated);
         sheet.AllowEditRangePasswords.Should().NotContainKey(original);
         sheet.AllowEditRangePasswords.Should().ContainKey(updated).WhoseValue.Should().Be("ABCD");
+    }
+
+    [Fact]
+    public void CreateCommandPlan_ModifyPreservesPermissionMetadataThroughUndoAndRedo()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var original = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2));
+        var updated = new GridRange(new CellAddress(sheet.Id, 2, 1), new CellAddress(sheet.Id, 4, 2));
+        var info = new AllowEditRangeInfo("Finance", "D:(A;;GR;;;SY)");
+        sheet.AllowEditRanges.Add(original);
+        sheet.AllowEditRangePasswords[original] = "ABCD";
+        sheet.AllowEditRangeInfo[original] = info;
+        var context = new TestCommandContext(workbook);
+        var command = AllowEditRangePlanner.CreateCommandPlan(sheet.Id,
+            AllowEditRangePlanner.CreateModifyResult(original, updated), null, false)!.Command;
+
+        command.Apply(context).Success.Should().BeTrue();
+        sheet.AllowEditRanges.Should().ContainSingle().Which.Should().Be(updated);
+        sheet.AllowEditRangePasswords.Should().ContainKey(updated).WhoseValue.Should().Be("ABCD");
+        sheet.AllowEditRangeInfo.Should().ContainKey(updated).WhoseValue.Should().Be(info);
+        sheet.AllowEditRangeInfo.Should().NotContainKey(original);
+
+        command.Revert(context);
+        sheet.AllowEditRanges.Should().ContainSingle().Which.Should().Be(original);
+        sheet.AllowEditRangePasswords.Should().ContainKey(original).WhoseValue.Should().Be("ABCD");
+        sheet.AllowEditRangeInfo.Should().ContainKey(original).WhoseValue.Should().Be(info);
+        command.Apply(context).Success.Should().BeTrue();
+        sheet.AllowEditRangeInfo.Should().ContainKey(updated).WhoseValue.Should().Be(info);
+    }
+
+    [Fact]
+    public void CreateCommandPlan_ModifyRejectsAnExistingRangeWithoutChangingEitherPermission()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var original = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2));
+        var existing = new GridRange(new CellAddress(sheet.Id, 2, 1), new CellAddress(sheet.Id, 4, 2));
+        sheet.AllowEditRanges.AddRange([original, existing]);
+        sheet.AllowEditRangeInfo[original] = new AllowEditRangeInfo("First", "D:(A;;GR;;;SY)");
+        sheet.AllowEditRangeInfo[existing] = new AllowEditRangeInfo("Second");
+        var command = AllowEditRangePlanner.CreateCommandPlan(sheet.Id,
+            AllowEditRangePlanner.CreateModifyResult(original, existing), "NEW", true)!.Command;
+
+        command.Apply(new TestCommandContext(workbook)).Success.Should().BeFalse();
+        sheet.AllowEditRanges.Should().Equal(original, existing);
+        sheet.AllowEditRangeInfo[original].Title.Should().Be("First");
+        sheet.AllowEditRangeInfo[existing].Title.Should().Be("Second");
+        sheet.AllowEditRangePasswords.Should().BeEmpty();
     }
 
     [Fact]
@@ -140,8 +188,7 @@ public sealed class AllowEditRangePlannerTests
             sheet.Id,
             AllowEditRangePlanner.CreateRemoveResult(range),
             password: null,
-            passwordChanged: false,
-            existingPasswords: sheet.AllowEditRangePasswords);
+            passwordChanged: false);
         var outcome = plan!.Command.Apply(context);
 
         outcome.Success.Should().BeTrue();
