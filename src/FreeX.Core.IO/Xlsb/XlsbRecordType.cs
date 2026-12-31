@@ -19,6 +19,7 @@ internal static class XlsbRecordType
     public const int CellRString = 0x003E;
     public const int ArrFmla = 0x01AA;
     public const int CellMeta = 0x0031;
+    public const int ValueMeta = 0x0032;
     public const int ShrFmla = 0x01AB;
 
     // Shared strings
