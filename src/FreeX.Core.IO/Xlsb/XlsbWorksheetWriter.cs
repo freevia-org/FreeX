@@ -630,7 +630,9 @@ internal sealed class XlsbWorksheetWriter
     }
 
     // BrtTable: the result range, the row and column input cells (the first one only for a table
-    // with one input), then fAlwaysCalc 0x01, fRw 0x02 and fTbl2 0x10.
+    // with one input), then the flags as Excel 365 writes them: fRw 0x01, fTbl2 0x02 and
+    // fAlwaysCalc 0x10. With fRw at 0x02 and fTbl2 at 0x10, Excel read a table along a row as one
+    // with two inputs and a table with two inputs as one down a column.
     private bool TryWriteDataTable(XElement formula, int row, int column)
     {
         if (!XlsbCellRange.TryParse(formula.Attr("ref"), out var range) ||
@@ -646,7 +648,7 @@ internal sealed class XlsbWorksheetWriter
         if (twoInputs && (!XlsbCellRange.TryParse(formula.Attr("r2"), out second) || !second.IsSingleCell))
             return false;
 
-        var flags = (IsTrue(formula.Attr("ca")) ? 0x01 : 0) | (IsTrue(formula.Attr("dtr")) ? 0x02 : 0) | (twoInputs ? 0x10 : 0);
+        var flags = (IsTrue(formula.Attr("dtr")) ? 0x01 : 0) | (twoInputs ? 0x02 : 0) | (IsTrue(formula.Attr("ca")) ? 0x10 : 0);
         _writer.Write(XlsbRecordType.Table, B
             .Range(range)
             .I32(first.FirstRow).I32(first.FirstColumn)
