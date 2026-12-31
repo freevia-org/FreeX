@@ -72,6 +72,30 @@ public sealed class XlsLinkedWorkbookNameTests
         reloaded.GetValue(5, 1).Should().Be(new NumberValue(100));
     }
 
+    // Excel reads a name standing alone as a value (0x59) and one a function takes as a range,
+    // SUM's or VLOOKUP's, as a reference (0x39); a value there would be cut to one cell.
+    [Theory]
+    [InlineData("[1]!Total*2", Ptg.CLASS_VALUE)]
+    [InlineData("SUM('[1]Totals'!Local)", Ptg.CLASS_REF)]
+    [InlineData("VLOOKUP(1,'[1]Totals'!Local,1,FALSE)", Ptg.CLASS_REF)]
+    [InlineData("INDEX([1]!Total,1)+'[1]Totals'!Local", Ptg.CLASS_REF)]
+    public void ALinkedNameIsWrittenWithTheClassItsPlaceCallsFor(string formula, byte expected)
+    {
+        var loaded = Load(WithLinkedNames());
+        var sheet = loaded.Sheets[0];
+        sheet.SetCell(new CellAddress(sheet.Id, 5, 1), new Cell { FormulaText = formula, Value = new NumberValue(1) });
+
+        using var stream = new MemoryStream();
+        var result = new LegacyXlsFileAdapter().SaveWithWarnings(loaded, stream);
+        using var saved = new HSSFWorkbook(new MemoryStream(stream.ToArray()));
+        var tokens = ((FormulaRecordAggregate)((HSSFCell)saved.GetSheetAt(0).GetRow(4).GetCell(0)).CellValueRecord).FormulaTokens;
+
+        result.Warnings.Should().BeEmpty();
+        tokens.OfType<NameXPtg>().First().PtgClass.Should().Be(expected);
+        var reloaded = Load(stream.ToArray()).Sheets[0];
+        reloaded.GetCell(new CellAddress(reloaded.Id, 5, 1))!.FormulaText.Should().Be(formula);
+    }
+
     // NPOI shows a span of a linked workbook's sheets with the last sheet outside the quotes.
     [Theory]
     [InlineData(@"SUM('[C:\Data\Src.xlsx]Jan':Mar!$A$1)", @"SUM('[C:\Data\Src.xlsx]Jan:Mar'!$A$1)")]

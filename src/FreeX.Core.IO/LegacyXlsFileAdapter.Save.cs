@@ -1404,16 +1404,27 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             @"(?:'\[(\d+)\]((?:[^']|'')*)'|\[(\d+)\]([^!'\[\]()\s,:]*))!([A-Za-z_\\][\w.\\]*)",
             System.Text.RegularExpressions.RegexOptions.Compiled);
 
+        private const int PlaceholderColumn = 255;
+        private const int PlaceholderLastRow = 65535;
+
+        // A formula that already uses the last column could have a cell mistaken for a placeholder.
+        private static readonly System.Text.RegularExpressions.Regex PlaceholderColumnReference = new(
+            @"(?<![A-Za-z_\\.])\$?IV\$?\d",
+            System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
         // NPOI's parser cannot write a name in a linked workbook. When the file already has that
-        // name (an EXTERNNAME, as in an .xls from Excel), the formula is parsed with a number in its
-        // place, and the number is swapped for the NameX token that names it. False when the formula
+        // name (an EXTERNNAME, as in an .xls from Excel), the formula is parsed with a cell reference
+        // in its place, and that reference is swapped for the NameX token that names it. False when the formula
         // has no such name or the file lacks one it uses.
         private bool TryWriteLinkedNameFormula(ICell cell, string formulaText)
         {
-            if (!formulaText.Contains('[') || _workbook.ExternalLinks.Count == 0)
+            if (!formulaText.Contains('[') || _workbook.ExternalLinks.Count == 0 ||
+                PlaceholderColumnReference.IsMatch(formulaText))
+            {
                 return false;
+            }
 
-            var swaps = new List<(double Placeholder, int ExternSheet, int Name)>();
+            var swaps = new List<(int Row, int ExternSheet, int Name)>();
             var missing = false;
             var text = LinkedNameReference.Replace(formulaText, match =>
             {
@@ -1434,9 +1445,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     return match.Value;
                 }
 
-                var placeholder = 1e300 * (swaps.Count + 1);
-                swaps.Add((placeholder, found.ExternSheet, found.Name));
-                return placeholder.ToString("R", CultureInfo.InvariantCulture);
+                // A reference to a cell at the foot of the last column stands in for the name, so
+                // the parser gives the token the class its place calls for: value at the top of the
+                // formula, reference as a range argument (SUM, VLOOKUP, INDEX), array where one is wanted.
+                var row = PlaceholderLastRow - swaps.Count;
+                swaps.Add((row, found.ExternSheet, found.Name));
+                return "$IV$" + (row + 1).ToString(CultureInfo.InvariantCulture);
             });
             if (missing || swaps.Count == 0)
                 return false;
@@ -1448,13 +1462,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var tokens = formula.FormulaTokens;
             for (var index = 0; index < tokens.Length; index++)
             {
-                if (tokens[index] is NPOI.SS.Formula.PTG.NumberPtg number &&
-                    swaps.FirstOrDefault(swap => swap.Placeholder == number.Value) is { Placeholder: > 0 } swap)
+                if (tokens[index] is NPOI.SS.Formula.PTG.RefPtg { Column: PlaceholderColumn, IsRowRelative: false, IsColRelative: false } placeholder &&
+                    swaps.FindIndex(item => item.Row == placeholder.Row) is >= 0 and var found)
                 {
-                    // Value class, as Excel writes it (0x59): a reference-class token gives #VALUE! in
-                    // Excel for a name that belongs to one of the linked sheets.
-                    var nameX = new NPOI.SS.Formula.PTG.NameXPtg(swap.ExternSheet, swap.Name);
-                    nameX.PtgClass = NPOI.SS.Formula.PTG.Ptg.CLASS_VALUE;
+                    // The class the parser chose: value (0x59, as Excel writes a name on its own; a
+                    // reference-class token there gives #VALUE! in Excel for a name that belongs to
+                    // one of the linked sheets), reference (0x39) for a range argument.
+                    var nameX = new NPOI.SS.Formula.PTG.NameXPtg(swaps[found].ExternSheet, swaps[found].Name);
+                    nameX.PtgClass = placeholder.PtgClass;
                     tokens[index] = nameX;
                 }
             }
