@@ -1324,8 +1324,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (sourceSheet is HSSFSheet hssfSheet)
             LoadPageLayoutView(hssfSheet, sheet);
 
-        if (TryGetTabColor(sourceSheet, palette, out var tabColor))
-            sheet.TabColor = tabColor;
+        LoadTabColor(sourceSheet, sheet, palette);
     }
 
     private static int? GetValidWindowZoom(WindowTwoRecord window)
@@ -1461,6 +1460,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sourceSheet is HSSFSheet hssfSheet
             ? hssfSheet.Sheet.Records.OfType<SelectionRecord>().ToList()
             : [];
+
+    private static void LoadTabColor(ISheet sourceSheet, Sheet sheet, HSSFPalette palette)
+    {
+        if (TryGetTabColor(sourceSheet, palette, out var tabColor))
+            sheet.TabColor = sourceSheet is HSSFSheet hssfSheet && ReadExactTabColor(hssfSheet) is { } exact ? exact : tabColor;
+    }
 
     private static bool TryGetTabColor(ISheet sourceSheet, HSSFPalette palette, out CellColor tabColor)
     {
