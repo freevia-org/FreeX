@@ -630,15 +630,15 @@ internal sealed class XlsbWorksheetWriter
     }
 
     // BrtTable: the result range, the row and column input cells (the first one only for a table
-    // with one input), then the flags as Excel 365 writes them: fRw 0x01, fTbl2 0x02 and
-    // fAlwaysCalc 0x10. With fRw at 0x02 and fTbl2 at 0x10, Excel read a table along a row as one
-    // with two inputs and a table with two inputs as one down a column.
+    // with one input), then the flags as Excel 365 writes them: fRw 0x01, fTbl2 0x02, and
+    // fDeleted1 0x04 and fDeleted2 0x08 for an input cell that was deleted, at its old address.
+    // With fRw at 0x02 and fTbl2 at 0x10, Excel read a table along a row as one with two inputs
+    // and a table with two inputs as one down a column.
     private bool TryWriteDataTable(XElement formula, int row, int column)
     {
         if (!XlsbCellRange.TryParse(formula.Attr("ref"), out var range) ||
             range.FirstRow != row || range.FirstColumn != column ||
-            !XlsbCellRange.TryParse(formula.Attr("r1"), out var first) || !first.IsSingleCell ||
-            IsTrue(formula.Attr("del1")) || IsTrue(formula.Attr("del2")))
+            !XlsbCellRange.TryParse(formula.Attr("r1"), out var first) || !first.IsSingleCell)
         {
             return false;
         }
@@ -648,7 +648,8 @@ internal sealed class XlsbWorksheetWriter
         if (twoInputs && (!XlsbCellRange.TryParse(formula.Attr("r2"), out second) || !second.IsSingleCell))
             return false;
 
-        var flags = (IsTrue(formula.Attr("dtr")) ? 0x01 : 0) | (twoInputs ? 0x02 : 0) | (IsTrue(formula.Attr("ca")) ? 0x10 : 0);
+        var flags = (IsTrue(formula.Attr("dtr")) ? 0x01 : 0) | (twoInputs ? 0x02 : 0) |
+                    (IsTrue(formula.Attr("del1")) ? 0x04 : 0) | (IsTrue(formula.Attr("del2")) ? 0x08 : 0);
         _writer.Write(XlsbRecordType.Table, B
             .Range(range)
             .I32(first.FirstRow).I32(first.FirstColumn)
