@@ -11674,7 +11674,7 @@ public sealed partial class DocumentView : Control
                     var box = cells[c];
                     var bx = left + box.X + placement.Item2;
                     var by = y + box.Y - top;
-                    var pad = NoteTableLayoutPlanner.CellPaddingDip;
+                    var pad = NoteTableLayoutPlanner.ResolvePadding(table, box.Cell);
                     if (emit)
                     {
                         var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
@@ -11694,8 +11694,8 @@ public sealed partial class DocumentView : Control
                             : TableCellBorderVisualPlanner.Build(box.Cell.Borders, PxPerPoint);
                         if (plan.HasVisibleEdges || plan.HasVisibleDiagonals)
                             _noteTableEdges.Add((new Rect(bx, by, box.Width, box.Height), plan));
-                        LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad, by + pad,
-                            Math.Max(1, box.Width - 2 * pad), true);
+                        LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad.Left, by + pad.Top,
+                            Math.Max(1, box.Width - pad.Left - pad.Right), true);
                     }
                 }
                 y += bottom - top;

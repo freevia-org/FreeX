@@ -4,11 +4,21 @@ namespace FreeW.App.Presentation.DocumentView;
 
 public sealed record NoteTableCellBox(TableCell Cell, int Row, int RowSpan, double X, double Y, double Width, double Height);
 public sealed record NoteTableLayout(double Width, double Height, IReadOnlyList<NoteTableCellBox> Cells);
+public readonly record struct NoteTableCellPadding(double Left, double Top, double Right, double Bottom);
 
 /// <summary>Projects note tables into the same logical grid used by body tables.</summary>
 public static class NoteTableLayoutPlanner
 {
-    public const double CellPaddingDip = 4;
+    public static NoteTableCellPadding ResolvePadding(Table table, TableCell cell)
+    {
+        var margins = cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
+        const double dipPerPoint = 96d / 72;
+        // Match the WPF table inset while retaining tighter authored margins.
+        return new(Math.Clamp(margins.LeftPt * dipPerPoint, 0, 4),
+            Math.Max(0, margins.TopPt * dipPerPoint),
+            Math.Clamp(margins.RightPt * dipPerPoint, 0, 4),
+            Math.Max(0, margins.BottomPt * dipPerPoint));
+    }
 
     public static NoteTableLayout Build(Table table, double availableWidth, Func<TableCell, double, double> measureCell)
     {
@@ -38,7 +48,9 @@ public static class NoteTableLayoutPlanner
                     while (row + span < table.Rows.Count &&
                         TableGridProjection.At(table.Rows[row + span], cell.StartColumn)?.Cell.VerticalMerge == VerticalMergeState.Continue)
                         span++;
-                var measured = Math.Max(0, measureCell(cell.Cell, Math.Max(1, cellWidth - 2 * CellPaddingDip))) + 2 * CellPaddingDip;
+                var padding = ResolvePadding(table, cell.Cell);
+                var measured = Math.Max(0, measureCell(cell.Cell, Math.Max(1, cellWidth - padding.Left - padding.Right)))
+                    + padding.Top + padding.Bottom;
                 pending.Add((cell.Cell, row, span, x, cellWidth, measured));
                 if (span == 1) rows[row] = Math.Max(rows[row], measured);
             }
