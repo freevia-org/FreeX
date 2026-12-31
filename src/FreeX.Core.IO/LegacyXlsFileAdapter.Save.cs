@@ -154,16 +154,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         }
 
         IReadOnlySet<int> moduleSheetIndexes = new HashSet<int>();
-        var sourceFileSystem = source is null ? null : OpenHssfFileSystem(source.Bytes, out moduleSheetIndexes);
-        using var hssf = sourceFileSystem is null
+        using var hssf = source is null
             ? new HSSFWorkbook()
-            : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
+            : OpenHssfWorkbook(source.Bytes, out moduleSheetIndexes);
         var moduleSheets = moduleSheetIndexes
             .Where(index => index < hssf.NumberOfSheets)
             .Select(index => (HSSFSheet)hssf.GetSheetAt(index))
             .ToList();
         // A new workbook's sheets have lists of their own; only sheets read from a file share one.
-        if (sourceFileSystem is not null)
+        if (source is not null)
             NpoiSharedValues.Isolate(hssf);
 
         var writer = new BiffWorkbookWriter(hssf, workbook, source, moduleSheets);
@@ -199,8 +198,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.FilePassRecord.sid) is { } filePass)
                 hssf.Workbook.GetWorkbookRecordList().Remove(filePass);
 
-            if (sourceFileSystem?.Root.HasEntry(EncryptedPropertiesStream) == true)
-                sourceFileSystem.Root.GetEntry(EncryptedPropertiesStream).Delete();
+            if (source is not null && hssf.Directory.HasEntry(EncryptedPropertiesStream))
+                hssf.Directory.GetEntry(EncryptedPropertiesStream).Delete();
 
             if (encrypt)
                 hssf.Workbook.GetWorkbookRecordList().Add(1, PlainPropertiesFilePass());
