@@ -2076,10 +2076,27 @@ public static partial class DocxWriter
 
         if (part.Content.Table is { } table)
         {
-            // A preserved side-by-side layout table (see HeaderFooter.Table): write it back as a real
-            // w:tbl instead of the flattened paragraph list, so the Left/Center/Right layout Word itself
-            // authored round-trips instead of collapsing to stacked paragraphs on every save.
-            root.Add(BuildTable(table, drawings, part.Hyperlinks));
+            // The flat projection shares cell paragraphs with the table. Emit the table once at
+            // their position, and write only the paragraphs outside it separately.
+            var tableParagraphs = new HashSet<Paragraph>(
+                HeaderFooterTableParagraphMap.EnumerateParagraphs(table), ReferenceEqualityComparer.Instance);
+            var tableWritten = false;
+            foreach (var paragraph in part.Content.Paragraphs)
+            {
+                if (tableParagraphs.Contains(paragraph))
+                {
+                    if (!tableWritten)
+                    {
+                        root.Add(BuildTable(table, drawings, part.Hyperlinks));
+                        tableWritten = true;
+                    }
+                }
+                else
+                    root.Add(BuildParagraph(paragraph, drawings, part.Hyperlinks,
+                        preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
+            }
+            if (!tableWritten)
+                root.Add(BuildTable(table, drawings, part.Hyperlinks));
         }
         else if (part.Content.Paragraphs.Count == 0 && part.Watermark is null)
             root.Add(new XElement(W + "p"));
