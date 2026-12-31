@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -32,6 +33,21 @@ public sealed partial class MainWindow
             return;
 
         var point = args.GetCurrentPoint(this);
+        if (IsInlineSheetTabRenameActive)
+        {
+            var modifiers = args.KeyModifiers;
+            var contextClick = IsContextClick(point, args);
+            if (CommitInlineSheetTabRename(restoreTabFocus: false))
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (contextClick)
+                        HandleSheetTabRightPress(sheetId);
+                    else
+                        BeginSheetTabPointer(sheetId, modifiers);
+                }, DispatcherPriority.Input);
+            args.Handled = true;
+            return;
+        }
         if (IsContextClick(point, args))
         {
             // WPF selects the tab before ContextMenuOpening. Preserve an existing group when the

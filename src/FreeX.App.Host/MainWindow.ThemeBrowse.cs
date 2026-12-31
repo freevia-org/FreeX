@@ -23,7 +23,7 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
         {
             ShowOwnedMessage(UiText.Format("File_OpenFailedFormat", ex.Message),
-                "Browse for Themes", MessageBoxButton.OK, MessageBoxImage.Warning);
+                UiText.Get("MainWindow_AutomationName_Themes"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }
