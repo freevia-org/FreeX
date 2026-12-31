@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Pliki {0} nie obsługują funkcji skoroszytu, takich jak wiele arkuszy lub wykresy. Jeśli będziesz kontynuować, zostaną zapisane tylko dane bieżącego arkusza, a inne arkusze, wykresy i formatowanie zostaną utracone. Czy zachować ten format?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Kontroler zgodności</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Następujące funkcje w tym skoroszycie nie są obsługiwane przez format Excel 97-2003 i zostaną utracone lub zmienione, jeśli zapiszesz go w tym formacie:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Czy kontynuować zapisywanie w tym formacie?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Ostrzeżenie dotyczące sortowania</value>
   </data>

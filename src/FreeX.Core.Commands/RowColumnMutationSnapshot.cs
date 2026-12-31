@@ -11,6 +11,7 @@ namespace FreeX.Core.Commands;
 internal sealed class RowColumnMutationSnapshot
 {
     private readonly List<GridRange> _mergedRegions;
+    private readonly List<DataTableRegistration> _dataTables;
     private readonly List<KeyValuePair<CellAddress, string>>? _comments;
     private readonly List<KeyValuePair<CellAddress, string>>? _commentAuthors;
     private readonly List<CellAddress>? _shownComments;
@@ -43,6 +44,7 @@ internal sealed class RowColumnMutationSnapshot
         RowColumnShiftHelpers.ChartStructuralSnapshotFeatures chartFeatures)
     {
         _mergedRegions = sheet.MergedRegions.ToList();
+        _dataTables = [.. sheet.DataTableRegistrations];
         _comments = RowColumnShiftHelpers.CaptureDictionary(sheet.Comments);
         _commentAuthors = RowColumnShiftHelpers.CaptureDictionary(sheet.CommentAuthors);
         _shownComments = RowColumnShiftHelpers.CaptureAddressSet(sheet.ShownComments);
@@ -131,6 +133,7 @@ internal sealed class RowColumnMutationSnapshot
     internal void RestoreCommonState(Workbook workbook, Sheet sheet, bool restoreRulesInPlace)
     {
         sheet.ReplaceMergedRegions(_mergedRegions);
+        sheet.ReplaceDataTableRanges(_dataTables);
         if (restoreRulesInPlace)
             RowColumnShiftHelpers.RestoreRuleRangesInPlace(sheet, _dataValidations, _conditionalFormats);
         else

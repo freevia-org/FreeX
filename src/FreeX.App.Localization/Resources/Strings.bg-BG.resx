@@ -19997,6 +19997,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Файловете {0} не поддържат функции на работната книга, като например няколко работни листа или диаграми. Ако продължите, ще бъдат записани само данните от текущия работен лист, а другите работни листове, диаграмите и форматирането ще бъдат загубени. Да се запази ли този формат?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Проверка за съвместимост</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Следните функции в тази работна книга не се поддържат от формата Excel 97-2003 и ще бъдат загубени или променени, ако я запишете в този формат:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Да продължи ли записването в този формат?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Предупреждение за сортиране</value>
   </data>

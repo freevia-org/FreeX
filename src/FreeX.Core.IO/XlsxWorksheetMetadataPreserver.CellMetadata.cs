@@ -745,12 +745,20 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 if (string.Equals(targetFormula.Attribute(attribute.Name)?.Value, attribute.Value, StringComparison.Ordinal))
                     continue;
 
-                // The model's own array range wins: a spill that was blocked (ref="A1") and spills
-                // again after a recalculation is written over its new extent, and putting the old
-                // ref back left its results as plain values that block it in Excel.
-                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is { } own &&
-                    !IsSameOneCellRange(own.Value, attribute.Value))
+                // Whether a formula is an array, a shared formula or a data table is the model's: the
+                // written formula has its own t and ref when it is one, and a spill that grew or shrank
+                // keeps its new size. Only a one-cell dynamic array (cm), which the model holds without
+                // an extent, takes them from the source. A Ctrl+Shift+Enter array the model holds as
+                // one writes its own; copied onto a formula entered again as an ordinary one, they made
+                // it a Ctrl+Shift+Enter array.
+                // A one-cell ref written as "D1:D1" takes Excel's own "D1".
+                if (attribute.Name.LocalName is "t" or "ref" or "si" &&
+                    (targetFormula.Attribute(attribute.Name) is { } own
+                        ? !IsSameOneCellRange(own.Value, attribute.Value)
+                        : sourceCell.Attribute("cm") is null))
+                {
                     continue;
+                }
 
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);
                 changed = true;
@@ -1089,12 +1097,20 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 if (string.Equals(targetFormula.Attribute(attribute.Name)?.Value, attribute.Value, StringComparison.Ordinal))
                     continue;
 
-                // The model's own array range wins: a spill that was blocked (ref="A1") and spills
-                // again after a recalculation is written over its new extent, and putting the old
-                // ref back left its results as plain values that block it in Excel.
-                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is { } own &&
-                    !IsSameOneCellRange(own.Value, attribute.Value))
+                // Whether a formula is an array, a shared formula or a data table is the model's: the
+                // written formula has its own t and ref when it is one, and a spill that grew or shrank
+                // keeps its new size. Only a one-cell dynamic array (cm), which the model holds without
+                // an extent, takes them from the source. A Ctrl+Shift+Enter array the model holds as
+                // one writes its own; copied onto a formula entered again as an ordinary one, they made
+                // it a Ctrl+Shift+Enter array.
+                // A one-cell ref written as "D1:D1" takes Excel's own "D1".
+                if (attribute.Name.LocalName is "t" or "ref" or "si" &&
+                    (targetFormula.Attribute(attribute.Name) is { } own
+                        ? !IsSameOneCellRange(own.Value, attribute.Value)
+                        : sourceCell.Attribute("cm") is null))
+                {
                     continue;
+                }
 
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);
                 changed = true;

@@ -50,7 +50,8 @@ internal static partial class RowColumnShiftHelpers
             CaptureCrossSheetPictureRefs(workbook, sheet),
             CaptureCrossSheetSparklines(workbook, sheet),
             [.. sheet.DeletedSourceDrawingObjectNames],
-            [.. sheet.DeletedSourceDrawingObjectIds]);
+            [.. sheet.DeletedSourceDrawingObjectIds],
+            CaptureList(sheet.DataTableRegistrations));
 
     private static IReadOnlyList<StyleOnlyEntry> CaptureStyleOnlyEntries(Sheet sheet)
     {
@@ -384,6 +385,7 @@ internal static partial class RowColumnShiftHelpers
         sheet.DeletedSourceDrawingObjectNames.AddRange(snapshot.DeletedSourceDrawingObjectNames);
         sheet.DeletedSourceDrawingObjectIds.Clear();
         sheet.DeletedSourceDrawingObjectIds.AddRange(snapshot.DeletedSourceDrawingObjectIds);
+        sheet.ReplaceDataTableRanges(snapshot.DataTableRegistrations);
         RestoreDictionary(sheet.RowOutlineLevels, snapshot.RowOutlineLevels);
         RestoreDictionary(sheet.ColOutlineLevels, snapshot.ColOutlineLevels);
         RestoreSet(sheet.GroupHiddenRows, snapshot.GroupHiddenRows);
@@ -603,6 +605,7 @@ internal static partial class RowColumnShiftHelpers
         AddressShift shift)
     {
         ApplyShiftedStyleOnlyEntries(sheet, snapshot.StyleOnlyEntries, shift);
+        sheet.ReplaceDataTableRanges(ShiftDataTables(snapshot.DataTableRegistrations, shift));
         ShiftOutlineAndGroupCollections(sheet, snapshot, shift);
         RestoreList(sheet.AllowEditRanges, ShiftRanges(snapshot.AllowEditRanges, shift));
         ShiftAllowEditRangePasswords(sheet, snapshot.AllowEditRangePasswords, shift);
@@ -634,6 +637,41 @@ internal static partial class RowColumnShiftHelpers
         ShiftFormControls(sheet, snapshot, shift);
         ShiftCrossSheetFormControlRefs(snapshot, shift);
         ShiftCrossSheetSparklines(snapshot, shift);
+    }
+
+    // A What-If Data Table moves with its cells, like Excel's: the save writes its dataTable formula
+    // at the table's own place, so one left at its old address would replace the formulas that
+    // moved there. A table whose cells or input cells are deleted is dropped; its body keeps the
+    // formulas it holds.
+    private static List<DataTableRegistration> ShiftDataTables(IReadOnlyList<DataTableRegistration> tables, AddressShift shift)
+    {
+        var shifted = new List<DataTableRegistration>(tables.Count);
+        foreach (var table in tables)
+        {
+            if (shift.ShiftRange(table.TableRange) is not { } range ||
+                RowCount(range) != RowCount(table.TableRange) ||
+                ColumnCount(range) != ColumnCount(table.TableRange) ||
+                shift.ShiftAddress(table.FormulaCell) is not { } formulaCell ||
+                shift.ShiftAddress(table.InputCell) is not { } inputCell)
+            {
+                continue;
+            }
+
+            CellAddress? secondInputCell = null;
+            if (table.SecondInputCell is { } second)
+            {
+                if (shift.ShiftAddress(second) is not { } shiftedSecond)
+                    continue;
+                secondInputCell = shiftedSecond;
+            }
+
+            shifted.Add(table with { TableRange = range, FormulaCell = formulaCell, InputCell = inputCell, SecondInputCell = secondInputCell });
+        }
+
+        return shifted;
+
+        static uint RowCount(GridRange range) => range.End.Row - range.Start.Row;
+        static uint ColumnCount(GridRange range) => range.End.Col - range.Start.Col;
     }
 
     private static void ShiftCrossSheetSparklines(AddressBearingStateSnapshot snapshot, AddressShift shift)
@@ -3265,7 +3303,8 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs,
     IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines,
     IReadOnlyList<string> DeletedSourceDrawingObjectNames,
-    IReadOnlyList<DeletedDrawingObjectId> DeletedSourceDrawingObjectIds)
+    IReadOnlyList<DeletedDrawingObjectId> DeletedSourceDrawingObjectIds,
+    IReadOnlyList<DataTableRegistration> DataTableRegistrations)
 {
     private Dictionary<int, StructuredTableModel>? _structuredTablesById;
 

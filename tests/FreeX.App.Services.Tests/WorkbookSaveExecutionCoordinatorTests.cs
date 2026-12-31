@@ -294,6 +294,21 @@ public sealed class WorkbookSaveExecutionCoordinatorTests
         result.Outcome.Should().Be(WorkbookSaveExecutionOutcome.Canceled);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_LossesDeclinedBeforeCommit_ReportsCanceled()
+    {
+        // Cancel in the Excel 97-2003 Compatibility Checker: nothing was written, so the save is
+        // canceled, not failed, though the operation's own token was never canceled.
+        var start = ReadyExecution(CreateWorkbook(), () => 0);
+
+        var result = await start.ExecuteAsync(new WorkbookSaveExecutionRequest(
+            CancellationToken.None,
+            ProjectViewStateForSave: () => { },
+            SaveAsync: _ => throw new WorkbookSaveDeclinedException()));
+
+        result.Outcome.Should().Be(WorkbookSaveExecutionOutcome.Canceled);
+    }
+
     private static WorkbookSaveExecution ReadyExecution(
         Workbook workbook,
         Func<int> getGeneration,
