@@ -165,16 +165,22 @@ public sealed partial class DocumentView
     {
         if (line.ScaleSlices is { } slices)
         {
-            foreach (var slice in slices)
+            // Draw the shaped glyph runs directly. Clipping a replayed layout at advance
+            // boundaries cuts off italic overhangs and other ink outside the advance box.
+            var shaped = line.Tracking ?? BuildTrackedShapeLine(line.Layout.TextLines[0], 0, [],
+                applyCharacterSpacing: false);
+            foreach (var run in shaped.Runs)
             {
-                if (slice.NaturalRight <= slice.NaturalLeft) continue;
-                using var transform = context.PushTransform(
-                    Matrix.CreateTranslation(-origin.X - slice.NaturalLeft, 0)
-                    * Matrix.CreateScale(slice.Scale, 1)
-                    * Matrix.CreateTranslation(origin.X + slice.Left, 0));
-                using var clip = context.PushClip(new Rect(origin.X + slice.NaturalLeft, origin.Y - 100,
-                    slice.NaturalRight - slice.NaturalLeft, line.Layout.Height + 200));
-                DrawBidiWithEffects(context, line with { ScaleSlices = null }, origin);
+                var scale = line.Formats.TryGetValue(run.Brush, out var format)
+                    ? BodyCharacterScale(format) : 1;
+                var slice = slices.Where(s => s.Scale == scale)
+                    .OrderBy(s => Math.Max(s.NaturalLeft - run.X, run.X - s.NaturalRight))
+                    .First();
+                var x = slice.Left + (run.X - slice.NaturalLeft) * scale;
+                using var glyph = new GlyphRun(run.Typeface, run.Size, run.Text, run.Glyphs, biDiLevel: run.BidiLevel);
+                using var transform = context.PushTransform(Matrix.CreateScale(scale, 1)
+                    * Matrix.CreateTranslation(origin.X + x, origin.Y + run.Y));
+                context.DrawGlyphRun(run.Brush, glyph);
             }
             return;
         }

@@ -1,7 +1,9 @@
 using Avalonia;
+using Avalonia.Media;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
 using Free.Shared.Pdf;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 
 namespace FreeW.App.Avalonia.Tests;
 
@@ -85,6 +87,50 @@ public sealed class DocumentViewCharacterScaleTests
             var pdf = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
             Assert.Contains(pdf, op => op.HorizontalScale == 1.5 && op.Text.Contains('é'));
             Assert.Contains(pdf, op => op.HorizontalScale == .5 && op.Text.Contains('ö'));
+        }));
+    }
+
+    [Fact]
+    public async Task Mixed_scale_italic_glyphs_are_drawn_without_advance_box_clipping()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("fí", RunFormatting.Default with
+                { FontSizePt = 24, Italic = true, CharacterScalePercent = 150 }));
+            paragraph.Runs.Add(new Run("jü", RunFormatting.Default with
+                { FontSizePt = 24, Italic = true, CharacterScalePercent = 50 }));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var drawing = new DrawingGroup();
+            using (var context = drawing.Open()) view.Render(context);
+
+            static IEnumerable<(GlyphRunDrawing Glyph, double MinClipWidth)> Glyphs(Drawing drawing, double clipWidth)
+            {
+                if (drawing is GlyphRunDrawing glyph && glyph.GlyphRun is not null)
+                    yield return (glyph, clipWidth);
+                if (drawing is DrawingGroup group)
+                {
+                    if (group.ClipGeometry is { } clip)
+                        clipWidth = Math.Min(clipWidth, clip.Bounds.Width);
+                    foreach (var child in group.Children)
+                        foreach (var item in Glyphs(child, clipWidth)) yield return item;
+                }
+            }
+            var glyphs = Glyphs(drawing, double.PositiveInfinity).ToArray();
+            Assert.NotEmpty(glyphs);
+            // Replaying the whole line under each advance clip draws every run repeatedly.
+            // Each authored glyph run must be drawn once so its overhanging ink remains intact.
+            var drawnText = string.Concat(glyphs.Select(item => item.Glyph.GlyphRun!.Characters.ToString()));
+            Assert.Equal(1, drawnText.Count(ch => ch == 'í'));
+            Assert.Equal(1, drawnText.Count(ch => ch == 'ü'));
+            Assert.All(glyphs, item => Assert.True(item.MinClipWidth > 50,
+                $"Glyph ink was clipped to an advance-sized box ({item.MinClipWidth})."));
         }));
     }
 
