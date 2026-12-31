@@ -68,11 +68,17 @@ internal static class AllowEditRangeGroups
             return null;
         if (!string.IsNullOrEmpty(info.UsersSddl))
             return info.UsersSddl;
-        if (!OperatingSystem.IsWindows())
+        return SddlFromBinary(info.UsersBinary!);
+    }
+
+    /// <summary>A binary security descriptor as SDDL text, or null when it cannot be converted (not on Windows, or not a valid descriptor).</summary>
+    public static string? SddlFromBinary(byte[] binary)
+    {
+        if (!OperatingSystem.IsWindows() || binary.Length == 0)
             return null;
         try
         {
-            return new RawSecurityDescriptor(info.UsersBinary!, 0).GetSddlForm(AccessControlSections.All);
+            return new RawSecurityDescriptor(binary, 0).GetSddlForm(AccessControlSections.All);
         }
         catch (ArgumentException)
         {
@@ -87,11 +93,17 @@ internal static class AllowEditRangeGroups
             return null;
         if (info.UsersBinary is { Length: > 0 } binary)
             return binary;
-        if (!OperatingSystem.IsWindows())
+        return BinaryFromSddl(info.UsersSddl!);
+    }
+
+    /// <summary>SDDL text as a binary security descriptor, or null when it cannot be converted (not on Windows, or not valid SDDL).</summary>
+    public static byte[]? BinaryFromSddl(string sddl)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(sddl))
             return null;
         try
         {
-            var descriptor = new RawSecurityDescriptor(info.UsersSddl!);
+            var descriptor = new RawSecurityDescriptor(sddl);
             var bytes = new byte[descriptor.BinaryLength];
             descriptor.GetBinaryForm(bytes, 0);
             return bytes;
