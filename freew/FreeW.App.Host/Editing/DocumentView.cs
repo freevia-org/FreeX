@@ -2960,6 +2960,18 @@ public sealed partial class DocumentView : RichTextBox
 
     private (int BlockIndex, int RunIndex)? _linkTextBoxSource;
 
+    public bool CanBreakTextBoxLink() => !IsReadOnly && SelectedShapeLocation().Shape is { } shape
+        && BreakTextBoxLinkCommand.CanBreakAfter(_model, shape);
+
+    public void BreakTextBoxLink()
+    {
+        if (IsReadOnly) return;
+        CommitToModel();
+        var (block, run, _) = SelectedShapeLocation();
+        _commands.Execute(new BreakTextBoxLinkCommand(block, run));
+        Render();
+    }
+
     public void BeginLinkTextBoxes()
     {
         CommitToModel();
@@ -6256,6 +6268,8 @@ public sealed partial class DocumentView : RichTextBox
         Render();
     }
 
+    private bool _tableFormulaReadbackPending;
+
     protected override void OnTextChanged(System.Windows.Controls.TextChangedEventArgs e)
     {
         // Any change that did not come from a render makes the recorded units stale.
@@ -6265,6 +6279,18 @@ public sealed partial class DocumentView : RichTextBox
             _unsignedBodyUnits = null;
         }
         base.OnTextChanged(e);
+
+        if (!_bodyRenderInProgress && !_tableFormulaReadbackPending && IsLoaded
+            && ExternalEditingSurface is null && CaretPosition?.Paragraph?.Parent is System.Windows.Documents.TableCell
+            && TableFormulaStories.Enumerate(_model).Any())
+        {
+            _tableFormulaReadbackPending = true;
+            try
+            {
+                CommitToModel();
+            }
+            finally { _tableFormulaReadbackPending = false; }
+        }
     }
 
     private List<RenderedBodyUnit>? SignBodyUnits(List<RenderedBodyUnit> units)
@@ -10204,6 +10230,7 @@ public sealed partial class DocumentView : RichTextBox
         // Read the (visible) FlowDocument blocks back into a fresh list first. When outline collapse is
         // active the view only holds the visible blocks, so the hidden model blocks are spliced back in
         // afterwards (see MergeHiddenBlocks) to keep the model document complete.
+        var formulaSnapshot = TableFormulaRefresh.Capture(_model);
         var visible = new List<ModelBlock>();
         ReadRenderedBlocksInto(Document.Blocks, visible, _model);
 
@@ -10220,6 +10247,33 @@ public sealed partial class DocumentView : RichTextBox
 
         if (_model.Blocks.Count == 0)
             _model.Blocks.Add(new ModelParagraph());
+
+        var refreshed = TableFormulaRefresh.Refresh(_model, formulaSnapshot);
+        if (refreshed.Count > 0)
+            UpdateTableFormulaReadbackCache(refreshed);
+    }
+
+    private void UpdateTableFormulaReadbackCache(IReadOnlyList<(ModelRun Run, string Previous)> refreshed)
+    {
+        var results = new Dictionary<TableFormulaField, string>(ReferenceEqualityComparer.Instance);
+        foreach (var (run, _) in refreshed)
+            if (run.TableFormula is { } formula)
+                results[formula] = run.Text;
+
+        for (var pointer = Document.ContentStart; pointer is not null && pointer.CompareTo(Document.ContentEnd) < 0;)
+        {
+            if (pointer.GetAdjacentElement(LogicalDirection.Forward) is WpfRun
+                { Tag: TableFormulaMarker marker } field
+                && results.TryGetValue(marker.Formula, out var result))
+            {
+                field.Tag = marker with { Cached = result };
+                if (!marker.ShowCode && field.Text != result)
+                    field.Text = result;
+                pointer = field.ElementEnd;
+            }
+            else
+                pointer = pointer.GetNextContextPosition(LogicalDirection.Forward);
+        }
     }
 
     private static void ReadRenderedBlocksInto(
@@ -10612,7 +10666,7 @@ public sealed partial class DocumentView : RichTextBox
             case WpfRun { Tag: TableFormulaMarker formulaMarker } formulaRun:
                 // A table-cell formula field round-trips its formula (expression + number format); the run's
                 // visible text is the last-computed result, kept as the cached fallback.
-                modelParagraph.Runs.Add(new ModelRun(formulaMarker.ShowCode || formulaMarker.Locked ? formulaMarker.Cached : formulaRun.Text, ReadRunFormatting(formulaRun))
+                modelParagraph.Runs.Add(new ModelRun(formulaMarker.Cached, ReadRunFormatting(formulaRun))
                 {
                     TableFormula = formulaMarker.Formula,
                     FieldLocked = formulaMarker.Locked,
@@ -15917,7 +15971,7 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     internal static List<(WpfRun Run, string Previous)> RefreshPrintPageReferences(
         IEnumerable<System.Windows.Documents.Block> blocks,
-        Func<string, string, string> resolve)
+        PrintPageReferencePlanner.Resolver resolve)
     {
         var runs = new List<WpfRun>();
         foreach (var block in blocks)
@@ -15926,11 +15980,11 @@ public sealed partial class DocumentView : RichTextBox
         var changed = new List<(WpfRun, string)>();
         foreach (var run in runs)
         {
-            var instruction = PrintPageReferencePlanner.InstructionOf(
-                System.Windows.Automation.AutomationProperties.GetAutomationId(run));
+            var marker = System.Windows.Automation.AutomationProperties.GetAutomationId(run);
+            var instruction = PrintPageReferencePlanner.InstructionOf(marker);
             if (instruction is null)
                 continue;
-            var text = resolve(instruction, run.Text);
+            var text = resolve(instruction, run.Text, PrintPageReferencePlanner.SourceOf(marker));
             if (string.Equals(text, run.Text, StringComparison.Ordinal))
                 continue;
             changed.Add((run, run.Text));
@@ -16003,7 +16057,7 @@ public sealed partial class DocumentView : RichTextBox
         wpf.ToolTip = (field.Keyword.Length > 0 ? field.Keyword : "Field") + " field: " + field.Instruction.Trim();
         // A print clone loses the Tag; this id survives the XAML round trip so the page-known-late PAGEREF
         // refresh can find the run (see RefreshPrintPageReferences).
-        if (PrintPageReferencePlanner.MarkerFor(field) is { } pageRefMarker && !displayPlan.IsFieldCode)
+        if (PrintPageReferencePlanner.MarkerFor(field, document, run, sourceBlockIndex) is { } pageRefMarker && !displayPlan.IsFieldCode)
             System.Windows.Automation.AutomationProperties.SetAutomationId(wpf, pageRefMarker);
         if (field.FormField is not null && !displayPlan.IsFieldCode)
             ApplyLegacyFormFieldChrome(wpf, field);

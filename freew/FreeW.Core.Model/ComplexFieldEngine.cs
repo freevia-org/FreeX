@@ -180,7 +180,8 @@ public static class ComplexFieldEngine
         {
             "=" => ResolveFormula(document, nestedOwner ?? run, field, run.Text),
             "REF" => ResolveRef(document, field, blockIndex, run, run.Text, sourcePosition),
-            "PAGEREF" => ResolvePageRef(document, field, run.Text, pageOf, pageTextOf),
+            "PAGEREF" => ResolvePageRef(document, field, run.Text, pageOf, pageTextOf,
+                blockIndex, nestedOwner ?? run, sourcePosition),
             "NOTEREF" => ResolveNoteRef(document, field, blockIndex, run, run.Text, sourcePosition),
             "SEQ" => ResolveSeq(document, field, run, nestedOwner),
             "CITATION" => Citations.ResolveCitationField(document, field, run.Text),
@@ -195,8 +196,8 @@ public static class ComplexFieldEngine
                 ? ApplyTextGeneralFormats(lastSavedBy, field.Instruction)
                 : run.Text,
             "TEMPLATE" => ResolveTemplate(document, field, run.Text),
-            "NUMWORDS" => WordCount.Of(document).Words.ToString(CultureInfo.InvariantCulture),
-            "NUMCHARS" => WordCount.Of(document).CharactersWithoutSpaces.ToString(CultureInfo.InvariantCulture),
+            "NUMWORDS" => FormatIntegerFieldValue(WordCount.Of(document).Words, field.Instruction),
+            "NUMCHARS" => FormatIntegerFieldValue(WordCount.Of(document).CharactersWithoutSpaces, field.Instruction),
             "REVNUM" => ResolveRevisionNumber(document, field, run.Text),
             "EDITTIME" => ResolveEditTime(document, field, run.Text),
             "PRINTDATE" => ResolveDocumentDate(
@@ -1207,7 +1208,10 @@ public static class ComplexFieldEngine
         ComplexField field,
         string cached,
         Func<int, int?>? pageOf,
-        Func<int, string?>? pageTextOf)
+        Func<int, string?>? pageTextOf,
+        int sourceBlock,
+        Run sourceRun,
+        FieldSourcePosition? sourcePosition)
     {
         var name = Argument(field.Instruction);
         if (name.Length == 0)
@@ -1215,6 +1219,29 @@ public static class ComplexFieldEngine
 
         if (BookmarkPageResolution.Find(document, name) is not { BlockIndex: >= 0 } target)
             return cached;
+
+        if (HasSwitch(field.Instruction, 'p'))
+        {
+            // Relative results require observed pages for both locations.
+            if (pageOf is null || sourceBlock < 0 || sourceBlock >= document.Blocks.Count)
+                return cached;
+            var sourcePage = pageOf(sourceBlock);
+            var targetPage = pageOf(target.BlockIndex);
+            if (sourcePage is not > 0 || targetPage is not > 0)
+                return cached;
+            if (target.TableRowIndex is { } row && document.Blocks[target.BlockIndex] is Table targetTable)
+                targetPage += BookmarkPageResolution.PageBreaksBeforeTableRow(targetTable, row);
+            var (paragraph, runIndex) = FindOwningParagraphAndRunIndex(document, sourceBlock, sourceRun, sourcePosition);
+            if (paragraph is null) return cached;
+            if (document.Blocks[sourceBlock] is Table sourceTable
+                && DocumentBodyParagraphs.AddressOf(document, paragraph)?.TableParagraph?.RowIndex is { } sourceRow)
+                sourcePage += BookmarkPageResolution.PageBreaksBeforeTableRow(sourceTable, sourceRow);
+            if (sourcePage != targetPage)
+                return "on page " + BookmarkPageResolution.ResolvePageText(document, target, pageOf, pageTextOf);
+            return CrossReferences.ResolveField(document,
+                new CrossReferenceField(CrossRefFieldKind.Ref, name, CrossRefInsertAs.AboveBelow, false),
+                cached, sourceBlock, sourceRunIndex: runIndex, sourceParagraph: paragraph);
+        }
 
         return BookmarkPageResolution.ResolvePageText(document, target, pageOf, pageTextOf);
     }

@@ -25,7 +25,7 @@ public static class AccessibleTextSelectionPlanner
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(node);
-        if (node.Kind is not (DocumentAccessibilityNodeKind.Paragraph
+        if (node.ShapeTextParagraphIndex >= 0 || node.Kind is not (DocumentAccessibilityNodeKind.Paragraph
                 or DocumentAccessibilityNodeKind.Heading or DocumentAccessibilityNodeKind.TextRun)
             || node.StoryKind != DocumentAccessibilityStoryKind.Body || node.RowIndex >= 0
             || node.TablePath is { Count: > 0 } || node.IsFloatingObject

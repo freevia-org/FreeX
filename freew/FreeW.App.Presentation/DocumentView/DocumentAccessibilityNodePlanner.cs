@@ -86,7 +86,8 @@ public sealed record DocumentAccessibilityNode(
     /// </summary>
     bool IsCheckBoxChecked = false,
     IReadOnlyList<DocumentAccessibilityTableStep>? TablePath = null,
-    bool IsLegacyFormField = false)
+    bool IsLegacyFormField = false,
+    int ShapeTextParagraphIndex = -1)
 {
     public IReadOnlyList<DocumentAccessibilityNode> SemanticChildren => Children ?? [];
 }
@@ -912,7 +913,31 @@ public static class DocumentAccessibilityNodePlanner
             columnIndex,
             paragraphIndex,
             runIndex,
-            IsFloatingObject: shape.IsFloating);
+            IsFloatingObject: shape.IsFloating,
+            Children: rowIndex < 0 ? BuildShapeTextChildren(shape, $"{paragraphId}:run:{runIndex}:shape",
+                blockIndex, runIndex, null) : null);
+
+    private static IReadOnlyList<DocumentAccessibilityNode> BuildShapeTextChildren(Shape shape, string id,
+        int blockIndex, int runIndex, IReadOnlyList<int>? path)
+    {
+        return shape.TextParagraphs.Select((paragraph, paragraphIndex) =>
+        {
+            var start = 0;
+            var runs = new List<DocumentAccessibilityNode>();
+            foreach (var run in paragraph.Runs)
+            {
+                if (run.Text.Length > 0)
+                    runs.Add(new($"{id}:text:{paragraphIndex}:run:{runs.Count}", DocumentAccessibilityNodeKind.TextRun,
+                        run.Text, run.Text, null, blockIndex, RunIndex: runIndex, TextStart: start,
+                        TextLength: run.Text.Length, ObjectPath: path, ShapeTextParagraphIndex: paragraphIndex));
+                start += run.Text.Length;
+            }
+            return new DocumentAccessibilityNode($"{id}:text:{paragraphIndex}", DocumentAccessibilityNodeKind.Paragraph,
+                $"Shape paragraph {paragraphIndex + 1}", paragraph.PlainText, null, blockIndex,
+                RunIndex: runIndex, TextStart: 0, TextLength: paragraph.PlainText.Length,
+                ObjectPath: path, Children: runs, ShapeTextParagraphIndex: paragraphIndex);
+        }).ToArray();
+    }
 
     private static DocumentAccessibilityNode BuildChart(
         string paragraphId,
@@ -1125,7 +1150,9 @@ public static class DocumentAccessibilityNodePlanner
             paragraphIndex,
             runIndex,
             IsFloatingObject: true,
-            ObjectPath: objectPath);
+            ObjectPath: objectPath,
+            Children: child is Shape shapeChild && rowIndex < 0
+                ? BuildShapeTextChildren(shapeChild, id, blockIndex, runIndex, objectPath) : null);
     }
 
     private static string? ChartSummary(Chart chart)

@@ -1644,6 +1644,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     [FreeXRibbonCommandIds.PageLayoutThemeOffice] = () => ApplyWorkbookTheme(WorkbookThemeCatalog.OfficeThemePreset.CreateTheme()),
                     [FreeXRibbonCommandIds.PageLayoutThemeColorful] = () => ApplyWorkbookTheme(WorkbookThemeCatalog.FreeXColorfulThemePreset.CreateTheme()),
                     [FreeXRibbonCommandIds.PageLayoutThemeGrayscale] = () => ApplyWorkbookTheme(WorkbookThemeCatalog.GrayscaleThemePreset.CreateTheme()),
+                    [FreeXRibbonCommandIds.PageLayoutThemeBrowse] = () => RunGuarded(BrowseWorkbookThemeAsync),
                     [FreeXRibbonCommandIds.PageLayoutThemeCustomize] = () => RunGuarded(ShowThemesGalleryAsync),
                     [FreeXRibbonCommandIds.PageLayoutThemeColorsOffice] = () => ApplyWorkbookThemeColorPreset(WorkbookThemeCatalog.OfficeColorPreset),
                     [FreeXRibbonCommandIds.PageLayoutThemeColorsColorful] = () => ApplyWorkbookThemeColorPreset(WorkbookThemeCatalog.FreeXColorfulColorPreset),
@@ -28975,6 +28976,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        RememberPasteSource(pasteSession, textRead, html);
         InvalidateFormulaTracesAfterEdit(result);
         // Invalidate before clearing the marquee, so the marquee clear stays immediately adjacent to
         // the success message -- see the matching note on the PastedLabelAt path.
@@ -29139,6 +29141,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // The two operations are independent -- both simply have to happen before success is
         // reported -- so ordering the invalidation first keeps behaviour identical and leaves that
         // contract intact rather than carving an exception into it for one variant.
+        RememberPasteSource(pasteSession, textRead, html);
         InvalidateFormulaTracesAfterEdit(result);
         if (result.ClipboardCutMoveCompleted)
             await InvalidateOsClipboardAfterCutMoveAsync();

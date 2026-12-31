@@ -1838,9 +1838,8 @@ public static class ChartLayoutEngine
             var points = new List<SeriesPoint>();
             for (var i = 0; i < series.Values.Count; i++)
             {
-                if (series.Values[i] is not { } y)
+                if (!TryGetScatterPoint(series, i, out var x, out var y))
                     continue;
-                var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
                 var pos = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
                 points.Add(new SeriesPoint(i, x, y, pos));
                 AddCartesianDataLabel(request, dataLabels, series, i, y, pos, seriesScale);
@@ -1913,11 +1912,7 @@ public static class ChartLayoutEngine
             var bubbles = new List<SeriesBubble>();
             for (var i = 0; i < series.Values.Count; i++)
             {
-                if (series.Values[i] is not { } y)
-                    continue;
-                var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
-                var rawSize = series.SizeValues is { } sizes && i < sizes.Count && sizes[i] is { } s ? s : 1;
-                if (rawSize < 0 && !chart.ShowNegativeBubbles)
+                if (!TryGetBubblePoint(series, i, chart.ShowNegativeBubbles, out var x, out var y, out var rawSize))
                     continue;
 
                 var center = new LayoutPoint(xScale.Transform(x), yScale.Transform(y));
@@ -1966,12 +1961,10 @@ public static class ChartLayoutEngine
         var max = 0.0;
         foreach (var series in request.Series)
         {
-            if (series.SizeValues is not { } sizes)
-                continue;
-            for (var i = 0; i < sizes.Count; i++)
+            for (var i = 0; i < series.Values.Count; i++)
             {
-                if (sizes[i] is { } s)
-                    max = Math.Max(max, Math.Abs(s));
+                if (TryGetBubblePoint(series, i, request.Chart.ShowNegativeBubbles, out _, out _, out var size))
+                    max = Math.Max(max, Math.Abs(size));
             }
         }
 
@@ -2121,7 +2114,7 @@ public static class ChartLayoutEngine
             ? DateCategoryBounds(datePositions, dateMinimum, dateMaximum)
             : (-0.5, Math.Max(0.5, categoryCount - 0.5));
         var categoryScale = AxisScale.CreateIndexAxis(categoryMinimum, categoryMaximum, plot, AxisSide.Bottom, chart.XAxisReverseOrder);
-        var (dataMin, dataMax) = StockValueRange(request);
+        var (dataMin, dataMax) = StockValueRange(request, hasDateAxis ? Math.Min(categoryCount, datePositions.Length) : categoryCount);
         var volumeValues = stock?.VolumeValues;
         var hasVolume = volumeValues?.Any(value => value is { } number && double.IsFinite(number)) == true;
         AxisScale? secondaryValueScale = hasVolume
@@ -2175,7 +2168,6 @@ public static class ChartLayoutEngine
             var elements = new List<StockElement>();
             var highs = series.HighValues;
             var lows = series.LowValues;
-            var opens = series.OpenValues;
             if (highs is null || lows is null)
             {
                 seriesLayouts.Add(new SeriesLayout
@@ -2192,11 +2184,9 @@ public static class ChartLayoutEngine
             {
                 if (hasDateAxis && i >= datePositions.Length)
                     break;
-                if (i >= highs.Count || i >= lows.Count
-                    || highs[i] is not { } high || lows[i] is not { } low || series.Values[i] is not { } close)
+                if (!TryGetStockPoint(series, i, out var high, out var low, out var close, out var openValue))
                     continue;
 
-                var openValue = opens is not null && i < opens.Count ? opens[i] : null;
                 var open = openValue ?? close;
                 var xValue = hasDateAxis ? datePositions[i] : i;
                 var x = categoryScale.Transform(xValue);
@@ -2326,34 +2316,35 @@ public static class ChartLayoutEngine
         return true;
     }
 
-    private static (double Min, double Max) StockValueRange(ChartLayoutRequest request)
+    private static bool TryGetStockPoint(
+        ChartSeriesData series, int index, out double high, out double low, out double close, out double? open)
+    {
+        high = series.HighValues is { } highs && index < highs.Count ? highs[index] ?? double.NaN : double.NaN;
+        low = series.LowValues is { } lows && index < lows.Count ? lows[index] ?? double.NaN : double.NaN;
+        close = series.Values[index] ?? double.NaN;
+        open = series.OpenValues is { } opens && index < opens.Count && opens[index] is { } value && double.IsFinite(value)
+            ? value : null;
+        return double.IsFinite(high) && double.IsFinite(low) && double.IsFinite(close);
+    }
+
+    private static (double Min, double Max) StockValueRange(ChartLayoutRequest request, int categoryCount)
     {
         var min = double.PositiveInfinity;
         var max = double.NegativeInfinity;
         foreach (var series in request.Series)
         {
-            Extend(series.Values);
-            Extend(series.HighValues);
-            Extend(series.LowValues);
-            Extend(series.OpenValues);
-        }
-
-        if (double.IsInfinity(min) || double.IsInfinity(max))
-            return (0, 1);
-        return (min, max);
-
-        void Extend(IReadOnlyList<double?>? values)
-        {
-            if (values is null)
-                return;
-            foreach (var value in values)
+            for (var i = 0; i < Math.Min(series.Values.Count, categoryCount); i++)
             {
-                if (value is not { } v || double.IsNaN(v))
+                if (!TryGetStockPoint(series, i, out var high, out var low, out var close, out var open))
                     continue;
-                min = Math.Min(min, v);
-                max = Math.Max(max, v);
+                min = Math.Min(min, Math.Min(low, Math.Min(high, open ?? close)));
+                max = Math.Max(max, Math.Max(high, Math.Max(low, open ?? close)));
+                min = Math.Min(min, close);
+                max = Math.Max(max, close);
             }
         }
+
+        return double.IsInfinity(min) || double.IsInfinity(max) ? (0, 1) : (min, max);
     }
 
     // ---- Axis layout builders -------------------------------------------------------------
@@ -3114,9 +3105,9 @@ public static class ChartLayoutEngine
                 {
                     if (scatter)
                     {
-                        if (series.Values[i] is not { } y || double.IsNaN(y))
+                        if (!TryGetPlottedScatterPoint(request.Chart, series, i, out var x, out var y))
                             continue;
-                        values.Add(useX ? (series.XValues is { } xs && i < xs.Count ? xs[i] : i) : y);
+                        values.Add(useX ? x : y);
                         pointIndexes.Add(i);
                     }
                     else if (series.Values[i] is { } actual && !double.IsNaN(actual))
@@ -3173,7 +3164,7 @@ public static class ChartLayoutEngine
                 continue;
             foreach (var trendChart in ChartTrendlineRenderPlanner.Resolve(request.Chart, series.SeriesIndex))
             {
-                if (PlanSeriesTrendline(trendChart, series, scatter, swapAxes, categoryPositions) is not { } plan)
+                if (PlanSeriesTrendline(trendChart, series, scatter, swapAxes, categoryPositions, request.Chart) is not { } plan)
                     continue;
 
                 foreach (var point in plan.Points)
@@ -3195,18 +3186,27 @@ public static class ChartLayoutEngine
         ChartSeriesData series,
         bool scatter,
         bool swapAxes,
-        double[]? categoryPositions)
+        double[]? categoryPositions,
+        ChartModel? sourceChart = null)
     {
         // Excel numbers plain (non-date) categories 1, 2, 3, ... when it fits a trendline; scatter and
         // date axes keep their real X (see TrendlineProjectionPlanner.Plan).
         var sourcePoints = new List<TrendPoint>(series.Values.Count);
         for (var i = 0; i < series.Values.Count; i++)
         {
-            if (series.Values[i] is not { } v || double.IsNaN(v))
-                continue;
-            var x = scatter
-                ? (series.XValues is { } xs && i < xs.Count ? xs[i] : i)
-                : CategoryX(categoryPositions, i);
+            double x, v;
+            if (scatter)
+            {
+                if (!TryGetPlottedScatterPoint(sourceChart ?? trendChart, series, i, out x, out v))
+                    continue;
+            }
+            else
+            {
+                if (series.Values[i] is not { } value || double.IsNaN(value))
+                    continue;
+                x = CategoryX(categoryPositions, i);
+                v = value;
+            }
             sourcePoints.Add(new TrendPoint(x, v));
         }
 
@@ -3443,6 +3443,28 @@ public static class ChartLayoutEngine
         return total == 0 ? 0 : value / total * 100;
     }
 
+    // A scatter or bubble point contributes to either axis only when both coordinates can be plotted.
+    private static bool TryGetScatterPoint(ChartSeriesData series, int index, out double x, out double y)
+    {
+        x = series.XValues is { } xs && index < xs.Count ? xs[index] : index;
+        y = series.Values[index] ?? double.NaN;
+        return double.IsFinite(x) && double.IsFinite(y);
+    }
+
+    private static bool TryGetBubblePoint(ChartSeriesData series, int index, bool showNegative, out double x, out double y, out double size)
+    {
+        size = series.SizeValues is { } sizes && index < sizes.Count && sizes[index] is { } value ? value : 1;
+        return TryGetScatterPoint(series, index, out x, out y)
+            && double.IsFinite(size) && (size >= 0 || showNegative);
+    }
+
+    private static bool TryGetPlottedScatterPoint(ChartModel chart, ChartSeriesData series, int index, out double x, out double y)
+    {
+        if (chart.Type == ChartType.Bubble)
+            return TryGetBubblePoint(series, index, chart.ShowNegativeBubbles, out x, out y, out _);
+        return TryGetScatterPoint(series, index, out x, out y);
+    }
+
     private static (double Min, double Max) ScatterRange(ChartLayoutRequest request, bool useX, Func<ChartSeriesData, bool>? include = null)
     {
         var min = double.PositiveInfinity;
@@ -3453,16 +3475,9 @@ public static class ChartLayoutEngine
                 continue;
             for (var i = 0; i < series.Values.Count; i++)
             {
-                double value;
-                if (useX)
-                    value = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
-                else if (series.Values[i] is { } y)
-                    value = y;
-                else
+                if (!TryGetPlottedScatterPoint(request.Chart, series, i, out var x, out var y))
                     continue;
-
-                if (double.IsNaN(value))
-                    continue;
+                var value = useX ? x : y;
                 min = Math.Min(min, value);
                 max = Math.Max(max, value);
             }
@@ -3593,9 +3608,8 @@ public static class ChartLayoutEngine
             var sourcePoints = new List<TrendPoint>(series.Values.Count);
             for (var i = 0; i < series.Values.Count; i++)
             {
-                if (series.Values[i] is not { } y || double.IsNaN(y))
+                if (!TryGetPlottedScatterPoint(request.Chart, series, i, out var x, out var y))
                     continue;
-                var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
                 sourcePoints.Add(new TrendPoint(x, y));
             }
 
@@ -3892,9 +3906,8 @@ public static class ChartLayoutEngine
                 var anchors = new List<(int Index, double Value, double PerpendicularValue, LayoutPoint Pixel)>(series.Values.Count);
                 for (var i = 0; i < series.Values.Count; i++)
                 {
-                    if (series.Values[i] is not { } y || double.IsNaN(y))
+                    if (!TryGetPlottedScatterPoint(chart, series, i, out var x, out var y))
                         continue;
-                    var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
                     var pixel = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
                     // The amount kind (Standard Error/Percentage/Fixed) is always computed off the
                     // plotted value the whisker direction runs along, mirroring GetErrorBarAnchorPoints'

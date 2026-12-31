@@ -82,7 +82,7 @@ internal static class XlsxWorkbookMetadataPreserver
             changed = true;
         if (MergeFileVersion(sourceFileVersion, targetRoot, workbookNs + "fileVersion"))
             changed = true;
-        if (MergeFileSharing(sourceFileSharing, targetRoot, workbookNs, workbook.FileSharing is not null))
+        if (MergeFileSharing(sourceFileSharing, targetRoot, workbookNs, workbook.FileSharing))
             changed = true;
         if (MergeFileRecoveryProperties(sourceFileRecoveryProperties, targetRoot, workbookNs + "fileRecoveryPr"))
             changed = true;
@@ -288,10 +288,12 @@ internal static class XlsxWorkbookMetadataPreserver
         XElement? sourceFileSharing,
         XElement targetRoot,
         XNamespace workbookNs,
-        bool hasModeledFileSharing)
+        WorkbookFileSharingModel? fileSharing)
     {
         if (sourceFileSharing is null)
             return false;
+
+        var hasModeledFileSharing = fileSharing is not null;
 
         var targetFileSharing = targetRoot.Element(workbookNs + "fileSharing");
         if (targetFileSharing is null)
@@ -306,6 +308,7 @@ internal static class XlsxWorkbookMetadataPreserver
 
             var cloned = new XElement(sourceFileSharing);
             RemoveModeledFileSharingAttributes(cloned);
+            RemoveReplacedPasswordHash(cloned, sourceFileSharing, fileSharing!);
             XlsxWorkbookLeafElementNormalizer.Normalize(cloned);
             if (!cloned.HasAttributes && !cloned.HasElements)
                 return false;
@@ -318,10 +321,42 @@ internal static class XlsxWorkbookMetadataPreserver
             sourceFileSharing,
             targetFileSharing,
             [XName.Get("readOnlyRecommended"), XName.Get("userName"), XName.Get("reservationPassword")]);
+        if (RemoveReplacedPasswordHash(targetFileSharing, sourceFileSharing, fileSharing!))
+            changed = true;
         if (XlsxWorkbookLeafElementNormalizer.Normalize(targetFileSharing))
             changed = true;
 
         return changed;
+    }
+
+    private static readonly string[] PasswordHashAttributes = ["algorithmName", "hashValue", "saltValue", "spinCount"];
+
+    // The source's modern hash of the password to modify is kept only while the model still holds
+    // that hash and the same legacy password; a password changed or cleared in the model must not
+    // leave the old one in force.
+    private static bool RemoveReplacedPasswordHash(XElement target, XElement source, WorkbookFileSharingModel fileSharing)
+    {
+        var sourceHash = source.Attribute("hashValue")?.Value;
+        if (sourceHash is null)
+            return false;
+
+        var kept = fileSharing.NativeAttributes.TryGetValue("hashValue", out var modelHash) &&
+                   string.Equals(modelHash, sourceHash, StringComparison.Ordinal) &&
+                   string.Equals(fileSharing.ReservationPassword ?? "", source.Attribute("reservationPassword")?.Value ?? "", StringComparison.OrdinalIgnoreCase);
+        if (kept)
+            return false;
+
+        var removed = false;
+        foreach (var name in PasswordHashAttributes)
+        {
+            if (target.Attribute(name) is { } attribute)
+            {
+                attribute.Remove();
+                removed = true;
+            }
+        }
+
+        return removed;
     }
 
     private static void RemoveModeledFileSharingAttributes(XElement fileSharing)

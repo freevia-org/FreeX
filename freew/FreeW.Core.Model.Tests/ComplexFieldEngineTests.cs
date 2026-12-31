@@ -255,6 +255,17 @@ public class ComplexFieldEngineTests
     }
 
     [Fact]
+    public void DocumentStatisticFields_ApplyWordNumberPictures()
+    {
+        var doc = new TextDocument();
+        doc.Blocks.Add(new Paragraph("Hello world."));
+        AddField(doc, " NUMWORDS \\* Ordinal ", cached: "stale");
+        AddField(doc, " NUMCHARS \\# 0000 ", cached: "stale");
+        ComplexFieldEngine.Recompute(doc, 1, 0).Should().Be("4th");
+        ComplexFieldEngine.Recompute(doc, 2, 0).Should().Be("0021");
+    }
+
+    [Fact]
     public void DocumentStatisticFields_UsePreUpdateStoryCountsAndCharactersWithoutSpaces()
     {
         var doc = new TextDocument();
@@ -749,6 +760,22 @@ public class ComplexFieldEngineTests
                 pageOf: block => block == 0 ? 7 : null,
                 pageTextOf: block => block == 0 ? "vii" : null)
             .Should().Be("vii");
+    }
+
+    [Fact]
+    public void PageRef_RelativePosition_UsesObservedPagesAndPreservesUnknownResults()
+    {
+        var doc = new TextDocument();
+        doc.Blocks.Add(new Paragraph("Earlier") { BookmarkName = "early" });
+        AddField(doc, " PAGEREF early \\p ", cached: "cached");
+        AddField(doc, " PAGEREF late \\p ", cached: "cached");
+        doc.Blocks.Add(new Paragraph("Later") { BookmarkName = "late" });
+
+        ComplexFieldEngine.Recompute(doc, 1, 0).Should().Be("cached");
+        ComplexFieldEngine.Recompute(doc, 1, 0, pageOf: _ => 2).Should().Be("above");
+        ComplexFieldEngine.Recompute(doc, 2, 0, pageOf: _ => 2).Should().Be("below");
+        ComplexFieldEngine.Recompute(doc, 2, 0, pageOf: b => b == 3 ? 5 : 2,
+            pageTextOf: b => b == 3 ? "v" : null).Should().Be("on page v");
     }
 
     [Fact]
