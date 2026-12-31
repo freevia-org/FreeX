@@ -115,6 +115,25 @@
         "tests/Free.Shared.Ribbon.Wpf.Tests/Free.Shared.Ribbon.Wpf.Tests.csproj",
         "tests/Free.Shared.Shell.Wpf.Tests/Free.Shared.Shell.Wpf.Tests.csproj",
         "tests/FreeX.App.UI.Tests/FreeX.App.UI.Tests.csproj"
+      ],
+      "pullRequestImpactPaths": [
+        "src/FreeX.App.Host/**",
+        "src/FreeX.App.UI/**",
+        "src/FreeX.App.Localization/**",
+        "src/FreeX.Ribbon.Definitions/**",
+        "shared/Free.Shared.Localization/**",
+        "shared/Free.Shared.Ribbon/**",
+        "shared/Free.Shared.Ribbon.Wpf/**",
+        "shared/Free.Shared.Shell.Wpf/**",
+        "shared/Free.Shared.Theme.Wpf/**",
+        "shared/Free.Shared.Drawing.Wpf/**",
+        "docs/testing/freex-command-surface.jsonl",
+        "docs/testing/freex-interaction-surface-catalog.jsonl",
+        "tests/FreeX.App.Host.Tests/**",
+        "tests/FreeX.App.Host.Logic.Tests/**",
+        "tests/FreeX.App.UI.Tests/**",
+        "tests/Free.Shared.Ribbon.Wpf.Tests/**",
+        "tests/Free.Shared.Shell.Wpf.Tests/**"
       ]
     },
     {
@@ -125,6 +144,25 @@
       "platforms": ["windows"],
       "projects": [
         "tests/FreeX.App.Host.Tests/FreeX.App.Host.Tests.Batch1.csproj"
+      ],
+      "pullRequestImpactPaths": [
+        "src/FreeX.App.Host/**",
+        "src/FreeX.App.UI/**",
+        "src/FreeX.App.Localization/**",
+        "src/FreeX.Ribbon.Definitions/**",
+        "shared/Free.Shared.Localization/**",
+        "shared/Free.Shared.Ribbon/**",
+        "shared/Free.Shared.Ribbon.Wpf/**",
+        "shared/Free.Shared.Shell.Wpf/**",
+        "shared/Free.Shared.Theme.Wpf/**",
+        "shared/Free.Shared.Drawing.Wpf/**",
+        "docs/testing/freex-command-surface.jsonl",
+        "docs/testing/freex-interaction-surface-catalog.jsonl",
+        "tests/FreeX.App.Host.Tests/**",
+        "tests/FreeX.App.Host.Logic.Tests/**",
+        "tests/FreeX.App.UI.Tests/**",
+        "tests/Free.Shared.Ribbon.Wpf.Tests/**",
+        "tests/Free.Shared.Shell.Wpf.Tests/**"
       ]
     },
     {
@@ -135,6 +173,25 @@
       "platforms": ["windows"],
       "projects": [
         "tests/FreeX.App.Host.Tests/FreeX.App.Host.Tests.Batch2.csproj"
+      ],
+      "pullRequestImpactPaths": [
+        "src/FreeX.App.Host/**",
+        "src/FreeX.App.UI/**",
+        "src/FreeX.App.Localization/**",
+        "src/FreeX.Ribbon.Definitions/**",
+        "shared/Free.Shared.Localization/**",
+        "shared/Free.Shared.Ribbon/**",
+        "shared/Free.Shared.Ribbon.Wpf/**",
+        "shared/Free.Shared.Shell.Wpf/**",
+        "shared/Free.Shared.Theme.Wpf/**",
+        "shared/Free.Shared.Drawing.Wpf/**",
+        "docs/testing/freex-command-surface.jsonl",
+        "docs/testing/freex-interaction-surface-catalog.jsonl",
+        "tests/FreeX.App.Host.Tests/**",
+        "tests/FreeX.App.Host.Logic.Tests/**",
+        "tests/FreeX.App.UI.Tests/**",
+        "tests/Free.Shared.Ribbon.Wpf.Tests/**",
+        "tests/Free.Shared.Shell.Wpf.Tests/**"
       ]
     },
     {
@@ -145,6 +202,25 @@
       "platforms": ["windows"],
       "projects": [
         "tests/FreeX.App.Host.Tests/FreeX.App.Host.Tests.Batch3.csproj"
+      ],
+      "pullRequestImpactPaths": [
+        "src/FreeX.App.Host/**",
+        "src/FreeX.App.UI/**",
+        "src/FreeX.App.Localization/**",
+        "src/FreeX.Ribbon.Definitions/**",
+        "shared/Free.Shared.Localization/**",
+        "shared/Free.Shared.Ribbon/**",
+        "shared/Free.Shared.Ribbon.Wpf/**",
+        "shared/Free.Shared.Shell.Wpf/**",
+        "shared/Free.Shared.Theme.Wpf/**",
+        "shared/Free.Shared.Drawing.Wpf/**",
+        "docs/testing/freex-command-surface.jsonl",
+        "docs/testing/freex-interaction-surface-catalog.jsonl",
+        "tests/FreeX.App.Host.Tests/**",
+        "tests/FreeX.App.Host.Logic.Tests/**",
+        "tests/FreeX.App.UI.Tests/**",
+        "tests/Free.Shared.Ribbon.Wpf.Tests/**",
+        "tests/Free.Shared.Shell.Wpf.Tests/**"
       ]
     },
     {
@@ -155,6 +231,25 @@
       "platforms": ["windows"],
       "projects": [
         "tests/FreeX.App.Host.Tests/FreeX.App.Host.Tests.Batch4.csproj"
+      ],
+      "pullRequestImpactPaths": [
+        "src/FreeX.App.Host/**",
+        "src/FreeX.App.UI/**",
+        "src/FreeX.App.Localization/**",
+        "src/FreeX.Ribbon.Definitions/**",
+        "shared/Free.Shared.Localization/**",
+        "shared/Free.Shared.Ribbon/**",
+        "shared/Free.Shared.Ribbon.Wpf/**",
+        "shared/Free.Shared.Shell.Wpf/**",
+        "shared/Free.Shared.Theme.Wpf/**",
+        "shared/Free.Shared.Drawing.Wpf/**",
+        "docs/testing/freex-command-surface.jsonl",
+        "docs/testing/freex-interaction-surface-catalog.jsonl",
+        "tests/FreeX.App.Host.Tests/**",
+        "tests/FreeX.App.Host.Logic.Tests/**",
+        "tests/FreeX.App.UI.Tests/**",
+        "tests/Free.Shared.Ribbon.Wpf.Tests/**",
+        "tests/Free.Shared.Shell.Wpf.Tests/**"
       ]
     },
     {
@@ -165,6 +260,25 @@
       "platforms": ["windows"],
       "projects": [
         "tests/FreeX.App.Host.Tests/FreeX.App.Host.Tests.Batch5.csproj"
+      ],
+      "pullRequestImpactPaths": [
+        "src/FreeX.App.Host/**",
+        "src/FreeX.App.UI/**",
+        "src/FreeX.App.Localization/**",
+        "src/FreeX.Ribbon.Definitions/**",
+        "shared/Free.Shared.Localization/**",
+        "shared/Free.Shared.Ribbon/**",
+        "shared/Free.Shared.Ribbon.Wpf/**",
+        "shared/Free.Shared.Shell.Wpf/**",
+        "shared/Free.Shared.Theme.Wpf/**",
+        "shared/Free.Shared.Drawing.Wpf/**",
+        "docs/testing/freex-command-surface.jsonl",
+        "docs/testing/freex-interaction-surface-catalog.jsonl",
+        "tests/FreeX.App.Host.Tests/**",
+        "tests/FreeX.App.Host.Logic.Tests/**",
+        "tests/FreeX.App.UI.Tests/**",
+        "tests/Free.Shared.Ribbon.Wpf.Tests/**",
+        "tests/Free.Shared.Shell.Wpf.Tests/**"
       ]
     },
     {
@@ -175,6 +289,25 @@
       "platforms": ["windows"],
       "projects": [
         "tests/FreeX.App.Host.Tests/FreeX.App.Host.Tests.Batch6.csproj"
+      ],
+      "pullRequestImpactPaths": [
+        "src/FreeX.App.Host/**",
+        "src/FreeX.App.UI/**",
+        "src/FreeX.App.Localization/**",
+        "src/FreeX.Ribbon.Definitions/**",
+        "shared/Free.Shared.Localization/**",
+        "shared/Free.Shared.Ribbon/**",
+        "shared/Free.Shared.Ribbon.Wpf/**",
+        "shared/Free.Shared.Shell.Wpf/**",
+        "shared/Free.Shared.Theme.Wpf/**",
+        "shared/Free.Shared.Drawing.Wpf/**",
+        "docs/testing/freex-command-surface.jsonl",
+        "docs/testing/freex-interaction-surface-catalog.jsonl",
+        "tests/FreeX.App.Host.Tests/**",
+        "tests/FreeX.App.Host.Logic.Tests/**",
+        "tests/FreeX.App.UI.Tests/**",
+        "tests/Free.Shared.Ribbon.Wpf.Tests/**",
+        "tests/Free.Shared.Shell.Wpf.Tests/**"
       ]
     },
     {
@@ -185,6 +318,25 @@
       "platforms": ["windows"],
       "projects": [
         "tests/FreeX.App.Host.Tests/FreeX.App.Host.Tests.Batch7.csproj"
+      ],
+      "pullRequestImpactPaths": [
+        "src/FreeX.App.Host/**",
+        "src/FreeX.App.UI/**",
+        "src/FreeX.App.Localization/**",
+        "src/FreeX.Ribbon.Definitions/**",
+        "shared/Free.Shared.Localization/**",
+        "shared/Free.Shared.Ribbon/**",
+        "shared/Free.Shared.Ribbon.Wpf/**",
+        "shared/Free.Shared.Shell.Wpf/**",
+        "shared/Free.Shared.Theme.Wpf/**",
+        "shared/Free.Shared.Drawing.Wpf/**",
+        "docs/testing/freex-command-surface.jsonl",
+        "docs/testing/freex-interaction-surface-catalog.jsonl",
+        "tests/FreeX.App.Host.Tests/**",
+        "tests/FreeX.App.Host.Logic.Tests/**",
+        "tests/FreeX.App.UI.Tests/**",
+        "tests/Free.Shared.Ribbon.Wpf.Tests/**",
+        "tests/Free.Shared.Shell.Wpf.Tests/**"
       ]
     },
     {

@@ -185,9 +185,15 @@ public sealed partial class MainWindow
 
     // Flushes docked sub-editor content that has not been written to the document yet, so Save never
     // persists a document that is missing what the user can see in a pane.
-    private void CommitPendingPaneEdits()
+    private bool CommitPendingPaneEdits(bool warnOnFailure = true)
     {
         ApplyPendingNoteEdit();
-        CommitHeaderFooterPaneEdits();
+        return CommitHeaderFooterPaneEdits(warnOnFailure);
+    }
+
+    private void CommitPendingPaneEditsForAutosave()
+    {
+        if (!CommitPendingPaneEdits(warnOnFailure: false))
+            throw new OperationCanceledException("Header/footer edits cannot be represented.");
     }
 }

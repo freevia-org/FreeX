@@ -23,3 +23,10 @@ labels and ranges) and then having the `<gradientFill>` elements injected into `
 deterministically (the Excel COM `Interior.Gradient` API returns null when driven headless, so
 the gradient stops are written directly into the OOXML). Excel opens the file without recovery and
 reads back the stop counts/degrees/colors exactly (verified via `Interior.Gradient.ColorStops`).
+
+`EncryptedStaleBofAfterEof.xls` is a one-sheet workbook FreeX saved with a structure password, so
+it is encrypted (RC4 CryptoAPI). By chance, the four bytes after the end of its Workbook stream's
+last 1,024-byte block, counted from the previous block, read as a BOF header (`09 08`) followed by
+a length over 8,224. NPOI 2.8.1 reads those stale bytes as another record and failed on the file
+(about one encrypted file in 65,536). The file itself is valid: msoffcrypto-tool decrypts it and
+xlrd reads it. Sheet1!A1 holds 1 and A5 holds 43889.

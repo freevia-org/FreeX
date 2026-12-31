@@ -100,6 +100,28 @@ public static class TableCellBorderVisualPlanner
     public const double WaveAmplitudeDip = 4.0;
     public const double WaveStrokeOpacity = 86.0 / 255.0;
 
+    /// <summary>Projects authored table borders onto a physical cell, with cell edges taking precedence.</summary>
+    public static TableCellBorderVisualPlan BuildForTableCell(TableBorders table, CellBorders? cell,
+        int row, int endRow, int startColumn, int endColumn, int rows, int columns,
+        bool rightToLeft, double dipPerPoint)
+    {
+        static CellBorderEdge? Convert(TableBorderEdge? edge) => edge is null ? null : new(
+            edge.Style, string.Equals(edge.ColorToken, "auto", StringComparison.OrdinalIgnoreCase)
+                ? "#000000" : edge.ColorToken, edge.WidthPt);
+
+        var left = rightToLeft ? endColumn == columns - 1 : startColumn == 0;
+        var right = rightToLeft ? startColumn == 0 : endColumn == columns - 1;
+        return Build(new CellBorders
+        {
+            Top = cell?.NoTop == true ? null : cell?.Top ?? Convert(row == 0 ? table.Top : table.InsideHorizontal),
+            Bottom = cell?.NoBottom == true ? null : cell?.Bottom ?? Convert(endRow == rows - 1 ? table.Bottom : table.InsideHorizontal),
+            Left = cell?.NoLeft == true ? null : cell?.Left ?? Convert(left ? table.Left : table.InsideVertical),
+            Right = cell?.NoRight == true ? null : cell?.Right ?? Convert(right ? table.Right : table.InsideVertical),
+            TopLeftToBottomRight = cell?.TopLeftToBottomRight,
+            TopRightToBottomLeft = cell?.TopRightToBottomLeft
+        }, dipPerPoint);
+    }
+
     public static TableCellBorderVisualPlan Build(CellBorders? borders, double dipPerPoint = 1.0)
     {
         var scale = Math.Max(0.01, dipPerPoint);

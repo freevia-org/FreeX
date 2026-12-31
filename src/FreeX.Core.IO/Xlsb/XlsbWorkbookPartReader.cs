@@ -9,7 +9,17 @@ internal sealed class XlsbWorkbookPartReader
 {
     private readonly XlsbWarnings _warnings;
 
-    public XlsbWorkbookPartReader(XlsbWarnings warnings) => _warnings = warnings;
+    private readonly Func<string, XlsbExternalBook?> _readExternalBook;
+
+    /// <param name="readExternalBook">Reads the externalLink part a BrtSupBookSrc relationship id names; null when it cannot.</param>
+    public XlsbWorkbookPartReader(XlsbWarnings warnings, Func<string, XlsbExternalBook?>? readExternalBook = null)
+    {
+        _warnings = warnings;
+        _readExternalBook = readExternalBook ?? (_ => null);
+    }
+
+    /// <summary>The linked workbooks read, with the relationship id of each one's part, in formula number order.</summary>
+    public List<(string RelId, XlsbExternalBook Book)> ExternalBooks { get; } = [];
 
     /// <summary>The sheets in tab order: relationship id and name.</summary>
     public List<(string? RelId, string Name)> Sheets { get; } = [];
@@ -31,6 +41,7 @@ internal sealed class XlsbWorkbookPartReader
         var nameRecords = new List<(XlsbDefinedName Name, byte[] Payload, int FormulaOffset)>();
         var externSheets = new List<(int SupBook, int First, int Last)>();
         var supBookIsSelf = new List<bool>();
+        var supBooks = new Dictionary<int, XlsbExternalBook>();
 
         foreach (var record in records)
         {
@@ -117,6 +128,17 @@ internal sealed class XlsbWorkbookPartReader
                     supBookIsSelf.Add(true);
                     break;
                 case 0x0163: // BrtSupBookSrc (another workbook)
+                {
+                    var relId = r.WideString();
+                    if (_readExternalBook(relId) is { } book)
+                    {
+                        book.Number = ExternalBooks.Count + 1;
+                        ExternalBooks.Add((relId, book));
+                        supBooks[supBookIsSelf.Count] = book;
+                    }
+                    supBookIsSelf.Add(false);
+                    break;
+                }
                 case 0x029B: // BrtSupAddin
                     supBookIsSelf.Add(false);
                     break;
@@ -182,6 +204,11 @@ internal sealed class XlsbWorkbookPartReader
         Formulas = new XlsbFormulaWorkbook(Sheets.Select(s => s.Name));
         foreach (var (supBook, first, last) in externSheets)
         {
+            if (supBooks.TryGetValue(supBook, out var external))
+            {
+                Formulas.AddExternalSheet(external, first, last);
+                continue;
+            }
             var isSelf = supBook >= 0 && supBook < supBookIsSelf.Count && supBookIsSelf[supBook];
             // -2 marks another workbook; such references are not resolved.
             if (isSelf)
@@ -245,6 +272,8 @@ internal sealed class XlsbWorkbookPartReader
         if (protection is not null) root.Add(protection);
         if (!bookViews.HasElements) bookViews.Add(new XElement(M("workbookView")));
         root.Add(bookViews, sheets);
+        if (ExternalBooks.Count > 0)
+            root.Add(new XElement(M("externalReferences"), ExternalBooks.Select(b => new XElement(M("externalReference"), new XAttribute(Rel + "id", b.RelId)))));
         if (definedNames.HasElements) root.Add(definedNames);
         root.Add(calcPr ?? new XElement(M("calcPr"), new XAttribute("calcId", 191029)));
         if (PivotCaches.Count > 0)

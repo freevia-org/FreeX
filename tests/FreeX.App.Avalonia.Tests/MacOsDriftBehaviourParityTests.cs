@@ -54,6 +54,44 @@ public sealed class MacOsDriftBehaviourParityTests
         });
 
     [Fact]
+    public Task LeavingRenameEditor_CommitsWithoutStealingFocus() =>
+        Run(window =>
+        {
+            var sheet = window.Session.Workbook.Sheets[0];
+            window.Show();
+            window.RaiseSheetTabDoubleClickForTest(sheet.Id);
+            Dispatcher.UIThread.RunJobs();
+            var editor = window.SheetTabRenameEditorForTest!;
+            editor.Focus().Should().BeTrue();
+            editor.Text = "Renamed";
+            window.ActiveCellBorderForTest!.Focus().Should().BeTrue();
+            Dispatcher.UIThread.RunJobs();
+
+            window.IsInlineSheetTabRenameActive.Should().BeFalse();
+            sheet.Name.Should().Be("Renamed");
+            window.ActiveCellBorderForTest!.IsFocused.Should().BeTrue();
+        });
+
+    [Fact]
+    public Task LeavingInvalidRename_KeepsEditorOpen() =>
+        Run(window =>
+        {
+            var first = window.Session.Workbook.Sheets[0];
+            var second = window.Session.Workbook.AddSheet("Second");
+            window.Show();
+            window.RaiseSheetTabDoubleClickForTest(second.Id);
+            Dispatcher.UIThread.RunJobs();
+            var editor = window.SheetTabRenameEditorForTest!;
+            editor.Focus().Should().BeTrue();
+            editor.Text = first.Name;
+            window.ActiveCellBorderForTest!.Focus().Should().BeTrue();
+            Dispatcher.UIThread.RunJobs();
+
+            window.IsInlineSheetTabRenameActiveFor(second.Id).Should().BeTrue();
+            second.Name.Should().Be("Second");
+        });
+
+    [Fact]
     public Task EscapeCancelsInlineSheetTabRenameWithoutChangingTheName() =>
         Run(window =>
         {
