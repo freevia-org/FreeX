@@ -102,7 +102,10 @@ public sealed partial class MainWindow
         }
         if (_autofillDragging)
         {
-            ContinueAutofillDragAt(hitPoint);
+            // The pointer itself, as on a pointer move: the autofill planner takes a point past the
+            // grid's edge to the last row or column in view. Clamped to the edge it hit the row
+            // above a partly shown last row, so each timer step pulled the fill back by one.
+            ContinueAutofillDragAt(point);
             return;
         }
         if (!TryResolveCellAddressFromSheetGridPosition(hitPoint, out var target))
