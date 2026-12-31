@@ -36587,6 +36587,27 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < cells.Count)
         {
+            if (cells[i].SourceRun is { CrossReference: not null } referenceRun)
+            {
+                var end = i + 1;
+                while (end < cells.Count && ReferenceEquals(cells[end].SourceRun, referenceRun))
+                    end++;
+                var text = new string(cells.Skip(i).Take(end - i).Select(c => c.Ch).ToArray());
+                if (text == referenceRun.Text)
+                {
+                    var cell = cells[i];
+                    var preserved = DocumentModelCloner.CloneRun(referenceRun, RevisionClonePolicy.Preserve);
+                    preserved.Formatting = cell.Fmt;
+                    preserved.Revision = cell.Revision;
+                    preserved.RevisionAuthor = cell.RevisionAuthor;
+                    preserved.RevisionDateXml = cell.RevisionDateXml;
+                    preserved.CommentId = cell.CommentId;
+                    preserved.FormatRevision = cell.FormatRevision;
+                    paragraph.Runs.Add(preserved);
+                    i = end;
+                    continue;
+                }
+            }
             if (cells[i] is { Ch: '\t', SourceRun.PositionalTab: not null } tabCell)
             {
                 var tabRun = DocumentModelCloner.CloneRun(tabCell.SourceRun!, RevisionClonePolicy.Preserve);
