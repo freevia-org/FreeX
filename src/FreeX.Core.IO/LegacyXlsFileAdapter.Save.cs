@@ -70,6 +70,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         return filePass;
     }
 
+    private const string ModuleSheetsNotWrittenMessage =
+        "This workbook has an Excel 5 module sheet that FreeX could not write back to the Excel 97-2003 " +
+        "format, so it was not saved. Use Save As to save it as an .xlsx or .xlsm file.";
+
     private const string MacrosNotCarriedWarning =
         "[macros]: The workbook's VBA macro project can only be kept when an Excel 97-2003 file is " +
         "saved back to the Excel 97-2003 format; it was not written to this file.";
@@ -82,7 +86,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         IReadOnlyList<SheetId> SheetIdsBySourceIndex,
         IReadOnlyDictionary<StyleId, short> SourceXfIndexByStyleId,
         IReadOnlyDictionary<SheetId, string> UnmodeledFeatureFingerprint,
-        string? ModelFingerprint);
+        string? ModelFingerprint,
+        IReadOnlyDictionary<SheetId, string> NotesFingerprint);
 
     // Same bound the .xlsx no-edit fast path uses: fingerprinting serializes the whole model.
     private const int ModelFingerprintCellLimit = 100_000;
@@ -148,17 +153,24 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 : new XlsxSaveResult([UnmodeledFeatureEditsWarning(changedObjects)]);
         }
 
-        var sourceFileSystem = source is null ? null : OpenHssfFileSystem(source.Bytes);
+        IReadOnlySet<int> moduleSheetIndexes = new HashSet<int>();
+        var sourceFileSystem = source is null ? null : OpenHssfFileSystem(source.Bytes, out moduleSheetIndexes);
         using var hssf = sourceFileSystem is null
             ? new HSSFWorkbook()
             : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
+        var moduleSheets = moduleSheetIndexes
+            .Where(index => index < hssf.NumberOfSheets)
+            .Select(index => (HSSFSheet)hssf.GetSheetAt(index))
+            .ToList();
         // A new workbook's sheets have lists of their own; only sheets read from a file share one.
         if (sourceFileSystem is not null)
             NpoiSharedValues.Isolate(hssf);
 
-        var writer = new BiffWorkbookWriter(hssf, workbook, source);
+        var writer = new BiffWorkbookWriter(hssf, workbook, source, moduleSheets);
         writer.Write();
         warnings.AddRange(writer.Warnings);
+        if (!WriteModuleSheetsAsModules(moduleSheets.Where(sheet => hssf.GetSheetIndex(sheet) >= 0)))
+            throw new NotSupportedException(ModuleSheetsNotWrittenMessage);
 
         if (changedObjects.Count > 0)
             warnings.Add(UnmodeledFeatureEditsWarning(changedObjects));
@@ -230,7 +242,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     workbook.Sheets.Select(sheet => sheet.Id).ToList(),
                     MergeStyleMaps(source.SourceXfIndexByStyleId, writer.XfIndexByStyleId),
                     source.UnmodeledFeatureFingerprint,
-                    warnings.Count == 0 ? currentModelFingerprint : null));
+                    warnings.Count == 0 ? currentModelFingerprint : null,
+                    source.NotesFingerprint));
         }
 
         return warnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(warnings.AsReadOnly());
@@ -253,8 +266,20 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 sheetIdsBySourceIndex,
                 xfByStyleId,
                 ComputeUnmodeledFeatureFingerprint(workbook),
-                TryCreateModelFingerprint(workbook)));
+                TryCreateModelFingerprint(workbook),
+                workbook.Sheets.ToDictionary(sheet => sheet.Id, NotesFingerprint)));
     }
+
+    // A sheet's notes as the model has them, to tell whether they changed since the file was
+    // opened: on a sheet with a chart the save keeps the notes the file has (see WriteSheet).
+    private static string NotesFingerprint(Sheet sheet) =>
+        string.Join("\n", sheet.Comments
+            .OrderBy(pair => pair.Key.Row).ThenBy(pair => pair.Key.Col)
+            .Select(pair => string.Join("\t",
+                pair.Key.ToA1(),
+                pair.Value,
+                sheet.CommentAuthors.GetValueOrDefault(pair.Key) ?? "",
+                sheet.ShownComments.Contains(pair.Key) ? "shown" : "")));
 
     private static string? TryCreateModelFingerprint(Workbook workbook)
     {
@@ -400,12 +425,19 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // its original runs back instead of being flattened to plain text.
         private Dictionary<(int Row, int Col), HSSFRichTextString> _sourceRichText = new();
 
-        public BiffWorkbookWriter(HSSFWorkbook hssf, Workbook workbook, LegacyXlsSource? source)
+        public BiffWorkbookWriter(HSSFWorkbook hssf, Workbook workbook, LegacyXlsSource? source, IReadOnlyCollection<HSSFSheet>? moduleSheets = null)
         {
             _hssf = hssf;
             _workbook = workbook;
             _source = source;
+            _moduleSheets = moduleSheets ?? [];
         }
+
+        // Excel 5 modules kept from the file. They have no cells, layout or protection of their
+        // own to write, so the writer leaves their records as they are.
+        private readonly IReadOnlyCollection<HSSFSheet> _moduleSheets;
+
+        private bool IsModule(ISheet target) => _moduleSheets.Count > 0 && _moduleSheets.Contains(target);
 
         public List<string> Warnings { get; } = [];
 
@@ -427,6 +459,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WritePrintNames();
             for (var index = 0; index < targetSheets.Count; index++)
             {
+                if (IsModule(targetSheets[index]))
+                    continue;
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteConditionalFormats(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
@@ -445,6 +479,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
             {
+                if (IsModule(targetSheets[index]))
+                    continue;
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteTabColor(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteAllowEditRanges(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
@@ -1043,7 +1079,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private void WriteSheet(Sheet modelSheet, HSSFSheet target)
         {
             _sourceRichText = CaptureRichText(target);
-            var annotations = CaptureLegacyAnnotations(target);
+            // On a sheet with an embedded chart the drawing, notes included, is written as the file
+            // has it: NPOI cannot rewrite such a drawing without breaking the file (see
+            // HasEmbeddedChartStream). Changed notes are named instead.
+            var drawingKept = HasEmbeddedChartStream(target);
+            var annotations = CaptureLegacyAnnotations(target, drawingKept);
             _sourceRowHeights = CaptureRowHeights(target);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
@@ -1057,6 +1097,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteCells(modelSheet, target);
             _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            if (drawingKept &&
+                (_source?.NotesFingerprint.TryGetValue(modelSheet.Id, out var loadedNotes) != true ||
+                 loadedNotes != NotesFingerprint(modelSheet)))
+            {
+                Warnings.Add($"[xls-save]: The notes on sheet '{modelSheet.Name}' were changed in FreeX. " +
+                             "The sheet has a chart, and saving to the Excel 97-2003 format does not yet " +
+                             "change the notes of such a sheet, so the file keeps the notes it was opened " +
+                             "with. Save as .xlsx or .xlsm to keep the changes.");
+            }
             WriteSheetView(modelSheet, target);
             _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, _tableIds, out var filtersDropped);
             _tableFiltersDropped += filtersDropped;
