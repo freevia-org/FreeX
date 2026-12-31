@@ -110,6 +110,203 @@ public sealed class XlsConditionalFormatTests
         sheet.ConditionalFormats[1].IconSetThresholds.Should().HaveCount(3);
     }
 
+    [Fact]
+    public void EachKindOfRule_IsSaved_AndReadBackAsItWas()
+    {
+        var workbook = new Workbook("Cf");
+        var sheet = workbook.AddSheet("Sheet1");
+        var red = new CellColor(0xFF, 0x00, 0x00);
+        var priority = 0;
+        ConditionalFormat Rule(string range, CfRuleType type, Action<ConditionalFormat> set)
+        {
+            var ranges = range.Split(',').Select(part => GridRange.ParseCellOrRange(part, sheet.Id)).ToList();
+            var format = new ConditionalFormat
+            {
+                AppliesTo = ranges[0],
+                AdditionalRanges = ranges.Count > 1 ? ranges.Skip(1).ToList() : null,
+                RuleType = type,
+                Priority = ++priority,
+                FormatIfTrue = new CellStyle { FillColor = red },
+            };
+            set(format);
+            sheet.ConditionalFormats.Add(format);
+            return format;
+        }
+
+        Rule("A1:A10", CfRuleType.CellValue, rule => (rule.Operator, rule.Value1, rule.Value2) = (CfOperator.Between, "1", "5"));
+        Rule("B2:B10", CfRuleType.Formula, rule => (rule.FormulaText, rule.StopIfTrue) = ("B2>A2", true));
+        Rule("C1:C10", CfRuleType.Top10, rule => (rule.AboveAverage, rule.TopBottomRank) = (true, 3));
+        Rule("D1:D10", CfRuleType.Top10, rule => (rule.AboveAverage, rule.TopBottomRank, rule.TopBottomPercent) = (false, 10, true));
+        Rule("E1:E10", CfRuleType.AboveAverage, rule => (rule.AboveAverage, rule.EqualAverage) = (false, true));
+        Rule("F1:F10", CfRuleType.AboveAverage, rule => (rule.AboveAverage, rule.StdDevCount) = (true, 2));
+        Rule("G1:G10", CfRuleType.DuplicateValues, _ => { });
+        Rule("H1:H10", CfRuleType.UniqueValues, _ => { });
+        Rule("I1:I10", CfRuleType.ContainsText, rule => rule.TextRuleText = "x");
+        Rule("J1:J10", CfRuleType.EndsWith, rule => rule.TextRuleText = "z");
+        Rule("K1:K10", CfRuleType.NoBlanks, _ => { });
+        Rule("L1:L10", CfRuleType.DateOccurring, rule => rule.DateOccurringPeriod = "lastWeek");
+        Rule("M1:M10", CfRuleType.ColorScale, rule => rule.FormatIfTrue = null);
+        Rule("N1:N10", CfRuleType.IconSet, rule => (rule.FormatIfTrue, rule.IconSetStyle) = (null, "3Arrows"));
+        Rule("P1:P5,P7:P9", CfRuleType.Top10, rule => (rule.AboveAverage, rule.TopBottomRank) = (true, 3));
+
+        var (back, warnings) = SaveAndLoad(workbook);
+
+        warnings.Should().BeEmpty();
+        back.ConditionalFormats.Select(Kind).Should().Equal(sheet.ConditionalFormats.Select(Kind));
+        back.ConditionalFormats.Where(format => format.RuleType is not (CfRuleType.ColorScale or CfRuleType.IconSet))
+            .Should().OnlyContain(format => format.FormatIfTrue!.FillColor == red);
+        back.ConditionalFormats[1].FormulaText.Should().Be("B2>A2");
+        back.ConditionalFormats[8].FormulaText.Should().Be("NOT(ISERROR(SEARCH(\"x\",I1)))");
+    }
+
+    [Fact]
+    public void ARuleExcel2007Added_IsWritten_WithTheFormulaExcelWritesForExcel97()
+    {
+        var workbook = new Workbook("Cf");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = GridRange.ParseCellOrRange("C2:C10", sheet.Id),
+            RuleType = CfRuleType.Top10,
+            AboveAverage = true,
+            TopBottomRank = 3,
+            Priority = 1,
+        });
+
+        var bytes = Save(workbook);
+
+        using var book = new HSSFWorkbook(new MemoryStream(bytes));
+        var hssf = (HSSFSheet)book.GetSheetAt(0);
+        var rule = hssf.SheetConditionalFormatting.GetConditionalFormattingAt(0).GetRule(0);
+        // Stored as Excel stores it: the C2 at the end is the offset (0,0), shown here as A1.
+        rule.Formula1.Should().Be("LARGE(($C$2:$C$10),MIN(3,COUNT($C$2:$C$10)))<=A1");
+        var extension = ExtensionRecords(hssf).Should().ContainSingle().Subject;
+        (extension[25], extension[26], extension[31], extension[32]).Should().Be(((byte)0x05, (byte)1, (byte)0x01, (byte)3));
+    }
+
+    [Fact]
+    public void AnUnchangedSheet_KeepsItsRecordsAsTheFileHadThem()
+    {
+        var source = Xls((book, sheet) =>
+        {
+            var formats = sheet.SheetConditionalFormatting;
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("A1:A5")], formats.CreateConditionalFormattingRule(ComparisonOperator.GreaterThan, "5"));
+            Number(sheet);
+            // A template this FreeX does not know, which it must not drop or change.
+            AddAfterTable(sheet, CfEx("A1:A5", 1, 0, template: 0x30, priority: 1, stopIfTrue: false));
+        });
+        var workbook = new LegacyXlsFileAdapter().Load(new MemoryStream(source));
+        workbook.Sheets[0].SetCell(new FreeX.Core.Model.CellAddress(workbook.Sheets[0].Id, 3, 3), new TextValue("edited"));
+
+        var bytes = Save(workbook);
+
+        using var book = new HSSFWorkbook(new MemoryStream(bytes));
+        ExtensionRecords((HSSFSheet)book.GetSheetAt(0)).Should().ContainSingle()
+            .Which[25].Should().Be(0x30);
+    }
+
+    [Fact]
+    public void ARuleTheFormatCannotHold_IsLeftOut_WithAWarning_AndTheRestAreSaved()
+    {
+        var workbook = new Workbook("Cf");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.AddSheet("Other");
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = GridRange.ParseCellOrRange("A1", sheet.Id),
+            RuleType = CfRuleType.Formula,
+            FormulaText = "Other!A1>1",
+            Priority = 1,
+        });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = GridRange.ParseCellOrRange("B1", sheet.Id),
+            RuleType = CfRuleType.Formula,
+            FormulaText = "B1>1",
+            Priority = 2,
+        });
+
+        var (back, warnings) = SaveAndLoad(workbook);
+
+        back.ConditionalFormats.Should().ContainSingle().Which.FormulaText.Should().Be("B1>1");
+        warnings.Should().ContainSingle(warning => warning.Contains("1 conditional format is", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AColorScale_IsWrittenWithTheHeaderExcelNeedsToOpenTheFile()
+    {
+        var workbook = new Workbook("Cf");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = GridRange.ParseCellOrRange("A1:A10", sheet.Id),
+            RuleType = CfRuleType.ColorScale,
+            Priority = 1,
+        });
+
+        var bytes = Save(workbook);
+
+        using var book = new HSSFWorkbook(new MemoryStream(bytes));
+        var header = ((HSSFSheet)book.GetSheetAt(0)).Sheet.ConditionalFormattingTable.Get(0).Header;
+        header.Should().BeOfType<CFHeader12Record>();
+        // FrtRefHeaderU.grbitFrt, after the record's 4-byte header and rt: Excel refuses 0.
+        header.Serialize()[6].Should().Be(1);
+    }
+
+    [Fact]
+    public void ATopRuleOverTwoRanges_IsWrittenInTheNewerRecord_AsExcelDoes()
+    {
+        var workbook = new Workbook("Cf");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = GridRange.ParseCellOrRange("P1:P5", sheet.Id),
+            AdditionalRanges = [GridRange.ParseCellOrRange("P7:P9", sheet.Id)],
+            RuleType = CfRuleType.Top10,
+            AboveAverage = true,
+            TopBottomRank = 3,
+            Priority = 1,
+        });
+
+        var bytes = Save(workbook);
+
+        using var book = new HSSFWorkbook(new MemoryStream(bytes));
+        var hssf = (HSSFSheet)book.GetSheetAt(0);
+        // Excel could not open the file when this was a CF record with a formula over both ranges.
+        var rule = hssf.Sheet.ConditionalFormattingTable.Get(0).GetRule(0).Should().BeOfType<CFRule12Record>().Subject;
+        rule.ConditionType.Should().Be(5);
+        ExtensionRecords(hssf).Should().BeEmpty();
+        Load(bytes).ConditionalFormats.Should().ContainSingle().Which.TopBottomRank.Should().Be(3);
+    }
+
+    private static string Kind(ConditionalFormat format) =>
+        $"{format.Priority} {string.Join(",", format.AllRanges.Select(range => range.ToString()))} {format.RuleType} " +
+        $"{format.Operator} {format.Value1} {format.Value2} {format.AboveAverage} {format.EqualAverage} {format.StdDevCount} " +
+        $"{format.TopBottomRank} {format.TopBottomPercent} {format.TextRuleText} {format.DateOccurringPeriod} {format.StopIfTrue} " +
+        $"{format.UseThreeColorScale} {format.IconSetStyle}";
+
+    private static byte[] Save(Workbook workbook)
+    {
+        using var stream = new MemoryStream();
+        new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream);
+        return stream.ToArray();
+    }
+
+    private static (Sheet Sheet, IReadOnlyList<string> Warnings) SaveAndLoad(Workbook workbook)
+    {
+        using var stream = new MemoryStream();
+        var warnings = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream).Warnings;
+        return (Load(stream.ToArray()), warnings.ToList());
+    }
+
+    private static List<byte[]> ExtensionRecords(HSSFSheet sheet) =>
+        ((System.Collections.IList)typeof(InternalSheet)
+            .GetField("records", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(sheet.Sheet)!)
+        .OfType<UnknownRecord>()
+        .Where(record => record.Sid == 0x087B)
+        .Select(record => record.Serialize())
+        .ToList();
+
     private static string Describe(ConditionalFormat format)
     {
         var ranges = string.Join(",", format.AllRanges.Select(range => range.Start == range.End ? range.Start.ToA1() : range.ToString()));
