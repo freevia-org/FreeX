@@ -45,8 +45,10 @@ public sealed partial class MainWindow
         {
             if (X11KeyLockState.TryGetToggleStates(out var linuxCapsLockOn, out var linuxNumLockOn))
             {
-                _isCapsLockToggleOnForShell = linuxCapsLockOn;
-                _isNumLockToggleOnForShell = linuxNumLockOn;
+                if (linuxCapsLockOn is { } capsLockOn)
+                    _isCapsLockToggleOnForShell = capsLockOn;
+                if (linuxNumLockOn is { } numLockOn)
+                    _isNumLockToggleOnForShell = numLockOn;
             }
             return;
         }
