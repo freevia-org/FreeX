@@ -226,11 +226,9 @@ public sealed partial class DocumentView
                     var hasTableBorders = table.Formatting.Borders && table.Borders is not null;
                     var startColumn = TableGridProjection.StartColumn(row, cell.Index);
                     var endColumn = Math.Min(columns - 1, startColumn + TableGridProjection.NormalizeSpan(cell.Cell.GridSpan) - 1);
-                    var border = hasTableBorders
-                        ? TableCellBorderVisualPlanner.BuildForTableCell(table.Borders!, cell.Cell.Borders,
-                            rowIndex, ResolveVerticalMergeEndRow(table, rowIndex, cell.Column), startColumn, endColumn,
-                            table.Rows.Count, columns, table.RightToLeft, PxPerPoint)
-                        : TableCellBorderVisualPlanner.Build(cell.Cell.Borders, PxPerPoint);
+                    var border = TableCellBorderVisualPlanner.BuildForStyledTableCell(table, importedStyle, cell.Cell.Borders,
+                        rowIndex, ResolveVerticalMergeEndRow(table, rowIndex, cell.Column), startColumn, endColumn,
+                        columns, PxPerPoint);
                     var regionHeight = TableCellVerticalLayoutPlanner.ResolveRegionHeight(table, rowHeights, rowIndex, cell.Column);
                     var rect = new Rect(cell.X + xShift, paintY, cell.Width, regionHeight);
                     if (path is not null)
@@ -238,8 +236,8 @@ public sealed partial class DocumentView
                     var fill = DocumentViewLayoutPlanner.BuildTableCellEffectiveFillPlan(table, rowIndex, cell.Index,
                         TableGridProjection.StartColumn(row, cell.Index), cell.Cell.GridSpan, columns);
                     _rects.Add(new TableSurface(rect, ParseSolidBrush(fill.EffectiveFillHex),
-                        !hasTableBorders && (table.Formatting.Borders || _showTableGridlines),
-                        border.HasVisibleEdges || border.HasVisibleDiagonals ? border : null,
+                        !hasTableBorders && !border.HasExplicitBorders && (table.Formatting.Borders || _showTableGridlines),
+                        border.HasVisibleEdges || border.HasVisibleDiagonals || border.HasExplicitBorders ? border : null,
                         clip is { } inherited ? (inherited.Top - rect.Top, inherited.Bottom - rect.Top) : null));
                     var margins = cell.Cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
                     var offset = TableCellVerticalLayoutPlanner.ResolveContentOffset(cell.Cell.VerticalAlignment,

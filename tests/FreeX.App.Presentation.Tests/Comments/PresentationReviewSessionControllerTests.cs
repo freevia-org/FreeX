@@ -7,6 +7,60 @@ namespace FreeX.App.Presentation.Tests.Comments;
 
 public sealed class PresentationReviewSessionControllerTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Navigation_SkipsUnselectableReviewItemsOnProtectedSheets(bool threaded, bool previous)
+    {
+        var workbook = CreateWorkbook(out var sheet);
+        var start = new CellAddress(sheet.Id, 1, 1);
+        var locked = new CellAddress(sheet.Id, 2, 2);
+        var first = new CellAddress(sheet.Id, 3, 3);
+        var last = new CellAddress(sheet.Id, 5, 5);
+        var unlockedStyle = workbook.RegisterStyle(new CellStyle { Locked = false });
+        sheet.SetStyleOnly(first.Row, first.Col, unlockedStyle);
+        sheet.SetStyleOnly(last.Row, last.Col, unlockedStyle);
+        foreach (var address in new[] { locked, first, last })
+        {
+            sheet.Comments[address] = "Note";
+            sheet.ThreadedComments[address] = new ThreadedComment("Comment");
+        }
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.SelectUnlockedCells);
+        var adapter = new FakeAdapter(workbook, sheet.Id, new GridRange(start, start));
+        var controller = new PresentationReviewSessionController(adapter);
+
+        var result = threaded
+            ? controller.NavigateThreadedComment(previous)
+            : controller.NavigateNote(previous);
+
+        result.Success.Should().BeTrue();
+        result.Target.Should().Be(previous ? last : first);
+        adapter.SelectedRange.Should().Be(new GridRange(previous ? last : first, previous ? last : first));
+    }
+
+    [Fact]
+    public void Navigation_WithNoSelectableItems_LeavesSelectionUnchanged()
+    {
+        var workbook = CreateWorkbook(out var sheet);
+        var start = new CellAddress(sheet.Id, 1, 1);
+        var locked = new CellAddress(sheet.Id, 2, 2);
+        sheet.Comments[locked] = "Note";
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+        var adapter = new FakeAdapter(workbook, sheet.Id, new GridRange(start, start));
+
+        var result = new PresentationReviewSessionController(adapter).NavigateNote(previous: false);
+
+        result.Success.Should().BeFalse();
+        result.Target.Should().BeNull();
+        result.RefreshPlan.Should().Be(PresentationReviewRefreshPlan.None);
+        adapter.SelectedRange.Should().Be(new GridRange(start, start));
+    }
+
     [Fact]
     public void NavigateThreadedComment_UsesSharedOrderingAndCreatesViewportRefreshPlan()
     {
