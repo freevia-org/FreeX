@@ -77,10 +77,9 @@ public sealed class XlsbExternalLinkTests
         warnings.Should().ContainSingle().Which.Should().Contain("Main!A8 (The formula refers to linked workbook [2]");
     }
 
-    // A spilled formula is saved as a fixed array until .xlsb gets the cell metadata Excel uses
-    // for dynamic arrays; the save says so, and names the cells.
+    // A spilled formula keeps the cell metadata Excel uses for dynamic arrays.
     [Fact]
-    public void ASpilledFormula_IsSavedWithAWarningThatNamesItsCell()
+    public void ASpilledFormula_IsSavedAsASpill_WithoutAWarning()
     {
         var workbook = new Workbook("Spill");
         var sheet = workbook.AddSheet("My Sheet");
@@ -89,10 +88,14 @@ public sealed class XlsbExternalLinkTests
         sheet.SetCell(new CellAddress(sheet.Id, 2, 2), anchor);
         new RecalcEngine(new DependencyGraph(), new FormulaEvaluator()).RecalculateAllFormulas(workbook);
 
-        var result = new XlsbFileAdapter().SaveWithWarnings(workbook, new MemoryStream());
+        using var stream = new MemoryStream();
+        var result = new XlsbFileAdapter().SaveWithWarnings(workbook, stream);
 
-        result.Warnings.Should().ContainSingle().Which.Should().Be(
-            "[xlsb]: Spilled formulas are saved to .xlsb as fixed array formulas, so their results no longer grow or shrink with their data: 'My Sheet'!B2.");
+        result.Warnings.Should().BeEmpty();
+        stream.Position = 0;
+        var reloaded = new XlsbFileAdapter().Load(stream).Sheets[0].GetCell(2, 2)!;
+        reloaded.ArrayMode.Should().Be(FormulaArrayMode.Dynamic);
+        reloaded.LegacyArrayRows.Should().Be(0u, "a spill is not a fixed Ctrl+Shift+Enter array");
     }
 
     // One warning lists every cell of its kind, up to ten, then how many more there are.

@@ -512,9 +512,32 @@ internal sealed class XlsbFormulaCompiler
         _tokens.U8(0x23).I32(nameIndex);
         foreach (var argument in function.Arguments)
             Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
-        var resultClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
+        // Where a reference is expected, a function that returns one gives a reference, as Excel
+        // stores it: value class is shown as SUM(@IFS(...)), and as #NULL! in XLOOKUP(...):B3.
+        var resultClass = forceArray ? ClassArray
+            : cls == ClassRef ? NamedCallClassWhereReferenceExpected(StripPrefix(name))
+            : cls;
         _tokens.U8(0x02 | resultClass).U8(argumentCount).U16(XlsbFunctionTable.NamedCallIndex);
     }
+
+    private static byte NamedCallClassWhereReferenceExpected(string name) =>
+        NamedFunctionsReturningReferences.Contains(name) ? ClassRef
+        : NamedFunctionsReturningArrays.Contains(name) ? ClassArray
+        : ClassValue;
+
+    // The functions Excel calls by name that return a reference, and those that return an array,
+    // read from the classes Excel 365 writes for each of them inside SUM(...).
+    private static readonly HashSet<string> NamedFunctionsReturningReferences = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DROP", "IFS", "REDUCE", "SWITCH", "TAKE", "TRIMRANGE", "XLOOKUP",
+    };
+
+    private static readonly HashSet<string> NamedFunctionsReturningArrays = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "BYCOL", "BYROW", "CHOOSECOLS", "CHOOSEROWS", "EXPAND", "FIELDVALUE", "FILTER", "GROUPBY", "HSTACK",
+        "MAKEARRAY", "MAP", "MODE.MULT", "MUNIT", "PIVOTBY", "RANDARRAY", "REGEXEXTRACT", "SCAN", "SEQUENCE",
+        "SORT", "SORTBY", "STOCKHISTORY", "TEXTSPLIT", "TOCOL", "TOROW", "UNIQUE", "VSTACK", "WRAPCOLS", "WRAPROWS",
+    };
 
     private const string ParameterPrefix = "_xlpm.";
 
@@ -630,8 +653,10 @@ internal sealed class XlsbFormulaCompiler
     {
         if (forceArray)
             return ClassArray;
+        // Where a reference is expected, a function that returns a reference or an array gives
+        // one, as Excel stores SUM(TRANSPOSE(...)); value class would be read as SUM(@TRANSPOSE(...)).
         if (cls == ClassRef)
-            return info.ReturnClass == 'R' ? ClassRef : ClassValue;
+            return info.ReturnClass switch { 'R' => ClassRef, 'A' => ClassArray, _ => ClassValue };
         return cls;
     }
 
