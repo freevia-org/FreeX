@@ -36592,8 +36592,8 @@ public sealed partial class DocumentView : Control
                 var end = i + 1;
                 while (end < cells.Count && ReferenceEquals(cells[end].SourceRun, referenceRun))
                     end++;
-                var text = new string(cells.Skip(i).Take(end - i).Select(c => c.Ch).ToArray());
-                if (text == referenceRun.Text)
+                var referenceText = new string(cells.Skip(i).Take(end - i).Select(c => c.Ch).ToArray());
+                if (referenceText == referenceRun.Text)
                 {
                     var cell = cells[i];
                     var preserved = DocumentModelCloner.CloneRun(referenceRun, RevisionClonePolicy.Preserve);
