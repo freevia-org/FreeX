@@ -1376,6 +1376,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = 0; index < _workbook.ExternalLinks.Count; index++)
             {
                 var link = _workbook.ExternalLinks[index];
+                if (link.PackagePart == XlsExternalBookPart)
+                    continue;
+
                 if (EncodedBookPath(link.TargetUri) is not { } encodedPath)
                     continue;
 
@@ -1405,6 +1408,79 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         }
 
         // The name formulas use for the external workbook whose SUPBOOK record holds this path.
+        // A linked workbook's path as the model shows it, by the name NPOI's parser knows its
+        // SUPBOOK record by. Built on first use.
+        private Dictionary<string, string>? _fileBookNames;
+
+        private static readonly System.Text.RegularExpressions.Regex QuotedExternalReference = new(
+            @"'\[((?:[^\[\]']|'')+)\]((?:[^']|'')*)'!",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        // NPOI's parser does not undo the doubled apostrophes of a quoted workbook name, and the
+        // loader shows some paths differently from NPOI ("C:\\Data" for "C:Data", a web address
+        // without its length). References to linked workbooks the file already has are written
+        // with the name NPOI knows.
+        private string WithFileBookNames(string formula)
+        {
+            _fileBookNames ??= BuildFileBookNames();
+            if (_fileBookNames.Count == 0)
+                return formula;
+
+            var strings = new List<(int Start, int End)>();
+            for (int index = 0, start = -1; index < formula.Length; index++)
+            {
+                if (formula[index] != '"')
+                    continue;
+
+                if (start < 0)
+                {
+                    start = index;
+                }
+                else
+                {
+                    strings.Add((start, index));
+                    start = -1;
+                }
+            }
+
+            return QuotedExternalReference.Replace(formula, match =>
+            {
+                if (strings.Any(span => match.Index > span.Start && match.Index < span.End))
+                    return match.Value;
+
+                var book = match.Groups[1].Value.Replace("''", "'");
+                var sheet = match.Groups[2].Value.Replace("''", "'");
+                if (!_fileBookNames.TryGetValue(book, out var name))
+                    return match.Value;
+
+                if (!name.Contains('\'') && !sheet.Contains('\''))
+                    return $"'[{name}]{sheet}'!";
+
+                // NPOI reads the book name in a quoted reference up to its closing bracket, so an
+                // apostrophe in it stays single there.
+                return sheet.All(ch => char.IsLetterOrDigit(ch) || ch is '_' or '.')
+                    ? $"[{name}]{sheet}!"
+                    : $"'[{name}]{sheet.Replace("'", "''")}'!";
+            });
+        }
+
+        private Dictionary<string, string> BuildFileBookNames()
+        {
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var record in _hssf.Workbook.Records)
+            {
+                if (record is not NPOI.HSSF.Record.SupBookRecord { IsExternalReferences: true } supBook || supBook.URL is not { Length: > 0 } url)
+                    continue;
+
+                names.TryAdd(url, url);
+                var shown = NormalizeFormula("'[" + url + "]S'!A1");
+                if (shown.StartsWith("'[", StringComparison.Ordinal) && shown.EndsWith("]S'!A1", StringComparison.Ordinal))
+                    names.TryAdd(shown[2..^6], url);
+            }
+
+            return names;
+        }
+
         private string? FindExternalBook(string encodedPath) => FindExternalBookRecord(encodedPath)?.URL;
 
         private NPOI.HSSF.Record.SupBookRecord? FindExternalBookRecord(string encodedPath)
@@ -1588,6 +1664,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private string ToBiffFormula(string formula)
         {
             formula = NormalizeFormula(formula);
+            if (formula.Contains("'[", StringComparison.Ordinal))
+                formula = WithFileBookNames(formula);
             if (_externalBookNames.Count == 0 || !formula.Contains('['))
                 return formula;
 
