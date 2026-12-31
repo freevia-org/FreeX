@@ -118,8 +118,9 @@ public sealed partial class LegacyXlsFileAdapter
             stream = copy.ToArray();
         }
 
-        var pendingBySheet = charts.GroupBy(chart => chart.SheetIndex)
-            .ToDictionary(group => group.Key, group => new Queue<PendingChart>(group));
+        // Each placeholder is found by its sheet and its object id: the sheet's other shapes, text
+        // boxes and pictures are Office Art shapes with OBJ records of the same type.
+        var pendingByObject = charts.ToDictionary(chart => (chart.SheetIndex, ObjectId: chart.Placeholder.ShapeId % 1024));
         var insertions = new List<(int Position, int Removed, byte[] Bytes)>();
         var depth = 0;
         var sheetIndex = -2;
@@ -155,9 +156,8 @@ public sealed partial class LegacyXlsFileAdapter
                      BitConverter.ToUInt16(stream, position + 4) == 0x0015 &&
                      BitConverter.ToUInt16(stream, position + 8) == PlaceholderObjectType &&
                      lastDrawing >= 0 && firstDrawing >= 0 &&
-                     pendingBySheet.TryGetValue(sheetIndex, out var queue) && queue.Count > 0)
+                     pendingByObject.Remove((sheetIndex, BitConverter.ToUInt16(stream, position + 10)), out var chart))
             {
-                var chart = queue.Dequeue();
                 BitConverter.TryWriteBytes(stream.AsSpan(position + 8, 2), (ushort)5);
                 BitConverter.TryWriteBytes(stream.AsSpan(position + 12, 2), (ushort)0x4011);
                 // NPOI ends the rectangle's shape with an empty text box record after its OBJ, and

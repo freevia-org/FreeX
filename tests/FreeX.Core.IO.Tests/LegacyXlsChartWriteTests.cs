@@ -79,6 +79,41 @@ public sealed class LegacyXlsChartWriteTests
     }
 
     [Fact]
+    public void SavingChartsAmongOtherDrawingObjects_MakesOnlyTheChartsPlacesCharts()
+    {
+        var workbook = WorkbookWithData(out var sheet);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Kind = DrawingShapeKind.Ellipse, Anchor = new CellAddress(sheet.Id, 2, 6), Width = 120, Height = 60, ShapeText = "Hello",
+        });
+        sheet.TextBoxes.Add(new TextBoxModel { Anchor = new CellAddress(sheet.Id, 8, 6), Text = "A text box", Width = 150, Height = 40 });
+        sheet.Charts.Add(Chart(sheet, "Columns", ChartType.Column));
+        sheet.Pictures.Add(new PictureModel
+        {
+            Kind = PictureKind.Image, ImageBytes = Png, ContentType = "image/png",
+            Anchor = new CellAddress(sheet.Id, 14, 6), Width = 100, Height = 60,
+        });
+        sheet.Comments[new CellAddress(sheet.Id, 2, 2)] = "A note";
+        sheet.Charts.Add(Chart(sheet, "Pie", ChartType.Pie, top: 400));
+
+        var (bytes, warnings) = Save(workbook);
+
+        warnings.Should().BeEmpty();
+        ChartStreams(Records(bytes)).Should().HaveCount(2);
+        ChartObjects(Records(bytes)).Should().HaveCount(2);
+        var back = new LegacyXlsFileAdapter().Load(new MemoryStream(bytes)).Sheets[0];
+        back.DrawingShapes.Should().ContainSingle().Which.ShapeText.Should().Be("Hello");
+        back.DrawingShapes[0].Kind.Should().Be(DrawingShapeKind.Ellipse);
+        back.TextBoxes.Should().ContainSingle().Which.Text.Should().Be("A text box");
+        back.Pictures.Should().ContainSingle().Which.ImageBytes.Should().Equal(Png);
+        back.Comments.Should().ContainSingle().Which.Value.Should().Be("A note");
+        back.Charts.Should().HaveCount(2);
+    }
+
+    private static readonly byte[] Png = Convert.FromHexString(
+        "89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000D4944415478DA63FCFFFF3F0300050001FE0D0A2DB40000000049454E44AE426082");
+
+    [Fact]
     public void SavingAChartOfAKindNotWritten_StillNamesItInTheWarning()
     {
         var workbook = WorkbookWithData(out var sheet);
