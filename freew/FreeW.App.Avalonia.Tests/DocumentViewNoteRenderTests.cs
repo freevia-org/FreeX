@@ -28,6 +28,18 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Theory]
+    [InlineData(VerticalAlign.Superscript, -1.6)]
+    [InlineData(VerticalAlign.Subscript, 5.28)]
+    [InlineData(VerticalAlign.Baseline, 0)]
+    public void NestedMarkerDrawing_UsesScriptSizeAndLineOffset(VerticalAlign alignment, double expectedOffset)
+    {
+        var format = RunFormatting.Default with { FontSizePt = 12, VerticalAlign = alignment };
+        var (draw, offset) = DocumentView.MarkerDrawingFormat(format, 16);
+        Assert.Equal(alignment == VerticalAlign.Baseline ? 12 : 12 * 0.583, draw.FontSizePt!.Value, 3);
+        Assert.Equal(expectedOffset, offset, 3);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ImportedNestedTableNoteMarks_AreRaisedAndReducedInPdf(bool endnote)
