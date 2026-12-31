@@ -362,6 +362,12 @@ public sealed class WorkbookOpenService
         // (WorkbookSessionFactory.Create), which runs it against its own already-built
         // dependency graph right after RebuildFormulaDependencies instead of this load path
         // building a second, throwaway graph just to answer the question.
+        // In manual calculation the saved values stay until the user calculates, as Excel keeps
+        // them, even when the file asks for a full calculation (as every .xls FreeX 0.9.2 and
+        // earlier saved does).
+        if (workbook.CalculationMode == WorkbookCalculationMode.Manual)
+            return false;
+
         return workbook.FullCalculationOnLoad ||
                workbook.ForceFullCalculation ||
                workbook.Sheets.Any(sheet => sheet.FullCalculationOnLoad);
