@@ -2774,7 +2774,7 @@ public sealed partial class DocumentView : Control
         }
     }
 
-    private void FormatHfRuns(Func<RunFormatting, RunFormatting> transform)
+    private void FormatHfRuns(Func<RunFormatting, RunFormatting> transform, string? styleId = null)
     {
         if (IsEditingLocked || _hfCaret is not { } caret)
             return;
@@ -2805,7 +2805,20 @@ public sealed partial class DocumentView : Control
             var story = store is null ? null : HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot);
             if (story is not null) index = story.Paragraphs.IndexOf(paragraph);
             if (ranges.TryGetValue(index, out var range))
+            {
                 RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform);
+                if (styleId is not null)
+                {
+                    var offset = 0;
+                    foreach (var run in paragraph.Runs)
+                    {
+                        var end = offset + run.Text.Length;
+                        if (end > offset && offset >= range.Start && end <= range.End)
+                            run.StyleId = styleId;
+                        offset = end;
+                    }
+                }
+            }
         });
     }
 
@@ -33388,8 +33401,10 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public string? ApplyNamedStyle(string styleId)
     {
-        if (string.IsNullOrEmpty(styleId) || _hfCaret is not null)
+        if (string.IsNullOrEmpty(styleId))
             return null;
+        if (_hfCaret is not null)
+            return ApplyHeaderFooterNamedStyle(styleId);
 
         var selection = NormalizedSelection();
         var result = MutationSession.ApplyNamedStyle(
@@ -33411,7 +33426,13 @@ public sealed partial class DocumentView : Control
     public void PreviewParagraphStyle(string styleId)
     {
         _editingSession.PreparePreview(this);
-        if (_hfCaret is not null) return;
+        if (_hfCaret is not null)
+        {
+            PreviewHeaderFooterStyle(styleId);
+            return;
+        }
+        if (ParagraphStylePreviews.HasExternalPreview)
+            ParagraphStylePreviews.Cancel();
         var target = ParagraphStylePreviews.ActiveTarget ?? CurrentNamedStyleApplicationTarget();
         if (!ParagraphStylePreviews.Preview(styleId, target))
             return;
@@ -33426,6 +33447,7 @@ public sealed partial class DocumentView : Control
         if (!_session.OwnsPreview(this)) return;
         if (ParagraphStylePreviews.Cancel() is null)
             return;
+        _hfStylePreviewSelection = null;
 
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
@@ -33435,7 +33457,27 @@ public sealed partial class DocumentView : Control
     public void CommitParagraphStylePreview(string styleId)
     {
         _session.PreparePreview(this);
-        if (_hfCaret is not null) { CancelParagraphStylePreview(); return; }
+        if (ParagraphStylePreviews.HasExternalPreview)
+        {
+            var captured = _hfStylePreviewSelection;
+            ParagraphStylePreviews.Cancel();
+            _hfStylePreviewSelection = null;
+            ClearBitmapCache();
+            InvalidateLayoutAndVisual();
+            if (captured is { } selection)
+            {
+                PlaceCaretInHeaderFooter(selection.Caret.Target, selection.Caret.Offset);
+                _hfSelectionAnchor = selection.Anchor;
+                ApplyHeaderFooterNamedStyle(styleId);
+            }
+            return;
+        }
+        if (_hfCaret is not null)
+        {
+            CancelParagraphStylePreview();
+            ApplyHeaderFooterNamedStyle(styleId);
+            return;
+        }
         var hadActivePreview = ParagraphStylePreviews.HasActivePreview;
         var committed = ParagraphStylePreviews.Commit(styleId);
         if (committed is null)
@@ -33675,6 +33717,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ClearParagraphStyle()
     {
+        if (_hfCaret is not null)
+        {
+            FormatHfParagraphs(p => p.StyleId = null);
+            return;
+        }
         var indices = SelectedParagraphIndices();
         if (indices.Count == 0)
             return;

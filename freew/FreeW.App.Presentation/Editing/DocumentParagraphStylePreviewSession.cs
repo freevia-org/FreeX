@@ -21,10 +21,37 @@ public sealed class DocumentParagraphStylePreviewSession
     private readonly DocumentEditingSession _session;
     private IReadOnlyDictionary<int, string?>? _styleIdBaseline;
     private NamedStyleApplicationTarget? _target;
+    private IReadOnlyList<(Paragraph Paragraph, string? StyleId)>? _externalBaseline;
 
     internal DocumentParagraphStylePreviewSession(DocumentEditingSession session) => _session = session;
 
-    public bool HasActivePreview => _styleIdBaseline is not null;
+    public bool HasActivePreview => _styleIdBaseline is not null || _externalBaseline is not null;
+
+    /// <summary>Whether the preview addresses a renderer-owned story rather than body block indices.</summary>
+    public bool HasExternalPreview => _externalBaseline is not null;
+
+    /// <summary>Preview a paragraph style on explicit story paragraphs without entering command history.</summary>
+    public bool PreviewExternal(string styleId, IReadOnlyList<Paragraph> paragraphs)
+    {
+        if (!_session.Document.Styles.TryGetValue(styleId, out var style)
+            || style.Type != StyleType.Paragraph || (_externalBaseline is null && paragraphs.Count == 0))
+            return false;
+
+        if (_externalBaseline is null)
+        {
+            if (_styleIdBaseline is not null) return false;
+            _externalBaseline = paragraphs.Select(p => (p, p.StyleId)).ToArray();
+            _target = new NamedStyleApplicationTarget([], [], false);
+        }
+        else
+        {
+            RestoreBaseline();
+        }
+
+        foreach (var (paragraph, _) in _externalBaseline)
+            paragraph.StyleId = styleId;
+        return true;
+    }
 
     public NamedStyleApplicationTarget? ActiveTarget => _target;
 
@@ -32,6 +59,7 @@ public sealed class DocumentParagraphStylePreviewSession
     public bool Preview(string? styleId, NamedStyleApplicationTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
+        if (_externalBaseline is not null) return false;
         if (styleId is { Length: > 0 } && !_session.Document.Styles.ContainsKey(styleId))
             return false;
 
@@ -63,7 +91,7 @@ public sealed class DocumentParagraphStylePreviewSession
     /// <summary>Restores the pre-hover paragraph styles and returns the captured renderer target.</summary>
     public NamedStyleApplicationTarget? Cancel()
     {
-        if (_styleIdBaseline is null)
+        if (!HasActivePreview)
             return null;
 
         var target = _target;
@@ -80,6 +108,7 @@ public sealed class DocumentParagraphStylePreviewSession
     {
         if (string.IsNullOrWhiteSpace(styleId)
             || !_session.Document.Styles.ContainsKey(styleId)
+            || _externalBaseline is not null
             || _styleIdBaseline is null
             || _target is not { } target)
         {
@@ -115,6 +144,12 @@ public sealed class DocumentParagraphStylePreviewSession
 
     private void RestoreBaseline()
     {
+        if (_externalBaseline is not null)
+        {
+            foreach (var (paragraph, styleId) in _externalBaseline)
+                paragraph.StyleId = styleId;
+            return;
+        }
         if (_styleIdBaseline is null)
             return;
 
@@ -128,6 +163,7 @@ public sealed class DocumentParagraphStylePreviewSession
     private void Clear()
     {
         _styleIdBaseline = null;
+        _externalBaseline = null;
         _target = null;
     }
 
