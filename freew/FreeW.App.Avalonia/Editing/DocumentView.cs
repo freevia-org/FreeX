@@ -10649,10 +10649,13 @@ public sealed partial class DocumentView : Control
         }
 
         var y = startY;
+        var previousAfter = 0.0;
         for (var paraIdx = 0; paraIdx < hf.Paragraphs.Count; paraIdx++)
         {
             var para = hf.Paragraphs[paraIdx];
             var pf = ResolveParagraphFmt(para);
+            var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
+            y += Math.Max(previousAfter, before);
             var paraTarget = targetFactory?.Invoke(paraIdx);
 
             // Build segments split on TAB characters.
@@ -10893,6 +10896,7 @@ public sealed partial class DocumentView : Control
                         lineH = Math.Max(lineH, Build(sampleText, segment.Fmt).Height * 1.15);
                     }
                 }
+                lineH = ApplyLineSpacing(lineH, pf, useApplicationDefault: false);
 
                 foreach (var position in ParagraphTabStopLayoutPlanner.BarPositionsDip(pf.TabStops, PxPerPoint))
                     _tabBarSpans.Add((_contentLeft + position, y, lineH));
@@ -11051,9 +11055,10 @@ public sealed partial class DocumentView : Control
                 }
                 y += lineH;
             }
+            previousAfter = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
         }
 
-        return y;
+        return y + previousAfter;
     }
 
     /// <summary>
