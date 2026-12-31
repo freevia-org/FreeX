@@ -50,6 +50,7 @@ public sealed class EditHeaderFooterModelParagraphCommand(
     private List<Run>? _runs;
     private ParagraphFormatting? _formatting;
     private string? _style;
+    private ParagraphFormatRevision? _formatRevision;
     private List<BookmarkBoundary>? _bookmarks;
     private List<PermissionBoundary>? _permissions;
     public string Label => "Edit header/footer";
@@ -61,6 +62,7 @@ public sealed class EditHeaderFooterModelParagraphCommand(
         _runs = [.. paragraph.Runs];
         _formatting = paragraph.Formatting;
         _style = paragraph.StyleId;
+        _formatRevision = paragraph.ParagraphFormatRevision;
         _bookmarks = [.. paragraph.BookmarkBoundaries];
         _permissions = [.. paragraph.PermissionBoundaries];
         edit(paragraph);
@@ -75,6 +77,7 @@ public sealed class EditHeaderFooterModelParagraphCommand(
         paragraph.Runs.AddRange(_runs);
         paragraph.Formatting = _formatting!;
         paragraph.StyleId = _style;
+        paragraph.ParagraphFormatRevision = _formatRevision;
         paragraph.BookmarkBoundaries.Clear();
         if (_bookmarks is not null) paragraph.BookmarkBoundaries.AddRange(_bookmarks);
         paragraph.PermissionBoundaries.Clear();
