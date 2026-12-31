@@ -155,6 +155,12 @@ internal static class ExternalSheetReferenceResolver
         return string.Equals(FileName(path), book, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>The exception a reference to a linked workbook throws when the link holds no value
+    /// for it: the recalculation then keeps the cell's last value, as Excel shows the value it
+    /// saved until the link is updated.</summary>
+    internal static FormulaParseException NoCachedValue(string reference) =>
+        new($"The link holds no value for '{reference}'; preserving the last-known loaded value.");
+
     /// <summary>
     /// Resolves the external-workbook DEFINED-NAME reference shape <c>[n]!Name</c> (no sheet
     /// segment -- the opaque <see cref="NamedRangeNode.Name"/> text
@@ -192,12 +198,6 @@ internal static class ExternalSheetReferenceResolver
     /// <see cref="ExternalLinkModel.DefinedNames"/> file order, regardless of the qualifier).</item>
     /// </list>
     /// </summary>
-    /// <summary>The exception a reference to a linked workbook throws when the link holds no value
-    /// for it: the recalculation then keeps the cell's last value, as Excel shows the value it
-    /// saved until the link is updated.</summary>
-    internal static FormulaParseException NoCachedValue(string reference) =>
-        new($"The link holds no value for '{reference}'; preserving the last-known loaded value.");
-
     public static bool TryResolveExternalDefinedName(Workbook? workbook, string name, out string formulaText) =>
         TryResolveExternalDefinedName(workbook, name, preferredSheetId: null, out formulaText);
 
@@ -640,7 +640,8 @@ public sealed partial class FormulaEvaluator
             // is never a real workbook/sheet-scoped name, so check it first and rewrite it to the
             // already-supported quoted external-sheet cell-reference form.
             if (ExternalSheetReferenceResolver.TryResolveExternalDefinedName(_workbook, name, out var externalFormulaText))
-                return externalFormulaText;
+                return externalFormulaText;
+
             // Sheet-scope-first for named formulas too.
             return _workbook.TryGetNamedFormulaText(name, _sheet.Id);
         }
