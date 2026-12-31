@@ -59,6 +59,30 @@ public sealed class StackedLineLayoutTests
     }
 
     [Fact]
+    public void PercentStackedLine_labels_show_each_series_share_and_raw_value()
+    {
+        var request = Request(
+            Chart(ChartType.Line, chart =>
+            {
+                chart.LineGrouping = ChartLineGrouping.PercentStacked;
+                chart.ShowDataLabels = true;
+                chart.ShowDataLabelValue = true;
+                chart.ShowDataLabelPercentage = true;
+                chart.DataLabelSeparator = ChartDataLabelSeparator.Custom;
+                chart.DataLabelSeparatorText = " | ";
+            }),
+            ["A", "B"],
+            [Series(0, "Lower", 10, 20), Series(1, "Upper", 30, 20)]);
+
+        var layout = ChartLayoutEngine.Layout(request);
+        layout.DataLabels.Single(label => label.SeriesIndex == 0 && label.PointIndex == 0).Text.Should().Be("10 | 25%");
+        layout.DataLabels.Single(label => label.SeriesIndex == 1 && label.PointIndex == 0).Text.Should().Be("30 | 75%");
+        layout.DataLabels.Single(label => label.SeriesIndex == 1 && label.PointIndex == 1).Text.Should().Be("20 | 50%");
+        layout.DataLabels.Single(label => label.SeriesIndex == 1 && label.PointIndex == 0).Anchor
+            .Should().Be(layout.Series[1].Points[0].Position);
+    }
+
+    [Fact]
     public void StackedLine_data_labels_show_each_series_own_value_at_the_stacked_point()
     {
         var layout = ChartLayoutEngine.Layout(TwoSeriesRequest(ChartLineGrouping.Stacked, chart =>

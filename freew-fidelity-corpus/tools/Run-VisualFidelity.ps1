@@ -4,11 +4,11 @@
 
 .DESCRIPTION
     For each corpus .docx this script:
-      1. Renders FreeW's view to PNG via the FreeW.FidelityRender tool (one PNG per page).
+      1. Renders the selected FreeW host to PNGs.
       2. Produces a ground-truth PDF using MS Word (COM) or LibreOffice (soffice), then rasterizes
          the PDF pages to PNG (pdftoppm / ImageMagick / soffice, whichever is available).
       3. Diffs each page pair (mean absolute pixel difference + % pixels changed beyond a threshold),
-         writes a CSV summary, and saves side-by-side montages for eyeballing.
+         writes a CSV summary, including missing and differently sized pages.
 
     Designed to run on a machine WITH MS Word installed (the box that produced this corpus had none).
     Word is preferred for the baseline; LibreOffice is the fallback. PDF rasterization needs one of
@@ -26,6 +26,12 @@
 .PARAMETER Baseline
     auto | word | libreoffice  (default auto: Word if available, else LibreOffice).
 
+.PARAMETER Renderer
+    wpf | avalonia (default wpf). Avalonia captures requested page surfaces, not an actual page count.
+
+.PARAMETER MaxPages
+    Maximum requested FreeW page captures per document (default 6).
+
 .EXAMPLE
     pwsh freew-fidelity-corpus/tools/Run-VisualFidelity.ps1
 .EXAMPLE
@@ -38,12 +44,17 @@ param(
     [string[]]$Docs,
     [ValidateSet('auto', 'word', 'libreoffice')]
     [string]$Baseline = 'auto',
+    [ValidateSet('wpf', 'avalonia')]
+    [string]$Renderer = 'wpf',
+    [ValidateRange(1, 1000)]
+    [int]$MaxPages = 6,
     [int]$DiffThreshold = 32   # per-channel delta above which a pixel counts as "changed"
 )
 
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
+. (Join-Path $scriptDir 'VisualFidelityComparison.ps1')
 
 if (-not $FilesDir) { $FilesDir = Join-Path $scriptDir '..\files' }
 $FilesDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($FilesDir)
@@ -53,10 +64,12 @@ if (-not $OutDir) {
     $stamp = (Get-Date -Format 'yyyyMMdd-HHmmss')
     $OutDir = Join-Path $scriptDir "..\runs\visual-$stamp"
 }
+if ((Test-Path -LiteralPath $OutDir) -and @(Get-ChildItem -LiteralPath $OutDir -Force).Count -gt 0) {
+    throw "Output directory must be empty to avoid comparing stale captures: $OutDir"
+}
 $null = New-Item -ItemType Directory -Force $OutDir
 $freewDir = Join-Path $OutDir 'freew'; $null = New-Item -ItemType Directory -Force $freewDir
 $baseDir = Join-Path $OutDir 'baseline'; $null = New-Item -ItemType Directory -Force $baseDir
-$diffDir = Join-Path $OutDir 'diff'; $null = New-Item -ItemType Directory -Force $diffDir
 
 if (-not $Docs -or $Docs.Count -eq 0) {
     $Docs = @('bookmarks.docx', 'delins.docx', 'ComplexNumberedLists.docx', 'checkboxes.docx',
@@ -68,11 +81,22 @@ if ($inputs.Count -eq 0) { throw "None of the requested docs exist under $FilesD
 function Have($exe) { [bool](Get-Command $exe -ErrorAction SilentlyContinue) }
 
 # ---- 1. FreeW renders -------------------------------------------------------
-Write-Host "== Rendering FreeW side ==" -ForegroundColor Cyan
-$renderProj = Join-Path $repoRoot 'freew\tools\FreeW.FidelityRender\FreeW.FidelityRender.csproj'
+Write-Host "== Rendering FreeW $Renderer side ==" -ForegroundColor Cyan
+$renderProj = if ($Renderer -eq 'avalonia') {
+    Join-Path $repoRoot 'freew\tools\FreeW.PageLayoutShot\FreeW.PageLayoutShot.csproj'
+} else {
+    Join-Path $repoRoot 'freew\tools\FreeW.FidelityRender\FreeW.FidelityRender.csproj'
+}
 dotnet build $renderProj -c Release --nologo | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "FreeW renderer build failed: $LASTEXITCODE" }
 foreach ($f in $inputs) {
-    dotnet run --project $renderProj -c Release --no-build -- $f $freewDir 6 | Out-Null
+    if ($Renderer -eq 'avalonia') {
+        $docDir = Join-Path $freewDir ([IO.Path]::GetFileNameWithoutExtension($f))
+        dotnet run --project $renderProj -c Release --no-build -- $docDir --input-docx $f --input-page-count $MaxPages | Out-Null
+    } else {
+        dotnet run --project $renderProj -c Release --no-build -- $f $freewDir $MaxPages | Out-Null
+    }
+    if ($LASTEXITCODE -ne 0) { throw "FreeW render failed for $f ($LASTEXITCODE)" }
     Write-Host "  freew: $([IO.Path]::GetFileNameWithoutExtension($f))"
 }
 
@@ -171,42 +195,26 @@ foreach ($f in $inputs) {
 
 # ---- 3. Diff ----------------------------------------------------------------
 Add-Type -AssemblyName System.Drawing
-function Load-Bmp($path) { New-Object System.Drawing.Bitmap (([System.Drawing.Image]::FromFile($path))) }
-
-function Compare-Pages($aPath, $bPath, $diffPath, $threshold) {
-    $a = Load-Bmp $aPath; $b = Load-Bmp $bPath
-    try {
-        $w = [Math]::Min($a.Width, $b.Width); $h = [Math]::Min($a.Height, $b.Height)
-        $step = [Math]::Max(1, [int]($w / 400))   # sample to keep it fast
-        [long]$sum = 0; [long]$changed = 0; [long]$n = 0
-        for ($y = 0; $y -lt $h; $y += $step) {
-            for ($x = 0; $x -lt $w; $x += $step) {
-                $pa = $a.GetPixel($x, $y); $pb = $b.GetPixel($x, $y)
-                $d = [Math]::Abs($pa.R - $pb.R) + [Math]::Abs($pa.G - $pb.G) + [Math]::Abs($pa.B - $pb.B)
-                $sum += $d; $n++
-                if (($d / 3) -gt $threshold) { $changed++ }
-            }
-        }
-        $meanAbs = if ($n) { [Math]::Round($sum / (3.0 * $n), 2) } else { 0 }
-        $pctChanged = if ($n) { [Math]::Round(100.0 * $changed / $n, 2) } else { 0 }
-        [pscustomobject]@{ MeanAbsDelta = $meanAbs; PctChanged = $pctChanged }
-    }
-    finally { $a.Dispose(); $b.Dispose() }
-}
 
 $rows = @()
 foreach ($f in $inputs) {
     $name = [IO.Path]::GetFileNameWithoutExtension($f)
-    $freewPages = Get-ChildItem $freewDir -Filter "$name`_p*.png" | Sort-Object Name
-    $basePages = Get-ChildItem $baseDir -Filter "$name*.png" | Sort-Object Name
-    $pairs = [Math]::Min($freewPages.Count, $basePages.Count)
-    if ($pairs -eq 0) {
-        $rows += [pscustomobject]@{ doc = $name; page = '-'; meanAbsDelta = '-'; pctChanged = '-'; note = 'missing renders' }
+    $hostDir = if ($Renderer -eq 'avalonia') { Join-Path $freewDir $name } else { $freewDir }
+    $freewPages = Get-VisualFidelityPageMap $hostDir $name -AnyStem:($Renderer -eq 'avalonia')
+    $basePages = Get-VisualFidelityPageMap $baseDir $name
+    $pages = @(@($freewPages.Keys) + @($basePages.Keys) | Sort-Object -Unique)
+    if ($pages.Count -eq 0) {
+        $rows += [pscustomobject]@{ doc = $name; page = '-'; meanAbsDelta = '-'; pctChanged = '-'; note = 'missing both renders' }
         continue
     }
-    for ($i = 0; $i -lt $pairs; $i++) {
-        $cmp = Compare-Pages $freewPages[$i].FullName $basePages[$i].FullName (Join-Path $diffDir "$name`_p$($i+1).png") $DiffThreshold
-        $rows += [pscustomobject]@{ doc = $name; page = ($i + 1); meanAbsDelta = $cmp.MeanAbsDelta; pctChanged = $cmp.PctChanged; note = '' }
+    foreach ($page in $pages) {
+        if (-not $freewPages.ContainsKey($page) -or -not $basePages.ContainsKey($page)) {
+            $note = if (-not $freewPages.ContainsKey($page)) { 'missing FreeW page' } else { 'missing baseline page' }
+            $rows += [pscustomobject]@{ doc = $name; page = $page; meanAbsDelta = '-'; pctChanged = '-'; note = $note }
+            continue
+        }
+        $cmp = Compare-VisualFidelityPages $freewPages[$page] $basePages[$page] $DiffThreshold
+        $rows += [pscustomobject]@{ doc = $name; page = $page; meanAbsDelta = $cmp.MeanAbsDelta; pctChanged = $cmp.PctChanged; note = $cmp.Note }
     }
 }
 
@@ -219,3 +227,6 @@ Write-Host "CSV:     $csv"
 Write-Host "FreeW:   $freewDir"
 Write-Host "Baseline:$baseDir"
 Write-Host "Note: meanAbsDelta is 0-255 per-channel; pctChanged = % sampled pixels differing > $DiffThreshold."
+if (@($rows | Where-Object { $_.note }).Count -gt 0) {
+    throw "Some pages could not be compared. See $csv."
+}
