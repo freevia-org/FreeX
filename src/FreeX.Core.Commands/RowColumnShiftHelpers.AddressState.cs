@@ -18,6 +18,7 @@ internal static partial class RowColumnShiftHelpers
             CaptureUIntSet(sheet.CollapsedAnchorCols),
             CaptureList(sheet.AllowEditRanges),
             CaptureAllowEditRangePasswords(sheet),
+            sheet.AllowEditRangeInfo.Count == 0 ? [] : [.. sheet.AllowEditRangeInfo],
             CaptureAllowEditRangeUnlocked(sheet),
             sheet.PrintTitleRows,
             sheet.PrintTitleColumns,
@@ -50,7 +51,8 @@ internal static partial class RowColumnShiftHelpers
             CaptureCrossSheetPictureRefs(workbook, sheet),
             CaptureCrossSheetSparklines(workbook, sheet),
             [.. sheet.DeletedSourceDrawingObjectNames],
-            [.. sheet.DeletedSourceDrawingObjectIds]);
+            [.. sheet.DeletedSourceDrawingObjectIds],
+            CaptureList(sheet.DataTableRegistrations));
 
     private static IReadOnlyList<StyleOnlyEntry> CaptureStyleOnlyEntries(Sheet sheet)
     {
@@ -384,6 +386,7 @@ internal static partial class RowColumnShiftHelpers
         sheet.DeletedSourceDrawingObjectNames.AddRange(snapshot.DeletedSourceDrawingObjectNames);
         sheet.DeletedSourceDrawingObjectIds.Clear();
         sheet.DeletedSourceDrawingObjectIds.AddRange(snapshot.DeletedSourceDrawingObjectIds);
+        sheet.ReplaceDataTableRanges(snapshot.DataTableRegistrations);
         RestoreDictionary(sheet.RowOutlineLevels, snapshot.RowOutlineLevels);
         RestoreDictionary(sheet.ColOutlineLevels, snapshot.ColOutlineLevels);
         RestoreSet(sheet.GroupHiddenRows, snapshot.GroupHiddenRows);
@@ -392,6 +395,9 @@ internal static partial class RowColumnShiftHelpers
         RestoreSet(sheet.CollapsedAnchorCols, snapshot.CollapsedAnchorCols);
         RestoreList(sheet.AllowEditRanges, snapshot.AllowEditRanges);
         RestoreAllowEditRangePasswords(sheet, snapshot.AllowEditRangePasswords);
+        sheet.AllowEditRangeInfo.Clear();
+        foreach (var (range, info) in snapshot.AllowEditRangeInfo)
+            sheet.AllowEditRangeInfo[range] = info;
         RestoreAllowEditRangeUnlocked(sheet, snapshot.UnlockedAllowEditRanges);
         sheet.PrintTitleRows = snapshot.PrintTitleRows;
         sheet.PrintTitleColumns = snapshot.PrintTitleColumns;
@@ -603,9 +609,17 @@ internal static partial class RowColumnShiftHelpers
         AddressShift shift)
     {
         ApplyShiftedStyleOnlyEntries(sheet, snapshot.StyleOnlyEntries, shift);
+        sheet.ReplaceDataTableRanges(ShiftDataTables(snapshot.DataTableRegistrations, shift));
         ShiftOutlineAndGroupCollections(sheet, snapshot, shift);
         RestoreList(sheet.AllowEditRanges, ShiftRanges(snapshot.AllowEditRanges, shift));
         ShiftAllowEditRangePasswords(sheet, snapshot.AllowEditRangePasswords, shift);
+        // A range's title and listed users move with it, as its password does.
+        sheet.AllowEditRangeInfo.Clear();
+        foreach (var (range, info) in snapshot.AllowEditRangeInfo)
+        {
+            if (shift.ShiftRange(range) is { } shiftedRange)
+                sheet.AllowEditRangeInfo[shiftedRange] = info;
+        }
         ShiftAllowEditRangeUnlocked(sheet, snapshot.UnlockedAllowEditRanges, shift);
         ShiftPrintTitles(sheet, snapshot, shift);
         ShiftFreezeAndSplitPanes(sheet, snapshot, shift);
@@ -634,6 +648,42 @@ internal static partial class RowColumnShiftHelpers
         ShiftFormControls(sheet, snapshot, shift);
         ShiftCrossSheetFormControlRefs(snapshot, shift);
         ShiftCrossSheetSparklines(snapshot, shift);
+    }
+
+    // A What-If Data Table moves with its cells, like Excel's: the save writes its dataTable formula
+    // at the table's own place, so one left at its old address would replace the formulas that
+    // moved there. A table whose cells are deleted is dropped; its body keeps the formulas it holds.
+    // One whose input cell is deleted stays, marked, as Excel keeps it (=TABLE(,#REF!)).
+    private static List<DataTableRegistration> ShiftDataTables(IReadOnlyList<DataTableRegistration> tables, AddressShift shift)
+    {
+        var shifted = new List<DataTableRegistration>(tables.Count);
+        foreach (var table in tables)
+        {
+            if (shift.ShiftRange(table.TableRange) is not { } range ||
+                RowCount(range) != RowCount(table.TableRange) ||
+                ColumnCount(range) != ColumnCount(table.TableRange) ||
+                shift.ShiftAddress(table.FormulaCell) is not { } formulaCell)
+            {
+                continue;
+            }
+
+            var inputCell = table.InputCellDeleted ? null : shift.ShiftAddress(table.InputCell);
+            var secondInputCell = table.SecondInputCell is { } second && !table.SecondInputCellDeleted ? shift.ShiftAddress(second) : null;
+            shifted.Add(table with
+            {
+                TableRange = range,
+                FormulaCell = formulaCell,
+                InputCell = inputCell ?? table.InputCell,
+                InputCellDeleted = table.InputCellDeleted || inputCell is null,
+                SecondInputCell = table.SecondInputCell is null ? null : secondInputCell ?? table.SecondInputCell,
+                SecondInputCellDeleted = table.SecondInputCell is not null && (table.SecondInputCellDeleted || secondInputCell is null),
+            });
+        }
+
+        return shifted;
+
+        static uint RowCount(GridRange range) => range.End.Row - range.Start.Row;
+        static uint ColumnCount(GridRange range) => range.End.Col - range.Start.Col;
     }
 
     private static void ShiftCrossSheetSparklines(AddressBearingStateSnapshot snapshot, AddressShift shift)
@@ -3233,6 +3283,7 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyCollection<uint> CollapsedAnchorCols,
     IReadOnlyList<GridRange> AllowEditRanges,
     IReadOnlyList<KeyValuePair<GridRange, string?>> AllowEditRangePasswords,
+    IReadOnlyList<KeyValuePair<GridRange, AllowEditRangeInfo>> AllowEditRangeInfo,
     IReadOnlyList<GridRange> UnlockedAllowEditRanges,
     WorksheetRepeatRange? PrintTitleRows,
     WorksheetRepeatRange? PrintTitleColumns,
@@ -3265,7 +3316,8 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyList<CrossSheetPictureRefSnapshot> CrossSheetPictureRefs,
     IReadOnlyList<SparklineAddressSnapshot> CrossSheetSparklines,
     IReadOnlyList<string> DeletedSourceDrawingObjectNames,
-    IReadOnlyList<DeletedDrawingObjectId> DeletedSourceDrawingObjectIds)
+    IReadOnlyList<DeletedDrawingObjectId> DeletedSourceDrawingObjectIds,
+    IReadOnlyList<DataTableRegistration> DataTableRegistrations)
 {
     private Dictionary<int, StructuredTableModel>? _structuredTablesById;
 

@@ -11,10 +11,12 @@ public enum FreeXSynchronousPromptKind
     ReadOnlyRecommended,
     ExternallyModifiedFile,
     LossyFormatFeatureLoss,
+    LegacyFormatSaveLoss,
     UpdateReady,
     UpdateDiscardsOtherWindowChanges,
     UpdateApplyFailed,
     SortAdjacentData,
+    RemoveDuplicatesAdjacentData,
     ConvertTableToRange,
     DeleteSheet,
     DeleteSheetBlocked,
@@ -66,6 +68,8 @@ public static class FreeXSynchronousPromptCatalog
     public const string ExternallyModifiedFileBodyResourceKey = "MainWindowMessage_ExternallyModifiedFileBody";
     public const string LossyFormatFeatureLossTitleResourceKey = "MainWindowMessage_LossyFormatFeatureLossTitle";
     public const string LossyFormatFeatureLossBodyResourceKey = "MainWindowMessage_LossyFormatFeatureLossBodyFormat";
+    public const string LegacyFormatSaveLossTitleResourceKey = "MainWindowMessage_LegacyFormatSaveLossTitle";
+    public const string LegacyFormatSaveLossBodyResourceKey = "MainWindowMessage_LegacyFormatSaveLossBodyFormat";
     public const string UpdateReadyTitleResourceKey = "MainWindowMessage_UpdateFreeXTitle";
     public const string UpdateReadyBodyResourceKey = "MainWindowMessage_UpdateReadyToInstallFormat";
     public const string UpdateApplyingStatusResourceKey = "MainLoc_RestartingToInstall";
@@ -122,6 +126,21 @@ public static class FreeXSynchronousPromptCatalog
             UserMessageIcon.Warning,
             UserMessageResult.No);
 
+    /// <summary>
+    /// Excel's Compatibility Checker before an Excel 97-2003 save: what this save would lose, as the
+    /// writer reported it. OK saves anyway; Cancel (and closing the prompt) leaves the file as it was.
+    /// </summary>
+    public static FreeXSynchronousPromptDescriptor ForLegacyFormatSaveLoss(IReadOnlyList<string> losses) =>
+        new(
+            FreeXSynchronousPromptKind.LegacyFormatSaveLoss,
+            LocalizedTextDescriptor.Resource(LegacyFormatSaveLossTitleResourceKey),
+            LocalizedTextDescriptor.Resource(
+                LegacyFormatSaveLossBodyResourceKey,
+                string.Join("\n", losses.Select(loss => "\u2022 " + loss))),
+            UserMessageButtons.OkCancel,
+            UserMessageIcon.Warning,
+            UserMessageResult.Cancel);
+
     public static FreeXSynchronousPromptDescriptor ForFillJustifyOverflow(bool overwrites = false) =>
         new(
             FreeXSynchronousPromptKind.FillJustifyOverflow,
@@ -140,6 +159,15 @@ public static class FreeXSynchronousPromptCatalog
             UserMessageButtons.YesNo,
             UserMessageIcon.Warning,
             UserMessageResult.No);
+
+    public static FreeXSynchronousPromptDescriptor ForRemoveDuplicatesAdjacentData() =>
+        new(
+            FreeXSynchronousPromptKind.RemoveDuplicatesAdjacentData,
+            LocalizedTextDescriptor.Resource("MainWindowMessage_RemoveDuplicatesTitle"),
+            LocalizedTextDescriptor.Resource("MainWindowMessage_RemoveDuplicatesAdjacentDataBody"),
+            UserMessageButtons.YesNoCancel,
+            UserMessageIcon.Warning,
+            UserMessageResult.Cancel);
 
     public static FreeXSynchronousPromptDescriptor ForConvertTableToRange() =>
         new(

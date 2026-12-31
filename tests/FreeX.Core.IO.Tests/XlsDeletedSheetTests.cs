@@ -45,15 +45,17 @@ public sealed class XlsDeletedSheetTests
     }
 
     [Fact]
-    public void ChangedConditionalFormatOnAKeptSheet_StillWarns()
+    public void ChangedConditionalFormatOnAKeptSheet_IsSaved()
     {
         var workbook = Load(ThreeSheetFile());
         new RemoveSheetCommand(workbook.Sheets[1].Id).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        workbook.Sheets[0].ConditionalFormats.Should().NotBeEmpty();
         workbook.Sheets[0].ConditionalFormats.Clear();
 
-        Save(workbook, out var warnings);
+        var saved = Save(workbook, out var warnings);
 
-        warnings.Should().ContainSingle(warning => warning.StartsWith("[xls-save]:", StringComparison.Ordinal));
+        warnings.Should().NotContain(warning => warning.StartsWith("[xls-save]:", StringComparison.Ordinal));
+        Load(saved).Sheets[0].ConditionalFormats.Should().BeEmpty();
     }
 
     [Fact]
@@ -90,7 +92,8 @@ public sealed class XlsDeletedSheetTests
         new RemoveSheetCommand(workbook.Sheets[1].Id).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
         var reloaded = Load(Save(workbook, out _)).Sheets[0];
 
-        reloaded.DataValidations.Single().Formula1.Should().Be("Glob");
+        // A list from a name is "=Glob" in the model, as in .xlsx.
+        reloaded.DataValidations.Single().Formula1.Should().Be("=Glob");
         reloaded.ConditionalFormats.Single().FormulaText.Should().Be("COUNT(Glob)>1");
     }
 

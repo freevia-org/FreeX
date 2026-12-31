@@ -419,7 +419,8 @@ public sealed partial class XlsxFileAdapter
                     // of 6 in Excel.
                     else if (hasExtent || staleBlockedExtent ||
                              (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows > 0 && cell.LegacyArrayCols > 0) ||
-                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.Value is ErrorValue { Code: "#SPILL!" }) ||
+                             // FILTER with no match: #CALC!, nothing to spill, still a dynamic array.
+                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.Value is ErrorValue { Code: "#SPILL!" or "#CALC!" }) ||
                              (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0 && CallsAUserFunction(cell.FormulaText!)))
                     {
                         // Either (a) a known 1x1 dynamic-array/CSE array result — hasExtent is true but
@@ -875,6 +876,7 @@ public sealed partial class XlsxFileAdapter
 
         // Save named ranges (per-item isolation is inside the mapper)
         XlsxNamedRangeMapper.Save(workbook, xlWorkbook, warnings);
+        XlsxAllowEditRangeMapper.ReportWarnings(workbook, warnings);
 
         if (CanSavePackageInPlace(stream))
         {

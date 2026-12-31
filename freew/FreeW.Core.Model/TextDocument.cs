@@ -2465,7 +2465,11 @@ public sealed record NestedRevisionInfo(RevisionKind Kind, string? Author, strin
 /// who made the change and when (the w:author/w:date on w:rPrChange). Immutable, mirroring how revision
 /// metadata is carried as plain optional data on the run.
 /// </summary>
-public sealed record FormatRevision(RunFormatting PreviousFormatting, string? Author, string? DateXml);
+public sealed record FormatRevision(RunFormatting PreviousFormatting, string? Author, string? DateXml)
+{
+    public bool HasPreviousStyleId { get; init; }
+    public string? PreviousStyleId { get; init; }
+}
 
 /// <summary>
 /// A tracked paragraph-formatting change on a paragraph (Word's <c>w:pPrChange</c>).
@@ -2474,7 +2478,11 @@ public sealed record FormatRevision(RunFormatting PreviousFormatting, string? Au
 /// formatting. <see cref="Author"/>/<see cref="DateXml"/> record who made the change and when
 /// (the w:author/w:date on w:pPrChange). Mirrors <see cref="FormatRevision"/> for runs.
 /// </summary>
-public sealed record ParagraphFormatRevision(ParagraphFormatting PreviousParagraphFormatting, string? Author, string? DateXml);
+public sealed record ParagraphFormatRevision(ParagraphFormatting PreviousParagraphFormatting, string? Author, string? DateXml)
+{
+    public bool HasPreviousStyleId { get; init; }
+    public string? PreviousStyleId { get; init; }
+}
 
 /// <summary>
 /// The body-level content control (structured document tag, w:sdt) role carried by one or more
@@ -4553,6 +4561,9 @@ public sealed class TextDocument
     /// </summary>
     public Dictionary<int, Footnote> Footnotes { get; } = [];
 
+    /// <summary>Relationship-free authored separator elements, keyed by OOXML note type.</summary>
+    public Dictionary<string, string> FootnoteSeparators { get; } = [];
+
     /// <summary>The next unused footnote id (1-based; ignores the reserved separator ids -1 and 0).</summary>
     public int NextFootnoteId() => Footnotes.Count == 0 ? 1 : Math.Max(0, Footnotes.Keys.Max()) + 1;
 
@@ -4562,6 +4573,9 @@ public sealed class TextDocument
     /// when the document has no endnotes, in which case no endnotes part is emitted.
     /// </summary>
     public Dictionary<int, Endnote> Endnotes { get; } = [];
+
+    /// <summary>Relationship-free authored separator elements, keyed by OOXML note type.</summary>
+    public Dictionary<string, string> EndnoteSeparators { get; } = [];
 
     /// <summary>The next unused endnote id (1-based; ignores the reserved separator ids -1 and 0).</summary>
     public int NextEndnoteId() => Endnotes.Count == 0 ? 1 : Math.Max(0, Endnotes.Keys.Max()) + 1;

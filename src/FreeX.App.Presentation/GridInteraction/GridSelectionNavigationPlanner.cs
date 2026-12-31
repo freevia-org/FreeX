@@ -284,11 +284,12 @@ public static class GridSelectionNavigationPlanner
             CellAddress? best = null;
             (int Area, uint Major, uint Minor) bestOrder = default;
             var bestAfter = false;
-            void Consider(CellAddress address)
+            bool Consider(CellAddress address)
             {
                 var area = FindContainingAreaIndex(areas, address);
                 if (area < 0 || sheet.IsRowEffectivelyHidden(address.Row) || sheet.IsColEffectivelyHidden(address.Col) ||
-                    !CommandGuards.CanSelectCell(workbook, sheet, address)) return;
+                    sheet.GetMergeRegion(address) is { } merge && merge.Start != address ||
+                    !CommandGuards.CanSelectCell(workbook, sheet, address)) return false;
                 var order = Order(area, address);
                 var after = forward ? order.CompareTo(origin) > 0 : order.CompareTo(origin) < 0;
                 if (best is null || (after && !bestAfter) || (after == bestAfter &&
@@ -298,6 +299,7 @@ public static class GridSelectionNavigationPlanner
                     bestOrder = order;
                     bestAfter = after;
                 }
+                return true;
             }
             foreach (var (address, _) in sheet.EnumerateCells()) Consider(address);
             if (sheet.TryGetCompressedStyleOnlyRuns(out var runs))
@@ -309,13 +311,24 @@ public static class GridSelectionNavigationPlanner
                     var start = Math.Max(run.StartCol, area.Start.Col);
                     var end = Math.Min(run.EndCol, area.End.Col);
                     if (start > end) continue;
-                    Consider(new CellAddress(sheet.Id, run.Row, start));
-                    Consider(new CellAddress(sheet.Id, run.Row, end));
+                    if (sheet.IsRowEffectivelyHidden(run.Row)) continue;
+
+                    // Endpoints and the current column can be hidden, covered by a merge,
+                    // or overridden by a locked cell. Find the nearest selectable cells
+                    // on both sides of the traversal boundary within this run.
+                    void Find(long from, long to, int step)
+                    {
+                        for (var col = from; step > 0 ? col <= to : col >= to; col += step)
+                            if (Consider(new CellAddress(sheet.Id, run.Row, (uint)col)))
+                                break;
+                    }
+                    Find(start, end, 1);
+                    Find(end, start, -1);
                     if (current.Col >= start && current.Col <= end)
                     {
+                        if (current.Col < end) Find((long)current.Col + 1, end, 1);
+                        if (current.Col > start) Find((long)current.Col - 1, start, -1);
                         Consider(new CellAddress(sheet.Id, run.Row, current.Col));
-                        if (current.Col > start) Consider(new CellAddress(sheet.Id, run.Row, current.Col - 1));
-                        if (current.Col < end) Consider(new CellAddress(sheet.Id, run.Row, current.Col + 1));
                     }
                 }
             }
@@ -325,6 +338,59 @@ public static class GridSelectionNavigationPlanner
                     foreach (var (position, _) in sheet.GetStyleOnlyEntries(area))
                         Consider(new CellAddress(sheet.Id, position.Row, position.Col));
             }
+            // Row and column styles can unlock cells without any cell-level entries.
+            // Search each inherited line near the traversal boundary and at its ends.
+            // Cell styles and row styles take precedence, so resolve every candidate
+            // through Consider rather than assuming the inherited style applies.
+            bool StyleSelectable(StyleId style) => sheet.ProtectionPermissions.Contains(
+                workbook.GetStyle(style).Locked
+                    ? SheetProtectionPermission.SelectLockedCells
+                    : SheetProtectionPermission.SelectUnlockedCells);
+
+            void FindInheritedLine(GridRange area, uint fixedIndex, bool rowLine)
+            {
+                var start = rowLine ? area.Start.Col : area.Start.Row;
+                var end = rowLine ? area.End.Col : area.End.Row;
+                var pivot = rowLine ? current.Col : current.Row;
+                void Find(long from, long to, int step)
+                {
+                    for (var index = from; step > 0 ? index <= to : index >= to; index += step)
+                    {
+                        var i = (uint)index;
+                        if (!rowLine && sheet.RowStyles.ContainsKey(i))
+                            continue; // Row styles are searched separately.
+                        var address = rowLine
+                            ? new CellAddress(sheet.Id, fixedIndex, i)
+                            : new CellAddress(sheet.Id, i, fixedIndex);
+                        if (Consider(address)) break;
+                    }
+                }
+                Find(start, end, 1);
+                Find(end, start, -1);
+                if (pivot >= start && pivot <= end)
+                {
+                    Find(pivot, end, 1);
+                    Find(pivot, start, -1);
+                    if (pivot < end) Find((long)pivot + 1, end, 1);
+                    if (pivot > start) Find((long)pivot - 1, start, -1);
+                }
+            }
+
+            foreach (var (row, style) in sheet.RowStyles)
+            {
+                if (sheet.IsRowEffectivelyHidden(row) || !StyleSelectable(style)) continue;
+                foreach (var area in areas)
+                    if (row >= area.Start.Row && row <= area.End.Row)
+                        FindInheritedLine(area, row, rowLine: true);
+            }
+            foreach (var (col, style) in sheet.ColumnStyles)
+            {
+                if (sheet.IsColEffectivelyHidden(col) || !StyleSelectable(style)) continue;
+                foreach (var area in areas)
+                    if (col >= area.Start.Col && col <= area.End.Col)
+                        FindInheritedLine(area, col, rowLine: false);
+            }
+
             return best is { } target
                 ? cycle with { Target = target, TargetAreaIndex = bestOrder.Area,
                     MovedToAnotherArea = bestOrder.Area != originArea, WrappedAcrossSelection = !bestAfter }
@@ -335,8 +401,15 @@ public static class GridSelectionNavigationPlanner
         var visited = new HashSet<CellAddress> { cycle.Target };
         while (true)
         {
-            next = PlanCycle(sheet, primaryRange, selectedAreas, next.Target, key, forward)!.Value;
-            if (!visited.Add(next.Target)) return cycle with { Target = current };
+            var following = PlanCycle(sheet, primaryRange, selectedAreas, next.Target, key, forward)!.Value;
+            if (!visited.Add(following.Target)) return cycle with { Target = current };
+            next = following with
+            {
+                SourceAreaIndex = cycle.SourceAreaIndex,
+                WrappedWithinArea = next.WrappedWithinArea || following.WrappedWithinArea,
+                MovedToAnotherArea = following.TargetAreaIndex != cycle.SourceAreaIndex,
+                WrappedAcrossSelection = next.WrappedAcrossSelection || following.WrappedAcrossSelection
+            };
             if (CommandGuards.CanSelectCell(workbook, sheet, next.Target)) return next;
         }
     }

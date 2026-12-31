@@ -20863,6 +20863,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Файли {0} не підтримують функції книги, як-от кілька аркушів або діаграми. Якщо продовжити, буде збережено лише дані поточного аркуша, а інші аркуші, діаграми та форматування буде втрачено. Залишити цей формат?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Перевірка сумісності</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Наведені нижче функції цієї книги не підтримуються форматом Excel 97-2003 і будуть втрачені або змінені, якщо зберегти її в цьому форматі:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Продовжити збереження в цьому форматі?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Попередження про сортування</value>
   </data>

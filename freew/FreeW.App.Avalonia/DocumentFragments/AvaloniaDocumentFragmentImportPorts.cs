@@ -2,6 +2,7 @@ using Avalonia.Platform.Storage;
 using Free.Shared.Shell.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.DocumentFragments;
+using FreeW.Core.IO;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia;
@@ -35,8 +36,7 @@ internal sealed class AvaloniaDocumentFragmentSourceReaderPort :
     public override void ResolveLinkedImagePreviews(
         FreeWDocumentFragmentImportSelection selection,
         TextDocument document)
-    {
-    }
+        => LinkedImagePreviewResolver.ResolveLocalPreviews(document, selection.LocalPath);
 }
 
 internal sealed class AvaloniaDocumentFragmentInsertionPort(DocumentView editor)

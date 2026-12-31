@@ -2853,6 +2853,7 @@ public sealed class DocumentEditingSession
                     && annotated.FormatRevision is null)
                     annotated.FormatRevision = new FormatRevision(source.Formatting,
                         string.IsNullOrWhiteSpace(revisionAuthor) ? "FreeW User" : revisionAuthor.Trim(), revisionDateXml);
+                StyleFormattingRevisionPlanner.TrackRunChange(source, annotated, document, revisionAuthor, revisionDateXml);
                 rebuilt.Add(annotated);
                 continue;
             }
@@ -2864,15 +2865,7 @@ public sealed class DocumentEditingSession
             covered.Formatting = formatting;
             if (styleId is not null)
                 covered.StyleId = styleId;
-            if (document is { TrackRevisions: true, DoNotTrackFormatting: false }
-                && formatting != source.Formatting
-                && covered.FormatRevision is null)
-            {
-                covered.FormatRevision = new FormatRevision(
-                    source.Formatting,
-                    string.IsNullOrWhiteSpace(revisionAuthor) ? "FreeW User" : revisionAuthor.Trim(),
-                    revisionDateXml);
-            }
+            StyleFormattingRevisionPlanner.TrackRunChange(source, covered, document, revisionAuthor, revisionDateXml);
             rebuilt.Add(covered);
 
             if (localEnd < length)

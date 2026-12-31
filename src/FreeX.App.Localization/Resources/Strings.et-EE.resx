@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0}-failid ei toeta töövihiku funktsioone, nagu mitu töölehte või diagrammid. Kui jätkate, salvestatakse ainult praeguse töölehe andmed ning muud töölehed, diagrammid ja vormingud lähevad kaotsi. Kas säilitada see vorming?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Ühilduvuskontroll</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Järgmisi selle töövihiku funktsioone vorming Excel 97-2003 ei toeta ja need lähevad kaotsi või muutuvad, kui salvestate selles vormingus:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Kas jätkata salvestamist selles vormingus?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Sortimishoiatus</value>
   </data>

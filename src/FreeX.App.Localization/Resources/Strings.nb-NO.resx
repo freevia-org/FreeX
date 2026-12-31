@@ -19999,6 +19999,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0}-filer støtter ikke arbeidsbokfunksjoner som flere regneark eller diagrammer. Hvis du fortsetter, lagres bare dataene i gjeldende regneark, og andre regneark, diagrammer og formatering går tapt. Vil du beholde dette formatet?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Kompatibilitetskontroll</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Følgende funksjoner i denne arbeidsboken støttes ikke av formatet Excel 97-2003 og vil gå tapt eller bli endret hvis du lagrer i dette formatet:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Vil du fortsette å lagre i dette formatet?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Sorteringsadvarsel</value>
   </data>

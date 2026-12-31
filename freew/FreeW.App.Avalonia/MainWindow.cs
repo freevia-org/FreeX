@@ -3866,19 +3866,7 @@ public sealed partial class MainWindow : Window
     private bool ApplyClipboardPastePlan(FreeWClipboardPastePlan plan, DocumentView? source = null)
     {
         var editor = source ?? ResolveActiveDocumentEditor();
-        if (plan.RichDocument is not { } richDocument)
-        {
-            return plan.TextKind == DocumentPasteTextKind.TextOnly
-                ? editor.PastePlainText(plan.Text)
-                : editor.PasteMergeFormatting(plan.Text);
-        }
-
-        if (!editor.PasteKeepSourceFormatting(richDocument, plan.MergeRichFormatting))
-            return editor.PasteMergeFormatting(plan.Text);
-
-        if (plan.RichDocumentIsSynthesizedImage)
-            editor.PasteMergeFormatting(plan.Text);
-        return true;
+        return editor.ApplyClipboardPastePlan(plan);
     }
 
     private async Task PastePlainTextAsync()
@@ -3953,10 +3941,10 @@ public sealed partial class MainWindow : Window
         if (files.Count == 0) return false;
 
         if (Application.Current is App app)
-            await app.OpenNativeFilesAsync(files, this);
-        else
-            foreach (var file in files) file.Dispose();
-        return true;
+            return await app.OpenNativeFilesAsync(files, this);
+
+        foreach (var file in files) file.Dispose();
+        return false;
     }
 
     /// <summary>

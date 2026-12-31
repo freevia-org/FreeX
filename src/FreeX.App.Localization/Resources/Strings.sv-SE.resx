@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0}-filer har inte stöd för arbetsboksfunktioner som flera kalkylblad eller diagram. Om du fortsätter sparas endast data i det aktuella kalkylbladet, och övriga kalkylblad, diagram och formatering går förlorade. Vill du behålla det här formatet?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Kompatibilitetskontroll</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Följande funktioner i den här arbetsboken stöds inte av formatet Excel 97-2003 och går förlorade eller ändras om du sparar i det här formatet:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Vill du fortsätta att spara i det här formatet?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Sorteringsvarning</value>
   </data>

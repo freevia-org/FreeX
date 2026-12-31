@@ -888,4 +888,39 @@ public class PreservedNumberingRoundTripTests
         paragraph.Formatting.ListKind.Should().Be(ListKind.None);
         paragraph.PreservedNumbering.Should().Be(original, "undo must restore the paragraph exactly, foreign numbering included");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CellForeignNumbering_ListToggleDoesNotReturnAfterSave(bool recursive)
+    {
+        var document = ReadDoc(AuthorForeignNumberingPackage());
+        var originalNumbering = document.Blocks.OfType<Paragraph>().First().PreservedNumbering;
+        originalNumbering.Should().NotBeNull();
+        var table = Table.Create(1, 1);
+        document.Blocks.Add(table);
+        var block = document.Blocks.Count - 1;
+        var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+        paragraph.PreservedNumbering = originalNumbering;
+        var context = new TestCommandContext(document);
+        IDocumentCommand Command(ParagraphFormatting format) => recursive
+            ? new SetTableParagraphFormattingCommand(block, new TableParagraphAddress(0, 0, 0), format)
+            : new SetCellParagraphFormattingCommand(block, 0, 0, 0, format);
+
+        var enable = Command(paragraph.Formatting with { ListKind = ListKind.Bullet });
+        enable.Apply(context);
+        paragraph.PreservedNumbering.Should().BeNull();
+        var disable = Command(paragraph.Formatting with { ListKind = ListKind.None });
+        disable.Apply(context);
+        var reopened = ReadDoc(WriteBytes(document));
+        var reopenedCell = reopened.Blocks.OfType<Table>().Single().Rows[0].Cells[0].Paragraphs[0];
+        reopenedCell.Formatting.ListKind.Should().Be(ListKind.None);
+        reopenedCell.PreservedNumbering.Should().BeNull();
+
+        disable.Revert(context);
+        enable.Revert(context);
+        paragraph.PreservedNumbering.Should().Be(originalNumbering);
+        var restored = ReadDoc(WriteBytes(document)).Blocks.OfType<Table>().Single().Rows[0].Cells[0].Paragraphs[0];
+        restored.PreservedNumbering.Should().NotBeNull();
+    }
 }

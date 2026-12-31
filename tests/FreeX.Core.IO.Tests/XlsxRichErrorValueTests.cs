@@ -127,6 +127,97 @@ public sealed class XlsxRichErrorValueTests
         Read(zip, "xl/richData/rdrichvalue.xml").Root!.Elements(Rd + "rv").Should().HaveCount(3, "saving again reuses the rich values already there");
     }
 
+    // An empty FILTER (D1, #CALC!) has no extent to save, so it was written as a plain formula, lost
+    // its dynamic-array marker, and got its t="array" back from the source: Excel then read a
+    // Ctrl+Shift+Enter array that never spills when a match is entered.
+    [Fact]
+    public void ExcelMadeEmptyFilter_StaysADynamicArrayAfterAnEdit()
+    {
+        using var source = ExcelMadeBlockedSpillPackage();
+        var loaded = new XlsxFileAdapter().Load(source);
+        var sheet = loaded.Sheets[0];
+        sheet.SetCell(new CellAddress(sheet.Id, 50, 26), new TextValue("edited"));
+
+        var d1 = Cell(Save(loaded), "D1");
+
+        d1.Attribute("cm").Should().NotBeNull("the formula is still a dynamic array");
+        ((string?)d1.Element(Ns + "f")!.Attribute("t")).Should().Be("array");
+        ((string?)d1.Element(Ns + "f")!.Attribute("ref")).Should().Be("D1");
+        d1.Element(Ns + "v")!.Value.Should().Be("#VALUE!");
+    }
+
+    // The same FILTER finds matches and spills, then finds none again.
+    [Fact]
+    public void ExcelMadeEmptyFilter_SpillsWhenItFindsMatchesAndStaysDynamicWhenEmptyAgain()
+    {
+        using var source = ExcelMadeBlockedSpillPackage();
+        var loaded = new XlsxFileAdapter().Load(source);
+        var sheet = loaded.Sheets[0];
+        var recalc = new FreeX.Core.Calc.RecalcEngine(new FreeX.Core.Calc.DependencyGraph(), new FreeX.Core.Formula.FormulaEvaluator());
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 5), new NumberValue(7));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 5), new NumberValue(8));
+        recalc.RecalculateAllFormulas(loaded);
+
+        var spilled = Cell(Save(loaded), "D1");
+
+        spilled.Attribute("cm").Should().NotBeNull();
+        ((string?)spilled.Element(Ns + "f")!.Attribute("t")).Should().Be("array");
+        ((string?)spilled.Element(Ns + "f")!.Attribute("ref")).Should().Be("D1:D2");
+        spilled.Element(Ns + "v")!.Value.Should().Be("7");
+
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 5), new NumberValue(1));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 5), new NumberValue(1));
+        recalc.RecalculateAllFormulas(loaded);
+
+        var empty = Cell(Save(loaded), "D1");
+
+        empty.Attribute("cm").Should().NotBeNull();
+        ((string?)empty.Element(Ns + "f")!.Attribute("t")).Should().Be("array");
+        ((string?)empty.Element(Ns + "f")!.Attribute("ref")).Should().BeOneOf("D1", "D1:D1");
+        empty.Element(Ns + "v")!.Value.Should().Be("#VALUE!");
+    }
+
+    // A one-cell Ctrl+Shift+Enter array with an error result has no marker, and gets none.
+    [Fact]
+    public void OneCellLegacyArrayWithAnError_StaysALegacyArray()
+    {
+        using var source = WithCell(ExcelMadeBlockedSpillPackage(), """<c r="F1" t="e" vm="3"><f t="array" ref="F1">_xlfn._xlws.FILTER(E1:E3,E1:E3&gt;5)</f><v>#VALUE!</v></c>""");
+        var loaded = new XlsxFileAdapter().Load(source);
+        var sheet = loaded.Sheets[0];
+        sheet.SetCell(new CellAddress(sheet.Id, 50, 26), new TextValue("edited"));
+
+        var f1 = Cell(Save(loaded), "F1");
+
+        f1.Attribute("cm").Should().BeNull();
+        ((string?)f1.Element(Ns + "f")!.Attribute("t")).Should().Be("array");
+        ((string?)f1.Element(Ns + "f")!.Attribute("ref")).Should().Be("F1");
+    }
+
+    private static XElement Cell(MemoryStream saved, string reference)
+    {
+        using (saved)
+        using (var zip = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+            return Read(zip, "xl/worksheets/sheet1.xml").Descendants(Ns + "c").Single(c => (string?)c.Attribute("r") == reference);
+    }
+
+    // The package with one more cell after E1.
+    private static MemoryStream WithCell(MemoryStream package, string cell)
+    {
+        using (var zip = new ZipArchive(package, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("xl/worksheets/sheet1.xml")!;
+            string xml;
+            using (var reader = new StreamReader(entry.Open()))
+                xml = reader.ReadToEnd();
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("xl/worksheets/sheet1.xml").Open(), new System.Text.UTF8Encoding(false));
+            writer.Write(xml.Replace("<c r=\"E1\"><v>1</v></c>", "<c r=\"E1\"><v>1</v></c>" + cell, StringComparison.Ordinal));
+        }
+
+        package.Position = 0;
+        return package;
+    }
+
     // The parts of a workbook Excel saved with a blocked SEQUENCE (A1, #SPILL!), a LAMBDA (C1, #CALC!)
     // and an empty FILTER (D1, #CALC!); only the theme, calc chain and document properties are left out.
     private static MemoryStream ExcelMadeBlockedSpillPackage()

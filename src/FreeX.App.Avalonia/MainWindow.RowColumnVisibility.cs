@@ -132,7 +132,7 @@ public sealed partial class MainWindow
     }
 
     private void SelectEntireRowFromHeaderDrag(uint targetRow, uint anchorRow) =>
-        SelectEntireRowRange(anchorRow, targetRow);
+        PreserveHeaderDragViewport(() => SelectEntireRowRange(anchorRow, targetRow));
 
     private void SelectEntireRowRange(uint anchorRow, uint targetRow)
     {
@@ -196,7 +196,7 @@ public sealed partial class MainWindow
     }
 
     private void SelectEntireColumnFromHeaderDrag(uint targetCol, uint anchorCol) =>
-        SelectEntireColumnRange(anchorCol, targetCol);
+        PreserveHeaderDragViewport(() => SelectEntireColumnRange(anchorCol, targetCol));
 
     private void SelectEntireColumnRange(uint anchorCol, uint targetCol)
     {

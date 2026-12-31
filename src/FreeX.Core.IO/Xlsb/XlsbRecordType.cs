@@ -21,6 +21,7 @@ internal static class XlsbRecordType
     public const int CellMeta = 0x0031;
     public const int ValueMeta = 0x0032;
     public const int ShrFmla = 0x01AB;
+    public const int Table = 0x01AC; // BrtTable: a what-if data table, before its first result cell
 
     // Shared strings
     public const int SstItem = 0x0013;
@@ -120,6 +121,8 @@ internal static class XlsbRecordType
     public const int WsFmtInfo = 0x01E5;
     public const int HLink = 0x01EE;
     public const int SheetProtection = 0x0217;
+    public const int RangeProtection = 0x0218;
+    public const int RangeProtectionIso = 0x02A8;
     public const int Drawing = 0x0226;
     public const int LegacyDrawing = 0x0227;
     public const int LegacyDrawingHf = 0x0228;

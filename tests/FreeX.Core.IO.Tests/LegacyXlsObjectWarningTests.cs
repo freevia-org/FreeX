@@ -7,8 +7,8 @@ using CellAddress = FreeX.Core.Model.CellAddress;
 namespace FreeX.Core.IO.Tests;
 
 /// <summary>
-/// The .xls writer does not write conditional formats, validations, charts, pictures, shapes,
-/// controls, pivot tables or sparklines from the model, and the reader does not show every
+/// The .xls writer does not write charts, pictures, shapes, controls, pivot tables or sparklines
+/// from the model (conditional formats and validations it does), and the reader does not show every
 /// drawing object an .xls holds. Each case is named to the user instead of being lost silently.
 /// </summary>
 public sealed class LegacyXlsObjectWarningTests
@@ -19,14 +19,13 @@ public sealed class LegacyXlsObjectWarningTests
         var workbook = new Workbook("Objects");
         var sheet = workbook.AddSheet("Data");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new Cell { Value = new NumberValue(1) });
-        sheet.DataValidations.Add(new DataValidation { Type = DvType.List, Formula1 = "a,b" });
-        sheet.DataValidations.Add(new DataValidation { Type = DvType.WholeNumber, Formula1 = "1" });
         sheet.Sparklines.Add(new SparklineModel());
+        sheet.Pictures.Add(new PictureModel());
 
         var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, new MemoryStream());
 
         result.Warnings.Should().ContainSingle().Which.Should()
-            .StartWith("[xls-save]: Saving to the Excel 97-2003 format does not write this workbook's 2 data validation rules and 1 sparkline yet, so they were left out.")
+            .StartWith("[xls-save]: Saving to the Excel 97-2003 format does not write this workbook's 1 picture and 1 sparkline yet, so they were left out.")
             .And.Contain("The format has no sparklines.");
     }
 
@@ -41,16 +40,17 @@ public sealed class LegacyXlsObjectWarningTests
     }
 
     [Fact]
-    public void ChangingAnObjectFromTheXls_NamesTheKindThatChanged()
+    public void ChangingAConditionalFormatFromTheXls_IsSaved_WithoutAWarning()
     {
         var adapter = new LegacyXlsFileAdapter();
         var workbook = adapter.Load(new MemoryStream(XlsWithValidationAndRule()));
-        workbook.Sheets[0].DataValidations[0].Formula1 = "Other,Closed";
+        workbook.Sheets[0].ConditionalFormats[0].Value1 = "20";
 
-        var result = adapter.SaveWithWarnings(workbook, new MemoryStream());
+        using var saved = new MemoryStream();
+        var result = adapter.SaveWithWarnings(workbook, saved);
 
-        result.Warnings.Should().ContainSingle().Which.Should()
-            .StartWith("[xls-save]: The data validations were changed in FreeX.");
+        result.Warnings.Should().BeEmpty();
+        adapter.Load(new MemoryStream(saved.ToArray())).Sheets[0].ConditionalFormats[0].Value1.Should().Be("20");
     }
 
     [Fact]

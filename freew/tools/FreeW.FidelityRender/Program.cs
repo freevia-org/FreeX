@@ -2188,6 +2188,8 @@ static RenderTargetBitmap? RenderNoteRegionPlan(
     bool includeFootnoteSeparator = true)
 {
     ArgumentNullException.ThrowIfNull(notePlan);
+    if (notePlan.Kind == DocumentNoteRegionKind.Footnotes)
+        return RenderFootnoteReference(notePlan, pageWDip, marginLeft, marginRight, includeFootnoteSeparator);
     double textSizePx = notePlan.TextFontSizePt * (96.0 / 72.0);
 
     // Build a StackPanel mirroring PageBox.BuildNoteRegion and measure it.
@@ -2316,6 +2318,53 @@ static RenderTargetBitmap? RenderNoteRegionPlan(
         System.Windows.Media.PixelFormats.Pbgra32);
     bmp.Render(panel);
     return bmp;
+}
+
+// Use the same row renderer and spacing as the WPF print paginator. A detached
+// TextBlock stack otherwise substitutes the UI font and drops authored gaps.
+static RenderTargetBitmap? RenderFootnoteReference(
+    DocumentNoteRegionPlan plan, double pageWidth, double left, double right, bool separator)
+{
+    if (plan.Rows.Count == 0) return null;
+    var root = new ContainerVisual();
+    var background = new DrawingVisual();
+    root.Children.Add(background);
+    var rules = new DrawingVisual();
+    root.Children.Add(rules);
+    var y = 0d;
+    if (separator)
+    {
+        using var dc = rules.RenderOpen();
+        var ruleY = plan.SeparatorHeightDip * 0.6;
+        dc.DrawLine(new Pen(Brushes.Black, 0.75),
+            new Point(left + plan.SeparatorXOffsetDip, ruleY),
+            new Point(left + plan.SeparatorXOffsetDip + plan.SeparatorWidthDip, ruleY));
+        y += plan.SeparatorHeightDip;
+    }
+
+    foreach (var row in plan.Rows)
+    {
+        var layout = row.Layout.IsSpecified ? row.Layout : new NoteRowLayout(
+            plan.TextFontSizePt, plan.TextFontFamily, 0, 0, plan.RowGapDip,
+            plan.ExactLineHeightDip, plan.TextIndentDip, plan.HangingDip, plan.Justified)
+        { RightIndentDip = plan.RightIndentDip };
+        var family = DocumentFontFamilies.Create(layout.FontFamily ?? "Calibri");
+        var placed = PrintPlainText.PlaceNoteRow(root, row.Label, row.Text, family,
+            layout.FontSizePt * (96d / 72), Brushes.Black, left, y,
+            Math.Max(1, pageWidth - left - right - layout.RightIndentDip),
+            layout.ExactLineHeightDip, layout.IndentDip, layout.HangingDip, layout.Justified);
+        y += Math.Max(row.EstimatedHeightDip, placed)
+            + (double.IsNaN(layout.GapAfterDip) ? plan.RowGapDip : layout.GapAfterDip);
+    }
+
+    var width = (int)Math.Ceiling(pageWidth);
+    var height = (int)Math.Ceiling(y);
+    if (width <= 0 || height <= 0) return null;
+    using (var dc = background.RenderOpen())
+        dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height));
+    var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+    bitmap.Render(root);
+    return bitmap;
 }
 
 static int FindLastPaintedRow(RenderTargetBitmap bitmap)

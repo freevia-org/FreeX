@@ -27,6 +27,7 @@ internal sealed class XlsbWorksheetReader
     private readonly List<XElement> _elements = [];
     private readonly Dictionary<(int Row, int Column), (byte[] Tokens, byte[] Extra, XlsbCellRange Range)> _shared = [];
     private readonly HashSet<(int Row, int Column)> _arrayAnchors = [];
+    private (int Row, int Column, XElement Formula)? _dataTable; // BrtTable, for the cell that follows
     private int _cellMetadata; // BrtCellMeta: the metadata of the next cell, 1-based; 0 for none
     private int _valueMetadata; // BrtValueMeta: the value metadata of the next cell, 1-based; 0 for none
 
@@ -52,7 +53,8 @@ internal sealed class XlsbWorksheetReader
     {
         var records = XlsbRecordReader.ReadAll(_bytes).ToList();
         XElement? sheetViews = null, currentView = null, cols = null, sheetData = null, currentRow = null;
-        XElement? merges = null, validations = null, hyperlinks = null;
+        XElement? merges = null, validations = null, hyperlinks = null, protectedRanges = null;
+        XAttribute[]? strongPassword = null;
         XElement? rowBreaks = null, colBreaks = null, currentBreaks = null, tableParts = null;
         var row = -1;
 
@@ -109,15 +111,36 @@ internal sealed class XlsbWorksheetReader
                 case XlsbRecordType.ValueMeta:
                     _valueMetadata = r.I32();
                     break;
+                case XlsbRecordType.Table:
+                    _dataTable = ReadDataTable(r, row);
+                    break;
                 case >= XlsbRecordType.CellBlank and <= XlsbRecordType.FmlaError:
                 case XlsbRecordType.CellRString:
                     if (currentRow is not null)
-                        currentRow.Add(ReadCell(record, r, row, records, i));
+                    {
+                        var cell = ReadCell(record, r, row, records, i);
+                        if (_dataTable is { } table && cell.Attr("r") == XlsbCellRange.CellName(table.Row, table.Column))
+                        {
+                            cell.Element(M("f"))?.Remove();
+                            cell.AddFirst(table.Formula);
+                        }
+                        _dataTable = null;
+                        currentRow.Add(cell);
+                    }
                     _cellMetadata = 0;
                     _valueMetadata = 0;
                     break;
                 case XlsbRecordType.SheetProtection:
                     _elements.Add(ReadSheetProtection(r));
+                    break;
+                case XlsbRecordType.RangeProtectionIso:
+                    strongPassword = ReadStrongRangePassword(r);
+                    break;
+                case XlsbRecordType.RangeProtection:
+                    protectedRanges ??= AddElement(new XElement(M("protectedRanges")));
+                    if (ReadRangeProtection(r, strongPassword) is { } protectedRange)
+                        protectedRanges.Add(protectedRange);
+                    strongPassword = null;
                     break;
                 case XlsbRecordType.BeginAFilter:
                     _elements.Add(XlsbAutoFilterCodec.Read(records, ref i));
@@ -431,6 +454,33 @@ internal sealed class XlsbWorksheetReader
         return (index, row);
     }
 
+    // BrtTable: the table's result range, the row and column input cells, then its flags. Excel keeps
+    // the result cells as values; SpreadsheetML keeps the table on the first of them.
+    private (int Row, int Column, XElement Formula)? ReadDataTable(XlsbPayloadReader r, int row)
+    {
+        var range = r.Range();
+        var first = (Row: r.I32(), Column: r.I32());
+        var second = (Row: r.I32(), Column: r.I32());
+        var flags = r.U8();
+        // As Excel 365 writes them: fRw 0x01, fTbl2 0x02, and fDeleted1 0x04 and fDeleted2 0x08
+        // for an input cell that was deleted, whose old address Excel keeps (as del1 and del2 with
+        // r1 and r2 in an .xlsx). Excel's own tables set no other bit.
+        var twoInputs = (flags & 0x02) != 0;
+        var formula = new XElement(M("f"),
+            new XAttribute("t", "dataTable"),
+            new XAttribute("ref", range.ToString()),
+            new XAttribute("dt2D", twoInputs ? "1" : "0"),
+            new XAttribute("dtr", (flags & 0x01) != 0 ? "1" : "0"),
+            new XAttribute("r1", XlsbCellRange.CellName(first.Row, first.Column)));
+        if (twoInputs)
+            formula.SetAttributeValue("r2", XlsbCellRange.CellName(second.Row, second.Column));
+        if ((flags & 0x04) != 0)
+            formula.SetAttributeValue("del1", "1");
+        if ((flags & 0x08) != 0)
+            formula.SetAttributeValue("del2", "1");
+        return (range.FirstRow, range.FirstColumn, formula);
+    }
+
     private XElement ReadCell(XlsbRecord record, XlsbPayloadReader r, int row, List<XlsbRecord> records, int index)
     {
         var column = r.I32();
@@ -608,6 +658,60 @@ internal sealed class XlsbWorksheetReader
             value = BitConverter.Int64BitsToDouble((long)bits);
         }
         return (rk & 0x1) != 0 ? value / 100 : value;
+    }
+
+    // BrtRangeProtectionIso: the password of the range in the BrtRangeProtection after it, which
+    // repeats the cells and the title, with protPwd 0 (MS-XLSB 2.4.767).
+    private static XAttribute[]? ReadStrongRangePassword(XlsbPayloadReader r)
+    {
+        var spinCount = r.U32();
+        r.RangeList();
+        r.WideString();
+        r.Skip(r.I32());
+        var hash = r.Bytes(r.I32()).ToArray();
+        var salt = r.Bytes(r.I32()).ToArray();
+        var algorithm = r.NullableWideString();
+        return hash.Length == 0 || string.IsNullOrEmpty(algorithm)
+            ? null
+            :
+            [
+                new XAttribute("algorithmName", algorithm),
+                new XAttribute("hashValue", Convert.ToBase64String(hash)),
+                new XAttribute("saltValue", Convert.ToBase64String(salt)),
+                new XAttribute("spinCount", spinCount.ToString(CultureInfo.InvariantCulture)),
+            ];
+    }
+
+    // BrtRangeProtection (MS-XLSB 2.4.765): a range of Allow Users to Edit Ranges, with its
+    // password's 16-bit verifier, its cells, its title and the users who may edit it without the
+    // password (a Windows security descriptor, which FreeX does not keep). Without its users, a
+    // range only they could edit would be open to everyone; one with no password of its own is
+    // left out, so its cells stay locked by the sheet's protection.
+    private XElement? ReadRangeProtection(XlsbPayloadReader r, XAttribute[]? strongPassword)
+    {
+        var password = r.U16();
+        var cells = r.RangeList();
+        var title = r.WideString();
+        var hasUsers = r.Remaining >= 4 && r.I32() > 0;
+        if (cells.Count == 0)
+            return null;
+        if (hasUsers)
+        {
+            if (password == 0 && strongPassword is null)
+            {
+                _warnings.Add($"[xlsb]: Range \"{title}\" on sheet \"{_sheetName}\" can be edited only by the users listed for it, which FreeX cannot keep; it was left out, so its cells stay locked while the sheet is protected.");
+                return null;
+            }
+            _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password are not kept; everyone now needs the range's password.");
+        }
+        var range = new XElement(M("protectedRange"),
+            new XAttribute("sqref", XlsbCellRange.ToSqref(cells)),
+            new XAttribute("name", title));
+        if (password != 0)
+            range.SetAttributeValue("password", password.ToString("X4", CultureInfo.InvariantCulture));
+        if (strongPassword is not null)
+            range.Add(strongPassword);
+        return range;
     }
 
     private static XElement ReadSheetProtection(XlsbPayloadReader r)

@@ -6,13 +6,16 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class PresentationVideoShapeAnimationPlannerTests
 {
-    [Fact]
-    public void StandalonePulseUsesSharedScaleTimingAndRejectsComposition()
+    [Theory]
+    [InlineData(AnimationPreset.Pulse)]
+    [InlineData(AnimationPreset.Grow)]
+    [InlineData(AnimationPreset.Shrink)]
+    public void StandaloneScaleUsesSharedTimingAndRejectsComposition(AnimationPreset preset)
     {
         var slide = SlideWithShapes(1);
         slide.Animations.Add(new ShapeAnimation
         {
-            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Pulse,
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = preset,
             DelayMs = 100, DurationMs = 400, RepeatCount = 2, AutoReverse = true
         });
         var plan = Plan(slide);
@@ -28,9 +31,43 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
         }
         slide.Animations.Add(new ShapeAnimation
         {
-            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 200
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Zoom, DurationMs = 200
         });
         Assert.False(Plan(slide).CanRender);
+    }
+
+    [Theory]
+    [InlineData(AnimationPreset.Pulse)]
+    [InlineData(AnimationPreset.Grow)]
+    [InlineData(AnimationPreset.Shrink)]
+    public void ScaleEmphasisComposesWithWholeShapeVisibility(AnimationPreset preset)
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 400
+        });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = preset,
+            Trigger = AnimationTrigger.WithPrevious, DelayMs = 100, DurationMs = 400
+        });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade, DurationMs = 400
+        });
+        var plan = Plan(slide);
+        Assert.True(plan.CanRender, string.Join("; ", plan.Diagnostics));
+        var scale = SlideShowPlaybackPlanner.PlanShapeAnimation(slide.Animations[1], 100);
+        foreach (int time in new[] { 0, 100, 200, 300, 400, 500, 700 })
+        {
+            var expected = SlideShowPlaybackFramePlanner.PlanFrame(scale, time, 800, 600);
+            var actual = State(plan, time, 1);
+            Assert.Equal(expected.ScaleX, actual.ScaleX, 6);
+            Assert.Equal(expected.ScaleY, actual.ScaleY, 6);
+        }
+        Assert.Equal(0.5, State(plan, 200, 1).Opacity, 3);
+        Assert.Equal(0.5, State(plan, 700, 1).Opacity, 3);
     }
 
     [Fact]

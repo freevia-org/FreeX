@@ -19999,6 +19999,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0} dosyaları birden çok çalışma sayfası veya grafik gibi çalışma kitabı özelliklerini desteklemez. Devam ederseniz yalnızca geçerli çalışma sayfasının verileri kaydedilir; diğer çalışma sayfaları, grafikler ve biçimlendirme kaybolur. Bu biçim korunsun mu?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Uyumluluk Denetleyicisi</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Bu çalışma kitabındaki aşağıdaki özellikler Excel 97-2003 biçimi tarafından desteklenmiyor ve bu biçimde kaydederseniz kaybolacak veya değişecek:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Bu biçimde kaydetmeye devam edilsin mi?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Sıralama Uyarısı</value>
   </data>

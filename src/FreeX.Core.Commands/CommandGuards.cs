@@ -58,6 +58,16 @@ public static class CommandGuards
         return null;
     }
 
+    internal static CommandOutcome RejectChangesPartOfDataTable() =>
+        new(false, CannotChangePartOfDataTableMessage);
+
+    /// <summary>Excel refuses a sort over any result cell of a What-If Data Table, even one that
+    /// takes in the whole table.</summary>
+    internal static CommandOutcome? RejectIfOverlapsDataTable(Sheet sheet, GridRange range) =>
+        sheet.HasDataTableRanges && sheet.DataTableRegistrations.Any(table => range.Overlaps(table.BodyRange))
+            ? RejectChangesPartOfDataTable()
+            : null;
+
     internal static CommandOutcome? RejectIfStructuralEditSplitsDataTable(
         Sheet sheet, bool isRowAxis, uint start, uint end, bool isInsert)
     {
@@ -448,8 +458,17 @@ public static class CommandGuards
             if (!range.Contains(address))
                 continue;
 
-            if (!IsPasswordProtected(sheet, range) || sheet.UnlockedAllowEditRanges.Contains(range))
+            if (sheet.UnlockedAllowEditRanges.Contains(range))
                 return true;
+            if (!IsPasswordProtected(sheet, range))
+            {
+                // A range that only listed users may edit, with no password: FreeX cannot tell
+                // whether the person editing is on the list, so it stays locked, as it is in
+                // Excel for anyone who is not.
+                if (sheet.AllowEditRangeInfo.GetValueOrDefault(range) is { HasUsers: true })
+                    continue;
+                return true;
+            }
         }
 
         var styleId = sheet.GetEffectiveStyleId(address.Row, address.Col);

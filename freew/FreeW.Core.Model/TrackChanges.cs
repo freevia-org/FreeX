@@ -337,7 +337,10 @@ public static class TrackChanges
         if (paragraph.ParagraphFormatRevision is { } pFormatRevision)
         {
             if (!accept)
+            {
                 paragraph.Formatting = pFormatRevision.PreviousParagraphFormatting;
+                if (pFormatRevision.HasPreviousStyleId) paragraph.StyleId = pFormatRevision.PreviousStyleId;
+            }
             paragraph.ParagraphFormatRevision = null;
         }
 
@@ -354,7 +357,10 @@ public static class TrackChanges
             if (run.FormatRevision is { } formatRevision)
             {
                 if (!accept)
+                {
                     run.Formatting = formatRevision.PreviousFormatting;
+                    if (formatRevision.HasPreviousStyleId) run.StyleId = formatRevision.PreviousStyleId;
+                }
                 run.FormatRevision = null;
             }
 

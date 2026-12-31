@@ -23,10 +23,12 @@ namespace FreeX.Core.IO;
 // rewrites only what FreeX models as cell content: sheet list/order/names/visibility, cell values,
 // formulas, cell formatting, merged cells, row heights and column widths. Everything else in the
 // original file -- the VBA project storage (_VBA_PROJECT_CUR) and its OBPROJ/CODENAME records,
-// charts, drawings, comments, hyperlinks, conditional formats, data validation, print setup,
-// protection and defined names -- is carried through unchanged, because NPOI keeps the source
-// compound-file nodes and the records it does not model when the workbook is opened with
-// preserveNodes. A workbook that did not come from a BIFF8 file is written from scratch.
+// charts, drawings, comments, hyperlinks, data validation, print setup, protection and defined
+// names -- is carried through unchanged, because NPOI keeps the source compound-file nodes and the
+// records it does not model when the workbook is opened with preserveNodes. A sheet's conditional
+// formats are carried through too unless they changed in FreeX; then they are written from the
+// model (LegacyXlsFileAdapter.ConditionalFormats.Save.cs). A workbook that did not come from a
+// BIFF8 file is written from scratch.
 public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 {
     private const int BiffMaxRows = 65536;
@@ -150,6 +152,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         using var hssf = sourceFileSystem is null
             ? new HSSFWorkbook()
             : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
+        // A new workbook's sheets have lists of their own; only sheets read from a file share one.
+        if (sourceFileSystem is not null)
+            NpoiSharedValues.Isolate(hssf);
 
         var writer = new BiffWorkbookWriter(hssf, workbook, source);
         writer.Write();
@@ -306,9 +311,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         return KindOrder.Where(changed.Contains).ToList();
     }
 
+    // Data validations are written (LegacyXlsDataValidations), so their changes are not named.
+    private const string ValidationKind = "data validations";
+
     private static readonly string[] KindOrder =
     [
-        "conditional formats", "data validations", "pictures", "shapes", "text boxes", "charts",
+        "pictures", "shapes", "text boxes", "charts",
         "form controls", "pivot tables", "sparklines", "embedded objects"
     ];
 
@@ -329,8 +337,6 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
     {
         var counts = new (int Count, string One, string Many)[]
         {
-            (workbook.Sheets.Sum(sheet => sheet.ConditionalFormats.Count), "conditional format", "conditional formats"),
-            (workbook.Sheets.Sum(sheet => sheet.DataValidations.Count), "data validation rule", "data validation rules"),
             (workbook.Sheets.Sum(sheet => sheet.Charts.Count), "chart", "charts"),
             (workbook.Sheets.Sum(sheet => sheet.Pictures.Count), "picture", "pictures"),
             (workbook.Sheets.Sum(sheet => sheet.DrawingShapes.Count), "shape", "shapes"),
@@ -379,6 +385,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
         private int _tablesNotSaved;
+        private int _dataTablesNotSaved;
+        private int _validationsOnOtherSheets;
+        private int _validationsNotSaved;
+        private int _validationTextsShortened;
+        private int _cachedLinkValuesNotSaved;
+        private IReadOnlyDictionary<SheetId, string>? _currentFeatureFingerprint;
         private readonly HashSet<uint> _tableIds = [];
         private int _tableFiltersDropped;
         private int _sheetFiltersDropped;
@@ -401,6 +413,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         public void Write()
         {
+            if (_source is not null)
+                LegacyXlsDataTables.RemoveForSave(_hssf);
             var targetSheets = ReconcileSheets();
             if (_source is null)
                 ApplyDefaultFont();
@@ -414,6 +428,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = 0; index < targetSheets.Count; index++)
             {
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
+                WriteConditionalFormats(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteAutoFilter(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
             }
 
@@ -802,6 +818,25 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return null;
         }
 
+        // A sheet whose rules are as the file has them keeps its records; see LegacyXlsDataValidations.
+        private void WriteDataValidations(Sheet sheet, HSSFSheet target, int index)
+        {
+            if (_source is not null && ValidationsAsLoaded(sheet.Id))
+                return;
+            var (otherSheet, notSaved, shortened) = LegacyXlsDataValidations.Write(_hssf, index, sheet, target, ToBiffFormula);
+            _validationsOnOtherSheets += otherSheet;
+            _validationsNotSaved += notSaved;
+            _validationTextsShortened += shortened;
+        }
+
+        private bool ValidationsAsLoaded(SheetId sheetId)
+        {
+            _currentFeatureFingerprint ??= ComputeUnmodeledFeatureFingerprint(_workbook);
+            return _source!.UnmodeledFeatureFingerprint.TryGetValue(sheetId, out var loaded) &&
+                   _currentFeatureFingerprint.TryGetValue(sheetId, out var current) &&
+                   KindHashes(loaded).GetValueOrDefault(ValidationKind) == KindHashes(current).GetValueOrDefault(ValidationKind);
+        }
+
         // The sheet AutoFilter: its range was never written, and its criteria were neither read nor
         // written, so a filter made in FreeX, or an .xlsx filter saved as .xls, was lost, and a
         // filter removed in FreeX came back.
@@ -1020,6 +1055,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteRows(modelSheet, target);
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
+            _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
             WriteSheetView(modelSheet, target);
             _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, _tableIds, out var filtersDropped);
@@ -1456,13 +1492,48 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var namesBefore = _hssf.NumberOfNames;
             try
             {
-                target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
-                ExcelArrayFormulaClasses.Apply((HSSFCell)target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1), _hssf);
+                var anchorCell = (HSSFCell)target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1);
+                if (PrepareLinkedNames(modelCell.FormulaText!) is { } linked)
+                {
+                    // A name in a linked workbook is written as in an ordinary formula, through a
+                    // stand-in cell the parser can read, then given the classes of an array.
+                    target.SetArrayFormula(ToBiffFormula(linked.Text), range);
+                    if (!ExcelArrayFormulaClasses.Update(anchorCell, tokens => SwapLinkedNames(tokens, linked.Swaps)))
+                        throw new InvalidOperationException("The array formula's linked names could not be written.");
+                }
+                else
+                {
+                    target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
+                }
+
+                ExcelArrayFormulaClasses.Apply(anchorCell, _hssf);
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
                 RemoveNamesFrom(namesBefore);
-                return false;
+                // Written as an ordinary formula it would give another result in Excel (each
+                // range taken for its own row only), so the array keeps the values it shows.
+                _formulasStoredAsValues++;
+                var written = target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1);
+                if (written.IsPartOfArrayFormulaGroup)
+                    target.RemoveArrayFormula(written);
+                for (var row = anchor.Row; row <= lastRow; row++)
+                {
+                    var targetRow = target.GetRow((int)row - 1);
+                    for (var col = anchor.Col; col <= lastCol; col++)
+                    {
+                        arrayMembers.Add((row, col));
+                        var cell = targetRow.GetCell((int)col - 1);
+                        WriteValue(cell, row == anchor.Row && col == anchor.Col ? modelCell.Value : modelSheet.GetValue(row, col));
+                        var styleId = row == anchor.Row && col == anchor.Col
+                            ? modelCell.StyleId
+                            : modelSheet.GetCell(row, col)?.StyleId ?? StyleId.Default;
+                        if (styleId != StyleId.Default && ResolveStyle(styleId) is { } style)
+                            cell.CellStyle = style;
+                    }
+                }
+
+                return true;
             }
 
             for (var row = anchor.Row; row <= lastRow; row++)
@@ -1564,10 +1635,37 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // has no such name or the file lacks one it uses.
         private bool TryWriteLinkedNameFormula(ICell cell, string formulaText)
         {
+            if (PrepareLinkedNames(formulaText) is not { } linked)
+                return false;
+
+            cell.SetCellFormula(ToBiffFormula(linked.Text));
+            if (cell is not HSSFCell { CellValueRecord: NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula })
+                return false;
+
+            var tokens = formula.FormulaTokens;
+            if (!SwapLinkedNames(tokens, linked.Swaps))
+            {
+                // The formula keeps its value, with the warning.
+                cell.SetCellType(NPOI.SS.UserModel.CellType.Blank);
+                throw new InvalidOperationException("A name in a linked workbook could not be written.");
+            }
+
+            // Ranges and linked names passed to a function called by name (_xlfn.SUMIFS) are
+            // references, as in any other formula.
+            ExcelNamedCallArguments.UseReferenceClass(tokens);
+            formula.SetParsedExpression(tokens);
+            return true;
+        }
+
+        // The formula with each name in a linked workbook ([1]!Total) replaced by a reference to a
+        // cell at the foot of the last column, which NPOI's parser can read, and the names those
+        // cells stand for; null when the formula uses none, or one the file has no entry for.
+        private (string Text, List<(int Row, int ExternSheet, int Name)> Swaps)? PrepareLinkedNames(string formulaText)
+        {
             if (!formulaText.Contains('[') || _workbook.ExternalLinks.Count == 0 ||
                 PlaceholderColumnReference.IsMatch(formulaText))
             {
-                return false;
+                return null;
             }
 
             var swaps = new List<(int Row, int ExternSheet, int Name)>();
@@ -1591,40 +1689,40 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     return match.Value;
                 }
 
-                // A reference to a cell at the foot of the last column stands in for the name, so
-                // the parser gives the token the class its place calls for: value at the top of the
-                // formula, reference as a range argument (SUM, VLOOKUP, INDEX), array where one is wanted.
+                // The stand-in cell makes the parser give the token the class its place calls for:
+                // value at the top of the formula, reference as a range argument (SUM, VLOOKUP,
+                // INDEX), array where one is wanted.
+                // It names a sheet, so its token is as long as the name's: the jumps IF and CHOOSE
+                // write over their arguments still land where they should once it is swapped.
                 var row = PlaceholderLastRow - swaps.Count;
                 swaps.Add((row, found.ExternSheet, found.Name));
-                return "$IV$" + (row + 1).ToString(CultureInfo.InvariantCulture);
+                return "'" + _hssf.GetSheetName(0).Replace("'", "''") + "'!$IV$" + (row + 1).ToString(CultureInfo.InvariantCulture);
             });
-            if (missing || swaps.Count == 0)
-                return false;
+            return missing || swaps.Count == 0 ? null : (text, swaps);
+        }
 
-            cell.SetCellFormula(ToBiffFormula(text));
-            if (cell is not HSSFCell { CellValueRecord: NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula })
-                return false;
-
-            var tokens = formula.FormulaTokens;
+        // Puts each linked name back in place of the cell that stood in for it, with the class the
+        // parser chose: value (0x59, as Excel writes a name on its own; a reference-class token
+        // there gives #VALUE! in Excel for a name that belongs to one of the linked sheets),
+        // reference (0x39) for a range argument.
+        private static bool SwapLinkedNames(NPOI.SS.Formula.PTG.Ptg[] tokens, List<(int Row, int ExternSheet, int Name)> swaps)
+        {
+            var swapped = new HashSet<int>();
             for (var index = 0; index < tokens.Length; index++)
             {
-                if (tokens[index] is NPOI.SS.Formula.PTG.RefPtg { Column: PlaceholderColumn, IsRowRelative: false, IsColRelative: false } placeholder &&
+                if (tokens[index] is NPOI.SS.Formula.PTG.Ref3DPtg { Column: PlaceholderColumn, IsRowRelative: false, IsColRelative: false } placeholder &&
                     swaps.FindIndex(item => item.Row == placeholder.Row) is >= 0 and var found)
                 {
-                    // The class the parser chose: value (0x59, as Excel writes a name on its own; a
-                    // reference-class token there gives #VALUE! in Excel for a name that belongs to
-                    // one of the linked sheets), reference (0x39) for a range argument.
                     var nameX = new NPOI.SS.Formula.PTG.NameXPtg(swaps[found].ExternSheet, swaps[found].Name);
                     nameX.PtgClass = placeholder.PtgClass;
                     tokens[index] = nameX;
+                    swapped.Add(found);
                 }
             }
 
-            // Ranges and linked names passed to a function called by name (_xlfn.SUMIFS) are
-            // references, as in any other formula.
-            ExcelNamedCallArguments.UseReferenceClass(tokens);
-            formula.SetParsedExpression(tokens);
-            return true;
+            // False when a stand-in was read as part of something else (one end of a range,
+            // $IV$65536:$B$2), which would be saved as a reference to that cell.
+            return swapped.Count == swaps.Count;
         }
 
         // The EXTERNSHEET entry and EXTERNNAME index of a name in the model's linked workbook
@@ -1696,8 +1794,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = 0; index < _workbook.ExternalLinks.Count; index++)
             {
                 var link = _workbook.ExternalLinks[index];
+                // A link read from the .xls already has its SUPBOOK record; a formula entered since
+                // ([1]Sheet1!A1) is written through it, by the name NPOI knows it by.
                 if (link.PackagePart == XlsExternalBookPart)
+                {
+                    _fileBookNames ??= BuildFileBookNames();
+                    if (link.TargetUri is not null && _fileBookNames.TryGetValue(link.TargetUri, out var fileBook))
+                        _externalBookNames[index + 1] = fileBook;
                     continue;
+                }
 
                 if (EncodedBookPath(link.TargetUri) is not { } encodedPath)
                     continue;
@@ -1836,7 +1941,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
                 records.Remove(index);
                 records.Add(index, NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(path, sheetNames));
-                foreach (var cached in CachedValueRecords(link, sheetNames.Length))
+                foreach (var cached in CachedValueRecords(link, sheetNames.Length, ref _cachedLinkValuesNotSaved))
                     records.Add(++index, cached);
             }
         }
@@ -1935,8 +2040,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return path.ToString();
         }
 
-        private static IEnumerable<NPOI.HSSF.Record.Record> CachedValueRecords(ExternalLinkModel link, int sheetCount)
+        // The cached values of each sheet of a linked workbook: an XCT record with the number of
+        // CRN records, then one CRN for each run of neighbouring cells in a row, as Excel writes
+        // them. One CRN for each cell (as before) overflowed the XCT's 16-bit count past 65,535
+        // cells, which left the count wrong and the rest of the file unreadable. The count is read as
+        // a signed number when the file is opened again (NPOI), so a sheet that still needs more
+        // than 32,767 runs keeps the first ones; the rest are counted for the warning.
+        private const int MaxCachedRuns = short.MaxValue;
+
+        private static List<NPOI.HSSF.Record.Record> CachedValueRecords(ExternalLinkModel link, int sheetCount, ref int notSaved)
         {
+            var records = new List<NPOI.HSSF.Record.Record>();
             foreach (var sheet in link.CachedSheetData.Where(data => data.SheetId >= 0 && data.SheetId < sheetCount))
             {
                 var cells = sheet.Values
@@ -1948,21 +2062,58 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (cells.Count == 0)
                     continue;
 
-                var count = new byte[4];
-                BitConverter.TryWriteBytes(count.AsSpan(0, 2), (ushort)cells.Count);
-                BitConverter.TryWriteBytes(count.AsSpan(2, 2), (ushort)sheet.SheetId);
-                yield return ReadRecord(NPOI.HSSF.Record.CRNCountRecord.sid, count);
-
-                foreach (var (key, data) in cells)
+                var runs = CachedValueRuns(cells!);
+                if (runs.Count > MaxCachedRuns)
                 {
-                    var crn = new byte[4 + data!.Length];
-                    crn[0] = (byte)(key.Col - 1);
-                    crn[1] = (byte)(key.Col - 1);
-                    BitConverter.TryWriteBytes(crn.AsSpan(2, 2), (ushort)(key.Row - 1));
-                    data.CopyTo(crn, 4);
-                    yield return ReadRecord(NPOI.HSSF.Record.CRNRecord.sid, crn);
+                    notSaved += runs.Skip(MaxCachedRuns).Sum(run => run.Count);
+                    runs.RemoveRange(MaxCachedRuns, runs.Count - MaxCachedRuns);
+                }
+
+                var count = new byte[4];
+                BitConverter.TryWriteBytes(count.AsSpan(0, 2), (ushort)runs.Count);
+                BitConverter.TryWriteBytes(count.AsSpan(2, 2), (ushort)sheet.SheetId);
+                records.Add(ReadRecord(NPOI.HSSF.Record.CRNCountRecord.sid, count));
+
+                foreach (var run in runs)
+                {
+                    var crn = new byte[4 + run.Sum(cell => cell.Data.Length)];
+                    crn[0] = (byte)(run[^1].Key.Col - 1);
+                    crn[1] = (byte)(run[0].Key.Col - 1);
+                    BitConverter.TryWriteBytes(crn.AsSpan(2, 2), (ushort)(run[0].Key.Row - 1));
+                    var position = 4;
+                    foreach (var cell in run)
+                    {
+                        cell.Data.CopyTo(crn, position);
+                        position += cell.Data.Length;
+                    }
+                    records.Add(ReadRecord(NPOI.HSSF.Record.CRNRecord.sid, crn));
                 }
             }
+            return records;
+        }
+
+        // Cells in row order split into runs of neighbouring cells of one row, each small enough
+        // for one record (8,224 bytes of data).
+        private static List<List<((uint Row, uint Col) Key, byte[] Data)>> CachedValueRuns(
+            List<((uint Row, uint Col) Key, byte[] Data)> cells)
+        {
+            const int MaxRecordData = 8224;
+            var runs = new List<List<((uint Row, uint Col) Key, byte[] Data)>>();
+            List<((uint Row, uint Col) Key, byte[] Data)>? current = null;
+            var size = 0;
+            foreach (var cell in cells)
+            {
+                if (current is null || current[^1].Key.Row != cell.Key.Row ||
+                    current[^1].Key.Col + 1 != cell.Key.Col || size + cell.Data.Length > MaxRecordData)
+                {
+                    current = [];
+                    runs.Add(current);
+                    size = 4;
+                }
+                current.Add(cell);
+                size += cell.Data.Length;
+            }
+            return runs;
         }
 
         // One cached value as a SerAr: a type byte, then 8 bytes, or a short string.
@@ -2544,6 +2695,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     $"[xls-limits]: {what} beyond row 65,536 or column IV could not be saved in the Excel 97-2003 format."));
             }
 
+            if (_cachedLinkValuesNotSaved > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_cachedLinkValuesNotSaved:N0} value{(_cachedLinkValuesNotSaved == 1 ? "" : "s")} kept from a linked workbook could not be saved in the Excel 97-2003 format; the formulas that use {(_cachedLinkValuesNotSaved == 1 ? "it" : "them")} show the values again once the links are updated."));
+            }
+
             if (_breaksOverLimit > 0)
             {
                 Warnings.Add(string.Create(
@@ -2565,12 +2723,37 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     $"[xls-limits]: {_textTruncated:N0} cell{(_textTruncated == 1 ? "" : "s")} had text longer than 32,767 characters and {(_textTruncated == 1 ? "was" : "were")} shortened."));
             }
 
+            if (_dataTablesNotSaved > 0)
+                Warnings.Add(string.Create(CultureInfo.InvariantCulture, $"[xls-limits]: {_dataTablesNotSaved:N0} What-If data table{(_dataTablesNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV; {(_dataTablesNotSaved == 1 ? "its" : "their")} results were saved as values."));
             if (_tablesNotSaved > 0)
             {
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
                     $"[xls-limits]: {_tablesNotSaved:N0} table{(_tablesNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_tablesNotSaved == 1 ? "has" : "have")} column names the Excel 97-2003 format cannot hold; the cells were saved without the table."));
             }
+
+            if (_validationsOnOtherSheets > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_validationsOnOtherSheets:N0} data validation rule{(_validationsOnOtherSheets == 1 ? " refers" : "s refer")} to another sheet, which the Excel 97-2003 format cannot hold; {(_validationsOnOtherSheets == 1 ? "it was" : "they were")} not saved. A defined name for the cells keeps such a rule."));
+            }
+
+            if (_validationsNotSaved > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_validationsNotSaved:N0} data validation rule{(_validationsNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_validationsNotSaved == 1 ? "has" : "have")} a list or formula the Excel 97-2003 format cannot hold; {(_validationsNotSaved == 1 ? "it was" : "they were")} not saved."));
+            }
+
+            if (_validationTextsShortened > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_validationTextsShortened:N0} data validation rule{(_validationTextsShortened == 1 ? " has" : "s have")} a title or message longer than the Excel 97-2003 format holds (32 characters for a title, 255 for an input message, 225 for an error message); the text was shortened."));
+            }
+
+            AddConditionalFormatWarnings();
 
             if (_tableFiltersDropped > 0)
             {

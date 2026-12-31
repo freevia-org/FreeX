@@ -223,6 +223,7 @@ public sealed class AllowEditRangeCommand : IWorkbookCommand
     private readonly SheetId _sheetId;
     private readonly GridRange _range;
     private bool _added;
+    private AllowEditRangeInfo? _staleInfo;
 
     public string Label => "Allow Edit Range";
 
@@ -248,14 +249,22 @@ public sealed class AllowEditRangeCommand : IWorkbookCommand
         }
 
         sheet.AllowEditRanges.Add(_range);
+        // A title or listed users left from a range these cells had before belong to that range,
+        // not to this new one.
+        if (sheet.AllowEditRangeInfo.Remove(_range, out var stale))
+            _staleInfo = stale;
         _added = true;
         return new CommandOutcome(true);
     }
 
     public void Revert(ICommandContext ctx)
     {
-        if (_added)
-            ctx.GetSheet(_sheetId).AllowEditRanges.Remove(_range);
+        if (!_added)
+            return;
+        var sheet = ctx.GetSheet(_sheetId);
+        sheet.AllowEditRanges.Remove(_range);
+        if (_staleInfo is not null)
+            sheet.AllowEditRangeInfo[_range] = _staleInfo;
     }
 }
 
@@ -265,6 +274,7 @@ public sealed class RemoveAllowEditRangeCommand : IWorkbookCommand
     private readonly SheetId _sheetId;
     private readonly GridRange _range;
     private int _removedIndex = -1;
+    private AllowEditRangeInfo? _removedInfo;
 
     public string Label => "Remove Allow Edit Range";
 
@@ -285,6 +295,9 @@ public sealed class RemoveAllowEditRangeCommand : IWorkbookCommand
             return new CommandOutcome(false, "Allowed edit range was not found.");
 
         ranges.RemoveAt(_removedIndex);
+        var sheet = ctx.GetSheet(_sheetId);
+        if (!ranges.Contains(_range) && sheet.AllowEditRangeInfo.Remove(_range, out var info))
+            _removedInfo = info;
         return new CommandOutcome(true);
     }
 
@@ -293,9 +306,12 @@ public sealed class RemoveAllowEditRangeCommand : IWorkbookCommand
         if (_removedIndex < 0)
             return;
 
-        var ranges = ctx.GetSheet(_sheetId).AllowEditRanges;
+        var sheet = ctx.GetSheet(_sheetId);
+        var ranges = sheet.AllowEditRanges;
         var index = Math.Min(_removedIndex, ranges.Count);
         ranges.Insert(index, _range);
+        if (_removedInfo is not null)
+            sheet.AllowEditRangeInfo[_range] = _removedInfo;
     }
 }
 
@@ -304,6 +320,7 @@ public sealed class ClearAllowEditRangesCommand : IWorkbookCommand
 {
     private readonly SheetId _sheetId;
     private List<GridRange>? _previousRanges;
+    private List<KeyValuePair<GridRange, AllowEditRangeInfo>>? _previousInfo;
 
     public string Label => "Clear Allow Edit Ranges";
 
@@ -322,6 +339,9 @@ public sealed class ClearAllowEditRangesCommand : IWorkbookCommand
 
         _previousRanges = [.. ranges];
         ranges.Clear();
+        var info = ctx.GetSheet(_sheetId).AllowEditRangeInfo;
+        _previousInfo = [.. info];
+        info.Clear();
         return new CommandOutcome(true);
     }
 
@@ -330,9 +350,12 @@ public sealed class ClearAllowEditRangesCommand : IWorkbookCommand
         if (_previousRanges is null)
             return;
 
-        var ranges = ctx.GetSheet(_sheetId).AllowEditRanges;
+        var sheet = ctx.GetSheet(_sheetId);
+        var ranges = sheet.AllowEditRanges;
         ranges.Clear();
         ranges.AddRange(_previousRanges);
+        foreach (var (range, info) in _previousInfo ?? [])
+            sheet.AllowEditRangeInfo[range] = info;
     }
 }
 

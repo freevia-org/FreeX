@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0} faili neatbalsta darbgrāmatas līdzekļus, piemēram, vairākas darblapas vai diagrammas. Ja turpināsit, tiks saglabāti tikai pašreizējās darblapas dati, un citas darblapas, diagrammas un formatējums tiks zaudēti. Vai saglabāt šo formātu?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Saderības pārbaudītājs</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Excel 97-2003 formāts neatbalsta tālāk norādītos šīs darbgrāmatas līdzekļus, un tie tiks zaudēti vai mainīti, ja to saglabāsit šajā formātā:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Vai turpināt saglabāšanu šajā formātā?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Kārtošanas brīdinājums</value>
   </data>
