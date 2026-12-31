@@ -135,7 +135,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             ? []
             : ChangedUnmodeledFeatures(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook));
         var currentModelFingerprint = source is null ? null : TryCreateModelFingerprint(workbook);
-        if (source?.ModelFingerprint is not null &&
+        // A save to another folder rewrites the paths of linked workbooks, so it is not a copy.
+        var rebaseLinks = workbook.ExternalLinks.Count > 0 && ExternalLinkPathRebase.Folders(workbook) is not null;
+        if (!rebaseLinks && source?.ModelFingerprint is not null &&
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
@@ -412,6 +414,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
             RemoveDeletedNames();
             WriteExternalBookPaths();
+            RebaseExternalBookPaths();
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
             {
@@ -1827,6 +1830,72 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
         }
 
+        // A linked workbook kept by a path relative to this workbook's folder is given the path
+        // that names the same file from the folder the workbook is saved to, as Excel's Save As
+        // does (see ExternalLinkPathRebase). The cached values that follow the record stay.
+        private void RebaseExternalBookPaths()
+        {
+            if (ExternalLinkPathRebase.Folders(_workbook) is not { } folders)
+                return;
+
+            var records = _hssf.Workbook.GetWorkbookRecordList();
+            for (var index = 0; index < records.Records.Count; index++)
+            {
+                if (records.Records[index] is not NPOI.HSSF.Record.SupBookRecord { IsExternalReferences: true } book ||
+                    DecodedBookPath(book.URL) is not { } stored ||
+                    ExternalLinkPathRebase.ResolveRelative(stored, folders.From) is not { } fullPath ||
+                    EncodedBookPath(ExternalLinkPathRebase.XlsPath(fullPath, folders.To)) is not { } encoded)
+                {
+                    continue;
+                }
+
+                records.Remove(index);
+                records.Add(index, NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(encoded, book.SheetNames));
+            }
+        }
+
+        // A SUPBOOK path as a file path: NPOI gives a path it read decoded, and one it was given
+        // (this save's added links) encoded, as MS-XLS VirtualPath: 0x01 then 0x01 and a drive
+        // letter, 0x01 '@' for a UNC share or 0x02 for the drive's root; 0x03 between folders and
+        // 0x04 for a parent folder.
+        private static string? DecodedBookPath(string? url)
+        {
+            if (string.IsNullOrEmpty(url))
+                return null;
+            if (url[0] != '\u0001')
+                return url;
+
+            var path = new StringBuilder();
+            var index = 1;
+            if (index < url.Length && url[index] == '\u0005')
+                return null; // a web address
+            if (index + 1 < url.Length && url[index] == '\u0001')
+            {
+                if (url[index + 1] == '@')
+                    path.Append(@"\\");
+                else
+                    path.Append(url[index + 1]).Append(@":\");
+                index += 2;
+            }
+            else if (index < url.Length && url[index] == '\u0002')
+            {
+                path.Append('\\');
+                index++;
+            }
+
+            for (; index < url.Length; index++)
+            {
+                path.Append(url[index] switch
+                {
+                    '\u0003' => @"\",
+                    '\u0004' => @"..\",
+                    var ch => ch.ToString(),
+                });
+            }
+
+            return path.ToString();
+        }
+
         private static IEnumerable<NPOI.HSSF.Record.Record> CachedValueRecords(ExternalLinkModel link, int sheetCount)
         {
             foreach (var sheet in link.CachedSheetData.Where(data => data.SheetId >= 0 && data.SheetId < sheetCount))
@@ -1950,6 +2019,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 encoded.Append('\u0001').Append(path[0]);
                 path = path[2..].TrimStart('\\');
+            }
+            else if (path.StartsWith('\\'))
+            {
+                // From the root of the workbook's own drive (MS-XLS VirtualPath 0x02).
+                encoded.Append('\u0002');
             }
 
             foreach (var part in path.Split('\\'))

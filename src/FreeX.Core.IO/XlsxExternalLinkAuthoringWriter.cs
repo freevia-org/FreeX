@@ -68,9 +68,14 @@ internal static class XlsxExternalLinkAuthoringWriter
     // escaped apostrophe is a rare edge case this best-effort scan leaves unsynthesized rather than
     // mis-splitting (matches the class of heuristic RecalcEngine.ExternalWorkbookReferencePattern
     // already uses for the sibling "is this even shaped like an external reference" check).
+    // A workbook and sheet name that need no quotes are written bare: [Src.xlsx]Sheet1!A1, as an
+    // .xls's formulas read back. The second alternative takes that form (never after a name, a
+    // quote or a bracket, so a table's Table1[Column] is not one). Both give the book as group 1 and
+    // the sheet as group 2; a rewritten reference is quoted either way, which Excel reads the same.
     private static readonly Regex QuotedExternalReferencePattern = new(
-        @"'\[((?:[^\[\]']|'')+)\]((?:[^']|'')*)'!",
-        RegexOptions.Compiled);
+        @"'\[(?<book>(?:[^\[\]']|'')+)\](?<sheet>(?:[^']|'')*)'!" +
+        @"|(?<![\w.'\]])\[(?<book>[^\[\]'""!(),;\s]+)\](?<sheet>[A-Za-z_\u00C0-\uFFFF][\w.\u00C0-\uFFFF]*)!",
+        RegexOptions.Compiled | RegexOptions.ExplicitCapture);
 
     // R108-io-external-link-string-literal-false-positive-1: QuotedExternalReferencePattern is a raw-text
     // regex with no notion of Excel's actual token grammar -- it cannot tell a genuine bracketed external
