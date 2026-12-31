@@ -281,7 +281,7 @@ public sealed class RecordingVideoExportAdapterTests : IDisposable
             captionFallback: fallback,
             captionFallbackFactory: static () => null);
         var captionBytes = Encoding.UTF8.GetBytes(
-            "WEBVTT\n\n00:00:00.100 --> 00:00:00.500\n<b>Hello</b>\n");
+            "WEBVTT\n\n00:00:00.100 --> 00:00:00.500\n<b>Hello</b>\n\n00:00:00.400 --> 00:00:00.700\nWorld\n");
         var presentation = Presentation.CreateEmpty();
         presentation.Slides.Add(new Slide { LayoutId = presentation.Layouts[0].Id, Title = "Second" });
         var artifact = new PresentationRecordingMediaArtifact(

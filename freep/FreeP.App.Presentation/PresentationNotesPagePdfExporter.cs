@@ -121,6 +121,7 @@ public static class PresentationNotesPagePdfExporter
                     presentation,
                     emptyPlan,
                     printPlan.Options.IncludeCommentsAndInkMarkup,
+                    printPlan.Options.FrameSlides,
                     request.MeasureRunWidth).ToArray(),
                 PresentationShellTextCatalog.NotesPagePdfPlannedStatus);
         }
@@ -137,6 +138,7 @@ public static class PresentationNotesPagePdfExporter
                 presentation,
                 plan,
                 printPlan.Options.IncludeCommentsAndInkMarkup,
+                printPlan.Options.FrameSlides,
                 request.MeasureRunWidth))
             .ToArray();
         return new PresentationNotesPagePdfRenderPlan(
@@ -161,6 +163,7 @@ public static class PresentationNotesPagePdfExporter
         Presentation presentation,
         PresentationNotesPagePreviewPlan plan,
         bool includeCommentsAndInkMarkup,
+        bool frameSlides,
         PresentationNotesPageTextWidthMeasurer? measureRunWidth)
     {
         foreach (var renderedPage in plan.RenderPages)
@@ -195,7 +198,8 @@ public static class PresentationNotesPagePdfExporter
 
             if (!usesEmptyNativeNotesMaster)
             {
-                ops.Add(ToPdfStrokeRect(plan.SlideBounds, plan.PageBounds.Height, SlideBorder, SlideBorderWidth));
+                if (frameSlides)
+                    ops.Add(ToPdfStrokeRect(plan.SlideBounds, plan.PageBounds.Height, SlideBorder, SlideBorderWidth));
                 ops.Add(ToPdfStrokeRect(plan.NotesBounds, plan.PageBounds.Height, NotesBorder, NotesBorderWidth));
                 AppendHeaderFooterPlaceholders(ops, plan);
             }

@@ -127,7 +127,7 @@ public static class PresentationVideoShapeAnimationPlanner
     /// <summary>
     /// Supports whole top-level shapes and nonoverlapping paragraph/character-range Appear/Fade
     /// entrances and exits. Whole shapes also support FlyIn, Zoom and one motion path.
-    /// One whole-shape Spin can compose with visibility, translation or character fades.
+    /// One whole-shape Spin can compose with visibility (including Zoom), translation or text fades.
     /// Unsupported or ambiguous tracks invalidate the entire plan rather than silently
     /// exporting a static or partially animated slide.
     /// </summary>
@@ -231,9 +231,9 @@ public static class PresentationVideoShapeAnimationPlanner
         foreach (var group in tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
             int spins = group.Count(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
-            if (spins > 1 || (spins > 0 && group.Any(track => track.Playback.Animation.Preset == AnimationPreset.Zoom)))
+            if (spins > 1)
             {
-                diagnostics.Add(new(group.Key, "Multiple Spins or Spin with Zoom cannot be composed by the video sampler."));
+                diagnostics.Add(new(group.Key, "Multiple Spins cannot be composed by the video sampler."));
                 continue;
             }
             var paragraphs = group.Where(track => track.Playback.Animation.ParagraphRangeStart.HasValue)
