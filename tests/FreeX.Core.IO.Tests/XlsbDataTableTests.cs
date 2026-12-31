@@ -1,0 +1,84 @@
+using FluentAssertions;
+using FreeX.Core.Calc;
+using FreeX.Core.Commands;
+using FreeX.Core.Formula;
+using FreeX.Core.Model;
+
+namespace FreeX.Core.IO.Tests;
+
+/// <summary>
+/// An .xlsb keeps a What-If Data Table as a BrtTable record before the table's first result cell,
+/// whose cells hold only values. FreeX read the values and dropped the record, so every save turned
+/// the tables into constants without a warning.
+/// </summary>
+public sealed class XlsbDataTableTests
+{
+    [Fact]
+    public void DataTables_SurviveASave()
+    {
+        var saved = Load(Save(CreateTables())).Sheets[0];
+
+        Tables(saved).Should().BeEquivalentTo(
+            "B3:C5 C3 A1 - column", "E3:G5 E3 A1 B1 two", "I3:K4 I4 B1 - row");
+        saved.GetValue(5, 3).Should().Be(new NumberValue(30));
+        saved.GetValue(5, 7).Should().Be(new NumberValue(35));
+    }
+
+    [Fact]
+    public void DataTables_MoveWithAnInsertedRow()
+    {
+        var workbook = Load(Save(CreateTables()));
+        var sheet = workbook.Sheets[0];
+        new InsertRowsCommand(sheet.Id, beforeRow: 1, count: 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        var saved = Load(Save(workbook)).Sheets[0];
+
+        Tables(saved).Should().BeEquivalentTo(
+            "B4:C6 C4 A2 - column", "E4:G6 E4 A2 B2 two", "I4:K5 I5 B2 - row");
+        saved.GetCell(4, 3)!.FormulaText.Should().Be("A2*10");
+    }
+
+    private static IEnumerable<string> Tables(Sheet sheet) =>
+        sheet.DataTableRegistrations.Select(table =>
+            $"{Name(table.TableRange.Start)}:{Name(table.TableRange.End)} {Name(table.FormulaCell)} {Name(table.InputCell)} " +
+            $"{(table.SecondInputCell is { } second ? Name(second) : "-")} {(table.SecondInputCell is not null ? "two" : table.IsRowOriented ? "row" : "column")}");
+
+    private static string Name(CellAddress address) => CellAddress.NumberToColumnName(address.Col) + address.Row;
+
+    // A one-input table down a column (B3:C5), a two-input table (E3:G5) and a one-input table along
+    // a row (I3:K4).
+    private static Workbook CreateTables()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(workbook);
+        CellAddress At(string reference) => CellAddress.Parse(reference, sheet.Id);
+        sheet.SetCell(At("A1"), new NumberValue(1));
+        sheet.SetCell(At("B1"), new NumberValue(2));
+        sheet.SetFormula(At("C3"), "A1*10");
+        sheet.SetCell(At("B4"), new NumberValue(2));
+        sheet.SetCell(At("B5"), new NumberValue(3));
+        sheet.SetFormula(At("E3"), "A1*B1");
+        sheet.SetCell(At("F3"), new NumberValue(4));
+        sheet.SetCell(At("G3"), new NumberValue(5));
+        sheet.SetCell(At("E4"), new NumberValue(6));
+        sheet.SetCell(At("E5"), new NumberValue(7));
+        sheet.SetFormula(At("I4"), "B1*100");
+        sheet.SetCell(At("J3"), new NumberValue(8));
+        sheet.SetCell(At("K3"), new NumberValue(9));
+        new OneVariableDataTableCommand(new GridRange(At("B3"), At("C5")), At("C3"), At("A1")).Apply(ctx).Success.Should().BeTrue();
+        new TwoVariableDataTableCommand(new GridRange(At("E3"), At("G5")), At("E3"), At("A1"), At("B1")).Apply(ctx).Success.Should().BeTrue();
+        new OneVariableDataTableCommand(new GridRange(At("I3"), At("K4")), At("I4"), At("B1"), DataTableInputOrientation.Row).Apply(ctx).Success.Should().BeTrue();
+        new RecalcEngine(new DependencyGraph(), new FormulaEvaluator()).RecalculateAllFormulas(workbook);
+        return workbook;
+    }
+
+    private static byte[] Save(Workbook workbook)
+    {
+        using var stream = new MemoryStream();
+        new XlsbFileAdapter().Save(workbook, stream);
+        return stream.ToArray();
+    }
+
+    private static Workbook Load(byte[] bytes) => new XlsbFileAdapter().Load(new MemoryStream(bytes));
+}

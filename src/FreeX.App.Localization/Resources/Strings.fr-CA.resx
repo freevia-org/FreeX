@@ -20858,6 +20858,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Les fichiers {0} ne prennent pas en charge les fonctionnalités de classeur telles que les feuilles de calcul multiples ou les graphiques. Si vous continuez, seules les données de la feuille de calcul active seront enregistrées ; les autres feuilles de calcul, les graphiques et la mise en forme seront perdus. Conserver ce format ?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Vérificateur de compatibilité</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Les fonctionnalités suivantes de ce classeur ne sont pas prises en charge par le format Excel 97-2003 et seront perdues ou modifiées si vous l'enregistrez dans ce format :&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Continuer l'enregistrement dans ce format ?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Avertissement de tri</value>
   </data>

@@ -5544,7 +5544,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 if (mergeRegion is { } borderedMerge && borderedMerge.Start != borderedMerge.End)
                 {
                     var perimeter = CreateMergedBorderPerimeter(
-                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor);
+                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor, cell.Style);
                     if (perimeter.Children.Count > 0)
                     {
                         if (rowSpan > 1)
@@ -10624,7 +10624,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private Canvas CreateMergedBorderPerimeter(
         GridRange merge, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns,
-        int rowIndex, int colIndex, int rowSpan, int colSpan, double zoomFactor)
+        int rowIndex, int colIndex, int rowSpan, int colSpan, double zoomFactor, CellStyle? anchorStyle)
     {
         var canvas = new Canvas { IsHitTestVisible = false, ClipToBounds = false };
         AutomationProperties.SetAutomationId(canvas, "WorksheetMergedBorderPerimeter");
@@ -10703,6 +10703,27 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     AddMember(r, colSpan - 1);
             }
         }
+        if (anchorStyle is { } diagonalStyle &&
+            (diagonalStyle.BorderDiagonalDown.Style != BorderStyle.None ||
+             diagonalStyle.BorderDiagonalUp.Style != BorderStyle.None))
+        {
+            var bounds = MergedCellDiagonalGeometry.GetBounds(
+                sheet, merge, rows[rowIndex].Row, columns[colIndex].Col,
+                MinimumDisplayedRowHeight, MinimumDisplayedColumnWidth, zoomFactor, _session.IsShowingFormulas);
+            var diagonals = new CellStyle
+            {
+                BorderDiagonalDown = diagonalStyle.BorderDiagonalDown,
+                BorderDiagonalUp = diagonalStyle.BorderDiagonalUp
+            };
+            var panel = new CellBorderPanel(diagonals, zoomFactor: zoomFactor, theme: workbook.Theme, diagonalBounds: bounds)
+            {
+                Width = xOffsets[colSpan],
+                Height = yOffsets[rowSpan]
+            };
+            Canvas.SetLeft(panel, 0);
+            Canvas.SetTop(panel, 0);
+            canvas.Children.Add(panel);
+        }
         return canvas;
     }
 
@@ -10751,9 +10772,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var borderStyle = ResolveMergedOuterBorderStyle(style, mergeRegion);
         if (borderStyle is not null && mergeRegion is { } merged && merged.Start != merged.End)
         {
-            // The perimeter is drawn per constituent cell. Keep diagonals on the full merged surface.
+            // Perimeter edges and diagonals are drawn by the merge overlay.
             borderStyle = borderStyle.Clone();
             borderStyle.BorderTop = borderStyle.BorderBottom = borderStyle.BorderLeft = borderStyle.BorderRight = default;
+            borderStyle.BorderDiagonalDown = borderStyle.BorderDiagonalUp = default;
         }
         var border = CreateCellBorder(
             text,
@@ -33444,7 +33466,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     invocation.Workbook,
                     progress,
                     invocation.CancellationToken,
-                    invocation.ExpectedLastWriteTimeUtc),
+                    invocation.ExpectedLastWriteTimeUtc,
+                    losses => Dispatcher.UIThread.InvokeAsync(
+                        () => ResolveLegacyFormatSaveLossConfirm(losses) == UserMessageResult.Ok).GetTask()),
                 PrepareAsync: async _ =>
                 {
                     fileAccessIdentity ??= await _workbookFileAccessService.CreateIdentityAsync(
@@ -33603,6 +33627,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     partial void ResolveLossyFormatFeatureLossConfirmHandler(
         ref Func<string, UserMessageResult>? handler);
+
+    // Excel's Compatibility Checker before an Excel 97-2003 save; see LegacyFormatSaveLossGate.
+    private UserMessageResult ResolveLegacyFormatSaveLossConfirm(IReadOnlyList<string> losses)
+    {
+        Func<IReadOnlyList<string>, UserMessageResult>? handler = null;
+        ResolveLegacyFormatSaveLossConfirmHandler(ref handler);
+        return handler?.Invoke(losses)
+            ?? ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForLegacyFormatSaveLoss(losses));
+    }
+
+    partial void ResolveLegacyFormatSaveLossConfirmHandler(
+        ref Func<IReadOnlyList<string>, UserMessageResult>? handler);
 
     private void ShowSaveIssue(string message)
     {

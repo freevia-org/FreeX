@@ -8,6 +8,21 @@ namespace FreeW.App.Presentation.DocumentView;
 /// </summary>
 public static class ImportedWordLineSpacingPlanner
 {
+    /// <summary>Apply the shared display-only clearance used by the WPF Word import surface.</summary>
+    public static ParagraphFormatting ApplyHeadingClearance(
+        TextDocument document, Paragraph paragraph, ParagraphFormatting formatting)
+    {
+        if (!document.UseWordApplicationDefaultRunFormatting)
+            return formatting;
+        var clearance = paragraph.StyleId?.ToUpperInvariant() switch
+        {
+            "HEADING1" => 3.0,
+            "TITLE" => 4.5,
+            _ => 0.0
+        };
+        return clearance > 0 ? formatting with { SpaceAfterPt = formatting.SpaceAfterPt + clearance } : formatting;
+    }
+
     public static bool UsesApplicationDefaultLineSpacing(
         TextDocument document,
         ParagraphFormatting formatting)

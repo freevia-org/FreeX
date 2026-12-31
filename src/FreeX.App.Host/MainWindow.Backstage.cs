@@ -1464,7 +1464,8 @@ public partial class MainWindow
                     invocation.Workbook,
                     progress,
                     invocation.CancellationToken,
-                    invocation.ExpectedLastWriteTimeUtc),
+                    invocation.ExpectedLastWriteTimeUtc,
+                    ConfirmLegacyFormatSaveLossAsync),
                 ApplyCompletion: ApplyWpfSaveCompletion,
                 CancellationToken: operationCancellation.Token));
 
@@ -1604,6 +1605,11 @@ public partial class MainWindow
 
         return result == MessageBoxResult.Yes;
     }
+
+    // Called from the save's background stage, before the written file replaces the old one.
+    private Task<bool> ConfirmLegacyFormatSaveLossAsync(IReadOnlyList<string> losses) =>
+        Dispatcher.InvokeAsync(() => ShowOwnedSynchronousPrompt(
+            FreeXSynchronousPromptCatalog.ForLegacyFormatSaveLoss(losses)) == UserMessageResult.Ok).Task;
 
     private bool ConfirmLossyFormatFeatureLossSave(string extension)
     {
