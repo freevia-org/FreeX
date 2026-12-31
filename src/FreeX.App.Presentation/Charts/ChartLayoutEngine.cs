@@ -490,6 +490,10 @@ public static class ChartLayoutEngine
     /// (e.g. Excel's Format Axis &gt; secondary value axis Minimum/Maximum) was silently ignored and the
     /// axis always auto-fit to the data instead, misrepresenting the intended scale.
     /// </summary>
+    private static bool SecondaryIsLogarithmic(ChartModel chart, bool horizontal) =>
+        ChartTypeSupport.SupportsSecondaryAxis(chart.Type) &&
+        (chart.SecondaryAxisLogScale ?? (horizontal ? chart.XAxisLogScale : chart.YAxisLogScale));
+
     private static AxisScale CreateSecondaryValueAxis(ChartModel chart, double dataMin, double dataMax, PlotRect plot, AxisSide side)
     {
         var horizontal = side is AxisSide.Bottom or AxisSide.Top;
@@ -933,8 +937,10 @@ public static class ChartLayoutEngine
         // Excel stacks line and area series as ONE running total (a negative value pulls the stack
         // down from the series below it); only columns and bars keep separate positive/negative stacks.
         var (dataMin, dataMax) = isStacked
-            ? StackedValueRange(request, categoryCount, isPercent, singleRunningTotal: isStackedLine || isStackedArea)
-            : PlainValueRange(request, primarySeries, categoryPositions: categoryPositions);
+            ? StackedValueRange(request, categoryCount, isPercent, singleRunningTotal: isStackedLine || isStackedArea,
+                positiveOnly: chart.YAxisLogScale && ChartTypeSupport.SupportsYAxisLogScale(chart.Type))
+            : PlainValueRange(request, primarySeries, categoryPositions: categoryPositions,
+                positiveOnly: chart.YAxisLogScale && ChartTypeSupport.SupportsYAxisLogScale(chart.Type));
 
         // Excel scales line and area value axes with the same rule as columns (see ExcelAxisAutoScale).
         var valueScale = CreateYValueAxis(chart, dataMin, dataMax, plot, AxisSide.Left, exactDataRange: isPercent);
@@ -1215,6 +1221,8 @@ public static class ChartLayoutEngine
             else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
                 v = 0;
             else
+                continue;
+            if (!double.IsFinite(v) || (valueScale.IsLogarithmic && v <= 0))
                 continue;
 
             // Mirrors WPF RectangleBarItem(x + clusterLeft, min(0,v), x + clusterRight, max(0,v))
@@ -1520,7 +1528,8 @@ public static class ChartLayoutEngine
             // a date category axis, otherwise the plain category index i unchanged.
             var x = CategoryX(categoryPositions, i);
             double v;
-            if (series.Values[i] is { } actual)
+            if (series.Values[i] is { } actual && double.IsFinite(actual) &&
+                (!valueScale.IsLogarithmic || actual > 0))
             {
                 v = actual;
             }
@@ -1558,6 +1567,8 @@ public static class ChartLayoutEngine
                 continue;
             }
 
+            if (valueScale.IsLogarithmic && v <= 0)
+                continue;
             var pos = new LayoutPoint(categoryScale.Transform(x), valueScale.Transform(v));
             points.Add(new SeriesPoint(i, i, v, pos));
             AddCartesianDataLabel(request, dataLabels, series, i, v, pos, valueScale);
@@ -1649,12 +1660,15 @@ public static class ChartLayoutEngine
         var useSecondary = !isStacked && WantsSecondaryAxis(request);
         bool IsSecondary(ChartSeriesData series) => ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, series.SeriesIndex);
         var (dataMin, dataMax) = isStacked
-            ? StackedValueRange(request, categoryCount, isPercent)
-            : PlainValueRange(request, include: useSecondary ? series => !IsSecondary(series) : null, swapTrendAxes: true, categoryPositions: categoryPositions);
+            ? StackedValueRange(request, categoryCount, isPercent,
+                positiveOnly: chart.XAxisLogScale && ChartTypeSupport.SupportsXAxisLogScale(chart.Type))
+            : PlainValueRange(request, include: useSecondary ? series => !IsSecondary(series) : null, swapTrendAxes: true, categoryPositions: categoryPositions,
+                positiveOnly: chart.XAxisLogScale && ChartTypeSupport.SupportsXAxisLogScale(chart.Type));
         var valueScale = CreateXValueAxis(chart, dataMin, dataMax, plot, AxisSide.Bottom, exactDataRange: isPercent);
 
         var secondaryRange = useSecondary
-            ? PlainValueRange(request, IsSecondary, swapTrendAxes: true, categoryPositions: categoryPositions)
+            ? PlainValueRange(request, IsSecondary, swapTrendAxes: true, categoryPositions: categoryPositions,
+                positiveOnly: SecondaryIsLogarithmic(chart, horizontal: true))
             : (Min: 0.0, Max: 1.0);
         var secondaryScale = useSecondary
             ? CreateSecondaryValueAxis(chart, secondaryRange.Min, secondaryRange.Max, plot, AxisSide.Top)
@@ -1703,6 +1717,9 @@ public static class ChartLayoutEngine
                 else if (!isStacked && chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
                     raw = 0;
                 else
+                    continue;
+
+                if (!isStacked && (!double.IsFinite(raw) || (seriesScale.IsLogarithmic && raw <= 0)))
                     continue;
 
                 double x0;
@@ -1814,17 +1831,19 @@ public static class ChartLayoutEngine
         var chart = request.Chart;
         var legend = LegendLayoutBuilder.Build(request, out var plot);
 
-        var (xMin, xMax) = ScatterRange(request, useX: true);
+        var (xMin, xMax) = ScatterRange(request, useX: true, positiveOnly: chart.XAxisLogScale);
         var useSecondary = WantsSecondaryAxis(request);
         bool IsSecondary(ChartSeriesData series) => ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, series.SeriesIndex);
-        var (yMin, yMax) = ScatterRange(request, useX: false, include: useSecondary ? series => !IsSecondary(series) : null);
+        var (yMin, yMax) = ScatterRange(request, useX: false, include: useSecondary ? series => !IsSecondary(series) : null,
+            positiveOnly: chart.YAxisLogScale);
 
         // Scatter has no zero-anchored geometry (just plotted points), so both axes auto-fit tight
         // to the actual data extents rather than being forced to include zero -- matching the WPF
         // renderer's plain LinearAxis (no Minimum/Maximum override) for ChartType.Scatter.
         var xScale = CreateXValueAxis(chart, xMin, xMax, plot, AxisSide.Bottom);
         var yScale = CreateYValueAxis(chart, yMin, yMax, plot, AxisSide.Left);
-        var secondaryRange = useSecondary ? ScatterRange(request, useX: false, include: IsSecondary) : (Min: 0.0, Max: 1.0);
+        var secondaryRange = useSecondary ? ScatterRange(request, useX: false, include: IsSecondary,
+            positiveOnly: SecondaryIsLogarithmic(chart, horizontal: false)) : (Min: 0.0, Max: 1.0);
         var secondaryScale = useSecondary
             ? CreateSecondaryValueAxis(chart, secondaryRange.Min, secondaryRange.Max, plot, AxisSide.Right)
             : null;
@@ -1838,7 +1857,7 @@ public static class ChartLayoutEngine
             var points = new List<SeriesPoint>();
             for (var i = 0; i < series.Values.Count; i++)
             {
-                if (!TryGetScatterPoint(series, i, out var x, out var y))
+                if (!TryGetPlottedScatterPoint(chart, series, i, out var x, out var y))
                     continue;
                 var pos = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
                 points.Add(new SeriesPoint(i, x, y, pos));
@@ -1894,8 +1913,8 @@ public static class ChartLayoutEngine
         var chart = request.Chart;
         var legend = LegendLayoutBuilder.Build(request, out var plot);
 
-        var (xMin, xMax) = ScatterRange(request, useX: true);
-        var (yMin, yMax) = ScatterRange(request, useX: false);
+        var (xMin, xMax) = ScatterRange(request, useX: true, positiveOnly: chart.XAxisLogScale);
+        var (yMin, yMax) = ScatterRange(request, useX: false, positiveOnly: chart.YAxisLogScale);
 
         // Bubble has no zero-anchored geometry either (bubble radius encodes size, not a baseline
         // offset), so both axes auto-fit tight to the actual data extents, matching Scatter.
@@ -1912,7 +1931,8 @@ public static class ChartLayoutEngine
             var bubbles = new List<SeriesBubble>();
             for (var i = 0; i < series.Values.Count; i++)
             {
-                if (!TryGetBubblePoint(series, i, chart.ShowNegativeBubbles, out var x, out var y, out var rawSize))
+                if (!TryGetBubblePoint(series, i, chart.ShowNegativeBubbles, out var x, out var y, out var rawSize) ||
+                    !IsPlottableOnLogAxes(chart, series.SeriesIndex, x, y))
                     continue;
 
                 var center = new LayoutPoint(xScale.Transform(x), yScale.Transform(y));
@@ -3042,11 +3062,20 @@ public static class ChartLayoutEngine
 
     // ---- Value-range helpers --------------------------------------------------------------
 
+    private static void IncludeRangeValue(double value, bool positiveOnly, ref double min, ref double max)
+    {
+        if (!double.IsFinite(value) || (positiveOnly && value <= 0))
+            return;
+        min = Math.Min(min, value);
+        max = Math.Max(max, value);
+    }
+
     private static (double Min, double Max) PlainValueRange(
         ChartLayoutRequest request,
         Func<ChartSeriesData, bool>? include = null,
         bool swapTrendAxes = false,
-        double[]? categoryPositions = null)
+        double[]? categoryPositions = null,
+        bool positiveOnly = false)
     {
         var min = double.PositiveInfinity;
         var max = double.NegativeInfinity;
@@ -3058,8 +3087,7 @@ public static class ChartLayoutEngine
             {
                 if (value is not { } v || double.IsNaN(v))
                     continue;
-                min = Math.Min(min, v);
-                max = Math.Max(max, v);
+                IncludeRangeValue(v, positiveOnly, ref min, ref max);
             }
         }
 
@@ -3068,8 +3096,8 @@ public static class ChartLayoutEngine
 
         // Excel's automatic value axis also spans the whisker ends and the trendline (forecast
         // included), so neither pokes out of (or is clipped by) the plot area.
-        ExtendRangeForErrorBars(request, include, scatter: false, useX: false, ref min, ref max);
-        ExtendRangeForTrendlines(request, include, scatter: false, swapTrendAxes, useX: false, categoryPositions, ref min, ref max);
+        ExtendRangeForErrorBars(request, include, scatter: false, useX: false, ref min, ref max, positiveOnly);
+        ExtendRangeForTrendlines(request, include, scatter: false, swapTrendAxes, useX: false, categoryPositions, ref min, ref max, positiveOnly);
         return (min, max);
     }
 
@@ -3084,7 +3112,8 @@ public static class ChartLayoutEngine
         bool scatter,
         bool useX,
         ref double min,
-        ref double max)
+        ref double max,
+        bool positiveOnly = false)
     {
         var chart = request.Chart;
         if (!chart.HasAnyErrorBars())
@@ -3138,9 +3167,9 @@ public static class ChartLayoutEngine
                     var amounts = ChartRenderPolicyPlanner.ResolveErrorBarAmounts(errorChart, array, i, customPlus, customMinus, pointIndexes[i]);
                     var center = ChartRenderPolicyPlanner.ResolveErrorBarCenter(errorChart, array, i);
                     if (amounts.Plus > 0 && double.IsFinite(amounts.Plus))
-                        max = Math.Max(max, center + amounts.Plus);
+                        IncludeRangeValue(center + amounts.Plus, positiveOnly, ref min, ref max);
                     if (amounts.Minus > 0 && double.IsFinite(amounts.Minus))
-                        min = Math.Min(min, center - amounts.Minus);
+                        IncludeRangeValue(center - amounts.Minus, positiveOnly, ref min, ref max);
                 }
             }
         }
@@ -3160,7 +3189,8 @@ public static class ChartLayoutEngine
         bool useX,
         double[]? categoryPositions,
         ref double min,
-        ref double max)
+        ref double max,
+        bool positiveOnly = false)
     {
         foreach (var series in request.Series)
         {
@@ -3178,8 +3208,7 @@ public static class ChartLayoutEngine
                         : (swapAxes ? point.X : point.Y);
                     if (!double.IsFinite(value))
                         continue;
-                    min = Math.Min(min, value);
-                    max = Math.Max(max, value);
+                    IncludeRangeValue(value, positiveOnly, ref min, ref max);
                 }
             }
         }
@@ -3247,10 +3276,11 @@ public static class ChartLayoutEngine
         ChartLayoutRequest request,
         int categoryCount,
         bool isPercent,
-        bool singleRunningTotal = false)
+        bool singleRunningTotal = false,
+        bool positiveOnly = false)
     {
         if (singleRunningTotal)
-            return RunningTotalValueRange(request, categoryCount, isPercent);
+            return RunningTotalValueRange(request, categoryCount, isPercent, positiveOnly);
 
         if (isPercent)
         {
@@ -3259,8 +3289,8 @@ public static class ChartLayoutEngine
             var hasNeg = negTotals.Any(t => t > 0);
             var percentMin = hasNeg ? -100.0 : 0;
             var percentMax = hasPos || !hasNeg ? 100.0 : 0;
-            ExtendRangeForStackedComboOverlays(request, ref percentMin, ref percentMax);
-            ExtendStackedRangeForErrorBars(request, categoryCount, isPercent, false, ref percentMin, ref percentMax);
+            ExtendRangeForStackedComboOverlays(request, ref percentMin, ref percentMax, positiveOnly);
+            ExtendStackedRangeForErrorBars(request, categoryCount, isPercent, false, ref percentMin, ref percentMax, positiveOnly);
             return (percentMin, percentMax);
         }
 
@@ -3279,15 +3309,14 @@ public static class ChartLayoutEngine
                 if (series.Values[i] is not { } v || double.IsNaN(v))
                     continue;
                 var top = overlay ? v : v >= 0 ? (posRun[i] += v) : (negRun[i] += v);
-                min = Math.Min(min, top);
-                max = Math.Max(max, top);
+                IncludeRangeValue(top, positiveOnly, ref min, ref max);
             }
         }
 
         if (double.IsInfinity(min) || double.IsInfinity(max))
             return (0, 0);
 
-        ExtendStackedRangeForErrorBars(request, categoryCount, false, false, ref min, ref max);
+        ExtendStackedRangeForErrorBars(request, categoryCount, false, false, ref min, ref max, positiveOnly);
         return (min, max);
     }
 
@@ -3295,7 +3324,7 @@ public static class ChartLayoutEngine
     /// Value range of a stacked line/area chart, which Excel stacks as one running total per category:
     /// every cumulative point counts. 100% stacks use the same fixed percent axis as columns.
     /// </summary>
-    private static (double Min, double Max) RunningTotalValueRange(ChartLayoutRequest request, int categoryCount, bool isPercent)
+    private static (double Min, double Max) RunningTotalValueRange(ChartLayoutRequest request, int categoryCount, bool isPercent, bool positiveOnly = false)
     {
         // 100% stacks keep the shared 0..100 axis (-100 once any value is negative), like the WPF host.
         if (isPercent)
@@ -3303,8 +3332,8 @@ public static class ChartLayoutEngine
             var (positive, negative) = StackedTotals(request, categoryCount);
             var minPercent = negative.Any(value => value > 0) ? -100.0 : 0;
             var maxPercent = positive.Any(value => value > 0) || minPercent == 0 ? 100.0 : 0;
-            ExtendRangeForStackedComboOverlays(request, ref minPercent, ref maxPercent);
-            ExtendStackedRangeForErrorBars(request, categoryCount, true, true, ref minPercent, ref maxPercent);
+            ExtendRangeForStackedComboOverlays(request, ref minPercent, ref maxPercent, positiveOnly);
+            ExtendStackedRangeForErrorBars(request, categoryCount, true, true, ref minPercent, ref maxPercent, positiveOnly);
             return (minPercent, maxPercent);
         }
 
@@ -3319,15 +3348,14 @@ public static class ChartLayoutEngine
                 if (series.Values[i] is not { } v || double.IsNaN(v))
                     continue;
                 var top = overlay ? v : (run[i] += v);
-                min = Math.Min(min, top);
-                max = Math.Max(max, top);
+                IncludeRangeValue(top, positiveOnly, ref min, ref max);
             }
         }
 
         if (double.IsInfinity(min) || double.IsInfinity(max))
             return (0, 0);
 
-        ExtendStackedRangeForErrorBars(request, categoryCount, false, true, ref min, ref max);
+        ExtendStackedRangeForErrorBars(request, categoryCount, false, true, ref min, ref max, positiveOnly);
         return (min, max);
     }
 
@@ -3336,7 +3364,7 @@ public static class ChartLayoutEngine
         ChartRenderPolicyPlanner.IsComboLineSeries(chart, seriesIndex);
 
     // Combo overlays are plotted in raw units and do not contribute to the stack's percentages.
-    private static void ExtendRangeForStackedComboOverlays(ChartLayoutRequest request, ref double min, ref double max)
+    private static void ExtendRangeForStackedComboOverlays(ChartLayoutRequest request, ref double min, ref double max, bool positiveOnly = false)
     {
         foreach (var series in request.Series)
         {
@@ -3346,15 +3374,14 @@ public static class ChartLayoutEngine
             {
                 if (value is not { } v || !double.IsFinite(v))
                     continue;
-                min = Math.Min(min, v);
-                max = Math.Max(max, v);
+                IncludeRangeValue(v, positiveOnly, ref min, ref max);
             }
         }
     }
 
     private static void ExtendStackedRangeForErrorBars(
         ChartLayoutRequest request, int categoryCount, bool isPercent, bool singleRunningTotal,
-        ref double min, ref double max)
+        ref double min, ref double max, bool positiveOnly = false)
     {
         if (!request.Chart.HasAnyErrorBars())
             return;
@@ -3405,9 +3432,9 @@ public static class ChartLayoutEngine
                 var amounts = ChartRenderPolicyPlanner.ResolveErrorBarAmounts(style, values, i, plus, minus, indexes[i]);
                 var center = ChartRenderPolicyPlanner.ResolveErrorBarCenter(style, values, i);
                 if (amounts.Plus > 0 && double.IsFinite(amounts.Plus))
-                    max = Math.Max(max, center + amounts.Plus);
+                    IncludeRangeValue(center + amounts.Plus, positiveOnly, ref min, ref max);
                 if (amounts.Minus > 0 && double.IsFinite(amounts.Minus))
-                    min = Math.Min(min, center - amounts.Minus);
+                    IncludeRangeValue(center - amounts.Minus, positiveOnly, ref min, ref max);
             }
         }
     }
@@ -3464,12 +3491,23 @@ public static class ChartLayoutEngine
 
     private static bool TryGetPlottedScatterPoint(ChartModel chart, ChartSeriesData series, int index, out double x, out double y)
     {
-        if (chart.Type == ChartType.Bubble)
-            return TryGetBubblePoint(series, index, chart.ShowNegativeBubbles, out x, out y, out _);
-        return TryGetScatterPoint(series, index, out x, out y);
+        var valid = chart.Type == ChartType.Bubble
+            ? TryGetBubblePoint(series, index, chart.ShowNegativeBubbles, out x, out y, out _)
+            : TryGetScatterPoint(series, index, out x, out y);
+        return valid && IsPlottableOnLogAxes(chart, series.SeriesIndex, x, y);
     }
 
-    private static (double Min, double Max) ScatterRange(ChartLayoutRequest request, bool useX, Func<ChartSeriesData, bool>? include = null)
+    private static bool IsPlottableOnLogAxes(ChartModel chart, int seriesIndex, double x, double y)
+    {
+        if (chart.Type is not (ChartType.Scatter or ChartType.Bubble))
+            return true;
+        var yLog = ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, seriesIndex)
+            ? SecondaryIsLogarithmic(chart, horizontal: false)
+            : chart.YAxisLogScale;
+        return (!chart.XAxisLogScale || x > 0) && (!yLog || y > 0);
+    }
+
+    private static (double Min, double Max) ScatterRange(ChartLayoutRequest request, bool useX, Func<ChartSeriesData, bool>? include = null, bool positiveOnly = false)
     {
         var min = double.PositiveInfinity;
         var max = double.NegativeInfinity;
@@ -3482,8 +3520,7 @@ public static class ChartLayoutEngine
                 if (!TryGetPlottedScatterPoint(request.Chart, series, i, out var x, out var y))
                     continue;
                 var value = useX ? x : y;
-                min = Math.Min(min, value);
-                max = Math.Max(max, value);
+                IncludeRangeValue(value, positiveOnly, ref min, ref max);
             }
         }
 
@@ -3491,8 +3528,8 @@ public static class ChartLayoutEngine
             return (0, 1);
 
         // Whisker ends and the (forecast) trendline widen the scatter axes like any plotted extent.
-        ExtendRangeForErrorBars(request, include, scatter: true, useX, ref min, ref max);
-        ExtendRangeForTrendlines(request, include, scatter: true, swapAxes: false, useX, null, ref min, ref max);
+        ExtendRangeForErrorBars(request, include, scatter: true, useX, ref min, ref max, positiveOnly);
+        ExtendRangeForTrendlines(request, include, scatter: true, swapAxes: false, useX, null, ref min, ref max, positiveOnly);
         return (min, max);
     }
 
@@ -3520,7 +3557,8 @@ public static class ChartLayoutEngine
             request,
             series => ChartRenderPolicyPlanner.UsesSecondaryAxis(request.Chart, series.SeriesIndex),
             swapTrendAxes: false,
-            categoryPositions);
+            categoryPositions,
+            positiveOnly: SecondaryIsLogarithmic(request.Chart, horizontal: false));
 
     // ---- Trendline overlay ----------------------------------------------------------------
 
