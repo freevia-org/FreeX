@@ -8,6 +8,34 @@ public sealed class LinkedTextBoxCommandTests
     }
 
     [Fact]
+    public void Link_AndResolve_PreserveRotatedAndFlippedFrames()
+    {
+        var doc = new TextDocument();
+        var paragraph = new Paragraph();
+        var owner = Shape.TextBoxWith("Rotated story", 100, 40);
+        var target = Shape.TextBoxWith("", 80, 60);
+        owner.RotationAngle = 35;
+        owner.FlipH = true;
+        target.RotationAngle = -90;
+        target.FlipV = true;
+        foreach (var shape in new[] { owner, target })
+        {
+            shape.Placement = new() { Wrapping = ImageWrapping.Square };
+            paragraph.Runs.Add(Run.FromShape(shape));
+        }
+        doc.Blocks.Add(paragraph);
+        var bus = new DocumentCommandBus(new Context(doc));
+        bus.Execute(new LinkTextBoxesCommand(0, 0, 0, 1));
+        LinkedTextBoxStory.Resolve(doc, target)!.Select(f => f.Shape).Should().Equal(owner, target);
+        bus.Undo().Should().BeTrue();
+        target.LinkedTextBox.Should().BeNull();
+        bus.Redo().Should().BeTrue();
+        LinkedTextBoxStory.Resolve(doc, owner)!.Count.Should().Be(2);
+        target.RotationAngle = double.NaN;
+        LinkedTextBoxStory.Resolve(doc, owner).Should().BeNull();
+    }
+
+    [Fact]
     public void Link_RequiresUnreferencedTargetIdentity_AndRestoresItOnUndo()
     {
         var doc = new TextDocument();

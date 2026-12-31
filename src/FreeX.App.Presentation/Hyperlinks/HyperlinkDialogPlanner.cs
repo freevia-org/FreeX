@@ -113,6 +113,9 @@ public static class HyperlinkDialogPlanner
     public const double ActionButtonWidth = 72;
     public const double LinkTypeListHeight = 148;
 
+    public static CellAddress ResolveCellTarget(GridRange selection, CellAddress? activeCell) =>
+        activeCell is { } address && selection.Contains(address) ? address : selection.Start;
+
     public static ValidationPresentationDescriptor<HyperlinkDialogFocusTarget> DescribeValidationError(
         HyperlinkDialogValidationError error)
     {

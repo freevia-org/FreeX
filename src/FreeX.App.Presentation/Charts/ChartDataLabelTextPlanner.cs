@@ -136,7 +136,7 @@ public static class ChartDataLabelTextPlanner
         if (hasValue)
             parts.Add(valueText);
         if (percentageFraction is { } fraction && showPercentage)
-            parts.Add(FormatLabelValue(chart, fraction, null, showPercentage: true));
+            parts.Add(fraction.ToString("0%", CultureInfo.InvariantCulture));
         if (hasBubbleSize)
             parts.Add(bubbleText);
         return string.Join(separator, parts);

@@ -151,6 +151,18 @@ each page pair (mean abs pixel delta + % changed) into `runs/visual-<timestamp>/
 the per-page PNGs kept under `freew/` and `baseline/` for eyeballing. The render tool can also be run alone:
 `dotnet run --project freew/tools/FreeW.FidelityRender -- <docx|dir> <outDir> [maxPages]`.
 
+On Windows, select `-Renderer avalonia` to compare the Avalonia document surface rather than WPF:
+
+```powershell
+pwsh freew-fidelity-corpus/tools/Run-VisualFidelity.ps1 -Renderer avalonia -Baseline word -FilesDir freew-fidelity-corpus/files/section-note-reference -Docs mixed-section-nested-notes.docx -MaxPages 4
+```
+
+The runner uses Windows `System.Drawing` for pixel comparison. Avalonia captures the requested
+number of surfaces, not a measured page count; inspect extra or blank pages separately. The CSV
+reports missing pages and dimension mismatches instead of cropping or silently dropping them.
+Use a new empty output directory. Word COM export may block; run it in a separately supervised
+owned Word instance, as described in the parity verification plan. Clean generated outputs after review.
+
 ## Local/private additions
 
 For truly messy real-world documents that cannot be redistributed, drop files into

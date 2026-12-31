@@ -70,7 +70,8 @@ internal static class LegacyXlsDataValidations
     /// IV, a list longer than 255 characters, or a formula the format cannot hold), and the rules
     /// kept with a title or message shortened to Excel's limit.
     /// </summary>
-    public static (int OtherSheet, int NotSaved, int Shortened) Write(HSSFWorkbook book, int sheetIndex, Sheet sheet, HSSFSheet target)
+    public static (int OtherSheet, int NotSaved, int Shortened) Write(
+        HSSFWorkbook book, int sheetIndex, Sheet sheet, HSSFSheet target, Func<string, string> toBiffFormula)
     {
         if (TableField is null || ListField is null)
             return (0, sheet.DataValidations.Count, 0);
@@ -90,7 +91,7 @@ internal static class LegacyXlsDataValidations
             (DVRecord? Record, bool OtherSheet, bool Shortened) built;
             try
             {
-                built = ToRecord(book, sheetIndex, validation);
+                built = ToRecord(book, sheetIndex, validation, toBiffFormula);
             }
             catch (Exception)
             {
@@ -172,7 +173,8 @@ internal static class LegacyXlsDataValidations
         return validation;
     }
 
-    private static (DVRecord? Record, bool OtherSheet, bool Shortened) ToRecord(HSSFWorkbook book, int sheetIndex, DataValidation validation)
+    private static (DVRecord? Record, bool OtherSheet, bool Shortened) ToRecord(
+        HSSFWorkbook book, int sheetIndex, DataValidation validation, Func<string, string> toBiffFormula)
     {
         if (validation.IsX14)
             return (null, true, false);
@@ -204,8 +206,8 @@ internal static class LegacyXlsDataValidations
             else
             {
                 var type = validation.Type == DvType.List ? FormulaType.DataValidationList : FormulaType.Cell;
-                formula1 = Parse(book, validation.Formula1, type, sheetIndex, anchor);
-                formula2 = UsesSecondFormula(validation) ? Parse(book, validation.Formula2, type, sheetIndex, anchor) : null;
+                formula1 = Parse(book, validation.Formula1, type, sheetIndex, anchor, toBiffFormula);
+                formula2 = UsesSecondFormula(validation) ? Parse(book, validation.Formula2, type, sheetIndex, anchor, toBiffFormula) : null;
             }
         }
         catch (Exception exception) when (exception is FormulaParseException or InvalidOperationException
@@ -215,6 +217,8 @@ internal static class LegacyXlsDataValidations
         }
         if (ReferencesOtherSheets(formula1) || ReferencesOtherSheets(formula2))
             return (null, true, false);
+        if (HasTokensExcelRefuses(formula1) || HasTokensExcelRefuses(formula2))
+            return (null, false, false);
 
         var shortened = false;
         var promptTitle = Clip(validation.PromptTitle, MaxTitleLength, ref shortened);
@@ -244,21 +248,24 @@ internal static class LegacyXlsDataValidations
         validation.Type is DvType.WholeNumber or DvType.Decimal or DvType.Date or DvType.Time or DvType.TextLength &&
         validation.Operator is DvOperator.Between or DvOperator.NotBetween;
 
-    private static Ptg[]? Parse(HSSFWorkbook book, string? text, FormulaType type, int sheetIndex, (int Row, int Col) anchor)
+    private static Ptg[]? Parse(
+        HSSFWorkbook book, string? text, FormulaType type, int sheetIndex, (int Row, int Col) anchor, Func<string, string> toBiffFormula)
     {
         if (string.IsNullOrWhiteSpace(text))
             return null;
-        var formula = text.TrimStart();
-        if (formula.StartsWith('='))
-            formula = formula[1..];
-        var ptgs = HSSFFormulaParser.Parse(formula, book, type, sheetIndex);
+        // As for a cell: a function newer than the format is called through a hidden name, as
+        // Excel does (_xlfn.IFERROR); NPOI's add-in call showed in Excel but never applied.
+        var ptgs = HSSFFormulaParser.Parse(toBiffFormula(text.Trim()), book, type, sheetIndex);
+        // A range passed to such a function is a reference, as Excel writes it.
+        ExcelNamedCallArguments.UseReferenceClass(ptgs);
         return Relocate(ptgs, -anchor.Row, -anchor.Col);
     }
 
     private static string? FormulaText(HSSFWorkbook book, Ptg[]? ptgs, (int Row, int Col) anchor) =>
         ptgs is null || ptgs.Length == 0
             ? null
-            : HSSFFormulaParser.ToFormulaString(book, Relocate(ptgs, anchor.Row, anchor.Col));
+            // A function newer than the format reads as Excel shows it (IFERROR, not _xlfn.IFERROR).
+            : XlsxClosedXmlCellMapper.RemoveFormulaPrefixes(HSSFFormulaParser.ToFormulaString(book, Relocate(ptgs, anchor.Row, anchor.Col)));
 
     // Moves the relative parts of each reference by the given rows and columns, wrapping as the
     // format does; the absolute parts stay. Works on copies, so the file's records are untouched.
@@ -293,6 +300,12 @@ internal static class LegacyXlsDataValidations
     }
 
     private static int Wrap(int value, int size) => ((value % size) + size) % size;
+
+    // Excel refuses the whole file ("Office has detected a problem with this file") for an array
+    // constant or a union in a validation or a conditional format, as its own dialogs refuse them
+    // and intersections. Checked in Excel 365.
+    internal static bool HasTokensExcelRefuses(Ptg[]? ptgs) =>
+        ptgs is not null && ptgs.Any(ptg => ptg is ArrayPtg or UnionPtg or IntersectionPtg or MemFuncPtg or MemAreaPtg or MemErrPtg);
 
     private static bool ReferencesOtherSheets(Ptg[]? ptgs) =>
         ptgs is not null && ptgs.Any(ptg => ptg is Ref3DPtg or Area3DPtg or DeletedRef3DPtg or DeletedArea3DPtg);

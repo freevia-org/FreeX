@@ -45,15 +45,17 @@ public sealed class XlsDeletedSheetTests
     }
 
     [Fact]
-    public void ChangedConditionalFormatOnAKeptSheet_StillWarns()
+    public void ChangedConditionalFormatOnAKeptSheet_IsSaved()
     {
         var workbook = Load(ThreeSheetFile());
         new RemoveSheetCommand(workbook.Sheets[1].Id).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        workbook.Sheets[0].ConditionalFormats.Should().NotBeEmpty();
         workbook.Sheets[0].ConditionalFormats.Clear();
 
-        Save(workbook, out var warnings);
+        var saved = Save(workbook, out var warnings);
 
-        warnings.Should().ContainSingle(warning => warning.StartsWith("[xls-save]:", StringComparison.Ordinal));
+        warnings.Should().NotContain(warning => warning.StartsWith("[xls-save]:", StringComparison.Ordinal));
+        Load(saved).Sheets[0].ConditionalFormats.Should().BeEmpty();
     }
 
     [Fact]

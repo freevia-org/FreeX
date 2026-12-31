@@ -51,6 +51,8 @@ public sealed partial class LegacyXlsFileAdapter
         typeof(CFRule12Record).GetField("template_type", BindingFlags.NonPublic | BindingFlags.Instance);
     private static readonly FieldInfo? Cf12TemplateParamsField =
         typeof(CFRule12Record).GetField("template_params", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly FieldInfo? Cf12FilterField =
+        typeof(CFRule12Record).GetField("filter_data", BindingFlags.NonPublic | BindingFlags.Instance);
     private static readonly FieldInfo? Cf12FormattingField =
         typeof(CFRule12Record).GetField("ext_formatting_data", BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -90,12 +92,24 @@ public sealed partial class LegacyXlsFileAdapter
 
         var extensions = new Dictionary<(int Id, int Rule), CfExtension>();
         var blocks = new List<CFRecordsAggregate>();
+        // A block holds at most three rules; Excel writes the rest for the same cells as CF12
+        // records of their own, each after a CFEx record that names the block (fIsCF12).
+        var extraRules = new List<(int? Id, CFRule12Record Rule)>();
+        int? cf12Block = null;
         foreach (var record in records)
         {
             if (record is ConditionalFormattingTable table && CfHeadersField.GetValue(table) is System.Collections.IList headers)
                 blocks.AddRange(headers.OfType<CFRecordsAggregate>());
-            else if (record is UnknownRecord { Sid: CfExSid } unknown && ReadCfExtension(unknown) is { } extension)
-                extensions.TryAdd((extension.Id, extension.Rule), extension.Value);
+            else if (record is UnknownRecord { Sid: CfExSid } unknown)
+            {
+                cf12Block = Cf12BlockId(unknown);
+                if (ReadCfExtension(unknown) is { } extension)
+                    extensions.TryAdd((extension.Id, extension.Rule), extension.Value);
+                continue;
+            }
+            else if (record is CFRule12Record extra)
+                extraRules.Add((cf12Block, extra));
+            cf12Block = null;
         }
 
         var loaded = new List<(int? Priority, int Order, ConditionalFormat Format)>();
@@ -133,6 +147,30 @@ public sealed partial class LegacyXlsFileAdapter
                     // A rule NPOI cannot show is left out of the model; an unedited sheet keeps
                     // its record in the file.
                 }
+            }
+        }
+
+        foreach (var (id, rule) in extraRules)
+        {
+            // Excel always names the block; a rule that names none is left as the other unread ones.
+            var ranges = blocks.FirstOrDefault(candidate => candidate.Header.ID == id)?.Header.CellRanges;
+            if (ranges is null || ranges.Length == 0)
+                continue;
+            try
+            {
+                if (FromCf12(book, rule, (ranges[0].FirstRow, ranges[0].FirstColumn)) is not { } format)
+                    continue;
+                format.AppliesTo = ToGridRange(ranges[0], sheet.Id);
+                format.AdditionalRanges = ranges.Length > 1
+                    ? ranges.Skip(1).Select(range => ToGridRange(range, sheet.Id)).ToList()
+                    : null;
+                loaded.Add((rule.Priority is > 0 ? rule.Priority : null, loaded.Count, format));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException
+                                                  or IndexOutOfRangeException or InvalidCastException
+                                                  or NotImplementedException or NPOI.SS.Formula.FormulaParseException)
+            {
+                // As for a rule in a block: left out of the model, kept in the file of an unedited sheet.
             }
         }
 
@@ -204,7 +242,12 @@ public sealed partial class LegacyXlsFileAdapter
                 format.RuleType = CfRuleType.Formula;
                 format.FormulaText = formula1;
                 var template = Cf12TemplateField?.GetValue(rule) is int type ? type : 1;
-                var parameters = Cf12TemplateParamsField?.GetValue(rule) as byte[] ?? [];
+                // A top/bottom rule keeps its flags and number in the CF12 record's filter block
+                // (cbFilter, a reserved byte, then the flags and the number), not in its template
+                // parameters, which Excel leaves zero.
+                var parameters = rule.ConditionType == 5 && Cf12FilterField?.GetValue(rule) is byte[] { Length: >= 6 } filter
+                    ? filter[3..]
+                    : Cf12TemplateParamsField?.GetValue(rule) as byte[] ?? [];
                 ApplyTemplate(format, template, parameters, rule.ParsedExpression1);
                 return format;
             default:
@@ -388,31 +431,35 @@ public sealed partial class LegacyXlsFileAdapter
         for (var index = 0; index < ptgs.Length; index++)
         {
             var ptg = ptgs[index];
-            if (ptg is RefNPtg or AreaNPtg)
-            {
-                ptg = (Ptg)ptg.Clone();
-                if (ptg is RefPtgBase reference)
-                {
-                    if (reference.IsRowRelative)
-                        reference.Row = WrapBiff8(reference.Row + rows, MaxRowsBiff8);
-                    if (reference.IsColRelative)
-                        reference.Column = WrapBiff8(reference.Column + cols, MaxColumnsBiff8);
-                }
-                else if (ptg is AreaPtgBase area)
-                {
-                    if (area.IsFirstRowRelative)
-                        area.FirstRow = WrapBiff8(area.FirstRow + rows, MaxRowsBiff8);
-                    if (area.IsLastRowRelative)
-                        area.LastRow = WrapBiff8(area.LastRow + rows, MaxRowsBiff8);
-                    if (area.IsFirstColRelative)
-                        area.FirstColumn = WrapBiff8(area.FirstColumn + cols, MaxColumnsBiff8);
-                    if (area.IsLastColRelative)
-                        area.LastColumn = WrapBiff8(area.LastColumn + cols, MaxColumnsBiff8);
-                }
-            }
-            moved[index] = ptg;
+            moved[index] = ptg is RefNPtg or AreaNPtg ? RelocateRelativeParts(ptg, rows, cols) : ptg;
         }
         return moved;
+    }
+
+    // Moves the relative parts of a reference by the given rows and columns, wrapping as the
+    // format does; the absolute parts stay. Works on a copy.
+    private static Ptg RelocateRelativeParts(Ptg ptg, int rows, int cols)
+    {
+        ptg = (Ptg)ptg.Clone();
+        if (ptg is RefPtgBase reference)
+        {
+            if (reference.IsRowRelative)
+                reference.Row = WrapBiff8(reference.Row + rows, MaxRowsBiff8);
+            if (reference.IsColRelative)
+                reference.Column = WrapBiff8(reference.Column + cols, MaxColumnsBiff8);
+        }
+        else if (ptg is AreaPtgBase area)
+        {
+            if (area.IsFirstRowRelative)
+                area.FirstRow = WrapBiff8(area.FirstRow + rows, MaxRowsBiff8);
+            if (area.IsLastRowRelative)
+                area.LastRow = WrapBiff8(area.LastRow + rows, MaxRowsBiff8);
+            if (area.IsFirstColRelative)
+                area.FirstColumn = WrapBiff8(area.FirstColumn + cols, MaxColumnsBiff8);
+            if (area.IsLastColRelative)
+                area.LastColumn = WrapBiff8(area.LastColumn + cols, MaxColumnsBiff8);
+        }
+        return ptg;
     }
 
     private static int WrapBiff8(int value, int size) => ((value % size) + size) % size;
@@ -482,6 +529,15 @@ public sealed partial class LegacyXlsFileAdapter
     // CFEx: FrtRefHeaderU (12 bytes), fIsCF12 (4), nID (2), then for a CF rule: icf (2), cp (1),
     // icfTemplate (1), ipriority (2), flags (1: fActive, fStopIfTrue), fHasDXF (1), DXFN12 when
     // fHasDXF, cbTemplateParm (1) and the template's parameters.
+    // The block a CFEx record with fIsCF12 set names, for the CF12 record after it.
+    private static int? Cf12BlockId(UnknownRecord record)
+    {
+        var span = record.Serialize().AsSpan(4);
+        return span.Length >= 18 && BinaryPrimitives.ReadUInt32LittleEndian(span[12..]) != 0
+            ? BinaryPrimitives.ReadUInt16LittleEndian(span[16..])
+            : null;
+    }
+
     private static (int Id, int Rule, CfExtension Value)? ReadCfExtension(UnknownRecord record)
     {
         var data = record.Serialize();

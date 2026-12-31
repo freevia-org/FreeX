@@ -45,6 +45,41 @@ public sealed class AvaloniaMainWindowGridRenderStage1Tests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(1u)]
+    [InlineData(3u)]
+    public async Task CenterAcrossSelection_StyledEmptyCellsKeepOneOverlayWithScrolledAnchor(uint firstColumn)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("AcrossStyled");
+                var styleId = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    HorizontalAlignment = HorizontalAlignment.CenterAcrossSelection
+                });
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Centered title"));
+                sheet.GetCell(new CellAddress(sheet.Id, 1, 1))!.StyleId = styleId;
+                for (uint col = 2; col <= 8; col++)
+                    sheet.SetStyleOnly(1, col, styleId);
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.UpdateViewportSize(300, 600);
+                window.Session.SetViewportOrigin(1, firstColumn);
+
+                var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+                var overlay = grid.Children.OfType<Border>().Single(child => child.ZIndex == 51);
+                FindDescendants(overlay).OfType<TextBlock>().Single().Text.Should().Be("Centered title");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(4, true)]
     [InlineData(30, false)]
     public async Task CenterAcrossSelection_FitsNumericTextToEntireSpan(double columnWidth, bool expectHashes)
