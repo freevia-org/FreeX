@@ -166,12 +166,16 @@ internal static partial class XlsxChartXmlWriter
             ? GetStripPointValues(sheet, layout, layout.CategoryStrip)
             : null;
 
+        var literalSeries = LiteralSeriesIndexes(chart);
         foreach (var (strip, seriesIndex) in GetChartSeriesStripSequence(chart, layout))
         {
             if (includeSeries is not null && !includeSeries(seriesIndex))
                 continue;
 
             var verbatim = GetVerbatimFormulas(verbatimLookup, seriesIndex);
+            var literal = literalSeries.Contains(seriesIndex)
+                ? chart.EmbeddedSeriesData!.First(entry => entry.SeriesIndex == seriesIndex)
+                : null;
             var valueRange = verbatim?.ValFormula
                 ?? FormatStripRange(layout, sheet.Name, strip);
             var effectiveCategoryRange = verbatim?.CatFormula ?? categoryRange;
@@ -218,12 +222,16 @@ internal static partial class XlsxChartXmlWriter
                 ToAdditionalTrendlinesXml(chart, seriesIndex),
                 ToErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
                 ToAdditionalErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
-                ToVerbatimMultiLevelCategoryXml(metadataLookup, seriesIndex)
-                    ?? ToCategoryRangeXml(effectiveCategoryRange, effectiveCategoryIsNumeric, chartNs, categoryCache),
-                new XElement(chartNs + "val",
-                    new XElement(chartNs + "numRef",
-                        new XElement(chartNs + "f", valueRange),
-                        valueCache)),
+                literal is not null
+                    ? LiteralCategoriesXml(literal, chartNs)
+                    : ToVerbatimMultiLevelCategoryXml(metadataLookup, seriesIndex)
+                        ?? ToCategoryRangeXml(effectiveCategoryRange, effectiveCategoryIsNumeric, chartNs, categoryCache),
+                literal is not null
+                    ? new XElement(chartNs + "val", NumericLiteralXml(literal.Values, chartNs))
+                    : new XElement(chartNs + "val",
+                        new XElement(chartNs + "numRef",
+                            new XElement(chartNs + "f", valueRange),
+                            valueCache)),
                 // R133-io-chart-radar-stale-smooth: gated on forceLineShapeProperties (the same
                 // flag the marker/spPr branch above already keys off) AND chart.Type != Radar,
                 // rather than on a standalone chart.Type allowlist. Two hazards, not one:
@@ -276,7 +284,7 @@ internal static partial class XlsxChartXmlWriter
             chart.VerbatimSeriesFormulas is { Count: > 0 } snapshotFormulas)
         {
             foreach (var index in snapshotFormulas.Where(entry => entry.ValFormula is not null)
-                         .Select(entry => entry.SeriesIndex).Distinct().OrderBy(index => index))
+                         .Select(entry => entry.SeriesIndex).Concat(LiteralSeriesIndexes(chart)).Distinct().OrderBy(index => index))
                 yield return (layout.FirstValueStrip, index);
             yield break;
         }
@@ -302,6 +310,7 @@ internal static partial class XlsxChartXmlWriter
                 .Concat((chart.VerbatimSeriesFormulas ?? [])
                     .Where(formulas => formulas.ValFormula is not null && !mappedSeriesIndexes.Contains(formulas.SeriesIndex))
                     .Select(formulas => formulas.SeriesIndex)
+                    .Concat(LiteralSeriesIndexes(chart))
                     .Distinct()
                     .Select(index => (Strip: layout.FirstValueStrip, SeriesIndex: index)))
                 .OrderBy(item => item.SeriesIndex);
@@ -329,6 +338,7 @@ internal static partial class XlsxChartXmlWriter
             foreach (var seriesIndex in allVerbatim
                 .Where(formulas => formulas.ValFormula is not null)
                 .Select(formulas => formulas.SeriesIndex)
+                .Concat(LiteralSeriesIndexes(chart))
                 .Distinct()
                 .OrderBy(index => index))
             {
@@ -927,10 +937,7 @@ internal static partial class XlsxChartXmlWriter
                 ToAdditionalTrendlinesXml(chart, seriesIndex),
                 ToErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
                 ToAdditionalErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
-                new XElement(chartNs + "xVal",
-                    new XElement(chartNs + "numRef",
-                        new XElement(chartNs + "f", effectiveXValueRange),
-                        xValueCache)),
+                ReferenceOrLiteralXml(chart, verbatim, seriesIndex, "xVal", effectiveXValueRange, xValueCache, chartNs),
                 new XElement(chartNs + "yVal",
                     new XElement(chartNs + "numRef",
                         new XElement(chartNs + "f", yValueRange),
@@ -1047,20 +1054,109 @@ internal static partial class XlsxChartXmlWriter
                 ToAdditionalTrendlinesXml(chart, seriesIndex),
                 ToErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
                 ToAdditionalErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
-                new XElement(chartNs + "xVal",
-                    new XElement(chartNs + "numRef",
-                        new XElement(chartNs + "f", effectiveXValueRange),
-                        xValueCache)),
+                ReferenceOrLiteralXml(chart, verbatim, seriesIndex, "xVal", effectiveXValueRange, xValueCache, chartNs),
                 new XElement(chartNs + "yVal",
                     new XElement(chartNs + "numRef",
                         new XElement(chartNs + "f", yValueRange),
                         yValueCache)),
-                new XElement(chartNs + "bubbleSize",
-                    new XElement(chartNs + "numRef",
-                        new XElement(chartNs + "f", sizeRange),
-                        sizeCache)),
+                ReferenceOrLiteralXml(chart, verbatim, seriesIndex, "bubbleSize", sizeRange, sizeCache, chartNs),
                 ToRangeDataLabelsExtXml(metadataLookup, seriesIndex, chartNs));
         }
+    }
+
+    /// <summary>
+    /// Series of typed-in values (Excel's ="Name",,{1,2,3}): a series of a chart kept by its series
+    /// formulas or column mappings whose values came from no cells, so it has cached values and no
+    /// formula. Without this they were left out of the saved chart.
+    /// </summary>
+    private static HashSet<int> LiteralSeriesIndexes(ChartModel chart)
+    {
+        if (chart.EmbeddedSeriesData is not { Count: > 0 } embedded ||
+            (chart.VerbatimSeriesFormulas is not { Count: > 0 } && chart.SeriesColumnMappings.Count == 0))
+            return [];
+        var referenced = (chart.VerbatimSeriesFormulas ?? [])
+            .Where(formulas => formulas.ValFormula is not null)
+            .Select(formulas => formulas.SeriesIndex)
+            .Concat(chart.SeriesColumnMappings.Select(mapping => mapping.SeriesXmlIndex))
+            .ToHashSet();
+        return embedded
+            .Where(entry => entry.Values.Count > 0 && !referenced.Contains(entry.SeriesIndex))
+            .Select(entry => entry.SeriesIndex)
+            .ToHashSet();
+    }
+
+    private static XElement? LiteralCategoriesXml(ChartEmbeddedSeriesData series, XNamespace chartNs)
+    {
+        if (series.Categories.Count == 0)
+            return null;
+        return new XElement(chartNs + "cat",
+            new XElement(chartNs + "strLit",
+                new XElement(chartNs + "ptCount", new XAttribute("val", series.Categories.Count.ToString(CultureInfo.InvariantCulture))),
+                series.Categories.Select((text, index) => new XElement(chartNs + "pt",
+                    new XAttribute("idx", index.ToString(CultureInfo.InvariantCulture)),
+                    new XElement(chartNs + "v", text)))));
+    }
+
+    /// <summary>
+    /// The X values or bubble sizes of a scatter or bubble series. A series kept by its own
+    /// formulas (its Y values have one) that had no formula for these took them from no cells:
+    /// either Excel's default (1, 2, 3... for X, equal sizes) or values typed into the series.
+    /// It keeps the typed values, or writes no element so Excel uses its default, rather than
+    /// pointing at the cells beside the data range, which hold other data.
+    /// </summary>
+    private static XElement? ReferenceOrLiteralXml(
+        ChartModel chart,
+        ChartSeriesVerbatimFormulas? verbatim,
+        int seriesIndex,
+        string containerName,
+        string formula,
+        XElement? cache,
+        XNamespace chartNs)
+    {
+        var ownFormula = containerName == "xVal" ? verbatim?.CatFormula : verbatim?.BubbleSizeFormula;
+        if (verbatim?.ValFormula is null || ownFormula is not null)
+        {
+            return new XElement(chartNs + containerName,
+                new XElement(chartNs + "numRef",
+                    new XElement(chartNs + "f", formula),
+                    cache));
+        }
+
+        var embedded = chart.EmbeddedSeriesData?.FirstOrDefault(entry => entry.SeriesIndex == seriesIndex);
+        if (containerName == "bubbleSize")
+        {
+            return embedded?.SizeValues is { Count: > 0 } sizes
+                ? new XElement(chartNs + containerName, NumericLiteralXml(sizes, chartNs))
+                : null;
+        }
+
+        if (embedded?.Categories is not { Count: > 0 } categories)
+            return null;
+        var numbers = categories
+            .Select(text => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : (double?)null)
+            .ToList();
+        if (numbers.All(value => value is not null))
+            return new XElement(chartNs + containerName, NumericLiteralXml(numbers, chartNs));
+
+        var points = categories.Select((text, index) => new XElement(chartNs + "pt",
+            new XAttribute("idx", index.ToString(CultureInfo.InvariantCulture)),
+            new XElement(chartNs + "v", text)));
+        return new XElement(chartNs + containerName,
+            new XElement(chartNs + "strLit",
+                new XElement(chartNs + "ptCount", new XAttribute("val", categories.Count.ToString(CultureInfo.InvariantCulture))),
+                points));
+    }
+
+    private static XElement NumericLiteralXml(IReadOnlyList<double?> values, XNamespace chartNs)
+    {
+        var points = new List<KeyValuePair<int, string>>(values.Count);
+        for (var i = 0; i < values.Count; i++)
+        {
+            if (values[i] is { } value)
+                points.Add(new KeyValuePair<int, string>(i, DrawingMlChartCache.FormatNumber(value)));
+        }
+
+        return DrawingMlChartCache.CreateNumericData(chartNs, "numLit", "General", values.Count, points);
     }
 
     private static IEnumerable<XElement> BuildPieFamilyChartSeries(
@@ -1484,7 +1580,9 @@ internal static partial class XlsxChartXmlWriter
     {
         // A combo chart's line series sits in a lineChart group whatever the chart's own type, and
         // its marker (often symbol "none") must be written there or Excel adds default markers.
-        if (!(inLineGroup && chart.Type != ChartType.ThreeDLine) && !ChartTypeSupport.SupportsSeriesMarkers(chart.Type))
+        // A radar series has markers too (radarStyle "marker"); without its symbol Excel adds them.
+        if (!(inLineGroup && chart.Type != ChartType.ThreeDLine) && !ChartTypeSupport.SupportsSeriesMarkers(chart.Type) &&
+            chart.Type != ChartType.Radar)
             return null;
 
         var format = GetSeriesFormat(formatLookup, seriesIndex);
