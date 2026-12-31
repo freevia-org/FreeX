@@ -884,7 +884,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 : string.Equals(NormalizeFormula(definedName.RefersToFormula ?? "").Trim(), refersTo, StringComparison.Ordinal);
 
         private static bool IsNameWriteFailure(Exception exception) =>
-            exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException;
+            exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException
+                or NullReferenceException;
 
         private int SheetIndexOf(SheetId sheetId)
         {
@@ -1382,7 +1383,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 or NotImplementedException or NotSupportedException or IndexOutOfRangeException
                 or NPOI.SS.Formula.FormulaParseException
                 // NPOI's link table throws this for a reference to a workbook it has no link for.
-                or NPOI.Util.RuntimeException;
+                or NPOI.Util.RuntimeException
+                // and its parser this for a name in a linked workbook ([1]!Total), whose sheet it
+                // looks up without checking there is one.
+                or NullReferenceException;
 
         // External workbook links, by the 1-based index the model's formulas use ([1]Sheet1!A1).
         private readonly Dictionary<int, string> _externalBookNames = [];
