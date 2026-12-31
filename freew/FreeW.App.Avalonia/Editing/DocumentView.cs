@@ -17033,8 +17033,16 @@ public sealed partial class DocumentView : Control
         ImportedTableStyleCellFormat? tableStyle = null)
     {
         var format = DocumentRunFormattingResolver.Resolve(_doc, paragraph, run, tableStyle);
+        if (run.FootnoteId is not null || run.EndnoteId is not null)
+            format = NoteReferencePresentation(format);
         return forceBold ? format with { Bold = true } : format;
     }
+
+    private RunFormatting NoteReferencePresentation(RunFormatting format) => format with
+    {
+        FontSizePt = _doc.DefaultRun.FontSizePt ?? DefaultFontSizePt,
+        VerticalAlign = VerticalAlign.Superscript
+    };
 
     private List<CellWrappedLine> WrapCellLines(
         int blockIndex,
@@ -17069,7 +17077,8 @@ public sealed partial class DocumentView : Control
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
             var run = paragraph.Runs[runIndex];
-            var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
+            var runFmt = useRunFormatting || run.FootnoteId is not null || run.EndnoteId is not null
+                ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
             if (run.Equation is { } equation)
             {
@@ -36335,6 +36344,9 @@ public sealed partial class DocumentView : Control
             {
                 displayText = ResolveNoteBodyMarkDisplayNumber(_doc, endnoteId, isFootnote: false);
             }
+
+            if (run.FootnoteId is not null || run.EndnoteId is not null)
+                displayFormatting = NoteReferencePresentation(displayFormatting);
 
             var displayIndex = 0;
             var rubyFormats = RubyBaseFormats(run);

@@ -39,6 +39,7 @@
 
   <ItemGroup>
     <None Include="Fixtures/Simple.xls" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/EncryptedStaleBofAfterEof.xls" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/Simple.xlsb" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/ConditionalFormat.xlsb" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/TableAndPivot.xlsb" CopyToOutputDirectory="PreserveNewest" />
