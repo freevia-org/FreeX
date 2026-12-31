@@ -2934,9 +2934,16 @@ public sealed partial class DocumentView : Control
 
             LinkInfo? link = idx > 0 && idx < atoms.Count && atoms[idx - 1].Link == atoms[idx].Link
                 ? atoms[idx].Link : null;
+            Run? literalSource = null;
+            if (idx > 0 && !atoms[idx - 1].IsAtomic && atoms[idx - 1].Fmt.Equals(fmt)
+                && SameContentControl(atoms[idx - 1].Control, control) && atoms[idx - 1].Link == link)
+                literalSource = atoms[idx - 1].LiteralSource;
+            else if (idx < atoms.Count && !atoms[idx].IsAtomic && atoms[idx].Fmt.Equals(fmt)
+                && SameContentControl(atoms[idx].Control, control) && atoms[idx].Link == link)
+                literalSource = atoms[idx].LiteralSource;
             var at = idx;
             foreach (var ch in text)
-                atoms.Insert(at++, new HfAtom(ch, fmt, null, control, link));
+                atoms.Insert(at++, new HfAtom(ch, fmt, null, control, link, literalSource));
         }, offset + text.Length);
         if (ownsUndoGroup)
             MutationBus.CommitUndoGroup("Replace header/footer selection");
