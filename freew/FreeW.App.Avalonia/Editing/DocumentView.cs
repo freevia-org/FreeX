@@ -30332,6 +30332,12 @@ public sealed partial class DocumentView : Control
     public void ApplyMultiLevelListDefinition(MultilevelListDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        if (IsEditingLocked) return;
+        if (_hfCaret is not null)
+        {
+            ApplyHeaderFooterMultilevelListDefinition(definition);
+            return;
+        }
         if (_shapeCaret is not null)
         {
             var ownsGroup = !_bus.IsUndoGroupOpen;
@@ -30469,7 +30475,10 @@ public sealed partial class DocumentView : Control
         var last = selection?.End.ParagraphIndex ?? first;
         var formats = new List<ParagraphFormatting>();
         for (var i = first; i <= last; i++)
-            if (GetHfParagraph(caret.Target with { ParaIdx = i }) is { } p) formats.Add(p.Formatting);
+            if (GetHfParagraph(caret.Target with { ParaIdx = i }) is { } p
+                && !ContentControlInteractionPlanner.IsBlockContentControlLocked(p.BlockContentControl)
+                && !HasLockedContentControl(p))
+                formats.Add(p.Formatting);
         var value = !(formats.Count > 0 && formats.All(get));
         FormatSelectedParagraphs(f => set(f, value));
     }
@@ -30511,6 +30520,12 @@ public sealed partial class DocumentView : Control
     {
         if (TryToggleCellParagraphFlag(f => f.Border is not null,
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null })) return;
+        if (_hfCaret is not null)
+        {
+            ToggleHfParagraphFlag(f => f.Border is not null,
+                (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null });
+            return;
+        }
         if (!TryToggleShapeParagraphFlag(f => f.Border is not null,
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null }))
             ApplySelectedParagraphFormatting(indices => MutationParagraphs.ToggleBorder(indices, colorHex, widthPt));
@@ -30539,6 +30554,13 @@ public sealed partial class DocumentView : Control
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
         if (TryToggleCellParagraphFlag(f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
                 (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear })) return;
+        if (_hfCaret is not null)
+        {
+            ToggleHfParagraphFlag(
+                f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
+                (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear });
+            return;
+        }
         if (!TryToggleShapeParagraphFlag(
                 f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
                 (f, v) => f with
@@ -31428,7 +31450,6 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertHyperlink(string displayText, string target)
     {
-        if (_hfCaret is not null) return;
         if (string.IsNullOrWhiteSpace(target))
             return;
 
@@ -31436,6 +31457,12 @@ public sealed partial class DocumentView : Control
             return;
 
         var link = new LinkInfo(parsedTarget.Url, parsedTarget.Anchor, null);
+
+        if (_hfCaret is not null)
+        {
+            InsertHeaderFooterHyperlink(displayText, parsedTarget.DisplayFallback, link);
+            return;
+        }
 
         // A table selection has its own coordinates. Never fall through to the body caret
         // or insert plain text when the selection crosses a cell or paragraph boundary.
@@ -31489,12 +31516,6 @@ public sealed partial class DocumentView : Control
 
         // No usable selection → insert the display text (or the target itself) as a new hyperlinked run.
         var text = string.IsNullOrEmpty(displayText) ? parsedTarget.DisplayFallback : displayText;
-        if (_hfCaret is not null)
-        {
-            // Header/footer hyperlink editing remains outside the body-paragraph path.
-            InsertText(text);
-            return;
-        }
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
 
@@ -39675,17 +39696,16 @@ public sealed partial class DocumentView : Control
         var borderPen = SmartArtNodeBorderPen(plan);
         var radius = plan?.CornerRadius ?? 0;
 
-        if (plan is { ShadowOpacity: > 0 })
-        {
-            var blur = Math.Clamp(plan.ShadowBlur, 0, 12);
-            var depth = Math.Clamp(plan.ShadowDepth, 0, 5);
-            var softRect = OffsetAndInflate(nodeRect, depth, depth, blur * 0.12);
-            context.DrawRectangle(EffectBrush(Colors.Black, plan.ShadowOpacity * 0.24), null, new RoundedRect(softRect, radius + blur * 0.12));
-            var hardRect = OffsetAndInflate(nodeRect, depth * 0.6, depth * 0.6, 0);
-            context.DrawRectangle(EffectBrush(Colors.Black, plan.ShadowOpacity * 0.18), null, new RoundedRect(hardRect, radius));
-        }
+        var shape = new RoundedRect(nodeRect, radius);
+        var fillOpacity = plan is null || plan.NoFill ? 0 : plan.FillOpacity;
+        var shadows = plan is { ShadowOpacity: > 0 } && fillOpacity > 0
+            ? SmartArtNodeShadowRenderer.BoxShadow(plan.ShadowOpacity * fillOpacity, plan.ShadowBlur, plan.ShadowDepth)
+            : default;
+        if (plan is { ShadowOpacity: > 0, BorderThickness: > 0, BorderOpacity: > 0 } && fillOpacity <= 0)
+            SmartArtNodeShadowRenderer.DrawOutline(context, new RectangleGeometry(nodeRect, radius, radius),
+                plan.ShadowOpacity * plan.BorderOpacity, plan.ShadowBlur, plan.ShadowDepth, plan.BorderThickness);
 
-        context.DrawRectangle(fill, borderPen, new RoundedRect(nodeRect, radius));
+        context.DrawRectangle(fill, borderPen, shape, shadows);
     }
 
     private static void DrawSmartArtNodePolygon(
@@ -39701,19 +39721,18 @@ public sealed partial class DocumentView : Control
         var fill = SmartArtNodeFill(smartArt, nodeIndex, plan);
         var borderPen = SmartArtNodeBorderPen(plan);
 
+        var geometry = BuildSmartArtPolygonGeometry(points);
         if (plan is { ShadowOpacity: > 0 })
         {
-            var depth = Math.Clamp(plan.ShadowDepth, 0, 5);
-            var shadowPoints = points
-                .Select(point => new Point(point.X + depth, point.Y + depth))
-                .ToList();
-            context.DrawGeometry(
-                EffectBrush(Colors.Black, plan.ShadowOpacity * 0.18),
-                null,
-                BuildSmartArtPolygonGeometry(shadowPoints));
+            var fillOpacity = plan.NoFill ? 0 : plan.FillOpacity;
+            if (fillOpacity > 0)
+                SmartArtNodeShadowRenderer.DrawPolygon(context, geometry, plan.ShadowOpacity * fillOpacity, plan.ShadowBlur, plan.ShadowDepth);
+            else if (plan.BorderThickness > 0 && plan.BorderOpacity > 0)
+                SmartArtNodeShadowRenderer.DrawOutline(context, geometry, plan.ShadowOpacity * plan.BorderOpacity,
+                    plan.ShadowBlur, plan.ShadowDepth, plan.BorderThickness);
         }
 
-        context.DrawGeometry(fill, borderPen, BuildSmartArtPolygonGeometry(points));
+        context.DrawGeometry(fill, borderPen, geometry);
     }
 
     private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>

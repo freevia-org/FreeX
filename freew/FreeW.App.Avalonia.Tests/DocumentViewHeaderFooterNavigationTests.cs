@@ -344,7 +344,6 @@ public sealed class DocumentViewHeaderFooterNavigationTests
             view.InsertHorizontalRule();
             view.InsertPageNumberAtCaret();
             view.InsertShape();
-            view.InsertHyperlink("Link", "https://example.org");
             view.ApplyHeaderFooterText(false, "Wrong");
             view.SetProofingLanguage("fr-FR");
             view.InsertHeaderFooterDateTime();
