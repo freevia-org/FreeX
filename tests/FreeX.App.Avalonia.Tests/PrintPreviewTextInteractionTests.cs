@@ -468,6 +468,93 @@ public sealed class PrintPreviewTextInteractionTests
             clipboard.Text.Should().Be("pha\tBe");
         });
 
+    [Fact]
+    public Task KeyboardSelectionMovesBetweenPrintedRowsAndReverses() =>
+        Run(async (window, _) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Alpha"));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Bravo"));
+            sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Charlie"));
+            var dialog = await OpenPreviewAsync(window);
+            var runs = dialog.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
+            var alpha = runs.Single(run => run.Text == "Alpha");
+            var bravo = runs.Single(run => run.Text == "Bravo");
+            var charlie = runs.Single(run => run.Text == "Charlie");
+            var start = PointAt(alpha, 2, dialog);
+            dialog.MouseMove(start, RawInputModifiers.None);
+            dialog.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            dialog.MouseUp(start, MouseButton.Left, RawInputModifiers.None);
+
+            void Press(Key key, PhysicalKey physical)
+            {
+                dialog.KeyPress(key, RawInputModifiers.Shift, physical, null);
+                dialog.KeyRelease(key, RawInputModifiers.Shift, physical, null);
+            }
+
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            alpha.SelectedText.Should().Be("pha");
+            bravo.SelectedText.Should().Be("Br");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            charlie.SelectedText.Should().Be("Ch");
+            Press(Key.Up, PhysicalKey.ArrowUp);
+            bravo.SelectedText.Should().Be("Br");
+            charlie.SelectionStart.Should().Be(charlie.SelectionEnd);
+        });
+
+    [Fact]
+    public Task KeyboardSelectionTraversesWrappedLinesWithinOneRun() =>
+        Run(async (_, _) =>
+        {
+            var canvas = new PrintPreviewTextCanvas { Background = Brushes.White };
+            var run = new SelectableTextBlock
+            {
+                Text = "alpha beta gamma delta epsilon",
+                Width = 85,
+                FontSize = 16,
+                TextWrapping = TextWrapping.Wrap
+            };
+            Canvas.SetLeft(run, 10);
+            Canvas.SetTop(run, 10);
+            canvas.Children.Add(run);
+            canvas.RegisterText(0, run);
+            var dialog = new Window { Width = 200, Height = 200, Content = canvas };
+            try
+            {
+                dialog.Show();
+                await DrainAsync();
+                run.TextLayout.TextLines.Count.Should().BeGreaterThan(2);
+                var caret = run.TextLayout.HitTestTextPosition(2);
+                var start = run.TranslatePoint(new Point(caret.X + 0.25, caret.Y + caret.Height / 2), dialog)!.Value;
+                dialog.MouseMove(start, RawInputModifiers.None);
+                dialog.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+                dialog.MouseUp(start, MouseButton.Left, RawInputModifiers.None);
+
+                void Press(Key key, PhysicalKey physical)
+                {
+                    dialog.KeyPress(key, RawInputModifiers.Shift, physical, null);
+                    dialog.KeyRelease(key, RawInputModifiers.Shift, physical, null);
+                }
+
+                Press(Key.Down, PhysicalKey.ArrowDown);
+                var firstEnd = run.SelectionEnd;
+                firstEnd.Should().BeGreaterThan(run.TextLayout.TextLines[1].FirstTextSourceIndex);
+                Press(Key.Down, PhysicalKey.ArrowDown);
+                run.SelectionEnd.Should().BeGreaterThan(firstEnd);
+                Press(Key.Up, PhysicalKey.ArrowUp);
+                run.SelectionEnd.Should().Be(firstEnd);
+                var secondLine = run.TextLayout.TextLines[1];
+                Press(Key.Home, PhysicalKey.Home);
+                run.SelectionEnd.Should().Be(secondLine.FirstTextSourceIndex);
+                Press(Key.End, PhysicalKey.End);
+                run.SelectionEnd.Should().Be(secondLine.FirstTextSourceIndex + secondLine.Length - secondLine.NewLineLength);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+
     private static Task Run(Func<MainWindow, TestClipboard, Task> test) =>
         Session.Dispatch(async () =>
         {

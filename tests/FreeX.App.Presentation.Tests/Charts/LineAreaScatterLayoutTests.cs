@@ -189,6 +189,71 @@ public sealed class LineAreaScatterLayoutTests
 
     // ---- Logarithmic Y axis (F5) ------------------------------------------------------------
 
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Area)]
+    public void Log_gap_remains_nonfinite_for_rendering_and_smoothing(ChartType type)
+    {
+        var chart = Chart(type, c => { c.YAxisLogScale = true; c.BlankDisplayMode = ChartBlankDisplayMode.Gap; });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C", "D"],
+            [Series(0, "S", 10, null, -1, 100)]));
+        var points = layout.Series[0].Points;
+        double.IsNaN(points[1].Position.Y).Should().BeTrue();
+        double.IsNaN(points[2].Position.Y).Should().BeTrue();
+        double.IsFinite(points[0].Position.Y).Should().BeTrue();
+        double.IsFinite(points[3].Position.Y).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Logarithmic_value_axis_keeps_all_positive_values_in_mixed_series()
+    {
+        var request = Request(Chart(ChartType.Line, c => c.YAxisLogScale = true),
+            ["A", "B", "C", "D"], [Series(0, "S1", -10, 0, 1, 1000)]);
+        var scale = ChartLayoutEngine.Layout(request).ValueAxis!.Scale;
+        scale.Minimum.Should().BeLessThanOrEqualTo(1);
+        scale.Maximum.Should().BeGreaterThanOrEqualTo(1000);
+    }
+
+    [Fact]
+    public void Scatter_log_axes_keep_positive_coordinates_independently()
+    {
+        var request = Request(Chart(ChartType.Scatter, c => { c.XAxisLogScale = true; c.YAxisLogScale = true; }),
+            [], [new ChartSeriesData { SeriesIndex = 0, Values = [1, 10, 1000], XValues = [-10, 1, 100] }]);
+        var layout = ChartLayoutEngine.Layout(request);
+        layout.CategoryAxis!.Scale.Minimum.Should().BeLessThanOrEqualTo(1);
+        layout.CategoryAxis.Scale.Maximum.Should().BeGreaterThanOrEqualTo(100);
+        layout.ValueAxis!.Scale.Minimum.Should().BeLessThanOrEqualTo(10);
+        layout.ValueAxis.Scale.Maximum.Should().BeGreaterThanOrEqualTo(1000);
+        layout.Series[0].Points.Select(p => p.PointIndex).Should().Equal(1, 2);
+    }
+
+    [Theory]
+    [InlineData(ChartType.StackedColumn)]
+    [InlineData(ChartType.StackedArea)]
+    public void Stacked_log_axis_uses_positive_cumulative_values(ChartType type)
+    {
+        var request = Request(Chart(type, c => c.YAxisLogScale = true), ["A", "B", "C"],
+            [Series(0, "S1", -10, 1, 100), Series(1, "S2", -5, 1, 900)]);
+        var scale = ChartLayoutEngine.Layout(request).ValueAxis!.Scale;
+        scale.Minimum.Should().BeLessThanOrEqualTo(1);
+        scale.Maximum.Should().BeGreaterThanOrEqualTo(1000);
+    }
+
+    [Fact]
+    public void Secondary_log_axis_uses_its_own_positive_values()
+    {
+        var request = Request(Chart(ChartType.Line, c =>
+        {
+            c.ShowSecondaryAxis = true;
+            c.SecondaryAxisSeriesIndexes = [1];
+            c.SecondaryAxisLogScale = true;
+        }), ["A", "B", "C"], [Series(0, "Primary", -100, 0, 5), Series(1, "Secondary", -10, 1, 1000)]);
+        var layout = ChartLayoutEngine.Layout(request);
+        layout.SecondaryValueAxis!.Scale.Minimum.Should().BeLessThanOrEqualTo(1);
+        layout.SecondaryValueAxis.Scale.Maximum.Should().BeGreaterThanOrEqualTo(1000);
+        layout.ValueAxis!.Scale.IsLogarithmic.Should().BeFalse();
+    }
+
     [Fact]
     public void YAxisLogScale_produces_a_logarithmic_value_axis_with_decade_ticks()
     {
