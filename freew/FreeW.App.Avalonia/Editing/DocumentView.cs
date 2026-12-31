@@ -4545,14 +4545,22 @@ public sealed partial class DocumentView : Control
                         [Free.Shared.Pdf.PdfPathSegment.LineTo(new Free.Shared.Pdf.PdfPathPoint(x2, y2))],
                         Closed: false);
 
-                if (decorationPlan.DrawTopBorder)
-                    contours.Add(Edge(left, top, right, top));
-                if (decorationPlan.DrawLeftBorder)
-                    contours.Add(Edge(left, top, left, bottom));
-                if (decorationPlan.DrawBottomBorder)
-                    contours.Add(Edge(left, bottom, right, bottom));
-                if (decorationPlan.DrawRightBorder)
-                    contours.Add(Edge(right, top, right, bottom));
+                if (border.LineStyle == BorderLineStyle.Double)
+                {
+                    foreach (var stroke in RunDecorationVisualPlanner.DoubleBorderStrokes(
+                                 0, 0, (right - left) * PxPerPoint, (top - bottom) * PxPerPoint,
+                                 decorationPlan.BorderWidthDip, decorationPlan.DrawTopBorder,
+                                 decorationPlan.DrawLeftBorder, decorationPlan.DrawBottomBorder, decorationPlan.DrawRightBorder))
+                        contours.Add(Edge(left + stroke.X1 / PxPerPoint, top - stroke.Y1 / PxPerPoint,
+                            left + stroke.X2 / PxPerPoint, top - stroke.Y2 / PxPerPoint));
+                }
+                else
+                {
+                    if (decorationPlan.DrawTopBorder) contours.Add(Edge(left, top, right, top));
+                    if (decorationPlan.DrawLeftBorder) contours.Add(Edge(left, top, left, bottom));
+                    if (decorationPlan.DrawBottomBorder) contours.Add(Edge(left, bottom, right, bottom));
+                    if (decorationPlan.DrawRightBorder) contours.Add(Edge(right, top, right, bottom));
+                }
 
                 Free.Shared.Pdf.PdfDashPattern? dash = border.LineStyle switch
                 {
@@ -17712,6 +17720,15 @@ public sealed partial class DocumentView : Control
         var pen = RunBorderPen(plan);
         var drawLeft = plan.DrawLeftBorder && !AdjacentGlyphSharesBorder(placedIndex - 1, pc, plan);
         var drawRight = plan.DrawRightBorder && !AdjacentGlyphSharesBorder(placedIndex + 1, pc, plan);
+
+        if (plan.Border.LineStyle == BorderLineStyle.Double)
+        {
+            foreach (var stroke in RunDecorationVisualPlanner.DoubleBorderStrokes(
+                         rect.Left, rect.Top, rect.Right, rect.Bottom, plan.BorderWidthDip,
+                         plan.DrawTopBorder, drawLeft, plan.DrawBottomBorder, drawRight))
+                context.DrawLine(pen, new Point(stroke.X1, stroke.Y1), new Point(stroke.X2, stroke.Y2));
+            return;
+        }
 
         if (plan.DrawTopBorder)
             context.DrawLine(pen, new Point(rect.Left, rect.Top), new Point(rect.Right, rect.Top));
