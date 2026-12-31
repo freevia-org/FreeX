@@ -12,22 +12,49 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
-    private readonly record struct BidiElement(int Start, int Length, double X, double Width, bool Rtl);
+    private readonly record struct BidiElement(int Start, int Length, double X, double Width, bool Rtl, double Scale = 1);
+    private readonly record struct BidiScaleSlice(double NaturalLeft, double NaturalRight, double Left, double Scale);
     private sealed record BidiLine(TextLayout Layout, BidiElement[] Elements,
-        Dictionary<IBrush, RunFormatting> Formats, TrackedShapeLine? Tracking = null, double HorizontalScale = 1);
+        Dictionary<IBrush, RunFormatting> Formats, TrackedShapeLine? Tracking = null, double HorizontalScale = 1,
+        BidiScaleSlice[]? ScaleSlices = null);
 
-    private static BidiLine ScaleLtrShape(BidiLine line, double scale) => line with
+    // Scale visual grapheme intervals after shaping and bidi ordering. Keep the original layout
+    // for drawing, and use the same transformed intervals for wrapping, caret and PDF geometry.
+    private static BidiLine ScaleShapedLine(BidiLine line, IReadOnlyList<Cell> cells, int start)
     {
-        Elements = line.Elements.Select(e => e with { X = e.X * scale, Width = e.Width * scale }).ToArray(),
-        HorizontalScale = scale
-    };
+        if (line.Elements.Length == 0) return line;
+        var scales = line.Elements.Select(e => cells[start + e.Start].CharacterScale).Distinct().ToArray();
+        if (scales.Length == 1)
+        {
+            var scale = scales[0];
+            return scale == 1 ? line : line with
+            {
+                Elements = line.Elements.Select(e => e with { X = e.X * scale, Width = e.Width * scale, Scale = scale }).ToArray(),
+                HorizontalScale = scale
+            };
+        }
 
-    private static double ScaledLtrShapeFactor(IReadOnlyList<Cell> cells)
-    {
-        if (cells.Count == 0 || !cells.Any(c => c.Ch > 127)) return 1;
-        var scale = cells[0].CharacterScale;
-        return scale != 1 && cells.All(c => c.CharacterScale == scale) ? scale : 1;
+        var elements = line.Elements.ToArray();
+        var slices = new List<BidiScaleSlice>();
+        var shift = 0d;
+        foreach (var i in Enumerable.Range(0, elements.Length).OrderBy(i => elements[i].X))
+        {
+            var element = elements[i];
+            var scale = cells[start + element.Start].CharacterScale;
+            var left = element.X + shift;
+            elements[i] = element with { X = left, Width = element.Width * scale, Scale = scale };
+            if (slices.Count > 0 && slices[^1].Scale == scale
+                && Math.Abs(slices[^1].NaturalRight - element.X) < 0.01)
+                slices[^1] = slices[^1] with { NaturalRight = element.X + element.Width };
+            else
+                slices.Add(new BidiScaleSlice(element.X, element.X + element.Width, left, scale));
+            shift += element.Width * (scale - 1);
+        }
+        return line with { Elements = elements, ScaleSlices = slices.ToArray() };
     }
+
+    private static bool HasScaledShape(IReadOnlyList<Cell> cells) =>
+        cells.Any(c => c.CharacterScale != 1) && cells.Any(c => c.Ch > 127);
     private IReadOnlyDictionary<string, string>? _bidiRevisionColors;
 
     private bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
@@ -140,8 +167,20 @@ public sealed partial class DocumentView
         var layout = new TextLayout(text, typeface, FontSizePx(fmt), baseBrush,
             global::Avalonia.Media.TextAlignment.Left, TextWrapping.NoWrap, TextTrimming.None, null,
             rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, textStyleOverrides: spans);
+        var justificationEnd = text.TrimEnd(' ').Length;
+        if (justifyWidth > 0 && offsets.Any(i => cells[i].CharacterScale != 1))
+        {
+            var natural = BuildTrackedShapeLine(layout.TextLines[0], 0, [], applyCharacterSpacing: false);
+            var visible = natural.Clusters.Where(c => c.Start < justificationEnd).ToArray();
+            var naturalWidth = visible.Sum(c => c.Width);
+            var scaledWidth = visible.Sum(c => c.Width * cells[offsets[c.Start]].CharacterScale);
+            var spaceScales = Enumerable.Range(0, justificationEnd)
+                .Where(i => text[i] == ' ').Select(i => cells[offsets[i]].CharacterScale).ToArray();
+            if (spaceScales.Length > 0)
+                justifyWidth = naturalWidth + Math.Max(0, justifyWidth - scaledWidth) / spaceScales.Average();
+        }
         var tracking = justifyWidth > 0
-            ? BuildTrackedShapeLine(layout.TextLines[0], 0, [], justifyWidth, text.TrimEnd(' ').Length,
+            ? BuildTrackedShapeLine(layout.TextLines[0], 0, [], justifyWidth, justificationEnd,
                 applyCharacterSpacing: false)
             : null;
         var starts = StringInfo.ParseCombiningCharacters(text);
@@ -177,7 +216,7 @@ public sealed partial class DocumentView
             }
             elements.Sort((a, b) => a.Start.CompareTo(b.Start));
         }
-        return new BidiLine(layout, elements.ToArray(), formats, tracking);
+        return ScaleShapedLine(new BidiLine(layout, elements.ToArray(), formats, tracking), cells, start);
     }
 
     private static void MeasureBidiElements(BidiLine line, double[] measured, int start)

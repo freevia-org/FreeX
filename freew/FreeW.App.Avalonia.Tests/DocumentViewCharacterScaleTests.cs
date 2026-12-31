@@ -36,7 +36,7 @@ public sealed class DocumentViewCharacterScaleTests
     }
 
     [Fact]
-    public async Task Expanded_body_text_wraps_earlier_and_rtl_keeps_existing_path()
+    public async Task Expanded_body_text_wraps_earlier_and_rtl_scales_in_pdf()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
         {
@@ -50,7 +50,68 @@ public sealed class DocumentViewCharacterScaleTests
             var (complex, _) = CreateView(150, "\u05e9\u05dc\u05d5\u05dd");
             var pdf = complex.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
             Assert.NotEmpty(pdf);
-            Assert.All(pdf, op => Assert.Equal(1, op.HorizontalScale));
+            Assert.All(pdf, op => Assert.Equal(1.5, op.HorizontalScale));
+        }));
+    }
+
+    [Fact]
+    public async Task Mixed_unicode_scales_preserve_cluster_geometry_and_pdf_spans()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("éé", RunFormatting.Default with { FontSizePt = 12, CharacterScalePercent = 150 }));
+            paragraph.Runs.Add(new Run("öö", RunFormatting.Default with { FontSizePt = 12, CharacterScalePercent = 50 }));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 4000));
+            var placed = view.GetPlacedForBlock(0).Where(g => g.Ch is 'é' or 'ö').ToArray();
+            var (normalE, _) = CreateView(100, "éé");
+            var (normalO, _) = CreateView(100, "öö");
+            double Advance(DocumentView v, char ch)
+            {
+                var chars = v.GetPlacedForBlock(0).Where(g => g.Ch == ch).ToArray();
+                return chars[1].X - chars[0].X;
+            }
+            Assert.Equal(4, placed.Length);
+            Assert.Equal(Advance(normalE, 'é') * 1.5, placed[1].X - placed[0].X, 1);
+            Assert.Equal(Advance(normalO, 'ö') * .5, placed[3].X - placed[2].X, 1);
+            var hit = view.HitTextOffsetForTest(new Point(placed[2].X + (placed[3].X - placed[2].X) * .2,
+                placed[2].Y + 2));
+            Assert.Equal(2, hit!.Value.Offset);
+            var pdf = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
+            Assert.Contains(pdf, op => op.HorizontalScale == 1.5 && op.Text.Contains('é'));
+            Assert.Contains(pdf, op => op.HorizontalScale == .5 && op.Text.Contains('ö'));
+        }));
+    }
+
+    [Fact]
+    public async Task Scaled_unicode_wraps_around_floating_image_with_shaped_pdf()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, doc) = CreateView(150, string.Concat(Enumerable.Repeat("café office ", 35)), narrow: true);
+            var paragraph = (Paragraph)doc.Blocks[0];
+            paragraph.Runs.Add(new Run(string.Empty, RunFormatting.Default)
+            {
+                Image = new InlineImage([], 70, 90)
+                {
+                    Wrapping = ImageWrapping.Square, HorizontalOffsetPt = 60,
+                    VerticalOffsetPt = 0, HorizontalAnchor = HorizontalAnchor.Column,
+                    VerticalAnchor = VerticalAnchor.Paragraph
+                }
+            });
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 4000));
+            Assert.NotEmpty(view.FloatingImageRects);
+            Assert.True(view.GetPlacedForBlock(0).Where(g => g.Ch == 'é').Select(g => g.Y).Distinct().Count() > 1);
+            var pdf = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
+            Assert.NotEmpty(pdf);
+            Assert.All(pdf, op => Assert.Equal(1.5, op.HorizontalScale));
+            Assert.Contains(pdf, op => op.Glyphs is { Count: > 0 });
         }));
     }
 

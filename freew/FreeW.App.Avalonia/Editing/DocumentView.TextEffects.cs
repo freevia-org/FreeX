@@ -163,6 +163,21 @@ public sealed partial class DocumentView
 
     private void DrawBidiWithEffects(DrawingContext context, BidiLine line, Point origin)
     {
+        if (line.ScaleSlices is { } slices)
+        {
+            foreach (var slice in slices)
+            {
+                if (slice.NaturalRight <= slice.NaturalLeft) continue;
+                using var transform = context.PushTransform(
+                    Matrix.CreateTranslation(-origin.X - slice.NaturalLeft, 0)
+                    * Matrix.CreateScale(slice.Scale, 1)
+                    * Matrix.CreateTranslation(origin.X + slice.Left, 0));
+                using var clip = context.PushClip(new Rect(origin.X + slice.NaturalLeft, origin.Y - 100,
+                    slice.NaturalRight - slice.NaturalLeft, line.Layout.Height + 200));
+                DrawBidiWithEffects(context, line with { ScaleSlices = null }, origin);
+            }
+            return;
+        }
         if (line.HorizontalScale != 1)
         {
             using var transform = context.PushTransform(Matrix.CreateTranslation(-origin.X, 0)

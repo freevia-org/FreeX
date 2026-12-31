@@ -162,7 +162,7 @@ public sealed partial class DocumentView
                     var nextPlaced = _placed[index + next.Start];
                     if (next.Start != previous.Start + previous.Length
                         || !policy.RevisionDecision(nextPlaced.Revision).IsTextVisible
-                        || next.Rtl != start.Rtl || !adjacent || PdfFormat(nextPlaced) != format
+                        || next.Rtl != start.Rtl || next.Scale != start.Scale || !adjacent || PdfFormat(nextPlaced) != format
                         || nextPlaced.Link != placed.Link || nextPlaced.Revision != placed.Revision
                         || !ReferenceEquals(fonts.Resolve(format, ElementText(index, next)), typeface))
                         break;
@@ -183,7 +183,7 @@ public sealed partial class DocumentView
                 var pdfFormat = format with { FontFamily = typeface.FamilyName };
                 var clusters = SkiaTextClusterShaper.ShapeDirectional(text.ToString(), typeface, fontSize, start.Rtl);
                 var naturalWidth = clusters.Sum(c => c.Width);
-                var scale = naturalWidth > 0 ? (right - left) / PxPerPoint / naturalWidth / line.HorizontalScale : 1;
+                var scale = naturalWidth > 0 ? (right - left) / PxPerPoint / naturalWidth / start.Scale : 1;
                 var glyphs = new List<PdfGlyphPlacement>();
                 var advance = 0d;
                 foreach (var cluster in clusters)
@@ -195,7 +195,7 @@ public sealed partial class DocumentView
                 emit(page, origin + left, anchor.Y, right - left, anchor.LineHeight,
                     BidiPdfBaseline(anchor.Y, line, pdfFormat), pdfFormat, text.ToString(),
                     glyphs.Count > 0 ? glyphs : null, placed.PaintClip, placed.Link,
-                    placed.CellTextDirection, placed.CellTextRotationCenter, placed.CellTextClip, line.HorizontalScale);
+                    placed.CellTextDirection, placed.CellTextRotationCenter, placed.CellTextClip, start.Scale);
                 first = last;
             }
         }
