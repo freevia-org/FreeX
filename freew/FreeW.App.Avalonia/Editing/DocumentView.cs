@@ -13913,7 +13913,7 @@ public sealed partial class DocumentView : Control
         var capStart = capText is null ? -1 : cells.FindIndex(cell =>
             !cell.IsTextElementContinuation && (cell.TextElement ?? cell.Ch.ToString()) == capText);
         var reviewPolicy = CurrentReviewDisplayPolicy;
-        var pf = ResolveParagraphFmt(paragraph);
+        var pf = ImportedWordLineSpacingPlanner.ApplyHeadingClearance(_doc, paragraph, ResolveParagraphFmt(paragraph));
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
         var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
