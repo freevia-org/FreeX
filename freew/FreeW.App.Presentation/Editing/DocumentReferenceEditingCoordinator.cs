@@ -463,33 +463,6 @@ public sealed class DocumentReferenceEditingCoordinator
         return new DocumentReferenceEditResult(true, -1, insertAt);
     }
 
-    /// <summary>
-    /// The paragraph that would receive the hidden <c>_Ref</c> bookmark when this cross-reference is
-    /// inserted, so a host can check that it may change it first: null when no bookmark is needed
-    /// (<paramref name="needsBookmark"/> false), or when the target paragraph cannot be found.
-    /// </summary>
-    public Paragraph? CrossReferenceBookmarkOwner(
-        int sourceBlockIndex,
-        CrossRefType type,
-        CrossRefTarget target,
-        CrossRefInsertAs insertAs,
-        bool hyperlink,
-        out bool needsBookmark)
-    {
-        var document = _session.Document;
-        var plan = CrossReferences.PlanInsertion(document, type, target, insertAs, hyperlink, sourceBlockIndex);
-        needsBookmark = plan.BookmarkNameToAdd is not null;
-        if (!needsBookmark)
-            return null;
-        if (plan.TargetNoteId is { } noteId && plan.TargetIsFootnote is { } footnote)
-            return TextDocumentStoryTraversal.EnumerateBlockParagraphs(document.Blocks,
-                    TextDocumentStoryTraversalOptions.IncludeNestedTables
-                    | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
-                .FirstOrDefault(p => p.Runs.Any(r => (footnote ? r.FootnoteId : r.EndnoteId) == noteId));
-        return plan.Target.BlockIndex is { } index && index >= 0 && index < document.Blocks.Count
-            ? document.Blocks[index] as Paragraph : null;
-    }
-
     public DocumentReferenceEditResult InsertCrossReference(
         int sourceBlockIndex,
         int preferredHostBlockIndex,
