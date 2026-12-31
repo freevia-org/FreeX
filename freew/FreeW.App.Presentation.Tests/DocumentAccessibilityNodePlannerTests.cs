@@ -244,7 +244,8 @@ public sealed class DocumentAccessibilityNodePlannerTests
             .And.Contain(
                 "DocumentAccessibilityNodeKind.Footnote or DocumentAccessibilityNodeKind.Endnote => AutomationControlType.Text")
             .And.Contain(
-                "DocumentAccessibilityNodeKind.Footnote or DocumentAccessibilityNodeKind.Endnote =>\n                new DocumentValueAutomationPeer");
+                "DocumentAccessibilityNodeKind.Footnote or DocumentAccessibilityNodeKind.Endnote =>\n                new DocumentNoteAutomationPeer")
+            .And.Contain("DocumentNoteAutomationPeer : DocumentValueAutomationPeer, IInvokeProvider");
     }
 
     [Fact]

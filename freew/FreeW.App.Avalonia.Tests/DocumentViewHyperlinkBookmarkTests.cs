@@ -266,6 +266,41 @@ public sealed class DocumentViewHyperlinkBookmarkTests
     }
 
     [Fact]
+    public async Task EditingInsideCrossReferenceResult_keepsTheField()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = Build("Reference", "Target");
+            var field = new CrossReferenceField(CrossRefFieldKind.Ref, "target", CrossRefInsertAs.Text, true);
+            ((Paragraph)view.Document.Blocks[0]).Runs[0].CrossReference = field;
+            view.MoveCaretToBlock(0, 3);
+            view.InsertText("X");
+            var edited = (Paragraph)view.Document.Blocks[0];
+            Assert.Single(edited.Runs, run => run.CrossReference == field && run.Text == "RefXerence");
+            Assert.Equal("RefXerence", edited.PlainText);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task EditingBesideCrossReference_preservesItsFieldMetadata()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = Build("Reference", "Target");
+            var source = (Paragraph)view.Document.Blocks[0];
+            var field = new CrossReferenceField(CrossRefFieldKind.PageRef, "target", CrossRefInsertAs.PageNumber, true);
+            source.Runs[0].CrossReference = field;
+            view.MoveCaretToBlock(0, 9);
+            view.InsertText("!");
+            var edited = (Paragraph)view.Document.Blocks[0];
+            Assert.Contains(edited.Runs, run => run.CrossReference == field && run.Text == "Reference");
+            Assert.Equal("Reference!", edited.PlainText);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task FollowHyperlinkAtCaret_navigates_inserted_cross_reference()
     {
         var followed = false;

@@ -94,6 +94,9 @@ internal sealed class XlsbFormulaCompiler
     private readonly int _baseRow;
     private readonly int _baseColumn;
     private readonly XlsbRecordBuilder _tokens = new();
+
+    // The functions this formula calls by name, by the index of the name token that calls them.
+    private readonly Dictionary<int, string> _functionNames = [];
     private readonly XlsbRecordBuilder _extra = new();
     private bool _isVolatile;
 
@@ -131,6 +134,16 @@ internal sealed class XlsbFormulaCompiler
         compiler.Emit(expr, rootClass, forceArray);
 
         var tokens = compiler._tokens.ToArray();
+        // The classes Excel gives each reference and call, by the function's arguments (checked
+        // against the files Excel writes); the compiler's own choices stay where they do not apply.
+        if (kind is XlsbFormulaKind.Cell or XlsbFormulaKind.Shared or XlsbFormulaKind.Array)
+        {
+            XlsbFormulaClasses.Apply(
+                tokens,
+                array: kind == XlsbFormulaKind.Array,
+                index => compiler._functionNames.TryGetValue(index, out var called) ? called : null);
+        }
+
         if (compiler._isVolatile)
         {
             // tAttrVolatile leads the token stream of a formula that calls a volatile function.
@@ -506,9 +519,16 @@ internal sealed class XlsbFormulaCompiler
             name = prefix + name.ToUpperInvariant();
 
         // A LAMBDA kept in a defined name is called through that name.
-        var nameIndex = bareName.Length == name.Length && _workbook.FindDefinedName(name, _sheetIndex) is { } definedIndex
-            ? definedIndex
-            : _workbook.GetOrAddFunctionNameIndex(name);
+        int nameIndex;
+        if (bareName.Length == name.Length && _workbook.FindDefinedName(name, _sheetIndex) is { } definedIndex)
+        {
+            nameIndex = definedIndex; // a LAMBDA in a name: called as a user-defined function
+        }
+        else
+        {
+            nameIndex = _workbook.GetOrAddFunctionNameIndex(name);
+            _functionNames[nameIndex] = name;
+        }
         _tokens.U8(0x23).I32(nameIndex);
         foreach (var argument in function.Arguments)
             Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
@@ -576,7 +596,9 @@ internal sealed class XlsbFormulaCompiler
             ? ParameterName(name.Name)
             : throw new XlsbFormulaException("A LET or LAMBDA parameter must be a plain name.");
 
-        _tokens.U8(0x23).I32(_workbook.GetOrAddFunctionNameIndex(XlsbFunctionTable.FuturePrefix + kind));
+        var letOrLambda = _workbook.GetOrAddFunctionNameIndex(XlsbFunctionTable.FuturePrefix + kind);
+        _functionNames[letOrLambda] = kind;
+        _tokens.U8(0x23).I32(letOrLambda);
         var scope = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _parameterScopes.Add(scope);
         try

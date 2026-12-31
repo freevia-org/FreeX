@@ -31977,11 +31977,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private readonly PointerWheelNotchAccumulator _worksheetWheelAccumulator = new();
     private (bool Horizontal, bool Zoom)? _worksheetWheelMode;
 
+    // Linux and macOS can deliver fractional wheel packets from precision devices.
+    internal static bool UsePrecisionWheelInput(bool isLinux, bool isMacOS) => isLinux || isMacOS;
+
+    private static bool UsesPrecisionWheelInput =>
+        UsePrecisionWheelInput(OperatingSystem.IsLinux(), OperatingSystem.IsMacOS());
+
     private int ResolveWorksheetWheelNotches(double delta, bool horizontal, bool zoom)
     {
         if (!double.IsFinite(delta) || delta == 0)
             return 0;
-        if (!OperatingSystem.IsMacOS())
+        if (!UsesPrecisionWheelInput)
             return WorkbookViewportScrollPlanner.NormalizePointerWheelNotches(delta);
 
         var mode = (horizontal, zoom);
@@ -32033,7 +32039,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // each to a sign loses which direction the gesture actually favors.
         var vertical = double.IsFinite(e.Delta.Y) ? e.Delta.Y : 0;
         var horizontal = double.IsFinite(e.Delta.X) ? e.Delta.X : 0;
-        if (!OperatingSystem.IsMacOS())
+        if (!UsesPrecisionWheelInput)
         {
             vertical = WorkbookViewportScrollPlanner.NormalizePointerWheelNotches(vertical);
             horizontal = WorkbookViewportScrollPlanner.NormalizePointerWheelNotches(horizontal);
@@ -32055,7 +32061,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var horizontalScroll = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || horizontalDominant;
-        var scroll = OperatingSystem.IsMacOS()
+        var scroll = UsesPrecisionWheelInput
             ? (horizontalDominant ? horizontal : vertical)
             : (horizontalScroll && horizontal != 0 ? horizontal : vertical);
         SplitPanePointerWheelTarget? splitTarget = null;
@@ -32134,7 +32140,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     internal static int ResolveChildWheelNotches(double delta, PointerWheelNotchAccumulator accumulator) =>
-        OperatingSystem.IsMacOS()
+        UsesPrecisionWheelInput
             ? accumulator.Accumulate(delta)
             : WorkbookViewportScrollPlanner.NormalizePointerWheelNotches(delta);
 

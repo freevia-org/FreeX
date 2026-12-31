@@ -5,6 +5,25 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class HeaderFooterSemanticResolutionTests
 {
     [Fact]
+    public void InsertedPageCrossReferencesRespectResolutionLockAndCodeDisplay()
+    {
+        var context = new HeaderFooterFieldResolutionContext(
+            TextDocument.CreateEmpty(), "1", 3, 1, 3,
+            ResolvePageReference: field => ComplexFieldEngine.Argument(field.Instruction) == "target" ? "3" : null);
+        var run = new Run("cached")
+        {
+            CrossReference = new CrossReferenceField(CrossRefFieldKind.PageRef, "target", CrossRefInsertAs.PageNumber, true)
+        };
+        HeaderFooterVisualPlanner.ResolveFieldText(run, context).Should().Be("3");
+        HeaderFooterVisualPlanner.ResolveFieldText(run, context with { ResolvePageReference = null }).Should().Be("cached");
+        run.FieldLocked = true;
+        HeaderFooterVisualPlanner.ResolveFieldText(run, context).Should().Be("cached");
+        run.FieldCodeVisible = true;
+        HeaderFooterVisualPlanner.ResolveFieldText(run, context).Should().Contain("PAGEREF target");
+        run.Text.Should().Be("cached");
+    }
+
+    [Fact]
     public void StyleReferenceUsesPageResolverWithoutChangingLockedOrUnresolvedFields()
     {
         var context = new HeaderFooterFieldResolutionContext(
