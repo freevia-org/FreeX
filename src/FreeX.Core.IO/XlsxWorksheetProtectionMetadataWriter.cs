@@ -5,20 +5,10 @@ namespace FreeX.Core.IO;
 
 internal static class XlsxWorksheetProtectionMetadataWriter
 {
-    private static readonly SheetProtectionPermission[] DefaultProtectionPermissions =
-    [
-        SheetProtectionPermission.SelectLockedCells,
-        SheetProtectionPermission.SelectUnlockedCells
-    ];
-
+    // Every protected sheet is written here: ClosedXML leaves out scenarios="1" for a sheet
+    // protected with the default options, and an absent "scenarios" leaves scenarios unlocked.
     public static bool HasProtectionState(Sheet sheet) =>
-        sheet.ProtectionMetadata is not null ||
-        sheet.IsProtected &&
-            (!string.IsNullOrWhiteSpace(sheet.ProtectionPassword) || HasNonDefaultPermissions(sheet));
-
-    private static bool HasNonDefaultPermissions(Sheet sheet) =>
-        sheet.ProtectionPermissions.Count != DefaultProtectionPermissions.Length ||
-        !DefaultProtectionPermissions.All(sheet.ProtectionPermissions.Contains);
+        sheet.ProtectionMetadata is not null || sheet.IsProtected;
 
     public static void Save(Stream xlsxStream, Workbook workbook, XlsxWorkbookWorksheetPathMap? worksheetPathMap)
     {
@@ -39,8 +29,6 @@ internal static class XlsxWorksheetProtectionMetadataWriter
             if (metadata is null)
             {
                 if (!sheet.IsProtected)
-                    continue;
-                if (string.IsNullOrWhiteSpace(sheet.ProtectionPassword) && !HasNonDefaultPermissions(sheet))
                     continue;
             }
 

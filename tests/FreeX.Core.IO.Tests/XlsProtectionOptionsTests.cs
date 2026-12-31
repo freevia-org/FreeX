@@ -71,6 +71,22 @@ public sealed class XlsProtectionOptionsTests
             [SheetProtectionPermission.SelectLockedCells, SheetProtectionPermission.SelectUnlockedCells]);
     }
 
+    [Fact]
+    public void AnXlsxSheetProtectedWithTheDefaultOptions_KeepsScenariosLocked()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("A");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new Cell { Value = new NumberValue(1) });
+        sheet.IsProtected = true;
+
+        using var stream = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, stream);
+        var reloaded = new XlsxFileAdapter().Load(new MemoryStream(stream.ToArray()));
+
+        reloaded.Sheets[0].ProtectionPermissions.Should().BeEquivalentTo(
+            [SheetProtectionPermission.SelectLockedCells, SheetProtectionPermission.SelectUnlockedCells]);
+    }
+
     private static Workbook NewWorkbook(SheetProtectionPermission[] permissions)
     {
         var workbook = new Workbook("Book1");
