@@ -133,6 +133,43 @@ public sealed class XlsDataValidationTests
         Rules(Load(saved)).Should().Equal("A2 WholeNumber 1 3");
     }
 
+    [Theory]
+    [InlineData("title")]
+    [InlineData("prompt")]
+    [InlineData("error title")]
+    [InlineData("error")]
+    public void ATextOverExcelsLimit_IsShortened_AndTheRuleIsKept(string which)
+    {
+        // Such texts come from .xlsx files made by other tools; the save failed on them.
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var rule = Add(sheet, "A1", DvType.WholeNumber, "1", "3");
+        // An emoji (a surrogate pair) across the limit is not split.
+        var limit = which is "title" or "error title" ? 32 : which == "prompt" ? 255 : 225;
+        var text = new string('x', limit - 1) + "\U0001F600" + "tail";
+        switch (which)
+        {
+            case "title": rule.PromptTitle = text; break;
+            case "prompt": rule.PromptMessage = text; break;
+            case "error title": rule.ErrorTitle = text; break;
+            default: rule.ErrorMessage = text; break;
+        }
+
+        var (saved, warnings) = Save(workbook);
+
+        warnings.Should().ContainSingle().Which.Should().StartWith("[xls-limits]: 1 data validation rule has a title or message longer");
+        var reloaded = Load(saved).DataValidations.Should().ContainSingle().Subject;
+        var kept = which switch
+        {
+            "title" => reloaded.PromptTitle,
+            "prompt" => reloaded.PromptMessage,
+            "error title" => reloaded.ErrorTitle,
+            _ => reloaded.ErrorMessage,
+        };
+        kept.Should().Be(new string('x', limit - 1));
+        reloaded.Formula1.Should().Be("1");
+    }
+
     private static DataValidation Add(Sheet sheet, string range, DvType type, string formula1, string? formula2 = null,
         DvOperator op = DvOperator.Between)
     {

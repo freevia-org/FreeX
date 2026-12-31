@@ -387,6 +387,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _dataTablesNotSaved;
         private int _validationsOnOtherSheets;
         private int _validationsNotSaved;
+        private int _validationTextsShortened;
         private IReadOnlyDictionary<SheetId, string>? _currentFeatureFingerprint;
         private readonly HashSet<uint> _tableIds = [];
         private int _tableFiltersDropped;
@@ -819,9 +820,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             if (_source is not null && ValidationsAsLoaded(sheet.Id))
                 return;
-            var (otherSheet, notSaved) = LegacyXlsDataValidations.Write(_hssf, index, sheet, target);
+            var (otherSheet, notSaved, shortened) = LegacyXlsDataValidations.Write(_hssf, index, sheet, target);
             _validationsOnOtherSheets += otherSheet;
             _validationsNotSaved += notSaved;
+            _validationTextsShortened += shortened;
         }
 
         private bool ValidationsAsLoaded(SheetId sheetId)
@@ -2686,6 +2688,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
                     $"[xls-limits]: {_validationsNotSaved:N0} data validation rule{(_validationsNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_validationsNotSaved == 1 ? "has" : "have")} a list or formula the Excel 97-2003 format cannot hold; {(_validationsNotSaved == 1 ? "it was" : "they were")} not saved."));
+            }
+
+            if (_validationTextsShortened > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_validationTextsShortened:N0} data validation rule{(_validationTextsShortened == 1 ? " has" : "s have")} a title or message longer than the Excel 97-2003 format holds (32 characters for a title, 255 for an input message, 225 for an error message); the text was shortened."));
             }
 
             if (_tableFiltersDropped > 0)

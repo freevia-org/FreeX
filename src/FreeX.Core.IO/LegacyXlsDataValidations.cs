@@ -35,6 +35,11 @@ internal static class LegacyXlsDataValidations
     private const int MaxColumns = 256;
     private const int MaxExplicitListLength = 255;
 
+    // Excel's limits for the texts of a rule; a longer text made NPOI throw, and the save failed.
+    private const int MaxTitleLength = 32;
+    private const int MaxPromptLength = 255;
+    private const int MaxErrorMessageLength = 225;
+
     private static readonly FieldInfo? TableField =
         typeof(InternalSheet).GetField("_dataValidityTable", BindingFlags.NonPublic | BindingFlags.Instance);
     private static readonly FieldInfo? ListField =
@@ -61,29 +66,45 @@ internal static class LegacyXlsDataValidations
 
     /// <summary>
     /// Writes the sheet's rules over the records it has. Returns the rules left out because they
-    /// refer to another sheet, and those the format cannot hold otherwise (beyond row 65,536 or
-    /// column IV, a list longer than 255 characters, or a formula the format cannot hold).
+    /// refer to another sheet, those the format cannot hold otherwise (beyond row 65,536 or column
+    /// IV, a list longer than 255 characters, or a formula the format cannot hold), and the rules
+    /// kept with a title or message shortened to Excel's limit.
     /// </summary>
-    public static (int OtherSheet, int NotSaved) Write(HSSFWorkbook book, int sheetIndex, Sheet sheet, HSSFSheet target)
+    public static (int OtherSheet, int NotSaved, int Shortened) Write(HSSFWorkbook book, int sheetIndex, Sheet sheet, HSSFSheet target)
     {
         if (TableField is null || ListField is null)
-            return (0, sheet.DataValidations.Count);
+            return (0, sheet.DataValidations.Count, 0);
         var existing = TableField.GetValue(target.Sheet) as DataValidityTable;
         if (existing is null && sheet.DataValidations.Count == 0)
-            return (0, 0);
+            return (0, 0, 0);
         var table = existing ?? target.Sheet.GetOrCreateDataValidityTable();
         if (ListField.GetValue(table) is not List<DVRecord> list)
-            return (0, sheet.DataValidations.Count);
+            return (0, sheet.DataValidations.Count, 0);
         list.Clear();
 
         var otherSheet = 0;
         var notSaved = 0;
+        var shortened = 0;
         foreach (var validation in sheet.DataValidations)
         {
-            switch (ToRecord(book, sheetIndex, validation))
+            (DVRecord? Record, bool OtherSheet, bool Shortened) built;
+            try
+            {
+                built = ToRecord(book, sheetIndex, validation);
+            }
+            catch (Exception)
+            {
+                // Whatever a rule cannot be built for leaves out only that rule, with the
+                // warning; it never fails the save.
+                built = (null, false, false);
+            }
+
+            switch (built)
             {
                 case { Record: { } record }:
                     table.AddDataValidation(record);
+                    if (built.Shortened)
+                        shortened++;
                     break;
                 case { OtherSheet: true }:
                     otherSheet++;
@@ -93,7 +114,17 @@ internal static class LegacyXlsDataValidations
                     break;
             }
         }
-        return (otherSheet, notSaved);
+        return (otherSheet, notSaved, shortened);
+    }
+
+    // Cuts a text to the limit without splitting a surrogate pair.
+    private static string? Clip(string? text, int limit, ref bool shortened)
+    {
+        if (text is null || text.Length <= limit)
+            return text;
+        shortened = true;
+        var length = char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit;
+        return text[..length];
     }
 
     private static IReadOnlyList<DVRecord> Records(HSSFSheet sheet) =>
@@ -141,10 +172,10 @@ internal static class LegacyXlsDataValidations
         return validation;
     }
 
-    private static (DVRecord? Record, bool OtherSheet) ToRecord(HSSFWorkbook book, int sheetIndex, DataValidation validation)
+    private static (DVRecord? Record, bool OtherSheet, bool Shortened) ToRecord(HSSFWorkbook book, int sheetIndex, DataValidation validation)
     {
         if (validation.IsX14)
-            return (null, true);
+            return (null, true, false);
         var regions = new CellRangeAddressList();
         foreach (var range in new[] { validation.AppliesTo }.Concat(validation.AdditionalRanges))
         {
@@ -155,7 +186,7 @@ internal static class LegacyXlsDataValidations
                 (int)range.Start.Col - 1, (int)Math.Min(range.End.Col, MaxColumns) - 1));
         }
         if (regions.CountRanges() == 0)
-            return (null, false);
+            return (null, false, false);
         var anchor = (Row: (int)validation.AppliesTo.Start.Row - 1, Col: (int)validation.AppliesTo.Start.Col - 1);
 
         Ptg[]? formula1;
@@ -166,7 +197,7 @@ internal static class LegacyXlsDataValidations
             if (validation.Type == DvType.List && validation.Formula1 is { } source && !source.TrimStart().StartsWith('='))
             {
                 if (source.Length > MaxExplicitListLength)
-                    return (null, false);
+                    return (null, false, false);
                 formula1 = [new StringPtg(source.Replace(',', '\0'))];
                 explicitList = true;
             }
@@ -180,10 +211,16 @@ internal static class LegacyXlsDataValidations
         catch (Exception exception) when (exception is FormulaParseException or InvalidOperationException
                                               or ArgumentException or NotImplementedException)
         {
-            return (null, false);
+            return (null, false, false);
         }
         if (ReferencesOtherSheets(formula1) || ReferencesOtherSheets(formula2))
-            return (null, true);
+            return (null, true, false);
+
+        var shortened = false;
+        var promptTitle = Clip(validation.PromptTitle, MaxTitleLength, ref shortened);
+        var promptMessage = Clip(validation.PromptMessage, MaxPromptLength, ref shortened);
+        var errorTitle = Clip(validation.ErrorTitle, MaxTitleLength, ref shortened);
+        var errorMessage = Clip(validation.ErrorMessage, MaxErrorMessageLength, ref shortened);
 
         return (new DVRecord(
             ToBiffType(validation.Type),
@@ -193,14 +230,14 @@ internal static class LegacyXlsDataValidations
             !validation.ShowDropdown,
             explicitList,
             validation.ShowInputMessage,
-            validation.PromptTitle,
-            validation.PromptMessage,
+            promptTitle,
+            promptMessage,
             validation.ShowErrorMessage,
-            validation.ErrorTitle,
-            validation.ErrorMessage,
+            errorTitle,
+            errorMessage,
             formula1,
             formula2,
-            regions), false);
+            regions), false, shortened);
     }
 
     private static bool UsesSecondFormula(DataValidation validation) =>
