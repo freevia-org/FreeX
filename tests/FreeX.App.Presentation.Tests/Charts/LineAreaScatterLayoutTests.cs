@@ -189,6 +189,21 @@ public sealed class LineAreaScatterLayoutTests
 
     // ---- Logarithmic Y axis (F5) ------------------------------------------------------------
 
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Area)]
+    public void Log_gap_remains_nonfinite_for_rendering_and_smoothing(ChartType type)
+    {
+        var chart = Chart(type, c => { c.YAxisLogScale = true; c.BlankDisplayMode = ChartBlankDisplayMode.Gap; });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C", "D"],
+            [Series(0, "S", 10, null, -1, 100)]));
+        var points = layout.Series[0].Points;
+        double.IsNaN(points[1].Position.Y).Should().BeTrue();
+        double.IsNaN(points[2].Position.Y).Should().BeTrue();
+        double.IsFinite(points[0].Position.Y).Should().BeTrue();
+        double.IsFinite(points[3].Position.Y).Should().BeTrue();
+    }
+
     [Fact]
     public void Logarithmic_value_axis_keeps_all_positive_values_in_mixed_series()
     {

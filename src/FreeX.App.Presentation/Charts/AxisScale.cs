@@ -248,6 +248,9 @@ public sealed class AxisScale
     /// <summary>Maps a data value to a pixel coordinate along this axis.</summary>
     public double Transform(double value)
     {
+        // Gap markers must remain non-finite so line and area consumers split their paths.
+        if (!double.IsFinite(value))
+            return double.NaN;
         if (IsLogarithmic)
         {
             // Non-positive values have no position on a log axis; clamp to the axis minimum so

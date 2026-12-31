@@ -82,7 +82,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         IReadOnlyList<SheetId> SheetIdsBySourceIndex,
         IReadOnlyDictionary<StyleId, short> SourceXfIndexByStyleId,
         IReadOnlyDictionary<SheetId, string> UnmodeledFeatureFingerprint,
-        string? ModelFingerprint);
+        string? ModelFingerprint,
+        IReadOnlyDictionary<SheetId, string> NotesFingerprint);
 
     // Same bound the .xlsx no-edit fast path uses: fingerprinting serializes the whole model.
     private const int ModelFingerprintCellLimit = 100_000;
@@ -230,7 +231,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     workbook.Sheets.Select(sheet => sheet.Id).ToList(),
                     MergeStyleMaps(source.SourceXfIndexByStyleId, writer.XfIndexByStyleId),
                     source.UnmodeledFeatureFingerprint,
-                    warnings.Count == 0 ? currentModelFingerprint : null));
+                    warnings.Count == 0 ? currentModelFingerprint : null,
+                    source.NotesFingerprint));
         }
 
         return warnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(warnings.AsReadOnly());
@@ -253,8 +255,20 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 sheetIdsBySourceIndex,
                 xfByStyleId,
                 ComputeUnmodeledFeatureFingerprint(workbook),
-                TryCreateModelFingerprint(workbook)));
+                TryCreateModelFingerprint(workbook),
+                workbook.Sheets.ToDictionary(sheet => sheet.Id, NotesFingerprint)));
     }
+
+    // A sheet's notes as the model has them, to tell whether they changed since the file was
+    // opened: on a sheet with a chart the save keeps the notes the file has (see WriteSheet).
+    private static string NotesFingerprint(Sheet sheet) =>
+        string.Join("\n", sheet.Comments
+            .OrderBy(pair => pair.Key.Row).ThenBy(pair => pair.Key.Col)
+            .Select(pair => string.Join("\t",
+                pair.Key.ToA1(),
+                pair.Value,
+                sheet.CommentAuthors.GetValueOrDefault(pair.Key) ?? "",
+                sheet.ShownComments.Contains(pair.Key) ? "shown" : "")));
 
     private static string? TryCreateModelFingerprint(Workbook workbook)
     {
@@ -1043,7 +1057,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private void WriteSheet(Sheet modelSheet, HSSFSheet target)
         {
             _sourceRichText = CaptureRichText(target);
-            var annotations = CaptureLegacyAnnotations(target);
+            // On a sheet with an embedded chart the drawing, notes included, is written as the file
+            // has it: NPOI cannot rewrite such a drawing without breaking the file (see
+            // HasEmbeddedChartStream). Changed notes are named instead.
+            var drawingKept = HasEmbeddedChartStream(target);
+            var annotations = CaptureLegacyAnnotations(target, drawingKept);
             _sourceRowHeights = CaptureRowHeights(target);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
@@ -1057,6 +1075,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteCells(modelSheet, target);
             _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            if (drawingKept &&
+                (_source?.NotesFingerprint.TryGetValue(modelSheet.Id, out var loadedNotes) != true ||
+                 loadedNotes != NotesFingerprint(modelSheet)))
+            {
+                Warnings.Add($"[xls-save]: The notes on sheet '{modelSheet.Name}' were changed in FreeX. " +
+                             "The sheet has a chart, and saving to the Excel 97-2003 format does not yet " +
+                             "change the notes of such a sheet, so the file keeps the notes it was opened " +
+                             "with. Save as .xlsx or .xlsm to keep the changes.");
+            }
             WriteSheetView(modelSheet, target);
             _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, _tableIds, out var filtersDropped);
             _tableFiltersDropped += filtersDropped;

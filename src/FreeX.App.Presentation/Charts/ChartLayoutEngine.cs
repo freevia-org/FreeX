@@ -1294,12 +1294,15 @@ public static class ChartLayoutEngine
             var bars = new List<SeriesBar>();
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
-                if (series.Values[i] is not { } raw)
+                if (series.Values[i] is not { } raw || !double.IsFinite(raw))
                     continue;
 
                 var v = isPercent ? NormalizePercent(raw, i, posTotals, negTotals) : raw;
                 var start = v >= 0 ? posBases[i] : negBases[i];
                 var end = start + v;
+                if (v >= 0) posBases[i] = end; else negBases[i] = end;
+                if (!double.IsFinite(end) || (valueScale.IsLogarithmic && end <= 0))
+                    continue;
 
                 // R131-render-chart-date-category-axis (WPF-family gap): x is the date-proportional
                 // position when this is a date category axis, otherwise the plain category index i
@@ -1332,7 +1335,6 @@ public static class ChartLayoutEngine
                     bestFitCenters: true,
                     percentageFraction: isPercent ? v / 100 : null);
 
-                if (v >= 0) posBases[i] = end; else negBases[i] = end;
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -1407,18 +1409,19 @@ public static class ChartLayoutEngine
                 // below the band underneath instead of starting a separate negative stack.
                 var start = bases[i];
                 var end = start + display;
+                bases[i] = end;
 
                 // R131-render-chart-date-category-axis (WPF-family gap): the band's top/bottom X
                 // position uses the date-proportional position when this is a date category axis,
                 // mirroring the WPF renderer's stacked-area date-axis fix in ChartRenderer.Stacked.cs.
                 var catX = CategoryX(categoryPositions, i);
                 var x = categoryScale.Transform(catX);
-                var top = new LayoutPoint(x, valueScale.Transform(end));
+                var top = new LayoutPoint(x, valueScale.IsLogarithmic && end <= 0
+                    ? double.NaN : valueScale.Transform(end));
                 topPoints.Add(new SeriesPoint(i, i, end, top));
                 bottomPoints.Add(new SeriesPoint(i, i, start, new LayoutPoint(x, valueScale.Transform(start))));
 
-                bases[i] = end;
-                if (hasValue)
+                if (hasValue && double.IsFinite(top.Y))
                 {
                     AddCartesianDataLabel(request, dataLabels, series, i, raw, top, valueScale,
                         valueAxisPosition: end, percentageFraction: isPercent ? display / 100 : null);
@@ -1473,7 +1476,7 @@ public static class ChartLayoutEngine
             {
                 var x = categoryScale.Transform(CategoryX(categoryPositions, i));
                 double raw;
-                if (series.Values[i] is { } actual && !double.IsNaN(actual))
+                if (series.Values[i] is { } actual && double.IsFinite(actual))
                 {
                     raw = actual;
                 }
@@ -1492,6 +1495,12 @@ public static class ChartLayoutEngine
                 var stacked = bases[i] + display;
                 bases[i] = stacked;
 
+                if (valueScale.IsLogarithmic && stacked <= 0)
+                {
+                    if (chart.BlankDisplayMode != ChartBlankDisplayMode.Span)
+                        points.Add(new SeriesPoint(i, i, double.NaN, new LayoutPoint(x, double.NaN)));
+                    continue;
+                }
                 var pos = new LayoutPoint(x, valueScale.Transform(stacked));
                 points.Add(new SeriesPoint(i, i, stacked, pos));
                 AddCartesianDataLabel(request, dataLabels, series, i, raw, pos, valueScale, valueAxisPosition: stacked);
@@ -1719,7 +1728,7 @@ public static class ChartLayoutEngine
                 else
                     continue;
 
-                if (!isStacked && (!double.IsFinite(raw) || (seriesScale.IsLogarithmic && raw <= 0)))
+                if (!double.IsFinite(raw) || (!isStacked && seriesScale.IsLogarithmic && raw <= 0))
                     continue;
 
                 double x0;
@@ -1738,6 +1747,8 @@ public static class ChartLayoutEngine
                     x1 = seriesScale.Transform(end);
                     valueAxisPosition = end;
                     if (v >= 0) posBases[i] = end; else negBases[i] = end;
+                    if (!double.IsFinite(end) || (seriesScale.IsLogarithmic && end <= 0))
+                        continue;
                 }
                 else
                 {

@@ -876,6 +876,7 @@ public sealed partial class XlsxFileAdapter
 
         // Save named ranges (per-item isolation is inside the mapper)
         XlsxNamedRangeMapper.Save(workbook, xlWorkbook, warnings);
+        XlsxAllowEditRangeMapper.ReportWarnings(workbook, warnings);
 
         if (CanSavePackageInPlace(stream))
         {
