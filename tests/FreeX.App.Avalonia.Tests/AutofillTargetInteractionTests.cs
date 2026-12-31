@@ -213,9 +213,12 @@ public sealed class AutofillTargetInteractionTests
     // pointer move past the edge is still being processed, before StopEdgeScrollTimer, and scroll
     // one row more than the move did. An idle timer with a long interval takes its place, so only
     // the move (and any step a test runs by hand) scrolls.
-    private static void HoldEdgeScrollTimer(MainWindow window) =>
+    private static void HoldEdgeScrollTimer(MainWindow window)
+    {
+        StopEdgeScrollTimer(window);
         typeof(MainWindow).GetField("_cellDragAutoScrollTimer", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(window, new DispatcherTimer { Interval = TimeSpan.FromHours(1) });
+    }
 
     private static void StopEdgeScrollTimer(MainWindow window) =>
         (typeof(MainWindow).GetField("_cellDragAutoScrollTimer", BindingFlags.Instance | BindingFlags.NonPublic)!
