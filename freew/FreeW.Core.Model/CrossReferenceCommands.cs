@@ -35,7 +35,8 @@ public sealed class InsertCrossReferenceCommand(
         if (reference._targetOwner is null)
             return true;
         var target = reference.TargetParagraph(context);
-        return ReferenceEquals(target, reference._targetOwner) && target is not null && !IsLocked(target);
+        return ReferenceEquals(target, reference._targetOwner) && target is not null
+            && !IsParagraphLocked(context.Document, target);
     }
 
     private int HostBlockIndex => hostBlockIndex;
@@ -47,6 +48,32 @@ public sealed class InsertCrossReferenceCommand(
                 return true;
         return paragraph.Runs.Any(run => run.Control?.LockMode is
             ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked);
+    }
+
+    /// <summary>Checks paragraph controls and enclosing table controls before bookmarking a target.</summary>
+    public static bool IsParagraphLocked(TextDocument document, Paragraph paragraph)
+    {
+        if (IsLocked(paragraph)) return true;
+        var path = new HashSet<Table>(ReferenceEqualityComparer.Instance);
+        return document.Blocks.OfType<Table>().Any(table => ContainsLockedParagraph(table, paragraph, false, path));
+    }
+
+    private static bool ContainsLockedParagraph(Table table, Paragraph paragraph, bool inheritedLock, HashSet<Table> path)
+    {
+        if (!path.Add(table)) return false;
+        try
+        {
+            var locked = inheritedLock;
+            for (var control = table.BlockContentControl; control is not null; control = control.Parent)
+                locked |= control.LockMode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked;
+            foreach (var cell in table.Rows.SelectMany(row => row.Cells))
+            {
+                if (locked && cell.Paragraphs.Any(p => ReferenceEquals(p, paragraph))) return true;
+                if (cell.NestedTables.Any(nested => ContainsLockedParagraph(nested, paragraph, locked, path))) return true;
+            }
+            return false;
+        }
+        finally { path.Remove(table); }
     }
 
     public string Label => "Insert Cross-reference";

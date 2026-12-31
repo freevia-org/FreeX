@@ -31424,8 +31424,7 @@ public sealed partial class DocumentView : Control
             _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
         if (needsBookmark
             && (bookmarkOwner is null
-                || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
-                || HasLockedContentControl(bookmarkOwner)))
+                || InsertCrossReferenceCommand.IsParagraphLocked(_doc, bookmarkOwner)))
             return;
 
         var result = MutationReferences.InsertCrossReference(
