@@ -4679,6 +4679,10 @@ public sealed partial class DocumentView : Control
             runText.Append(g.Ch);
             runEndX = Math.Max(runEndX, g.X + Math.Max(1, g.W));
             runLineHeight = Math.Max(runLineHeight, g.LineHeight);
+            // Plain PDF text uses natural space widths. Start the next run at its
+            // placed position so the expanded space survives export.
+            if (g.JustifiedSpace)
+                Flush();
         }
 
         Flush();
@@ -16081,7 +16085,9 @@ public sealed partial class DocumentView : Control
                             }
 
                             var ch = item.Ch;
-                            var w = item.Width;
+                            // The placed advance also drives selection, caret hit testing and
+                            // PDF positioning. Include justification in the space itself.
+                            var w = item.Width + (item.Ch == ' ' && itemIndexInLine < lastVisibleItem ? wordGap : 0);
                             var hidden = item.Hidden;
                             var itemFmt = pIdx < cellModel.Paragraphs.Count
                                 ? ResolveCellRunFmt(cellModel.Paragraphs[pIdx].Runs[item.RunIndex], cellModel.Paragraphs[pIdx],
@@ -16107,12 +16113,11 @@ public sealed partial class DocumentView : Control
                                 FormatRevisionAuthor: sourceRun?.FormatRevision?.Author,
                                 FootnoteId: sourceRun?.FootnoteId, EndnoteId: sourceRun?.EndnoteId,
                                 PageFieldRun: sourceRun is not null && (IsLivePageField(sourceRun) || IsLivePageReference(sourceRun)) ? sourceRun : null,
-                                SourceRun: sourceRun, RubyLeading: item.RubyLeading, RubyTrailing: item.RubyTrailing));
+                                SourceRun: sourceRun, RubyLeading: item.RubyLeading, RubyTrailing: item.RubyTrailing,
+                                JustifiedSpace: ch == ' ' && itemIndexInLine < lastVisibleItem && wordGap > 0));
                             glyphOffset += item.SourceLength;
                             paraCharOffset += item.SourceLength;
                             tx += w;
-                            if (item.Ch == ' ' && itemIndexInLine < lastVisibleItem)
-                                tx += wordGap;
                         }
 
                         if (bidi is not null)
@@ -37671,7 +37676,8 @@ public sealed partial class DocumentView : Control
         Rect? CellTextClip = null,
         bool ManualBreak = false,
         double RubyLeading = 0,
-        double RubyTrailing = 0)
+        double RubyTrailing = 0,
+        bool JustifiedSpace = false)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
