@@ -12,10 +12,10 @@ internal static class X11KeyLockState
     private const uint UseCoreKeyboard = 0x0100;
     private const int XSuccess = 0;
 
-    internal static bool TryGetToggleStates(out bool capsLockOn, out bool numLockOn)
+    internal static bool TryGetToggleStates(out bool? capsLockOn, out bool? numLockOn)
     {
-        capsLockOn = false;
-        numLockOn = false;
+        capsLockOn = null;
+        numLockOn = null;
 
         IntPtr display;
         try
@@ -49,33 +49,14 @@ internal static class X11KeyLockState
                 return false;
             }
 
-            var capsLockAtom = XInternAtom(display, "Caps Lock", onlyIfExists: 1);
-            var numLockAtom = XInternAtom(display, "Num Lock", onlyIfExists: 1);
-            if (capsLockAtom == UIntPtr.Zero || numLockAtom == UIntPtr.Zero ||
-                XkbGetNamedIndicator(
-                    display,
-                    capsLockAtom,
-                    out var capsLockIndex,
-                    IntPtr.Zero,
-                    IntPtr.Zero,
-                    IntPtr.Zero) == 0 ||
-                XkbGetNamedIndicator(
-                    display,
-                    numLockAtom,
-                    out var numLockIndex,
-                    IntPtr.Zero,
-                    IntPtr.Zero,
-                    IntPtr.Zero) == 0 ||
-                capsLockIndex is < 0 or >= 32 ||
-                numLockIndex is < 0 or >= 32 ||
-                XkbGetIndicatorState(display, UseCoreKeyboard, out var indicatorState) != XSuccess)
+            if (XkbGetIndicatorState(display, UseCoreKeyboard, out var indicatorState) != XSuccess)
             {
                 return false;
             }
 
-            capsLockOn = (indicatorState & (1u << capsLockIndex)) != 0;
-            numLockOn = (indicatorState & (1u << numLockIndex)) != 0;
-            return true;
+            capsLockOn = ReadIndicator(display, "Caps Lock", indicatorState);
+            numLockOn = ReadIndicator(display, "Num Lock", indicatorState);
+            return capsLockOn.HasValue || numLockOn.HasValue;
         }
         catch (DllNotFoundException)
         {
@@ -90,6 +71,19 @@ internal static class X11KeyLockState
             XCloseDisplay(display);
         }
     }
+
+    private static bool? ReadIndicator(IntPtr display, string name, uint state)
+    {
+        var atom = XInternAtom(display, name, onlyIfExists: 1);
+        if (atom == UIntPtr.Zero ||
+            XkbGetNamedIndicator(display, atom, out var index, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 0)
+            return null;
+
+        return DecodeIndicator(state, index);
+    }
+
+    internal static bool? DecodeIndicator(uint state, int index) =>
+        index is < 0 or >= 32 ? null : (state & (1u << index)) != 0;
 
     [DllImport("libX11.so.6", EntryPoint = "XOpenDisplay")]
     private static extern IntPtr XOpenDisplay(IntPtr displayName);

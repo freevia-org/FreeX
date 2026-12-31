@@ -47,6 +47,56 @@ public class ParagraphFormatRevisionRoundTripTests
         return doc;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ParagraphFormatRevision_PreservesFlowBorderAndShadingOnReject(bool enabled)
+    {
+        var previous = new ParagraphFormatting
+        {
+            KeepWithNext = true, KeepLinesTogether = true, PageBreakBefore = true,
+            WidowControl = enabled, WidowControlIsSet = true,
+            SuppressLineNumbers = enabled, SuppressLineNumbersIsSet = true,
+            SuppressAutoHyphens = enabled, SuppressAutoHyphensIsSet = true,
+            Border = new ParagraphBorder("#336699", 1.5) { LineStyle = BorderLineStyle.Dashed },
+            ShadingColorHex = "#ABCDEF", ShadingPattern = ShadingPattern.Pct25,
+            Rtl = true, SpaceAfterPt = 12, SpaceAfterIsSet = true,
+            Alignment = TextAlignment.Right
+        };
+        var doc = new TextDocument();
+        var paragraph = new Paragraph("tracked")
+        {
+            Formatting = ParagraphFormatting.Default,
+            ParagraphFormatRevision = new ParagraphFormatRevision(previous, "Editor", null)
+        };
+        doc.Blocks.Add(paragraph);
+
+        var snapshot = WriteDocumentXml(doc).Descendants(W + "pPrChange").Single().Element(W + "pPr")!;
+        snapshot.Elements().Select(e => e.Name.LocalName).Should().Equal(
+            "keepNext", "keepLines", "pageBreakBefore", "widowControl", "suppressLineNumbers",
+            "pBdr", "shd", "suppressAutoHyphens", "bidi", "spacing", "jc");
+        var reloaded = RoundTrip(doc);
+        var target = reloaded.Paragraphs.Single();
+        var entry = RevisionList.Enumerate(reloaded).Single();
+        RevisionList.Reject(reloaded, entry).Should().BeTrue();
+        var actual = target.Formatting;
+        actual.KeepWithNext.Should().BeTrue();
+        actual.KeepLinesTogether.Should().BeTrue();
+        actual.PageBreakBefore.Should().BeTrue();
+        actual.WidowControl.Should().Be(enabled);
+        actual.WidowControlIsSet.Should().BeTrue();
+        actual.SuppressLineNumbers.Should().Be(enabled);
+        actual.SuppressLineNumbersIsSet.Should().BeTrue();
+        actual.SuppressAutoHyphens.Should().Be(enabled);
+        actual.SuppressAutoHyphensIsSet.Should().BeTrue();
+        actual.Border.Should().Be(previous.Border);
+        actual.ShadingColorHex.Should().Be(previous.ShadingColorHex);
+        actual.ShadingPattern.Should().Be(previous.ShadingPattern);
+        actual.Rtl.Should().BeTrue();
+        actual.SpaceAfterPt.Should().Be(12);
+        actual.Alignment.Should().Be(TextAlignment.Right);
+    }
+
     [Fact]
     public void ParagraphFormatRevision_SerialisesAsPPrChange_AsLastChildOfPPr()
     {
