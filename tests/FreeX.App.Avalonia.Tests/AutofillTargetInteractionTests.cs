@@ -67,6 +67,7 @@ public sealed class AutofillTargetInteractionTests
             var outside = PointBelowWorksheet(window, source.Col);
             BeginFillDrag(window);
             window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+            StopEdgeScrollTimer(window);
             await DrainInputAsync();
 
             window.Session.ViewportOrigin.TopRow.Should().BeGreaterThan(originalOrigin);
@@ -80,6 +81,37 @@ public sealed class AutofillTargetInteractionTests
             sheet.GetCell(target)!.FormulaText.Should().Be($"A{newLastRow}+1");
             sheet.GetCell(new CellAddress(sheet.Id, newLastRow + 1, source.Col))?.FormulaText.Should().BeNull();
             window.Session.SelectedRange.Should().Be(new GridRange(source, target));
+        });
+
+    // Held past the edge, the drag keeps scrolling; each step fills through the new last row in
+    // view, as the pointer move did, not the row above a partly shown last row.
+    [Fact]
+    public Task DragHeldBelowWorksheetFillsThroughLastRowAfterEachScrollStep() =>
+        WithWorksheet(async (window, sheet) =>
+        {
+            var source = new CellAddress(sheet.Id, 1, 2);
+            window.Session.SetFreezePanes(frozenRows: 1, frozenCols: 0).Success.Should().BeTrue();
+            sheet.SetFormula(source, "A1+1");
+            window.Session.SelectCell(source);
+            await RefreshAsync(window);
+
+            var outside = PointBelowWorksheet(window, source.Col);
+            BeginFillDrag(window);
+            window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+            StopEdgeScrollTimer(window);
+            await DrainInputAsync();
+            var firstOrigin = window.Session.ViewportOrigin.TopRow;
+
+            typeof(MainWindow).GetMethod("ContinueCellDragAutoScroll", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, []);
+            StopEdgeScrollTimer(window);
+            await DrainInputAsync();
+
+            window.Session.ViewportOrigin.TopRow.Should().BeGreaterThan(firstOrigin);
+            var lastRow = window.Session.Viewport.RowMetrics[^1].Row;
+            AssertPreviewEndsAt(window, new CellAddress(sheet.Id, lastRow, source.Col));
+            await ReleaseAsync(window, outside);
+            sheet.GetCell(new CellAddress(sheet.Id, lastRow, source.Col))!.FormulaText.Should().Be($"A{lastRow}+1");
         });
 
     [Fact]
@@ -101,6 +133,7 @@ public sealed class AutofillTargetInteractionTests
 
             var outside = PointBelowWorksheet(window, target.Col);
             window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+            StopEdgeScrollTimer(window);
             await DrainInputAsync();
 
             window.Session.Viewport.RowMetrics.Should().NotContain(row => row.Row == sourceStart.Row);
@@ -168,6 +201,14 @@ public sealed class AutofillTargetInteractionTests
 
             return true;
         }, CancellationToken.None);
+
+    // A pointer move past the edge scrolls one step at once; the drag-scroll timer then keeps
+    // scrolling every 100 ms while the pointer stays there (ContinuousCellDragScrollTests covers
+    // that). These tests check the one step, so the timer is stopped before it can tick on a slow
+    // runner and scroll past the rows they look at.
+    private static void StopEdgeScrollTimer(MainWindow window) =>
+        (typeof(MainWindow).GetField("_cellDragAutoScrollTimer", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(window) as DispatcherTimer)?.Stop();
 
     private static void BeginFillDrag(MainWindow window)
     {
