@@ -31141,7 +31141,9 @@ public sealed partial class DocumentView : Control
 
     public void InsertCaption(string labelText, string text = "")
     {
-        if (_hfCaret is not null) return;
+        if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit)
+            || _hfCaret is not null)
+            return;
         var result = MutationReferences.InsertCaption(_caret.Block, labelText, text);
         var index = result.InsertedBlockIndex;
         _caret = new DocPosition(index, BlockLength(index));
