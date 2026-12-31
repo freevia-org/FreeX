@@ -3055,12 +3055,17 @@ public static partial class DocxWriter
             }
             else
             {
-                if (borders.Top is { } top) tableBorders.Add(Border("top", top));
-                if (borders.Left is { } left) tableBorders.Add(Border("left", left));
-                if (borders.Bottom is { } bottom) tableBorders.Add(Border("bottom", bottom));
-                if (borders.Right is { } right) tableBorders.Add(Border("right", right));
-                if (borders.InsideHorizontal is { } insideHorizontal) tableBorders.Add(Border("insideH", insideHorizontal));
-                if (borders.InsideVertical is { } insideVertical) tableBorders.Add(Border("insideV", insideVertical));
+                void AddEdge(string name, TableBorderEdge? edge, bool removed)
+                {
+                    if (removed) tableBorders.Add(new XElement(W + name, new XAttribute(W + "val", "nil")));
+                    else if (edge is not null) tableBorders.Add(Border(name, edge));
+                }
+                AddEdge("top", borders.Top, borders.NoTop);
+                AddEdge("left", borders.Left, borders.NoLeft);
+                AddEdge("bottom", borders.Bottom, borders.NoBottom);
+                AddEdge("right", borders.Right, borders.NoRight);
+                AddEdge("insideH", borders.InsideHorizontal, borders.NoInsideHorizontal);
+                AddEdge("insideV", borders.InsideVertical, borders.NoInsideVertical);
             }
             tblPr.Add(tableBorders);
         }
