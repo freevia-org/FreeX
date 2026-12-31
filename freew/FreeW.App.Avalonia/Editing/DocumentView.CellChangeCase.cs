@@ -92,7 +92,7 @@ public sealed partial class DocumentView
         if (transformed.Length != original.Length || !IsWellFormedUtf16(transformed)) return false;
         if (transformed == original) return true;
         var transformedBoundaries = StringInfo.ParseCombiningCharacters(transformed).ToHashSet();
-        var edits = new List<(int Start, int Length, string Text)>();
+        var edits = new List<(int Start, int Length, string Text, Run Source)>();
         var position = 0;
         foreach (var run in paragraph.Runs)
         {
@@ -106,7 +106,7 @@ public sealed partial class DocumentView
                 || hi - start != transformed.Length && !transformedBoundaries.Contains(hi - start))
                 return false;
             var replacement = transformed.Substring(lo - start, hi - lo);
-            if (replacement != text.Substring(lo, hi - lo)) edits.Add((lo, hi - lo, replacement));
+            if (replacement != text.Substring(lo, hi - lo)) edits.Add((lo, hi - lo, replacement, run));
         }
         var author = string.IsNullOrWhiteSpace(RevisionAuthor) ? "FreeW User" : RevisionAuthor.Trim();
         var date = _editingSession.RevisionDateXmlForEdit();
@@ -121,8 +121,9 @@ public sealed partial class DocumentView
                 var edit = edits[i];
                 if (tracked)
                 {
-                    var source = RevisionEditPlanner.RunAtOffset(target, edit.Start)!;
-                    var insertion = RevisionEditPlanner.CloneRunWithText(source, edit.Text);
+                    // The run at a boundary belongs to the following span. Capture it
+                    // while planning, before revision splits can change the run list.
+                    var insertion = RevisionEditPlanner.CloneRunWithText(edit.Source, edit.Text);
                     insertion.Revision = RevisionKind.Inserted;
                     insertion.RevisionAuthor = author;
                     insertion.RevisionDateXml = date;

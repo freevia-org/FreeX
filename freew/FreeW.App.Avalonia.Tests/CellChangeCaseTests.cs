@@ -123,6 +123,33 @@ public sealed class CellChangeCaseTests
         }));
     }
 
+    [Fact]
+    public async Task Tracked_case_preserves_the_changed_run_at_a_style_boundary()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, table) = CreateView();
+            var p = table.Rows[0].Cells[0].Paragraphs[0];
+            p.Runs.Clear();
+            p.Runs.Add(new Run("prefix") { StyleId = "Strong", HyperlinkUrl = "https://example.com/first" });
+            p.Runs.Add(new Run("second") { StyleId = "Emphasis", HyperlinkUrl = "https://example.com/second" });
+            view.ToggleTrackChanges();
+            view.SetCellTextSelectionForTest(1, 0, 0, 0, 6, 0, 0, 0, 12);
+            view.ChangeSelectionCase(CaseKind.Upper);
+            var inserted = Assert.Single(p.Runs, r => r.Revision == RevisionKind.Inserted);
+            Assert.Equal("SECOND", inserted.Text);
+            Assert.Equal("Emphasis", inserted.StyleId);
+            Assert.Equal("https://example.com/second", inserted.HyperlinkUrl);
+            view.Undo();
+            Assert.Equal("prefixsecond", p.PlainText);
+            Assert.Equal("Emphasis", p.Runs[1].StyleId);
+            view.Redo();
+            inserted = Assert.Single(p.Runs, r => r.Revision == RevisionKind.Inserted);
+            Assert.Equal("Emphasis", inserted.StyleId);
+            Assert.Equal("https://example.com/second", inserted.HyperlinkUrl);
+        }));
+    }
+
     private static (DocumentView, Table) CreateView()
     {
         var table = Table.Create(1, 2);
