@@ -525,6 +525,95 @@ public sealed class ReferencesTabTests
         view.CanUndo.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InsertCrossReference_rejects_locked_host_or_auto_bookmark_target(bool lockHost)
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See ");
+        var view = ViewWith(target, host);
+        view.MoveCaretToBlockForTest(1, host.PlainText.Length);
+        var locked = lockHost ? host : target;
+        locked.BlockContentControl = BlockContentControl.GroupRegion() with
+        {
+            LockMode = ContentControlLockMode.ContentLocked
+        };
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        host.PlainText.Should().Be("See ");
+        target.BookmarkNames.Should().BeEmpty();
+        view.CanUndo.Should().BeFalse();
+
+        locked.BlockContentControl = null;
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        host.Runs.Should().Contain(r => r.CrossReference != null);
+        target.BookmarkNames.Should().NotBeEmpty();
+        view.Undo();
+        host.PlainText.Should().Be("See ");
+        target.BookmarkNames.Should().BeEmpty();
+        view.Redo();
+        host.Runs.Should().Contain(r => r.CrossReference != null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InsertCrossReference_declines_when_tracking_is_required(bool protectedMode)
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See ");
+        var view = ViewWith(target, host);
+        view.MoveCaretToBlockForTest(1, host.PlainText.Length);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+        if (protectedMode) view.SetProtection(ProtectionMode.TrackChangesOnly);
+        else view.ToggleTrackChanges();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        host.PlainText.Should().Be("See ");
+        target.BookmarkNames.Should().BeEmpty();
+        view.CanUndo.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InsertCrossReference_history_respects_later_content_locks(bool lockHost)
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See ");
+        var view = ViewWith(target, host);
+        view.MoveCaretToBlockForTest(1, host.PlainText.Length);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        var locked = lockHost ? host : target;
+        locked.BlockContentControl = BlockContentControl.GroupRegion() with
+        {
+            LockMode = ContentControlLockMode.ContentLocked
+        };
+        view.CanUndo.Should().BeFalse();
+        view.Undo();
+        host.Runs.Should().Contain(r => r.CrossReference != null);
+        target.BookmarkNames.Should().NotBeEmpty();
+
+        locked.BlockContentControl = null;
+        view.Undo();
+        host.PlainText.Should().Be("See ");
+        target.BookmarkNames.Should().BeEmpty();
+        locked.BlockContentControl = BlockContentControl.GroupRegion() with
+        {
+            LockMode = ContentControlLockMode.ContentLocked
+        };
+        view.CanRedo.Should().BeFalse();
+        view.Redo();
+        host.PlainText.Should().Be("See ");
+        target.BookmarkNames.Should().BeEmpty();
+        locked.BlockContentControl = null;
+        view.Redo();
+        host.Runs.Should().Contain(r => r.CrossReference != null);
+    }
+
     [Fact]
     public void InsertCrossReference_inserts_field_run_and_anchors_target()
     {
