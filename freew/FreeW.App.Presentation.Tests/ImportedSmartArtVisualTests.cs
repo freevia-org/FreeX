@@ -343,6 +343,32 @@ public sealed class ImportedSmartArtVisualTests
     }
 
     [Theory]
+    [InlineData(5400000, 60d, 50d)]
+    [InlineData(-5400000, 60d, 10d)]
+    [InlineData(21600000, 100d, 30d)]
+    public void ImportedCustomArc_ProjectsSignedSweep(int sweep, double endX, double endY)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        var custom = "<a:custGeom><a:pathLst><a:path w=\"100\" h=\"100\">"
+            + "<a:moveTo><a:pt x=\"100\" y=\"50\"/></a:moveTo>"
+            + $"<a:arcTo wR=\"50\" hR=\"50\" stAng=\"0\" swAng=\"{sweep}\"/>"
+            + "<a:lnTo><a:pt x=\"0\" y=\"0\"/></a:lnTo><a:close/>"
+            + "</a:path></a:pathLst></a:custGeom>";
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>", custom);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var commands = plan.LayoutGeometry!.Nodes.Single().CustomPath!.Commands;
+        var arc = commands.Take(commands.Count - 1).ToList();
+        arc.Should().HaveCount(sweep == 21600000 ? 4 : 1);
+        arc.Should().OnlyContain(c => c.Kind == CustomShapePathCommandKind.CubicBezierTo);
+        arc[^1].Point.X.Should().BeApproximately(endX, 0.00001);
+        arc[^1].Point.Y.Should().BeApproximately(endY, 0.00001);
+    }
+
+    [Theory]
     [InlineData("<a:pt x=\"0\" y=\"0\"/>", "<a:pt x=\"wd2\" y=\"0\"/>")]
     [InlineData("<a:close/>", "<a:moveTo><a:pt x=\"0\" y=\"0\"/></a:moveTo><a:close/>")]
     public void UnsupportedCustomPath_FallsBack(string from, string to)
