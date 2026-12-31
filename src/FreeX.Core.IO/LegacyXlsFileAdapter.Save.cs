@@ -70,6 +70,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         return filePass;
     }
 
+    private const string ModuleSheetsNotWrittenMessage =
+        "This workbook has an Excel 5 module sheet that FreeX could not write back to the Excel 97-2003 " +
+        "format, so it was not saved. Use Save As to save it as an .xlsx or .xlsm file.";
+
     private const string MacrosNotCarriedWarning =
         "[macros]: The workbook's VBA macro project can only be kept when an Excel 97-2003 file is " +
         "saved back to the Excel 97-2003 format; it was not written to this file.";
@@ -149,17 +153,24 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 : new XlsxSaveResult([UnmodeledFeatureEditsWarning(changedObjects)]);
         }
 
-        var sourceFileSystem = source is null ? null : OpenHssfFileSystem(source.Bytes);
+        IReadOnlySet<int> moduleSheetIndexes = new HashSet<int>();
+        var sourceFileSystem = source is null ? null : OpenHssfFileSystem(source.Bytes, out moduleSheetIndexes);
         using var hssf = sourceFileSystem is null
             ? new HSSFWorkbook()
             : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
+        var moduleSheets = moduleSheetIndexes
+            .Where(index => index < hssf.NumberOfSheets)
+            .Select(index => (HSSFSheet)hssf.GetSheetAt(index))
+            .ToList();
         // A new workbook's sheets have lists of their own; only sheets read from a file share one.
         if (sourceFileSystem is not null)
             NpoiSharedValues.Isolate(hssf);
 
-        var writer = new BiffWorkbookWriter(hssf, workbook, source);
+        var writer = new BiffWorkbookWriter(hssf, workbook, source, moduleSheets);
         writer.Write();
         warnings.AddRange(writer.Warnings);
+        if (!WriteModuleSheetsAsModules(moduleSheets.Where(sheet => hssf.GetSheetIndex(sheet) >= 0)))
+            throw new NotSupportedException(ModuleSheetsNotWrittenMessage);
 
         if (changedObjects.Count > 0)
             warnings.Add(UnmodeledFeatureEditsWarning(changedObjects));
@@ -414,12 +425,19 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // its original runs back instead of being flattened to plain text.
         private Dictionary<(int Row, int Col), HSSFRichTextString> _sourceRichText = new();
 
-        public BiffWorkbookWriter(HSSFWorkbook hssf, Workbook workbook, LegacyXlsSource? source)
+        public BiffWorkbookWriter(HSSFWorkbook hssf, Workbook workbook, LegacyXlsSource? source, IReadOnlyCollection<HSSFSheet>? moduleSheets = null)
         {
             _hssf = hssf;
             _workbook = workbook;
             _source = source;
+            _moduleSheets = moduleSheets ?? [];
         }
+
+        // Excel 5 modules kept from the file. They have no cells, layout or protection of their
+        // own to write, so the writer leaves their records as they are.
+        private readonly IReadOnlyCollection<HSSFSheet> _moduleSheets;
+
+        private bool IsModule(ISheet target) => _moduleSheets.Count > 0 && _moduleSheets.Contains(target);
 
         public List<string> Warnings { get; } = [];
 
@@ -441,6 +459,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WritePrintNames();
             for (var index = 0; index < targetSheets.Count; index++)
             {
+                if (IsModule(targetSheets[index]))
+                    continue;
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteConditionalFormats(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
@@ -459,6 +479,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
             {
+                if (IsModule(targetSheets[index]))
+                    continue;
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteTabColor(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteAllowEditRanges(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
