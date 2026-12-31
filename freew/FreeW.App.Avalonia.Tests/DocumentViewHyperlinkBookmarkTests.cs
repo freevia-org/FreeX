@@ -266,6 +266,46 @@ public sealed class DocumentViewHyperlinkBookmarkTests
     }
 
     [Fact]
+    public async Task EditingBesideCrossReference_preservesItsFieldMetadata()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = Build("Reference", "Target");
+            var source = (Paragraph)view.Document.Blocks[0];
+            var field = new CrossReferenceField(CrossRefFieldKind.PageRef, "target", CrossRefInsertAs.PageNumber, true);
+            source.Runs[0].CrossReference = field;
+            view.MoveCaretToBlock(0, 9);
+            view.InsertText("!");
+            var edited = (Paragraph)view.Document.Blocks[0];
+            Assert.Contains(edited.Runs, run => run.CrossReference == field && run.Text == "Reference");
+            Assert.Equal("Reference!", edited.PlainText);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task FollowHyperlinkAtCaret_navigates_inserted_cross_reference()
+    {
+        var followed = false;
+        var block = -1;
+        var ran = await OnUiThread(() =>
+        {
+            var view = Build("Reference", "Target section");
+            view.MoveCaretToBlock(1, 0);
+            view.InsertBookmark("sec1");
+            var source = (Paragraph)view.Document.Blocks[0];
+            source.Runs[0].CrossReference = new CrossReferenceField(
+                CrossRefFieldKind.Ref, "sec1", CrossRefInsertAs.Text, true);
+            view.MoveCaretToBlock(0, 2);
+            followed = view.FollowHyperlinkAtCaret();
+            block = view.CaretPositionForTest.Block;
+        });
+        if (!ran) return;
+        followed.Should().BeTrue();
+        block.Should().Be(1);
+    }
+
+    [Fact]
     public async Task FollowHyperlinkAtCaret_navigates_to_bookmark_for_internal_link()
     {
         var followed = false;

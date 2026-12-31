@@ -824,6 +824,9 @@ public sealed partial class XlsxFileAdapter
             // Excel does, #VALUE! bound to an _error rich value.
             packageStream.Position = 0;
             XlsxRichErrorValueWriter.Save(packageStream);
+            // A calculation chain that names a cell without a formula makes Excel repair the file.
+            packageStream.Position = 0;
+            XlsxCalcChainValidator.Validate(packageStream);
             packageStream.Position = 0;
             XlsxWorkbookSchemaNormalizer.Normalize(packageStream);
             packageStream.Position = 0;

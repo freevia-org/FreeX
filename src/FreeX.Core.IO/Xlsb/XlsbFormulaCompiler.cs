@@ -94,6 +94,9 @@ internal sealed class XlsbFormulaCompiler
     private readonly int _baseRow;
     private readonly int _baseColumn;
     private readonly XlsbRecordBuilder _tokens = new();
+
+    // The functions this formula calls by name, by the index of the name token that calls them.
+    private readonly Dictionary<int, string> _functionNames = [];
     private readonly XlsbRecordBuilder _extra = new();
     private bool _isVolatile;
 
@@ -131,6 +134,16 @@ internal sealed class XlsbFormulaCompiler
         compiler.Emit(expr, rootClass, forceArray);
 
         var tokens = compiler._tokens.ToArray();
+        // The classes Excel gives each reference and call, by the function's arguments (checked
+        // against the files Excel writes); the compiler's own choices stay where they do not apply.
+        if (kind is XlsbFormulaKind.Cell or XlsbFormulaKind.Shared or XlsbFormulaKind.Array)
+        {
+            XlsbFormulaClasses.Apply(
+                tokens,
+                array: kind == XlsbFormulaKind.Array,
+                index => compiler._functionNames.TryGetValue(index, out var called) ? called : null);
+        }
+
         if (compiler._isVolatile)
         {
             // tAttrVolatile leads the token stream of a formula that calls a volatile function.
@@ -506,15 +519,45 @@ internal sealed class XlsbFormulaCompiler
             name = prefix + name.ToUpperInvariant();
 
         // A LAMBDA kept in a defined name is called through that name.
-        var nameIndex = bareName.Length == name.Length && _workbook.FindDefinedName(name, _sheetIndex) is { } definedIndex
-            ? definedIndex
-            : _workbook.GetOrAddFunctionNameIndex(name);
+        int nameIndex;
+        if (bareName.Length == name.Length && _workbook.FindDefinedName(name, _sheetIndex) is { } definedIndex)
+        {
+            nameIndex = definedIndex; // a LAMBDA in a name: called as a user-defined function
+        }
+        else
+        {
+            nameIndex = _workbook.GetOrAddFunctionNameIndex(name);
+            _functionNames[nameIndex] = name;
+        }
         _tokens.U8(0x23).I32(nameIndex);
         foreach (var argument in function.Arguments)
             Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
-        var resultClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
+        // Where a reference is expected, a function that returns one gives a reference, as Excel
+        // stores it: value class is shown as SUM(@IFS(...)), and as #NULL! in XLOOKUP(...):B3.
+        var resultClass = forceArray ? ClassArray
+            : cls == ClassRef ? NamedCallClassWhereReferenceExpected(StripPrefix(name))
+            : cls;
         _tokens.U8(0x02 | resultClass).U8(argumentCount).U16(XlsbFunctionTable.NamedCallIndex);
     }
+
+    private static byte NamedCallClassWhereReferenceExpected(string name) =>
+        NamedFunctionsReturningReferences.Contains(name) ? ClassRef
+        : NamedFunctionsReturningArrays.Contains(name) ? ClassArray
+        : ClassValue;
+
+    // The functions Excel calls by name that return a reference, and those that return an array,
+    // read from the classes Excel 365 writes for each of them inside SUM(...).
+    private static readonly HashSet<string> NamedFunctionsReturningReferences = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DROP", "IFS", "REDUCE", "SWITCH", "TAKE", "TRIMRANGE", "XLOOKUP",
+    };
+
+    private static readonly HashSet<string> NamedFunctionsReturningArrays = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "BYCOL", "BYROW", "CHOOSECOLS", "CHOOSEROWS", "EXPAND", "FIELDVALUE", "FILTER", "GROUPBY", "HSTACK",
+        "MAKEARRAY", "MAP", "MODE.MULT", "MUNIT", "PIVOTBY", "RANDARRAY", "REGEXEXTRACT", "SCAN", "SEQUENCE",
+        "SORT", "SORTBY", "STOCKHISTORY", "TEXTSPLIT", "TOCOL", "TOROW", "UNIQUE", "VSTACK", "WRAPCOLS", "WRAPROWS",
+    };
 
     private const string ParameterPrefix = "_xlpm.";
 
@@ -553,7 +596,9 @@ internal sealed class XlsbFormulaCompiler
             ? ParameterName(name.Name)
             : throw new XlsbFormulaException("A LET or LAMBDA parameter must be a plain name.");
 
-        _tokens.U8(0x23).I32(_workbook.GetOrAddFunctionNameIndex(XlsbFunctionTable.FuturePrefix + kind));
+        var letOrLambda = _workbook.GetOrAddFunctionNameIndex(XlsbFunctionTable.FuturePrefix + kind);
+        _functionNames[letOrLambda] = kind;
+        _tokens.U8(0x23).I32(letOrLambda);
         var scope = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _parameterScopes.Add(scope);
         try
@@ -630,8 +675,10 @@ internal sealed class XlsbFormulaCompiler
     {
         if (forceArray)
             return ClassArray;
+        // Where a reference is expected, a function that returns a reference or an array gives
+        // one, as Excel stores SUM(TRANSPOSE(...)); value class would be read as SUM(@TRANSPOSE(...)).
         if (cls == ClassRef)
-            return info.ReturnClass == 'R' ? ClassRef : ClassValue;
+            return info.ReturnClass switch { 'R' => ClassRef, 'A' => ClassArray, _ => ClassValue };
         return cls;
     }
 

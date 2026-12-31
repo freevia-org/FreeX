@@ -87,6 +87,30 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     public void Save(Workbook workbook, Stream stream) => SaveWithWarnings(workbook, stream);
 
+    // The calculation engine of Excel 2003, as it writes RECALCID. Older than every Excel that
+    // reads the file, so Excel still recalculates a FreeX file when it opens it, while FreeX, which
+    // reads a non-zero id as "the saved values are current", shows the values it saved.
+    internal const int FreeXRecalculationEngineId = 114210;
+
+    // RECALCID: 0 asks for a full calculation on open. It is asked for only when the saved values
+    // may not be current: a formula had to be written as its value, a manual-mode edit is still
+    // waiting for a recalculation, or the file itself asked for one. Otherwise the file keeps its
+    // own engine id, and a new file gets FreeXRecalculationEngineId.
+    private static void WriteRecalculationId(HSSFWorkbook hssf, Workbook workbook, bool storedFormulasAsValues)
+    {
+        var valuesAreCurrent = !storedFormulasAsValues &&
+                               !workbook.HasPendingManualRecalculation &&
+                               !workbook.FullCalculationOnLoad &&
+                               !workbook.ForceFullCalculation;
+        var source = hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.RecalcIdRecord.sid) as NPOI.HSSF.Record.RecalcIdRecord;
+        var record = hssf.Workbook.RecalcId;
+        record.EngineId = !valuesAreCurrent
+            ? 0
+            : source is { EngineId: > 0 and var engine }
+                ? engine
+                : FreeXRecalculationEngineId;
+    }
+
     /// <summary>
     /// Saves <paramref name="workbook"/> as an Excel 97-2003 (BIFF8) workbook. Returns warnings for
     /// content the format or this writer could not keep.
@@ -111,7 +135,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             ? []
             : ChangedUnmodeledFeatures(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook));
         var currentModelFingerprint = source is null ? null : TryCreateModelFingerprint(workbook);
-        if (source?.ModelFingerprint is not null &&
+        // A save to another folder rewrites the paths of linked workbooks, so it is not a copy.
+        var rebaseLinks = workbook.ExternalLinks.Count > 0 && ExternalLinkPathRebase.Folders(workbook) is not null;
+        if (!rebaseLinks && source?.ModelFingerprint is not null &&
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
@@ -139,11 +165,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         if (source is null && workbook.HasVbaProjectPackage)
             warnings.Add(MacrosNotCarriedWarning);
 
-        // The writer cannot recompute every cached formula result the way Excel would (for example
-        // for formulas it had to store as values), so ask Excel to recalculate on open.
-        hssf.ForceFormulaRecalculation = true;
+        WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues);
 
         byte[] written;
+        byte[] sourceBytes;
         using (var buffer = new MemoryStream())
         {
             // Excel encrypts a file whose workbook structure is protected with a password, using
@@ -167,13 +192,23 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 hssf.Write(buffer, leaveOpen: true);
+                written = buffer.ToArray();
+
+                // The file a later save starts from keeps the linked workbooks' paths as the opened
+                // file has them (see RestoreExternalBookPaths).
+                sourceBytes = written;
+                if (writer.RebasedExternalBookPaths)
+                {
+                    writer.RestoreExternalBookPaths();
+                    using var unrebased = new MemoryStream();
+                    hssf.Write(unrebased, leaveOpen: true);
+                    sourceBytes = unrebased.ToArray();
+                }
             }
             finally
             {
                 NPOI.HSSF.Record.Crypto.Biff8EncryptionKey.CurrentUserPassword = previousPassword;
             }
-
-            written = buffer.ToArray();
         }
 
         stream.Write(written);
@@ -186,7 +221,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             Sources.AddOrUpdate(
                 workbook,
                 new LegacyXlsSource(
-                    written,
+                    sourceBytes,
                     workbook.Sheets.Select(sheet => sheet.Id).ToList(),
                     MergeStyleMaps(source.SourceXfIndexByStyleId, writer.XfIndexByStyleId),
                     source.UnmodeledFeatureFingerprint,
@@ -337,6 +372,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _breaksOutsideGrid;
         private int _breaksOverLimit;
         private int _formulasStoredAsValues;
+
+        /// <summary>True when a formula .xls cannot hold was written as its value.</summary>
+        public bool StoredFormulasAsValues => _formulasStoredAsValues > 0;
         private int _textTruncated;
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
@@ -387,6 +425,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
             RemoveDeletedNames();
             WriteExternalBookPaths();
+            RebaseExternalBookPaths();
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
             {
@@ -1418,7 +1457,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
-                ExcelNamedCallArguments.UseReferenceClass((HSSFCell)target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1));
+                ExcelArrayFormulaClasses.Apply((HSSFCell)target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1), _hssf);
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
@@ -1802,6 +1841,100 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
         }
 
+        // A linked workbook kept by a path relative to this workbook's folder is given the path
+        // that names the same file from the folder the workbook is saved to, as Excel's Save As
+        // does (see ExternalLinkPathRebase). The cached values that follow the record stay.
+        // The SUPBOOK records a save to another folder replaced, with the records they replaced.
+        private readonly List<(NPOI.HSSF.Record.SupBookRecord Rebased, NPOI.HSSF.Record.SupBookRecord Original)> _rebasedBooks = [];
+
+        /// <summary>True when this save wrote linked workbooks' paths for another folder.</summary>
+        public bool RebasedExternalBookPaths => _rebasedBooks.Count > 0;
+
+        /// <summary>
+        /// Puts back the paths as the opened file keeps them. The workbook's formulas name its linked
+        /// workbooks by those paths, relative to the opened file, so the file a later save starts
+        /// from keeps them too; each save writes them for its own folder.
+        /// </summary>
+        public void RestoreExternalBookPaths()
+        {
+            var records = _hssf.Workbook.GetWorkbookRecordList();
+            foreach (var (rebased, original) in _rebasedBooks)
+            {
+                var index = records.Records.IndexOf(rebased);
+                if (index < 0)
+                    continue;
+                records.Remove(index);
+                records.Add(index, original);
+            }
+
+            _rebasedBooks.Clear();
+        }
+
+        private void RebaseExternalBookPaths()
+        {
+            if (ExternalLinkPathRebase.Folders(_workbook) is not { } folders)
+                return;
+
+            var records = _hssf.Workbook.GetWorkbookRecordList();
+            for (var index = 0; index < records.Records.Count; index++)
+            {
+                if (records.Records[index] is not NPOI.HSSF.Record.SupBookRecord { IsExternalReferences: true } book ||
+                    DecodedBookPath(book.URL) is not { } stored ||
+                    ExternalLinkPathRebase.ResolveRelative(stored, folders.From) is not { } fullPath ||
+                    EncodedBookPath(ExternalLinkPathRebase.XlsPath(fullPath, folders.To)) is not { } encoded)
+                {
+                    continue;
+                }
+
+                var rebased = NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(encoded, book.SheetNames);
+                records.Remove(index);
+                records.Add(index, rebased);
+                _rebasedBooks.Add((rebased, book));
+            }
+        }
+
+        // A SUPBOOK path as a file path: NPOI gives a path it read decoded, and one it was given
+        // (this save's added links) encoded, as MS-XLS VirtualPath: 0x01 then 0x01 and a drive
+        // letter, 0x01 '@' for a UNC share or 0x02 for the drive's root; 0x03 between folders and
+        // 0x04 for a parent folder.
+        private static string? DecodedBookPath(string? url)
+        {
+            if (string.IsNullOrEmpty(url))
+                return null;
+            if (url[0] != '\u0001')
+                return url;
+
+            var path = new StringBuilder();
+            var index = 1;
+            if (index < url.Length && url[index] == '\u0005')
+                return null; // a web address
+            if (index + 1 < url.Length && url[index] == '\u0001')
+            {
+                if (url[index + 1] == '@')
+                    path.Append(@"\\");
+                else
+                    path.Append(url[index + 1]).Append(@":\");
+                index += 2;
+            }
+            else if (index < url.Length && url[index] == '\u0002')
+            {
+                path.Append('\\');
+                index++;
+            }
+
+            for (; index < url.Length; index++)
+            {
+                path.Append(url[index] switch
+                {
+                    '\u0003' => @"\",
+                    '\u0004' => @"..\",
+                    var ch => ch.ToString(),
+                });
+            }
+
+            return path.ToString();
+        }
+
         private static IEnumerable<NPOI.HSSF.Record.Record> CachedValueRecords(ExternalLinkModel link, int sheetCount)
         {
             foreach (var sheet in link.CachedSheetData.Where(data => data.SheetId >= 0 && data.SheetId < sheetCount))
@@ -1925,6 +2058,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 encoded.Append('\u0001').Append(path[0]);
                 path = path[2..].TrimStart('\\');
+            }
+            else if (path.StartsWith('\\'))
+            {
+                // From the root of the workbook's own drive (MS-XLS VirtualPath 0x02).
+                encoded.Append('\u0002');
             }
 
             foreach (var part in path.Split('\\'))
