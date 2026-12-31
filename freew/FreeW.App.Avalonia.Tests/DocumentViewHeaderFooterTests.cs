@@ -133,10 +133,10 @@ public sealed class DocumentViewHeaderFooterTests
     public async Task Footer_items_appear_in_bottom_margin_band()
     {
         // Footer's bottom edge starts at pageBottom - footerDistDip, then the measured story
-        // height plus its native leading moves the rendered first line upward into Word's band.
+        // height moves the rendered first line upward into Word's band.
         // pageBottom = pageTop + pageHeightPx = 24 + 792*(96/72) = 24 + 1056 = 1080
         // footerDistDip = 36*(96/72) = 48
-        // a one-line default story is about 19 DIP plus 8 DIP leading, so footerY ≈ 1005
+        // a one-line default story is about 19 DIP, so footerY is about 1013
         // marginBottomTop = pageBottom - marginBottomDip = 1080 - 96 = 984
         // so footerY should be >= 984 (inside bottom margin band)
         IReadOnlyList<(string Text, double Y, TextAlignment Alignment)>? items = null;
@@ -162,8 +162,10 @@ public sealed class DocumentViewHeaderFooterTests
         var bottomMarginTop = pageBottom - marginBottomDip; // ≈ 984
         item.Y.Should().BeGreaterThanOrEqualTo(bottomMarginTop,
             "footer must be positioned in the bottom margin band (below the body text area)");
-        item.Y.Should().BeLessThan(pageBottom - 48 - 20,
+        item.Y.Should().BeLessThan(pageBottom - 48,
             "the footer story must be lifted above its bottom-edge distance by its measured height");
+        item.Y.Should().BeGreaterThan(pageBottom - 48 - 24,
+            "a single-line footer must not have extra leading below its measured story");
     }
 
     // ── Test 3: first-page header variant is used on page 1 when DifferentFirstPage ─────────────────
