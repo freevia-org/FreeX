@@ -12,6 +12,80 @@ public sealed class DocumentViewCharacterScaleTests
     [Theory]
     [InlineData(50)]
     [InlineData(150)]
+    public async Task Horizontal_literal_cell_scale_controls_advances_hit_testing_and_pdf(int percent)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            static DocumentView CellView(int scale, string text)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                var table = Table.Create(1, 1);
+                var cell = new TableCell(text);
+                cell.Paragraphs[0].Runs[0].Formatting = RunFormatting.Default with
+                    { FontSizePt = 12, CharacterScalePercent = scale };
+                table.Rows[0].Cells[0] = cell;
+                doc.Blocks.Add(table);
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                return view;
+            }
+
+            var normal = CellView(100, "aaaa");
+            var scaled = CellView(percent, "aaaa");
+            var natural = normal.GetPlacedForBlock(0).Where(g => g.Ch == 'a').ToArray();
+            var placed = scaled.GetPlacedForBlock(0).Where(g => g.Ch == 'a').ToArray();
+            Assert.Equal(4, placed.Length);
+            Assert.Equal((natural[1].X - natural[0].X) * percent / 100,
+                placed[1].X - placed[0].X, 3);
+            var hit = scaled.HitTextOffsetForTest(new Point(placed[1].X + placed[1].W * .2,
+                placed[1].Y + placed[1].LineHeight / 2));
+            Assert.Equal(1, hit!.Value.CellOffset);
+            var pdf = scaled.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
+            Assert.Contains(pdf, op => op.Text == "aaaa" && op.HorizontalScale == percent / 100.0);
+
+            var text = string.Concat(Enumerable.Repeat("word ", 80));
+            int Lines(DocumentView view) => view.GetPlacedForBlock(0)
+                .Where(g => g.Ch == 'w').Select(g => g.Y).Distinct().Count();
+            Assert.True(Lines(CellView(150, text)) > Lines(CellView(100, text)));
+        }));
+    }
+
+    [Fact]
+    public async Task Horizontal_literal_cell_scale_preserves_combining_text()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            static DocumentView CellView(int scale)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                var table = Table.Create(1, 1);
+                var cell = new TableCell("e\u0301e\u0301");
+                cell.Paragraphs[0].Runs[0].Formatting = RunFormatting.Default with
+                    { FontSizePt = 12, CharacterScalePercent = scale };
+                table.Rows[0].Cells[0] = cell;
+                doc.Blocks.Add(table);
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                return view;
+            }
+
+            var normal = CellView(100).GetPlacedForBlock(0).Where(g => g.Ch == 'e').ToArray();
+            var scaled = CellView(150);
+            var letters = scaled.GetPlacedForBlock(0).Where(g => g.Ch == 'e').ToArray();
+            Assert.Equal(2, letters.Length);
+            Assert.Equal((normal[1].X - normal[0].X) * 1.5, letters[1].X - letters[0].X, 2);
+            var pdf = scaled.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
+            Assert.Contains(pdf, op => op.Text == "e\u0301e\u0301" && op.HorizontalScale == 1.5);
+        }));
+    }
+
+    [Theory]
+    [InlineData(50)]
+    [InlineData(150)]
     [InlineData(200)]
     public async Task Body_literal_scale_changes_advances_and_pdf_without_changing_text(int percent)
     {

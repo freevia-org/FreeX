@@ -15345,7 +15345,7 @@ public sealed partial class DocumentView : Control
                 var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
                 var after = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
                 return WrapCellLines(blockIndex, paragraph, format, innerWidth, useRunFormatting: true,
-                    forceBold: bold, tableStyle: cellStyle).Sum(line => line.Height) + before + after;
+                    forceBold: bold, tableStyle: cellStyle, scaleCell: cell).Sum(line => line.Height) + before + after;
                 }) + NestedTablesHeight(cell, blockIndex, innerWidth)
                     + (margins.TopPt + margins.BottomPt) * PxPerPoint;
             height = Math.Max(height, cellHeight);
@@ -15636,7 +15636,7 @@ public sealed partial class DocumentView : Control
                 var paragraphSpacings = cellParagraphs.Select(CellParagraphSpacing).ToList();
                 var cellParas = cellParagraphs.Select((paragraph, paragraphIndex) =>
                     WrapCellLines(blockIndex, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
-                        useRunFormatting: true, forceBold: forceBold, tableStyle: cellStyle)).ToList();
+                        useRunFormatting: true, forceBold: forceBold, tableStyle: cellStyle, scaleCell: cell)).ToList();
                 var lines = cellParas.SelectMany(pl => pl).ToList(); // flattened for height calc
                 var cellHeight = rotatedCell
                     ? innerW + verticalPad
@@ -16093,7 +16093,8 @@ public sealed partial class DocumentView : Control
                                 FormatRevisionAuthor: sourceRun?.FormatRevision?.Author,
                                 FootnoteId: sourceRun?.FootnoteId, EndnoteId: sourceRun?.EndnoteId,
                                 PageFieldRun: sourceRun is not null && (IsLivePageField(sourceRun) || IsLivePageReference(sourceRun)) ? sourceRun : null,
-                                SourceRun: sourceRun, RubyLeading: item.RubyLeading, RubyTrailing: item.RubyTrailing));
+                                SourceRun: sourceRun, RubyLeading: item.RubyLeading, RubyTrailing: item.RubyTrailing,
+                                CharacterScale: item.CharacterScale));
                             glyphOffset += item.SourceLength;
                             paraCharOffset += item.SourceLength;
                             tx += w;
@@ -17064,6 +17065,23 @@ public sealed partial class DocumentView : Control
         VerticalAlign = VerticalAlign.Superscript
     };
 
+    // Restrict the ordinary per-grapheme cell path to horizontal, unmerged Latin literal text.
+    // Structured runs and complex scripts require their own shaping/placement path.
+    private static bool CanScaleLiteralCell(TableCell cell) =>
+        cell.GridSpan == 1 && cell.VerticalMerge == VerticalMergeState.None
+        && cell.TextDirection == CellTextDirection.Horizontal && cell.NestedTables.Count == 0
+        && cell.Paragraphs.All(paragraph => !paragraph.Formatting.Rtl && paragraph.Runs.All(run =>
+            run.Image is null && run.Equation is null && run.Shape is null && run.WordArt is null
+            && run.Ruby is null && run.Chart is null && run.EmbeddedObject is null && run.SmartArt is null
+            && run.PreservedDrawing is null && run.DrawingGroup is null && run.SubDocument is null
+            && run.FieldKind == RunFieldKind.None && run.ComplexField is null && run.TableFormula is null
+            && run.Citation is null && run.CrossReference is null && run.FootnoteId is null && run.EndnoteId is null
+            && run.Control is null && run.PositionalTab is null && !run.IsPageBreak && !run.IsColumnBreak
+            && !run.IsCommentReference && run.BidiScope is null && run.BidiOriginalRtl != true
+            && run.Revision == RevisionKind.None && run.FormatRevision is null && run.NestedRevision is null
+            && run.Text.All(ch => ch is >= ' ' and <= '~' or >= '\u00C0' and <= '\u024F' or >= '\u0300' and <= '\u036F')
+            && (run.Text.Length == 0 || run.Text[0] is not (>= '\u0300' and <= '\u036F'))));
+
     private List<CellWrappedLine> WrapCellLines(
         int blockIndex,
         Paragraph paragraph,
@@ -17071,11 +17089,15 @@ public sealed partial class DocumentView : Control
         double maxInner,
         bool useRunFormatting = false,
         bool forceBold = false,
-        ImportedTableStyleCellFormat? tableStyle = null)
+        ImportedTableStyleCellFormat? tableStyle = null,
+        TableCell? scaleCell = null)
     {
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
         var items = new List<CellWrappedItem>();
+        var scaleLiteralCell = scaleCell is not null && CanScaleLiteralCell(scaleCell)
+            && !ResolveParagraphFmt(paragraph).Rtl
+            && paragraph.Runs.All(run => ResolveCellRunFmt(run, paragraph, forceBold, tableStyle).TextEffects is null);
         double RubyInset(IEnumerable<CellWrappedItem> lineItems)
         {
             var inset = 0.0;
@@ -17166,8 +17188,9 @@ public sealed partial class DocumentView : Control
                     && !char.IsControl(text[elementStart]);
                 var continuation = shaped && textIndex != elementStart;
                 var element = shaped && !continuation ? text[elementStart..elementEnd] : null;
+                var characterScale = scaleLiteralCell ? BodyCharacterScale(runFmt) : 1;
                 var width = hidden || !revisionVisible || isHardBreak || continuation ? 0
-                    : BuildForLayout(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
+                    : BuildForLayout(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace * characterScale;
                 var boundary = isNote
                     ? (Start: sourceStarts[runIndex], End: sourceStarts[runIndex] + run.Text.Length)
                     : CellTextSourceBoundary.Map(sourceStarts[runIndex], run.Text.Length, text.Length,
@@ -17185,7 +17208,7 @@ public sealed partial class DocumentView : Control
                     runIndex,
                     run.Control,
                     IsHardBreak: isHardBreak, TextElement: element, IsTextElementContinuation: continuation,
-                    SourceStart: boundary.Start, SourceEnd: boundary.End));
+                    SourceStart: boundary.Start, SourceEnd: boundary.End, CharacterScale: characterScale));
             }
         }
 
@@ -37609,7 +37632,8 @@ public sealed partial class DocumentView : Control
         int SourceStart = -1,
         int SourceEnd = -1,
         double RubyLeading = 0,
-        double RubyTrailing = 0);
+        double RubyTrailing = 0,
+        double CharacterScale = 1);
 
     private readonly record struct CellWrappedLine(
         double Height,
