@@ -2807,11 +2807,7 @@ public sealed partial class DocumentView : Control
             if (ranges.TryGetValue(index, out var range))
             {
                 RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform,
-                    styleId is null ? null : _doc, RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
-                if (styleId is not null)
-                {
-                    SetHeaderFooterRunStyle(paragraph, range.Start, range.End, styleId);
-                }
+                    styleId is null ? null : _doc, RevisionAuthor, _editingSession.RevisionDateXmlForEdit(), styleId);
             }
         });
     }
@@ -33715,7 +33711,7 @@ public sealed partial class DocumentView : Control
     {
         if (_hfCaret is not null)
         {
-            FormatHfParagraphs(p => p.StyleId = null);
+            ApplyHeaderFooterParagraphStyle(HeaderFooterStyleTargets(), null);
             return;
         }
         var indices = SelectedParagraphIndices();

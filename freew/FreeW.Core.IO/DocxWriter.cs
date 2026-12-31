@@ -3224,7 +3224,7 @@ public static partial class DocxWriter
     /// when empty) because that empty element is how Word records "the run previously had default
     /// formatting". This element is the last child of the run's w:rPr.
     /// </summary>
-    private static XElement BuildRprChange(FormatRevision revision, IdAllocator ids)
+    private static XElement BuildRprChange(FormatRevision revision, IdAllocator ids, string? currentStyleId)
     {
         var change = new XElement(W + "rPrChange",
             new XAttribute(W + "id", ids.NextRevisionId()));
@@ -3232,7 +3232,7 @@ public static partial class DocxWriter
             change.Add(new XAttribute(W + "author", author));
         if (revision.DateXml is { Length: > 0 } date)
             change.Add(new XAttribute(W + "date", date));
-        change.Add(BuildRunProperties(revision.PreviousFormatting) ?? new XElement(W + "rPr"));
+        change.Add(BuildRunProperties(revision.PreviousFormatting, revision.HasPreviousStyleId ? revision.PreviousStyleId : currentStyleId) ?? new XElement(W + "rPr"));
         return change;
     }
 
@@ -3243,7 +3243,7 @@ public static partial class DocxWriter
     /// paragraph previously had default formatting". This element is the LAST child of the paragraph's
     /// w:pPr, after w:sectPr, mirroring how w:rPrChange is the last child of w:rPr.
     /// </summary>
-    private static XElement BuildPPrChange(ParagraphFormatRevision revision, IdAllocator ids)
+    private static XElement BuildPPrChange(ParagraphFormatRevision revision, IdAllocator ids, string? currentStyleId)
     {
         var change = new XElement(W + "pPrChange",
             new XAttribute(W + "id", ids.NextRevisionId()));
@@ -3254,7 +3254,11 @@ public static partial class DocxWriter
         // The nested w:pPr captures the previous paragraph formatting. Use the style-scoped builder
         // (alignment, indents, spacing) since pPrChange carries only formatting, never list/section
         // instance concerns. Always emit the element even when empty to signal "previously default".
-        change.Add(BuildStyleParagraphProperties(revision.PreviousParagraphFormatting) ?? new XElement(W + "pPr"));
+        var previous = BuildStyleParagraphProperties(revision.PreviousParagraphFormatting) ?? new XElement(W + "pPr");
+        var previousStyleId = revision.HasPreviousStyleId ? revision.PreviousStyleId : currentStyleId;
+        if (previousStyleId is { Length: > 0 })
+            previous.AddFirst(new XElement(W + "pStyle", new XAttribute(W + "val", previousStyleId)));
+        change.Add(previous);
         return change;
     }
 
@@ -4298,7 +4302,7 @@ public static partial class DocxWriter
         // An empty nested w:pPr is always emitted (signals "previous default formatting"), mirroring how
         // w:rPrChange always carries a nested w:rPr even when empty.
         if (paragraph.ParagraphFormatRevision is { } pPrRevision && ids is not null)
-            pPr.Add(BuildPPrChange(pPrRevision, ids));
+            pPr.Add(BuildPPrChange(pPrRevision, ids, paragraph.StyleId));
 
         return pPr.HasElements ? pPr : null;
     }
@@ -4664,7 +4668,7 @@ public static partial class DocxWriter
         if (run.FormatRevision is { } formatRevision)
         {
             rPr ??= new XElement(W + "rPr");
-            rPr.Add(BuildRprChange(formatRevision, drawings.Ids));
+            rPr.Add(BuildRprChange(formatRevision, drawings.Ids, run.StyleId));
         }
         if (rPr is not null)
             r.Add(rPr);

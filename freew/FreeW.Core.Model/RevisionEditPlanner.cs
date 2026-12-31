@@ -216,7 +216,8 @@ public static class RevisionEditPlanner
         Func<RunFormatting, RunFormatting> transform,
         TextDocument? document = null,
         string? revisionAuthor = null,
-        string? revisionDateXml = null)
+        string? revisionDateXml = null,
+        string? styleId = null)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
         ArgumentNullException.ThrowIfNull(transform);
@@ -254,17 +255,11 @@ public static class RevisionEditPlanner
             var covered = CloneRunWithText(source, source.Text[localStart..localEnd]);
             var formatting = transform(source.Formatting);
             covered.Formatting = formatting;
-            if (formatting != source.Formatting)
+            if (styleId is not null) covered.StyleId = styleId;
+            if (formatting != source.Formatting || covered.StyleId != source.StyleId)
             {
                 changed = true;
-                if (document is { TrackRevisions: true, DoNotTrackFormatting: false }
-                    && covered.FormatRevision is null)
-                {
-                    covered.FormatRevision = new FormatRevision(
-                        source.Formatting,
-                        string.IsNullOrWhiteSpace(revisionAuthor) ? "FreeW User" : revisionAuthor.Trim(),
-                        revisionDateXml);
-                }
+                StyleFormattingRevisionPlanner.TrackRunChange(source, covered, document, revisionAuthor, revisionDateXml);
             }
             rebuilt.Add(covered);
 

@@ -9117,7 +9117,12 @@ public static partial class DocxReader
         var previous = ReadRunFormatting(rPrChange.Element(W + "rPr"));
         var author = rPrChange.Attribute(W + "author")?.Value;
         var date = rPrChange.Attribute(W + "date")?.Value;
-        run.FormatRevision = new FormatRevision(previous, author, date);
+        var previousStyleId = ReadRunStyleId(rPrChange.Element(W + "rPr"));
+        run.FormatRevision = new FormatRevision(previous, author, date)
+        {
+            HasPreviousStyleId = run.StyleId is not null || previousStyleId is not null,
+            PreviousStyleId = previousStyleId
+        };
     }
 
     /// <summary>
@@ -9141,7 +9146,12 @@ public static partial class DocxReader
             : ParagraphFormatting.Default;
         var author = pPrChange.Attribute(W + "author")?.Value;
         var date = pPrChange.Attribute(W + "date")?.Value;
-        paragraph.ParagraphFormatRevision = new ParagraphFormatRevision(previous, author, date);
+        var previousStyleId = previousPPr?.Element(W + "pStyle")?.Attribute(W + "val")?.Value;
+        paragraph.ParagraphFormatRevision = new ParagraphFormatRevision(previous, author, date)
+        {
+            HasPreviousStyleId = paragraph.StyleId is not null || previousStyleId is not null,
+            PreviousStyleId = previousStyleId
+        };
     }
 
     /// <summary>

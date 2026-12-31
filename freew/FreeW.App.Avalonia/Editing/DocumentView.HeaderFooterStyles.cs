@@ -61,7 +61,8 @@ public sealed partial class DocumentView
             {
                 if (GetHfParagraph(target) is { } paragraph && paragraph.StyleId == styleId)
                     continue;
-                HfEditParagraphModel(target, p => p.StyleId = styleId, 0);
+                HfEditParagraphModel(target, p => StyleFormattingRevisionPlanner.ApplyParagraphStyle(
+                    p, styleId, _doc, RevisionAuthor, _editingSession.RevisionDateXmlForEdit()), 0);
             }
             if (ownsGroup) MutationBus.CommitUndoGroup("Apply header/footer style");
         }
@@ -128,8 +129,8 @@ public sealed partial class DocumentView
                 else if (range.CanFormat)
                 {
                     RevisionEditPlanner.ApplyFormattingRange(range.Paragraph, range.Start, range.End,
-                        format => NamedStyleApplicationPlanner.OverlayCharacterStyle(format, plan.EffectiveStyle.Run));
-                    SetHeaderFooterRunStyle(range.Paragraph, range.Start, range.End, plan.EffectiveStyle.Id);
+                        format => NamedStyleApplicationPlanner.OverlayCharacterStyle(format, plan.EffectiveStyle.Run),
+                        styleId: plan.EffectiveStyle.Id);
                 }
             }
         });
@@ -149,15 +150,4 @@ public sealed partial class DocumentView
         InvalidateLayoutAndVisual();
     }
 
-    private static void SetHeaderFooterRunStyle(Paragraph paragraph, int start, int end, string styleId)
-    {
-        var offset = 0;
-        foreach (var run in paragraph.Runs)
-        {
-            var next = offset + run.Text.Length;
-            if (next > offset && offset >= start && next <= end)
-                run.StyleId = styleId;
-            offset = next;
-        }
-    }
 }

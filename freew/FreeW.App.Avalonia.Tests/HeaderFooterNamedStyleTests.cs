@@ -186,6 +186,45 @@ public sealed class HeaderFooterNamedStyleTests
         }));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tracked_style_identity_only_resolves_to_original_or_new_style(bool accept)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (doc, story, view) = Create(false);
+            doc.Styles["Linked"] = new DocumentStyle { Id = "Linked", Name = "Linked", LinkedStyleId = "LinkedChar" };
+            doc.Styles["LinkedChar"] = new DocumentStyle
+            {
+                Id = "LinkedChar", Name = "Linked Char", Type = StyleType.Character,
+                Run = RunFormatting.Default
+            };
+            var paragraph = story.Paragraphs[0];
+            paragraph.StyleId = "Normal";
+            paragraph.Runs[0].StyleId = "OldChar";
+            view.ToggleTrackChanges();
+            view.PlaceCaretInHeaderFooter(false, 0, 0);
+            view.SimulateKeyForTest(Key.Right, shift: true);
+            Assert.Equal("Linked", view.ApplyNamedStyle("Linked"));
+            var run = paragraph.Runs.Single(r => r.StyleId == "LinkedChar");
+            Assert.True(run.FormatRevision!.HasPreviousStyleId);
+            Assert.Equal("OldChar", run.FormatRevision.PreviousStyleId);
+            var entry = RevisionList.Enumerate(doc).Single(e => ReferenceEquals(e.Run, run));
+            Assert.True(accept ? RevisionList.Accept(doc, entry) : RevisionList.Reject(doc, entry));
+            Assert.Equal(accept ? "LinkedChar" : "OldChar", run.StyleId);
+
+            view.PlaceCaretInHeaderFooter(false, 0, 0);
+            Assert.Equal("Heading1", view.ApplyNamedStyle("Heading1"));
+            Assert.True(paragraph.ParagraphFormatRevision!.HasPreviousStyleId);
+            Assert.Equal("Normal", paragraph.ParagraphFormatRevision.PreviousStyleId);
+            var paragraphEntry = RevisionList.Enumerate(doc).Single(e =>
+                ReferenceEquals(e.Paragraph, paragraph) && e.Run is null && e.Kind == RevisionEntryKind.Formatting);
+            Assert.True(accept ? RevisionList.Accept(doc, paragraphEntry) : RevisionList.Reject(doc, paragraphEntry));
+            Assert.Equal(accept ? "Heading1" : "Normal", paragraph.StyleId);
+        }));
+    }
+
     private static (TextDocument Document, HeaderFooter Story, DocumentView View) Create(bool footer)
     {
         var doc = TextDocument.CreateEmpty();
