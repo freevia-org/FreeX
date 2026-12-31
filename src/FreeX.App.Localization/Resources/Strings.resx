@@ -8340,6 +8340,12 @@ Changing cell value: {2}</value>
 &#xD;
 Continue saving in this format?</value>
   </data>
+  <data name="MainWindowMessage_RemoveDuplicatesAdjacentDataBody" xml:space="preserve">
+    <value>Data was found next to your selection. Expand the selection to include the adjacent data? Choose Yes to expand, No to continue with the current selection, or Cancel to stop.</value>
+  </data>
+  <data name="MainWindowMessage_RemoveDuplicatesMultipleSelections" xml:space="preserve">
+    <value>Remove Duplicates cannot be used on multiple selections. Select a single range and try again.</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Sort Warning</value>
   </data>

@@ -26017,7 +26017,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        _session.ExpandSingleCellSelectionToCurrentRegion();
+        var selection = RemoveDuplicatesPlanner.ResolveSelection(
+            _session.ActiveSheet, _session.SelectedRange, _session.SelectedRanges,
+            (_, _) => ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForRemoveDuplicatesAdjacentData()));
+        if (selection.Status == RemoveDuplicatesSelectionStatus.MultipleRanges)
+        {
+            ShowEditIssue(UiText.Get("MainWindowMessage_RemoveDuplicatesMultipleSelections"));
+            return;
+        }
+        if (selection.Status != RemoveDuplicatesSelectionStatus.Ready)
+            return;
+
+        if (selection.Range != _session.SelectedRange)
+            _session.SelectRange(selection.Range);
         RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
         var plan = await ShowRemoveDuplicatesInputDialogAsync();
         if (plan is null)
