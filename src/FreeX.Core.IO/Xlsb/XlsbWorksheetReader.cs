@@ -452,24 +452,25 @@ internal sealed class XlsbWorksheetReader
         var first = (Row: r.I32(), Column: r.I32());
         var second = (Row: r.I32(), Column: r.I32());
         var flags = r.U8();
-        // fAlwaysCalc 0x01, fRw 0x02, fTbl2 0x10; any other bit (an input cell that was deleted)
-        // is not one FreeX knows how to keep.
-        if ((flags & ~0x13) != 0)
+        // As Excel 365 writes them: fRw 0x01, fTbl2 0x02, fDeleted1 0x04 and fDeleted2 0x08 (an
+        // input cell that was deleted, which FreeX does not keep), fAlwaysCalc 0x10 (the next bit;
+        // Excel's own tables did not set it).
+        if ((flags & 0x0C) != 0)
         {
             _warnings.AddCell("[xlsb]: What-if data tables are kept as their current values only", _sheetName, range.FirstRow, range.FirstColumn);
             return null;
         }
 
-        var twoInputs = (flags & 0x10) != 0;
+        var twoInputs = (flags & 0x02) != 0;
         var formula = new XElement(M("f"),
             new XAttribute("t", "dataTable"),
             new XAttribute("ref", range.ToString()),
             new XAttribute("dt2D", twoInputs ? "1" : "0"),
-            new XAttribute("dtr", (flags & 0x02) != 0 ? "1" : "0"),
+            new XAttribute("dtr", (flags & 0x01) != 0 ? "1" : "0"),
             new XAttribute("r1", XlsbCellRange.CellName(first.Row, first.Column)));
         if (twoInputs)
             formula.SetAttributeValue("r2", XlsbCellRange.CellName(second.Row, second.Column));
-        if ((flags & 0x01) != 0)
+        if ((flags & 0x10) != 0)
             formula.SetAttributeValue("ca", "1");
         return (range.FirstRow, range.FirstColumn, formula);
     }

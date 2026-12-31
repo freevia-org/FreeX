@@ -401,8 +401,15 @@ public static class GridSelectionNavigationPlanner
         var visited = new HashSet<CellAddress> { cycle.Target };
         while (true)
         {
-            next = PlanCycle(sheet, primaryRange, selectedAreas, next.Target, key, forward)!.Value;
-            if (!visited.Add(next.Target)) return cycle with { Target = current };
+            var following = PlanCycle(sheet, primaryRange, selectedAreas, next.Target, key, forward)!.Value;
+            if (!visited.Add(following.Target)) return cycle with { Target = current };
+            next = following with
+            {
+                SourceAreaIndex = cycle.SourceAreaIndex,
+                WrappedWithinArea = next.WrappedWithinArea || following.WrappedWithinArea,
+                MovedToAnotherArea = following.TargetAreaIndex != cycle.SourceAreaIndex,
+                WrappedAcrossSelection = next.WrappedAcrossSelection || following.WrappedAcrossSelection
+            };
             if (CommandGuards.CanSelectCell(workbook, sheet, next.Target)) return next;
         }
     }

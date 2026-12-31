@@ -2465,7 +2465,11 @@ public sealed record NestedRevisionInfo(RevisionKind Kind, string? Author, strin
 /// who made the change and when (the w:author/w:date on w:rPrChange). Immutable, mirroring how revision
 /// metadata is carried as plain optional data on the run.
 /// </summary>
-public sealed record FormatRevision(RunFormatting PreviousFormatting, string? Author, string? DateXml);
+public sealed record FormatRevision(RunFormatting PreviousFormatting, string? Author, string? DateXml)
+{
+    public bool HasPreviousStyleId { get; init; }
+    public string? PreviousStyleId { get; init; }
+}
 
 /// <summary>
 /// A tracked paragraph-formatting change on a paragraph (Word's <c>w:pPrChange</c>).
@@ -2474,7 +2478,11 @@ public sealed record FormatRevision(RunFormatting PreviousFormatting, string? Au
 /// formatting. <see cref="Author"/>/<see cref="DateXml"/> record who made the change and when
 /// (the w:author/w:date on w:pPrChange). Mirrors <see cref="FormatRevision"/> for runs.
 /// </summary>
-public sealed record ParagraphFormatRevision(ParagraphFormatting PreviousParagraphFormatting, string? Author, string? DateXml);
+public sealed record ParagraphFormatRevision(ParagraphFormatting PreviousParagraphFormatting, string? Author, string? DateXml)
+{
+    public bool HasPreviousStyleId { get; init; }
+    public string? PreviousStyleId { get; init; }
+}
 
 /// <summary>
 /// The body-level content control (structured document tag, w:sdt) role carried by one or more

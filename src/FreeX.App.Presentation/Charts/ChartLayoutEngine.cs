@@ -2116,11 +2116,14 @@ public static class ChartLayoutEngine
         var categoryScale = AxisScale.CreateIndexAxis(categoryMinimum, categoryMaximum, plot, AxisSide.Bottom, chart.XAxisReverseOrder);
         var (dataMin, dataMax) = StockValueRange(request, hasDateAxis ? Math.Min(categoryCount, datePositions.Length) : categoryCount);
         var volumeValues = stock?.VolumeValues;
-        var hasVolume = volumeValues?.Any(value => value is { } number && double.IsFinite(number)) == true;
+        var plottedVolumeCount = Math.Min(volumeValues?.Count ?? 0,
+            hasDateAxis ? Math.Min(categoryCount, datePositions.Length) : categoryCount);
+        var hasVolume = volumeValues?.Take(plottedVolumeCount)
+            .Any(value => value is { } number && double.IsFinite(number)) == true;
         AxisScale? secondaryValueScale = hasVolume
             ? CreateSecondaryValueAxis(chart, dataMin, dataMax, plot, AxisSide.Right)
             : null;
-        var volumeRange = hasVolume ? StockVolumeRange(volumeValues!) : (Min: dataMin, Max: dataMax);
+        var volumeRange = hasVolume ? StockVolumeRange(volumeValues!, plottedVolumeCount) : (Min: dataMin, Max: dataMax);
         var valueScale = AxisScale.CreateValueAxis(
             volumeRange.Min,
             volumeRange.Max,
@@ -2137,7 +2140,7 @@ public static class ChartLayoutEngine
             var volumeHalfWidth = 0.2 * DateCategoryUnit(hasDateAxis ? datePositions : null);
             var baselineY = valueScale.Transform(0);
             var bars = new List<SeriesBar>(volumeValues!.Count);
-            for (var index = 0; index < volumeValues.Count && index < categoryCount; index++)
+            for (var index = 0; index < plottedVolumeCount; index++)
             {
                 if (hasDateAxis && index >= datePositions.Length)
                     break;
@@ -2251,12 +2254,13 @@ public static class ChartLayoutEngine
         };
     }
 
-    private static (double Min, double Max) StockVolumeRange(IReadOnlyList<double?> values)
+    private static (double Min, double Max) StockVolumeRange(IReadOnlyList<double?> values, int count)
     {
         var minimum = 0d;
         var maximum = 0d;
-        foreach (var value in values)
+        for (var index = 0; index < count; index++)
         {
+            var value = values[index];
             if (value is not { } number || !double.IsFinite(number))
                 continue;
             minimum = Math.Min(minimum, number);
