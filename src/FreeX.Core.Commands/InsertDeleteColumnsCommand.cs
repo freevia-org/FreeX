@@ -773,6 +773,10 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // column after the deleted band. Excel's table banding is purely positional on both axes
         // and reflows immediately after any structural edit.
         _tableRebandSnapshot = RebandTablesAfterColumnDelete(ctx.Workbook, sheet);
+        // A What-If Data Table whose input cell was in the deleted columns shows #REF!, as in Excel.
+        // Undone with the reband cells, before them.
+        if (CellShiftDataTables.ShowDeletedInputs(sheet) is { } dataTableResults)
+            _tableRebandSnapshot = [.. dataTableResults, .. _tableRebandSnapshot ?? []];
 
         // R103-commands-dependency-deleted-band-1: mirror DeleteRowsCommand's Apply-side fix (and
         // DeleteCellsCommand's `_range.AllCells()` fix in InsertDeleteCellsCommand.cs) for the band

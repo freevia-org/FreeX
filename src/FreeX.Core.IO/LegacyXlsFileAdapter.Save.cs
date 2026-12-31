@@ -23,10 +23,12 @@ namespace FreeX.Core.IO;
 // rewrites only what FreeX models as cell content: sheet list/order/names/visibility, cell values,
 // formulas, cell formatting, merged cells, row heights and column widths. Everything else in the
 // original file -- the VBA project storage (_VBA_PROJECT_CUR) and its OBPROJ/CODENAME records,
-// charts, drawings, comments, hyperlinks, conditional formats, data validation, print setup,
-// protection and defined names -- is carried through unchanged, because NPOI keeps the source
-// compound-file nodes and the records it does not model when the workbook is opened with
-// preserveNodes. A workbook that did not come from a BIFF8 file is written from scratch.
+// charts, drawings, comments, hyperlinks, data validation, print setup, protection and defined
+// names -- is carried through unchanged, because NPOI keeps the source compound-file nodes and the
+// records it does not model when the workbook is opened with preserveNodes. A sheet's conditional
+// formats are carried through too unless they changed in FreeX; then they are written from the
+// model (LegacyXlsFileAdapter.ConditionalFormats.Save.cs). A workbook that did not come from a
+// BIFF8 file is written from scratch.
 public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 {
     private const int BiffMaxRows = 65536;
@@ -314,7 +316,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     private static readonly string[] KindOrder =
     [
-        "conditional formats", "pictures", "shapes", "text boxes", "charts",
+        "pictures", "shapes", "text boxes", "charts",
         "form controls", "pivot tables", "sparklines", "embedded objects"
     ];
 
@@ -335,7 +337,6 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
     {
         var counts = new (int Count, string One, string Many)[]
         {
-            (workbook.Sheets.Sum(sheet => sheet.ConditionalFormats.Count), "conditional format", "conditional formats"),
             (workbook.Sheets.Sum(sheet => sheet.Charts.Count), "chart", "charts"),
             (workbook.Sheets.Sum(sheet => sheet.Pictures.Count), "picture", "pictures"),
             (workbook.Sheets.Sum(sheet => sheet.DrawingShapes.Count), "shape", "shapes"),
@@ -428,6 +429,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
+                WriteConditionalFormats(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteAutoFilter(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
             }
 
@@ -821,7 +823,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             if (_source is not null && ValidationsAsLoaded(sheet.Id))
                 return;
-            var (otherSheet, notSaved, shortened) = LegacyXlsDataValidations.Write(_hssf, index, sheet, target);
+            var (otherSheet, notSaved, shortened) = LegacyXlsDataValidations.Write(_hssf, index, sheet, target, ToBiffFormula);
             _validationsOnOtherSheets += otherSheet;
             _validationsNotSaved += notSaved;
             _validationTextsShortened += shortened;
@@ -2750,6 +2752,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     CultureInfo.InvariantCulture,
                     $"[xls-limits]: {_validationTextsShortened:N0} data validation rule{(_validationTextsShortened == 1 ? " has" : "s have")} a title or message longer than the Excel 97-2003 format holds (32 characters for a title, 255 for an input message, 225 for an error message); the text was shortened."));
             }
+
+            AddConditionalFormatWarnings();
 
             if (_tableFiltersDropped > 0)
             {

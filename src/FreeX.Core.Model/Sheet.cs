@@ -145,14 +145,22 @@ public sealed record HyperlinkMetadata(
 /// DataTableInputOrientation enum) since this project has no dependency on FreeX.Core.Commands --
 /// OneVariableDataTableCommand/TwoVariableDataTableCommand and DataTableAutoRefreshEffects there are
 /// the sole writer/readers.
+/// <para><paramref name="InputCellDeleted"/> and <paramref name="SecondInputCellDeleted"/> mark an
+/// input cell that was deleted: Excel keeps such a table (<c>=TABLE(,#REF!)</c>, del1/del2 in the
+/// file) with #REF! in every result cell, and its input address stays as it was.</para>
 /// </summary>
 public readonly record struct DataTableRegistration(
     GridRange TableRange,
     CellAddress FormulaCell,
     CellAddress InputCell,
     CellAddress? SecondInputCell,
-    bool IsRowOriented)
+    bool IsRowOriented,
+    bool InputCellDeleted = false,
+    bool SecondInputCellDeleted = false)
 {
+    /// <summary>Whether either input cell was deleted, so every result is #REF!.</summary>
+    public bool HasDeletedInput => InputCellDeleted || SecondInputCellDeleted;
+
     /// <summary>The result body -- the full table range minus its header row/column of trial input
     /// values, i.e. rows [Start.Row+1..End.Row] x cols [Start.Col+1..End.Col].</summary>
     public GridRange BodyRange => new(

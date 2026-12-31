@@ -562,8 +562,8 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         // formulas that use it do (Excel's TABLE(,P1) after B1 is cut to P1).
         if (!isCrossSheet && sourceSheet.DataTableRegistrations.Any(table =>
                 movingDataTables.Contains(table) ||
-                _sourceRange.Contains(table.InputCell) ||
-                table.SecondInputCell is { } second && _sourceRange.Contains(second)))
+                !table.InputCellDeleted && _sourceRange.Contains(table.InputCell) ||
+                table.SecondInputCell is { } second && !table.SecondInputCellDeleted && _sourceRange.Contains(second)))
         {
             _dataTablesSnapshot = [.. sourceSheet.DataTableRegistrations];
             var rows = (long)targetRange.Start.Row - _sourceRange.Start.Row;
@@ -572,13 +572,16 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 ? new CellAddress(address.Sheet, (uint)(address.Row + rows), (uint)(address.Col + columns))
                 : address;
             // A table the cut does not take whole lies wholly outside it (one it takes part of
-            // was refused above), so only its input cells can move.
+            // was refused above), so only its input cells can move. An input cell that was deleted
+            // is #REF! for good: its old address stays as it was, as Excel keeps it.
             sourceSheet.ReplaceDataTableRanges(sourceSheet.DataTableRegistrations.Select(table => table with
             {
                 TableRange = new GridRange(Move(table.TableRange.Start), Move(table.TableRange.End)),
                 FormulaCell = Move(table.FormulaCell),
-                InputCell = Move(table.InputCell),
-                SecondInputCell = table.SecondInputCell is { } second ? Move(second) : null,
+                InputCell = table.InputCellDeleted ? table.InputCell : Move(table.InputCell),
+                SecondInputCell = table.SecondInputCell is { } second
+                    ? table.SecondInputCellDeleted ? second : Move(second)
+                    : null,
             }));
         }
 
