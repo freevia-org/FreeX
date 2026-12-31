@@ -802,14 +802,15 @@ public sealed partial class DocumentView : Control
     public bool CanRedo => _bus.CanRedo && _bus.CanRedoAuthorized(AuthorizeHistoryRedo);
 
     private bool AuthorizeHistoryUndo(IDocumentCommand command, IDocumentCommandContext context) =>
-        command is PermissionRangeTextCommand edit
+        InsertCrossReferenceCommand.AllowsHistory(command, context) && (command is PermissionRangeTextCommand edit
             ? !TrackChangesEnabled && edit.CanUndo(context.Document)
-            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryUndo, command.MutationKind);
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryUndo, command.MutationKind));
 
     private bool AuthorizeHistoryRedo(IDocumentCommand command, IDocumentCommandContext context) =>
-        command is PermissionRangeTextCommand edit
+        InsertCrossReferenceCommand.AllowsHistory(command, context, allowReference: !TrackChangesEnabled)
+        && (command is PermissionRangeTextCommand edit
             ? !TrackChangesEnabled && edit.CanRedo(context.Document)
-            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryRedo, command.MutationKind);
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryRedo, command.MutationKind));
 
     public RestrictEditingEnforcementDecision GetRestrictEditingHistoryDecision(
         RestrictEditingOperationKind historyOperation,
@@ -2826,7 +2827,7 @@ public sealed partial class DocumentView : Control
         }
     }
 
-    private void FormatHfRuns(Func<RunFormatting, RunFormatting> transform)
+    private void FormatHfRuns(Func<RunFormatting, RunFormatting> transform, string? styleId = null)
     {
         if (IsEditingLocked || _hfCaret is not { } caret)
             return;
@@ -2857,7 +2858,10 @@ public sealed partial class DocumentView : Control
             var story = store is null ? null : HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot);
             if (story is not null) index = story.Paragraphs.IndexOf(paragraph);
             if (ranges.TryGetValue(index, out var range))
-                RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform);
+            {
+                RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform,
+                    styleId is null ? null : _doc, RevisionAuthor, _editingSession.RevisionDateXmlForEdit(), styleId);
+            }
         });
     }
 
@@ -31259,9 +31263,43 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertCrossReference(CrossRefType type, CrossRefTarget target, CrossRefInsertAs insertAs, bool hyperlink)
     {
-        var hostIndex = ResolveReferenceHostBlock();
-        if (hostIndex < 0)
+        var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
+        // The cross-reference command appends a field and may create a bookmark. It does
+        // not yet record either operation as a tracked insertion.
+        if (!permission.IsAllowed || permission.RequiresTrackedChanges || TrackChangesEnabled
+            || _hfCaret is not null || _shapeCaret is not null || _cellCaret is not null
+            || _nestedCaret is not null || SelectedCellRange is not null)
             return;
+
+        // The caret can outlive a protection or content-control change. Resolve and
+        // validate both mutation owners before creating any command or fallback block.
+        var hostIndex = _caret.Block;
+        if (hostIndex < 0 || hostIndex >= _doc.Blocks.Count
+            || _doc.Blocks[hostIndex] is not Paragraph host
+            || ContentControlInteractionPlanner.IsBlockContentControlLocked(host.BlockContentControl)
+            || HasLockedContentControl(host)
+            || NormalizedSelection() is { } selection
+                && (selection.Start.Block != hostIndex || selection.End.Block != hostIndex))
+            return;
+
+        var plan = CrossReferences.PlanInsertion(_doc, type, target, insertAs, hyperlink, _caret.Block);
+        if (plan.BookmarkNameToAdd is not null)
+        {
+            Paragraph? bookmarkOwner;
+            if (plan.TargetNoteId is { } noteId && plan.TargetIsFootnote is { } footnote)
+                bookmarkOwner = TextDocumentStoryTraversal.EnumerateBlockParagraphs(_doc.Blocks,
+                        TextDocumentStoryTraversalOptions.IncludeNestedTables
+                        | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
+                    .FirstOrDefault(p => p.Runs.Any(r => (footnote ? r.FootnoteId : r.EndnoteId) == noteId));
+            else
+                bookmarkOwner = plan.Target.BlockIndex is { } index && index >= 0 && index < _doc.Blocks.Count
+                    ? _doc.Blocks[index] as Paragraph : null;
+
+            if (bookmarkOwner is null
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
+                || HasLockedContentControl(bookmarkOwner))
+                return;
+        }
 
         var result = MutationReferences.InsertCrossReference(
             _caret.Block,
@@ -31389,7 +31427,7 @@ public sealed partial class DocumentView : Control
         var paragraph = GetCellParagraph(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx);
         // The character-cell projection cannot preserve textless drawings. Reject this
         // operation before creating an undo entry rather than flattening the drawing.
-        if (paragraph is null || !IsEditableCellParagraph(paragraph)
+        if (!IsCellHyperlinkTableEditable(caret.TableBlock) || paragraph is null || !IsEditableCellParagraph(paragraph)
             || paragraph.Runs.Any(run => run.Shape is not null || run.Chart is not null
                 || run.WordArt is not null || run.SmartArt is not null || run.DrawingGroup is not null
                 || run.EmbeddedObject is not null || run.Equation is not null))
@@ -31619,11 +31657,17 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>The complete visible text of the hyperlink span under the caret.</summary>
-    public string? HyperlinkDisplayTextAtCaret() =>
-        TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _)
-        && _doc.Blocks[block] is Paragraph paragraph
-            ? SpanText(paragraph, start, end)
-            : null;
+    public string? HyperlinkDisplayTextAtCaret()
+    {
+        if (_cellCaret is not null)
+            return TryFindCellHyperlinkSpan(out var span)
+                ? string.Concat(span.Cells.Skip(span.Start).Take(span.End - span.Start).Select(cell => cell.Ch))
+                : null;
+        return TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _)
+            && _doc.Blocks[block] is Paragraph paragraph
+                ? SpanText(paragraph, start, end)
+                : null;
+    }
 
     /// <summary>The current ScreenTip under the caret, or null when no linked ScreenTip exists.</summary>
     public string? HyperlinkTooltipAtCaret()
@@ -31649,6 +31693,14 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void EditHyperlink(string newTarget, string? newDisplayText)
     {
+        if (_cellCaret is not null)
+        {
+            if (HyperlinkTarget.TryParse(newTarget, out var cellTarget) && TryFindCellHyperlinkSpan(out var cellSpan))
+                ApplyCellHyperlinkSpan(cellSpan,
+                    link => new LinkInfo(cellTarget.Url, cellTarget.Anchor, link.Tooltip), newDisplayText);
+            return;
+        }
+
         if (!HyperlinkTarget.TryParse(newTarget, out var parsedTarget)
             || !TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out var current))
         {
@@ -31697,6 +31749,13 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void RemoveHyperlink()
     {
+        if (_cellCaret is not null)
+        {
+            if (TryFindCellHyperlinkSpan(out var span))
+                ApplyCellHyperlinkSpan(span, _ => null);
+            return;
+        }
+
         if (TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _))
             ApplyLinkSpan(block, start, end, _ => null);
     }
@@ -31706,6 +31765,16 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetHyperlinkTooltip(string? tip)
     {
+        if (_cellCaret is not null)
+        {
+            if (TryFindCellHyperlinkSpan(out var span))
+            {
+                var cellTip = string.IsNullOrWhiteSpace(tip) ? null : tip.Trim();
+                ApplyCellHyperlinkSpan(span, link => link with { Tooltip = cellTip });
+            }
+            return;
+        }
+
         if (!TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out var current))
             return;
 
@@ -31741,6 +31810,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public IReadOnlyList<(string? Url, string? Anchor, string? Tooltip)> HyperlinksAtCaret()
     {
+        if (_cellCaret is not null)
+            return CellHyperlinksAtCaret();
         if (CurrentParagraph() is not { } paragraph)
             return [];
 
@@ -33682,8 +33753,10 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public string? ApplyNamedStyle(string styleId)
     {
-        if (string.IsNullOrEmpty(styleId) || _hfCaret is not null)
+        if (string.IsNullOrEmpty(styleId))
             return null;
+        if (_hfCaret is not null)
+            return ApplyHeaderFooterNamedStyle(styleId);
 
         var selection = NormalizedSelection();
         var result = MutationSession.ApplyNamedStyle(
@@ -33705,7 +33778,13 @@ public sealed partial class DocumentView : Control
     public void PreviewParagraphStyle(string styleId)
     {
         _editingSession.PreparePreview(this);
-        if (_hfCaret is not null) return;
+        if (_hfCaret is not null)
+        {
+            PreviewHeaderFooterStyle(styleId);
+            return;
+        }
+        if (ParagraphStylePreviews.HasExternalPreview)
+            ParagraphStylePreviews.Cancel();
         var target = ParagraphStylePreviews.ActiveTarget ?? CurrentNamedStyleApplicationTarget();
         if (!ParagraphStylePreviews.Preview(styleId, target))
             return;
@@ -33720,6 +33799,7 @@ public sealed partial class DocumentView : Control
         if (!_session.OwnsPreview(this)) return;
         if (ParagraphStylePreviews.Cancel() is null)
             return;
+        _hfStylePreviewSelection = null;
 
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
@@ -33729,7 +33809,27 @@ public sealed partial class DocumentView : Control
     public void CommitParagraphStylePreview(string styleId)
     {
         _session.PreparePreview(this);
-        if (_hfCaret is not null) { CancelParagraphStylePreview(); return; }
+        if (ParagraphStylePreviews.HasExternalPreview)
+        {
+            var captured = _hfStylePreviewSelection;
+            ParagraphStylePreviews.Cancel();
+            _hfStylePreviewSelection = null;
+            ClearBitmapCache();
+            InvalidateLayoutAndVisual();
+            if (captured is { } selection)
+            {
+                PlaceCaretInHeaderFooter(selection.Caret.Target, selection.Caret.Offset);
+                _hfSelectionAnchor = selection.Anchor;
+                ApplyHeaderFooterNamedStyle(styleId);
+            }
+            return;
+        }
+        if (_hfCaret is not null)
+        {
+            CancelParagraphStylePreview();
+            ApplyHeaderFooterNamedStyle(styleId);
+            return;
+        }
         var hadActivePreview = ParagraphStylePreviews.HasActivePreview;
         var committed = ParagraphStylePreviews.Commit(styleId);
         if (committed is null)
@@ -33969,6 +34069,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ClearParagraphStyle()
     {
+        if (_hfCaret is not null)
+        {
+            ApplyHeaderFooterParagraphStyle(HeaderFooterStyleTargets(), null);
+            return;
+        }
         var indices = SelectedParagraphIndices();
         if (indices.Count == 0)
             return;
@@ -36934,6 +37039,7 @@ public sealed partial class DocumentView : Control
             // w:sdt keeps its exact character extent across an edit to the text around it instead of
             // being flattened away (or swallowing its neighbours).
             var control = cells[i].Control;
+            var styleId = cells[i].StyleId;
             var customXml = cells[i].InlineCustomXml;
             var smartTag = cells[i].SmartTag;
             var bidiScope = cells[i].BidiScope;
@@ -36951,6 +37057,7 @@ public sealed partial class DocumentView : Control
                    && cells[i].FootnoteId == footnoteId
                    && cells[i].EndnoteId == endnoteId
                    && cells[i].CustomNoteMarkFollows == customNoteMarkFollows
+                   && cells[i].StyleId == styleId
                    && SameContentControl(cells[i].Control, control)
                    && ReferenceEquals(cells[i].InlineCustomXml, customXml)
                    && ReferenceEquals(cells[i].SmartTag, smartTag)
@@ -36971,6 +37078,7 @@ public sealed partial class DocumentView : Control
                 FootnoteId = footnoteId,
                 EndnoteId = endnoteId,
                 CustomNoteMarkFollows = customNoteMarkFollows,
+                StyleId = styleId,
                 Control = control,
                 InlineCustomXml = customXml,
                 SmartTag = smartTag,
