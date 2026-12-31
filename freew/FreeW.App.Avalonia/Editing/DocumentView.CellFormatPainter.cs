@@ -70,6 +70,13 @@ public sealed partial class DocumentView
         var targets = CellPainterParagraphTargets();
         if (targets.Count == 0 || targets.Any(t => !IsEditableCellParagraph(t.Paragraph)))
             return false;
+        foreach (var target in targets)
+        {
+            var projected = DocumentModelCloner.CloneParagraph(target.Paragraph, RevisionClonePolicy.Preserve);
+            projected.Formatting = painter.ApplyTo(projected.Formatting);
+            if (DocumentParagraphFormattingResolver.Resolve(_doc, projected) != painter.Paragraph)
+                return false;
+        }
         var ranges = CellFormattingRanges();
         if (SelectedCellRange is null && ranges.Count == 0)
             return false;
@@ -80,7 +87,8 @@ public sealed partial class DocumentView
         if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
-            ApplyCellRunFormatting(direct => ApplyCellPainterRun(painter.ApplyTo(direct)));
+            foreach (var range in ranges)
+                ApplyCellPainterRange(range, painter);
             foreach (var target in targets)
                 MutationBus.Execute(new SetCellParagraphFormattingCommand(
                     target.Block, target.Row, target.Col, target.Index, painter.ApplyTo(target.Paragraph.Formatting)));
@@ -107,14 +115,46 @@ public sealed partial class DocumentView
                 var direct = ApplyCellPainterRun(painter.ApplyTo(run.Formatting));
                 var effective = DocumentRunFormattingResolver.Resolve(
                     _doc, range.Paragraph, direct, run.StyleId, style);
-                // Nullable direct properties cannot clear every inherited style value. Refuse the
-                // entire gesture when the existing target cascade would change the painted result.
-                if (effective != (painter.Run with { ExplicitlyOff = RunToggleOverrides.None }))
-                    return false;
+                var expected = painter.Run with { ExplicitlyOff = RunToggleOverrides.None };
+                if (effective != expected)
+                {
+                    // Character styles can be removed from selected runs alone. A tracked
+                    // formatting revision cannot restore a style id, so refuse that case.
+                    if (run.StyleId is null || TrackChangesEnabled || run.FormatRevision is not null
+                        || DocumentRunFormattingResolver.Resolve(_doc, range.Paragraph, direct, null, style) != expected)
+                        return false;
+                }
             }
             offset = end;
         }
         return true;
+    }
+
+    private void ApplyCellPainterRange(CellFormatRange range, FormatPainterClipboard painter)
+    {
+        MutationBus.Execute(new ReplaceCellParagraphRunsCommand(
+            range.Block, range.Row, range.Col, range.ParagraphIndex, paragraph =>
+            {
+                var clone = DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Preserve);
+                paragraph.Runs.Clear();
+                paragraph.Runs.AddRange(clone.Runs);
+                RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End,
+                    direct => ApplyCellPainterRun(painter.ApplyTo(direct)),
+                    TrackChangesEnabled ? _doc : null,
+                    TrackChangesEnabled ? RevisionAuthor : null,
+                    TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+                var style = CellRunStyle(range.Block, range.Row, range.Col);
+                var offset = 0;
+                foreach (var run in paragraph.Runs)
+                {
+                    var end = offset + run.Text.Length;
+                    if (end > range.Start && offset < range.End && run.StyleId is not null
+                        && DocumentRunFormattingResolver.Resolve(_doc, paragraph, run.Formatting, run.StyleId, style)
+                            != (painter.Run with { ExplicitlyOff = RunToggleOverrides.None }))
+                        run.StyleId = null;
+                    offset = end;
+                }
+            }));
     }
 
     private static RunFormatting ApplyCellPainterRun(RunFormatting formatting)

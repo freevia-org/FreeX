@@ -43,7 +43,7 @@ public sealed class CellFormatPainterTests
     }
 
     [Fact]
-    public async Task InheritedTargetColorRejectsWholeGestureWithoutConsumingPainter()
+    public async Task CharacterStyleIsRemovedOnlyFromPaintedTextAndUndoRestoresIt()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
         {
@@ -63,11 +63,39 @@ public sealed class CellFormatPainterTests
             view.ArmFormatPainter();
             view.SetCellTextSelectionForTest(1, 0, 0, 0, 1, 0, 1, 0, 3);
 
-            Assert.False(view.ApplyFormatPainterToSelection());
-            Assert.True(view.IsFormatPainterArmed);
+            Assert.True(view.ApplyFormatPainterToSelection());
+            Assert.False(view.IsFormatPainterArmed);
+            Assert.Contains(second.Runs, r => r.Text == "efg" && r.StyleId is null);
+            Assert.Contains(second.Runs, r => r.Text == "h" && r.StyleId == "Red");
+            view.Undo();
             Assert.Equal(original, first.Formatting);
             Assert.Equal("abcd", Assert.Single(first.Runs).Text);
             Assert.Equal("Red", Assert.Single(second.Runs).StyleId);
+            Assert.False(view.CanUndo);
+        }));
+    }
+
+    [Fact]
+    public async Task IncompatibleParagraphStyleRejectsWithoutChangingOtherCells()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, table) = CreateView();
+            view.Document.Styles["Right"] = new DocumentStyle
+            {
+                Id = "Right", Name = "Right", Type = StyleType.Paragraph,
+                Paragraph = ParagraphFormatting.Default with { Alignment = TextAlignment.Right, AlignmentIsSet = true }
+            };
+            var second = table.Rows[0].Cells[1].Paragraphs[0];
+            second.StyleId = "Right";
+            var body = (Paragraph)view.Document.Blocks[0];
+            body.Formatting = ParagraphFormatting.Default;
+            view.SetSelectionRangePublic(0, 0, 0, 6);
+            view.ArmFormatPainter();
+            view.SetCellTextSelectionForTest(1, 0, 0, 0, 1, 0, 1, 0, 3);
+            Assert.False(view.ApplyFormatPainterToSelection());
+            Assert.True(view.IsFormatPainterArmed);
+            Assert.Equal("Right", second.StyleId);
             Assert.False(view.CanUndo);
         }));
     }
