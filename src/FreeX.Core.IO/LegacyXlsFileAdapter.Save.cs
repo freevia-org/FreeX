@@ -1330,7 +1330,29 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
                 RemoveNamesFrom(namesBefore);
-                return false;
+                // Written as an ordinary formula it would give another result in Excel (each
+                // range taken for its own row only), so the array keeps the values it shows.
+                _formulasStoredAsValues++;
+                var written = target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1);
+                if (written.IsPartOfArrayFormulaGroup)
+                    target.RemoveArrayFormula(written);
+                for (var row = anchor.Row; row <= lastRow; row++)
+                {
+                    var targetRow = target.GetRow((int)row - 1);
+                    for (var col = anchor.Col; col <= lastCol; col++)
+                    {
+                        arrayMembers.Add((row, col));
+                        var cell = targetRow.GetCell((int)col - 1);
+                        WriteValue(cell, row == anchor.Row && col == anchor.Col ? modelCell.Value : modelSheet.GetValue(row, col));
+                        var styleId = row == anchor.Row && col == anchor.Col
+                            ? modelCell.StyleId
+                            : modelSheet.GetCell(row, col)?.StyleId ?? StyleId.Default;
+                        if (styleId != StyleId.Default && ResolveStyle(styleId) is { } style)
+                            cell.CellStyle = style;
+                    }
+                }
+
+                return true;
             }
 
             for (var row = anchor.Row; row <= lastRow; row++)
@@ -1462,9 +1484,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 // A reference to a cell at the foot of the last column stands in for the name, so
                 // the parser gives the token the class its place calls for: value at the top of the
                 // formula, reference as a range argument (SUM, VLOOKUP, INDEX), array where one is wanted.
+                // It names a sheet, so its token is as long as the name's: the jumps IF and CHOOSE
+                // write over their arguments still land where they should once it is swapped.
                 var row = PlaceholderLastRow - swaps.Count;
                 swaps.Add((row, found.ExternSheet, found.Name));
-                return "$IV$" + (row + 1).ToString(CultureInfo.InvariantCulture);
+                return "'" + _hssf.GetSheetName(0).Replace("'", "''") + "'!$IV$" + (row + 1).ToString(CultureInfo.InvariantCulture);
             });
             if (missing || swaps.Count == 0)
                 return false;
@@ -1474,11 +1498,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 return false;
 
             var tokens = formula.FormulaTokens;
+            var swapped = new HashSet<int>();
             for (var index = 0; index < tokens.Length; index++)
             {
-                if (tokens[index] is NPOI.SS.Formula.PTG.RefPtg { Column: PlaceholderColumn, IsRowRelative: false, IsColRelative: false } placeholder &&
+                if (tokens[index] is NPOI.SS.Formula.PTG.Ref3DPtg { Column: PlaceholderColumn, IsRowRelative: false, IsColRelative: false } placeholder &&
                     swaps.FindIndex(item => item.Row == placeholder.Row) is >= 0 and var found)
                 {
+                    swapped.Add(found);
                     // The class the parser chose: value (0x59, as Excel writes a name on its own; a
                     // reference-class token there gives #VALUE! in Excel for a name that belongs to
                     // one of the linked sheets), reference (0x39) for a range argument.
@@ -1486,6 +1512,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     nameX.PtgClass = placeholder.PtgClass;
                     tokens[index] = nameX;
                 }
+            }
+
+            // A stand-in the parser read as part of something else (a range, $IV$65536:$B$2) would
+            // be saved as a reference to that cell: the formula keeps its value, with the warning.
+            if (swapped.Count != swaps.Count)
+            {
+                cell.SetCellType(NPOI.SS.UserModel.CellType.Blank);
+                throw new InvalidOperationException("A name in a linked workbook could not be written.");
             }
 
             // Ranges and linked names passed to a function called by name (_xlfn.SUMIFS) are
