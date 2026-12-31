@@ -532,6 +532,28 @@ public sealed class PageContentRenderModelBuilderTests
     }
 
     [Fact]
+    public void Build_ConditionalDiagonalBordersOverrideTheMatchingDirection()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new NumberValue(10));
+        sheet.GetCell(address)!.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            BorderDiagonalUp = new CellBorder(BorderStyle.Thin, new CellColor(20, 40, 220))
+        });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.CellValue, Operator = CfOperator.GreaterThan, Value1 = "1",
+            AppliesTo = new GridRange(address, address),
+            FormatIfTrue = new CellStyle { BorderDiagonalDown = new CellBorder(BorderStyle.Thin, new CellColor(220, 20, 20)) }
+        });
+
+        var block = BuildFirstPage(workbook, sheet)!.Cells.Single(c => c.DiagonalBorders.Count == 2);
+        block.DiagonalBorders[0].Edge.Color.Should().Be(new PresentationRgb(220, 20, 20));
+        block.DiagonalBorders[1].Edge.Color.Should().Be(new PresentationRgb(20, 40, 220));
+    }
+
+    [Fact]
     public void Build_MergeClippedByPrintArea_UsesOriginalAnchorContentAndStyle()
     {
         var (workbook, sheet) = CreateWorkbook();
