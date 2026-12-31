@@ -60,6 +60,43 @@ public static class DrawingMlColorTransform
         return HlsToRgb(h, l, s);
     }
 
+    public static DrawingMlRgbColor SetSaturation(DrawingMlRgbColor color, double saturation)
+    {
+        RgbToHls(color, out var h, out var l, out _);
+        return HlsToRgb(h, l, Math.Clamp(saturation, 0, 1));
+    }
+
+    public static DrawingMlRgbColor OffsetSaturation(DrawingMlRgbColor color, double offset)
+    {
+        RgbToHls(color, out var h, out var l, out var s);
+        return HlsToRgb(h, l, Math.Clamp(s + offset, 0, 1));
+    }
+
+    public static DrawingMlRgbColor SetOrOffsetHue(DrawingMlRgbColor color, double turns, bool offset)
+    {
+        RgbToHls(color, out var h, out var l, out var s);
+        h = (offset ? h + turns : turns) % 1;
+        if (h < 0) h += 1;
+        return HlsToRgb(h, l, s);
+    }
+
+    public static DrawingMlRgbColor TransformChannel(
+        DrawingMlRgbColor color, int channel, double value, bool multiply, bool offset)
+    {
+        byte Transform(byte original)
+        {
+            var fraction = original / 255d;
+            return ClampByte(255 * (multiply ? fraction * value : offset ? fraction + value : value));
+        }
+        return channel switch
+        {
+            0 => color with { R = Transform(color.R) },
+            1 => color with { G = Transform(color.G) },
+            2 => color with { B = Transform(color.B) },
+            _ => throw new ArgumentOutOfRangeException(nameof(channel))
+        };
+    }
+
     public static DrawingMlRgbColor ApplyTint(DrawingMlRgbColor baseColor, double tintFraction)
     {
         if (tintFraction >= 1.0)

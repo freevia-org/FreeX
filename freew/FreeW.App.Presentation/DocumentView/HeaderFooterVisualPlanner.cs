@@ -179,6 +179,15 @@ public static class HeaderFooterVisualPlanner
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(context.Document);
 
+        if (run.ComplexField is null && run.CrossReference is { } reference)
+        {
+            if (run.FieldCodeVisible)
+                return DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(reference);
+            if (!run.FieldLocked && reference.Kind == CrossRefFieldKind.PageRef)
+                return context.ResolvePageReference?.Invoke(new ComplexField(reference.Instruction)) ?? run.Text;
+            return run.Text;
+        }
+
         if (run.FieldKind == RunFieldKind.None && run.ComplexField is null)
             return null;
 

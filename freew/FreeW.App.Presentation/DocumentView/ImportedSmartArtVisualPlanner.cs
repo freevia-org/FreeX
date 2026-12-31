@@ -266,6 +266,46 @@ internal static class ImportedSmartArtVisualPlanner
                 else segments.Add(new(CustomShapePathCommandKind.LineTo, point));
                 current = point;
             }
+            else if (command.Name == A + "arcTo")
+            {
+                if (start is null || vertices.Count != 0
+                    || !Number(command, "wR", out var rx) || !Number(command, "hR", out var ry)
+                    || !Number(command, "stAng", out var startAngle) || !Number(command, "swAng", out var sweep)
+                    || rx <= 0 || ry <= 0 || Math.Abs(sweep) > 21600000)
+                    return false;
+
+                // DrawingML angles are polar angles in 1/60000 degrees. Convert them
+                // to ellipse parameters before constructing cubic segments.
+                double Parameter(double angle) => Math.Atan2(rx * Math.Sin(angle), ry * Math.Cos(angle));
+                const double unitsToRadians = Math.PI / (180 * 60000);
+                var angle = startAngle * unitsToRadians;
+                var total = sweep * unitsToRadians;
+                var steps = (int)Math.Ceiling(Math.Abs(total) / (Math.PI / 2));
+                var parameter = Parameter(angle);
+                var sourceX = (current.X - x) / w * pw;
+                var sourceY = (current.Y - y) / h * ph;
+                var centerX = sourceX - rx * Math.Cos(parameter);
+                var centerY = sourceY - ry * Math.Sin(parameter);
+                for (var step = 1; step <= steps; step++)
+                {
+                    var next = Parameter(angle + total * step / steps);
+                    var delta = next - parameter;
+                    if (total > 0 && delta < 0) delta += 2 * Math.PI;
+                    if (total < 0 && delta > 0) delta -= 2 * Math.PI;
+                    var k = 4d / 3 * Math.Tan(delta / 4);
+                    var end = Project(centerX + rx * Math.Cos(next), centerY + ry * Math.Sin(next));
+                    var c1 = Project(centerX + rx * (Math.Cos(parameter) - k * Math.Sin(parameter)),
+                        centerY + ry * (Math.Sin(parameter) + k * Math.Cos(parameter)));
+                    var c2 = Project(centerX + rx * (Math.Cos(next) + k * Math.Sin(next)),
+                        centerY + ry * (Math.Sin(next) - k * Math.Cos(next)));
+                    if (!double.IsFinite(end.X) || !double.IsFinite(end.Y)
+                        || !double.IsFinite(c1.X) || !double.IsFinite(c1.Y)
+                        || !double.IsFinite(c2.X) || !double.IsFinite(c2.Y)) return false;
+                    segments.Add(new(CustomShapePathCommandKind.CubicBezierTo, end, c1, c2));
+                    current = end;
+                    parameter = next;
+                }
+            }
             else if (command.Name == A + "cubicBezTo" || command.Name == A + "quadBezTo")
             {
                 var cubic = command.Name == A + "cubicBezTo";
@@ -334,6 +374,28 @@ internal static class ImportedSmartArtVisualPlanner
             case "diamond" when Only():
                 polygon = Points((w / 2, 0), (w, h / 2), (w / 2, h), (0, h / 2));
                 return true;
+            case "rtTriangle" when Only():
+                polygon = Points((0, 0), (w, h), (0, h));
+                return true;
+            case "hexagon" when Only("adj"):
+                var hexInset = Math.Clamp(Math.Min(w, h) * Guide("adj", 0.25), 0, w / 2);
+                polygon = Points((hexInset, 0), (w - hexInset, 0), (w, h / 2),
+                    (w - hexInset, h), (hexInset, h), (0, h / 2));
+                return true;
+            case "octagon" when Only("adj"):
+                var corner = Math.Clamp(Math.Min(w, h) * Guide("adj", 0.29289), 0, Math.Min(w, h) / 2);
+                polygon = Points((corner, 0), (w - corner, 0), (w, corner), (w, h - corner),
+                    (w - corner, h), (corner, h), (0, h - corner), (0, corner));
+                return true;
+            case "plus" when Only("adj"):
+                var arm = Math.Clamp(Math.Min(w, h) * Guide("adj", 0.25), 0, Math.Min(w, h) / 2);
+                var x1 = w / 2 - arm;
+                var x2 = w / 2 + arm;
+                var y1 = h / 2 - arm;
+                var y2 = h / 2 + arm;
+                polygon = Points((x1, 0), (x2, 0), (x2, y1), (w, y1), (w, y2), (x2, y2),
+                    (x2, h), (x1, h), (x1, y2), (0, y2), (0, y1), (x1, y1));
+                return true;
             case "parallelogram" when Only("adj"):
             case "trapezoid" when Only("adj"):
                 // DrawingML measures the slant against the shorter side, bounded by half the width.
@@ -346,12 +408,28 @@ internal static class ImportedSmartArtVisualPlanner
                 var inset = Math.Min(w, h) * Math.Clamp(Guide("adj", 0.5), 0, 1);
                 polygon = Points((0, 0), (w - inset, 0), (w, h / 2), (w - inset, h), (0, h), (inset, h / 2));
                 return true;
-            case "rightArrow" when Only("adj1", "adj2"):
+            case "rightArrow" or "leftArrow" or "upArrow" or "downArrow" or "leftRightArrow" or "upDownArrow"
+                when Only("adj1", "adj2"):
+                var vertical = kind is "upArrow" or "downArrow" or "upDownArrow";
+                var doubleHead = kind is "leftRightArrow" or "upDownArrow";
+                var length = vertical ? h : w;
+                var breadth = vertical ? w : h;
                 var shaft = Math.Clamp(Guide("adj1", 0.5), 0, 1);
-                var head = Math.Min(w, h) * Math.Clamp(Guide("adj2", 0.5), 0, 1);
-                var shoulder = h * (1 - shaft) / 2;
-                polygon = Points((0, shoulder), (w - head, shoulder), (w - head, 0), (w, h / 2),
-                    (w - head, h), (w - head, h - shoulder), (0, h - shoulder));
+                var head = Math.Clamp(Math.Min(w, h) * Guide("adj2", 0.5), 0, length / (doubleHead ? 2 : 1));
+                var shoulder = breadth * (1 - shaft) / 2;
+                (double X, double Y)[] arrow = doubleHead
+                    ? [(0, breadth / 2), (head, 0), (head, shoulder), (length - head, shoulder),
+                        (length - head, 0), (length, breadth / 2), (length - head, breadth),
+                        (length - head, breadth - shoulder), (head, breadth - shoulder), (head, breadth)]
+                    : [(0, shoulder), (length - head, shoulder), (length - head, 0), (length, breadth / 2),
+                        (length - head, breadth), (length - head, breadth - shoulder), (0, breadth - shoulder)];
+                polygon = arrow.Select(p => kind switch
+                {
+                    "leftArrow" => new SmartArtLayoutPoint(x + length - p.X, y + p.Y),
+                    "upArrow" => new SmartArtLayoutPoint(x + p.Y, y + length - p.X),
+                    "downArrow" or "upDownArrow" => new SmartArtLayoutPoint(x + p.Y, y + p.X),
+                    _ => new SmartArtLayoutPoint(x + p.X, y + p.Y)
+                }).ToList();
                 return true;
             default:
                 return false;
@@ -424,8 +502,23 @@ internal static class ImportedSmartArtVisualPlanner
                 resolved = DrawingMlColorTransform.ApplyLuminance(resolved, 0, amount);
             else if (transform.Name == A + "satMod")
                 resolved = DrawingMlColorTransform.ApplySaturation(resolved, amount);
+            else if (transform.Name == A + "sat")
+                resolved = DrawingMlColorTransform.SetSaturation(resolved, amount);
+            else if (transform.Name == A + "satOff")
+                resolved = DrawingMlColorTransform.OffsetSaturation(resolved, amount);
             else if (transform.Name == A + "hueMod")
                 resolved = DrawingMlColorTransform.ApplyHue(resolved, amount);
+            else if (transform.Name == A + "hue" || transform.Name == A + "hueOff")
+                resolved = DrawingMlColorTransform.SetOrOffsetHue(resolved, raw / 21600000d, transform.Name == A + "hueOff");
+            else if (transform.Name.Namespace == A && transform.Name.LocalName is
+                "red" or "redMod" or "redOff" or "green" or "greenMod" or "greenOff" or "blue" or "blueMod" or "blueOff")
+            {
+                var name = transform.Name.LocalName;
+                var channel = name.StartsWith("red", StringComparison.Ordinal) ? 0
+                    : name.StartsWith("green", StringComparison.Ordinal) ? 1 : 2;
+                resolved = DrawingMlColorTransform.TransformChannel(resolved, channel, amount,
+                    name.EndsWith("Mod", StringComparison.Ordinal), name.EndsWith("Off", StringComparison.Ordinal));
+            }
             else if (transform.Name == A + "tint")
                 resolved = DrawingMlColorTransform.ApplyTint(resolved, amount);
             else if (transform.Name == A + "shade")

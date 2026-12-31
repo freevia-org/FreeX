@@ -85,21 +85,28 @@ internal static partial class ExcelArrayFormulaClasses
     internal static void AssignCellFormula(Node root) => Assign(root, 'V', inArray: false);
 
     /// <summary>An array formula's tokens are kept in its ARRAY record.</summary>
-    public static void Apply(HSSFCell? anchor, HSSFWorkbook workbook)
+    public static void Apply(HSSFCell? anchor, HSSFWorkbook workbook) =>
+        Update(anchor, tokens => Apply(tokens, index => index >= 0 && index < workbook.NumberOfNames ? workbook.GetNameAt(index).NameName : null));
+
+    /// <summary>Changes the tokens in the ARRAY record of the array anchored at the cell; false when
+    /// there is none, or <paramref name="change"/> changed nothing.</summary>
+    public static bool Update(HSSFCell? anchor, Func<Ptg[], bool> change)
     {
         if (anchor?.CellValueRecord is not FormulaRecordAggregate formula ||
             SharedValuesField?.GetValue(formula) is not { } sharedValues ||
             ArrayFormulaField is null)
         {
-            return;
+            return false;
         }
 
         var record = formula.FormulaRecord;
         if (sharedValues.GetType().GetMethod("GetArrayRecord")?.Invoke(sharedValues, [record.Row, record.Column]) is not ArrayRecord array)
-            return;
+            return false;
         var tokens = array.FormulaTokens;
-        if (Apply(tokens, index => index >= 0 && index < workbook.NumberOfNames ? workbook.GetNameAt(index).NameName : null))
-            ArrayFormulaField.SetValue(array, NPOI.SS.Formula.Formula.Create(tokens));
+        if (!change(tokens))
+            return false;
+        ArrayFormulaField.SetValue(array, NPOI.SS.Formula.Formula.Create(tokens));
+        return true;
     }
 
     private static byte PtgClass(char cls) => cls switch { 'R' => Ptg.CLASS_REF, 'V' => Ptg.CLASS_VALUE, _ => Ptg.CLASS_ARRAY };

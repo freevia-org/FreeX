@@ -13090,20 +13090,7 @@ public sealed partial class DocumentView : RichTextBox
                     paraFmt = paraFmt with { LineSpacing = 1.0, LineRule = LineSpacingRule.Multiple, LineHeightPt = 0 };
             }
         }
-        // Word's application-default heading/title line boxes leave slightly more clearance before the
-        // first body paragraph than WPF's Calibri metrics. Keep this host calibration on the exact imported
-        // no-rPrDefault route; explicit document defaults and other styles retain their authored spacing.
-        if (document.UseWordApplicationDefaultRunFormatting)
-        {
-            var applicationClearancePt = paragraph.StyleId?.ToUpperInvariant() switch
-            {
-                "HEADING1" => 3.0,
-                "TITLE" => 4.5,
-                _ => 0.0
-            };
-            if (applicationClearancePt > 0)
-                paraFmt = paraFmt with { SpaceAfterPt = paraFmt.SpaceAfterPt + applicationClearancePt };
-        }
+        paraFmt = ImportedWordLineSpacingPlanner.ApplyHeadingClearance(document, paragraph, paraFmt);
         var hasNonTextLayoutObject = paragraph.Runs.Any(run =>
             run.Chart is { IsFloating: false } ||
             run.SmartArt is { IsFloating: false } ||
