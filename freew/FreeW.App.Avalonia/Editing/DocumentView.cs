@@ -15352,7 +15352,8 @@ public sealed partial class DocumentView : Control
         var cellSpacingInset = table.CellSpacingPt is > 0
             ? table.CellSpacingPt.Value * PxPerPoint
             : 0;
-        var borders = table.Formatting.Borders || _showTableGridlines;
+        var hasTableBorders = table.Formatting.Borders && table.Borders is not null;
+        var borders = !hasTableBorders && (table.Formatting.Borders || _showTableGridlines);
         var tableLayoutPlan = DocumentViewLayoutPlanner.BuildTableLayoutPlan(
             table,
             page: _doc.Page,
@@ -15779,7 +15780,10 @@ public sealed partial class DocumentView : Control
                     r,
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
-                var cellBorderPlan = TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
+                var cellBorderPlan = hasTableBorders
+                    ? TableCellBorderVisualPlanner.BuildForTableCell(table.Borders!, cellModel.Borders,
+                        r, mergedEndRow, startCol, startCol + span - 1, table.Rows.Count, cols, table.RightToLeft, PxPerPoint)
+                    : TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
                 var mergedSegments = new List<(double Start, double Height)>();
                 if (mergedRowStarts is not null && mergedEndRow > r)
                 {

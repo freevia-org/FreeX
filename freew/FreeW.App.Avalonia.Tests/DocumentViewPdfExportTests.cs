@@ -21,6 +21,26 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public Task BuildPdfContent_UsesAuthoredTableBorderColorsAndWidths() => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var table = Table.Create(2, 1);
+        table.Borders = new TableBorders
+        {
+            Top = new(ColorToken: "123456", WidthPt: 2),
+            InsideHorizontal = new(BorderLineStyle.Single, "ABCDEF", 1)
+        };
+        doc.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        var lines = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfLine>().ToArray();
+        lines.Should().Contain(line => line.Color == new PdfColor(0x12, 0x34, 0x56) && Math.Abs(line.LineWidth - 2) < 0.01);
+        lines.Should().Contain(line => line.Color == new PdfColor(0xAB, 0xCD, 0xEF));
+        lines.Should().NotContain(line => line.Color == new PdfColor(0x9A, 0x9A, 0x9A));
+    }, CancellationToken.None);
+
+    [Fact]
     public Task ImportedApplicationDefaultLineSpacingMatchesWordMultiple() => Session.Dispatch(() =>
     {
         double LinePitch(bool applicationDefault)
