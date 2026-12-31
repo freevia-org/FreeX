@@ -49,6 +49,32 @@ public sealed class SlideHeadlessApp : HeadlessFluentApplication
 public sealed class SlideCanvasAvaloniaTests
 {
     [Fact]
+    public async Task ChartDateMinorGridlines_ChangeAvaloniaPixels()
+    {
+        int changedPixels = 0;
+        await Run(() =>
+        {
+            var chart = new ChartShape { ChartType = ChartType.Line, Categories = { "2024-02-28", "2024-03-03" } };
+            chart.CategoryAxis.IsDateAxis = true;
+            chart.CategoryAxis.MajorUnit = 2;
+            chart.CategoryAxis.MinorUnit = 1;
+            chart.Series.Add(new ChartSeries { Values = { 1, 2 } });
+            var presentation = MakePresentation(p =>
+            {
+                p.Slides[0].Shapes.Clear();
+                p.Slides[0].Shapes.Add(new SlideShape { Id = 1, Kind = SlideShapeKind.Chart,
+                    OffsetXEmu = 914400, OffsetYEmu = 457200, ExtentCxEmu = 5486400, ExtentCyEmu = 3657600, Chart = chart });
+            });
+            var canvas = new SlideCanvas { Presentation = presentation, Slide = presentation.Slides[0] };
+            var before = RenderPixels(canvas, 960, 540);
+            chart.CategoryAxis.HasMinorGridlines = true;
+            var after = RenderPixels(canvas, 960, 540);
+            changedPixels = CountPixelDifferences(before, after, 960, 0, 0, 960, 540);
+        });
+        changedPixels.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task AdjustedPolygonPresets_AvaloniaUsesAuthoredGuides()
     {
         await Run(() =>
