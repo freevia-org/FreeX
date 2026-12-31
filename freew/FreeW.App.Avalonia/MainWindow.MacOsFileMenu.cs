@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using Avalonia.Controls;
 using Avalonia.Input;
 using FreeW.App.Localization;
@@ -31,10 +32,24 @@ public sealed partial class MainWindow
         close.Click += (_, _) => Close();
         file.Items.Add(close);
         file.Items.Add(new NativeMenuItemSeparator());
+        file.Items.Add(CreateMacOsExportPdfItem(() => RunUiTask(ExportPdfAsync)));
         file.Items.Add(Command("Print_Title", FreeWKeyboardCommand.PrintDocument, Key.P));
         var menu = new NativeMenu { Items = { new NativeMenuItem { Header = UiText.Get("MacMenu_File"), Menu = file } } };
         AddMacOsEditMenu(menu);
         AddMacOsWindowMenu(menu);
         return menu;
+    }
+
+    internal static NativeMenuItem CreateMacOsExportPdfItem(Action export) => new()
+    {
+        Header = UiText.Get("File_ExportPdfPickerTitle"),
+        Command = new ExportPdfMenuCommand(export)
+    };
+
+    private sealed class ExportPdfMenuCommand(Action export) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => export();
     }
 }
