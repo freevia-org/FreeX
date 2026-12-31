@@ -5430,7 +5430,7 @@ public static partial class DocxReader
 
         table.Formatting = TableFormatting.Default with
         {
-            Borders = ReadBorders(borders) || styleBorders || catalogBorders,
+            Borders = !HasExplicitlyRemovedTableBorders(borders) && (ReadBorders(borders) || styleBorders || catalogBorders),
             HeaderRow = headerRow,
             LastRow = lastRow,
             FirstColumn = firstColumn,
@@ -5838,6 +5838,10 @@ public static partial class DocxReader
         var edges = tblBorders.Elements();
         return edges.Any(e => (e.Attribute(W + "val")?.Value ?? "single") is not ("none" or "nil"));
     }
+
+    private static bool HasExplicitlyRemovedTableBorders(XElement? borders) =>
+        borders is not null && new[] { "top", "left", "bottom", "right", "insideH", "insideV" }
+            .All(name => borders.Element(W + name)?.Attribute(W + "val")?.Value is "none" or "nil");
 
     private static TableBorders? ReadTableBorders(XElement? tblBorders)
     {
