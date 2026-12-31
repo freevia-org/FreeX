@@ -72,12 +72,11 @@ public sealed partial class LegacyXlsFileAdapter
                     if (!ReferenceEquals(written, NoExtension))
                         extensions.Add(written);
                 }
-                catch (Exception exception) when (exception is InvalidOperationException or ArgumentException
-                                                      or IndexOutOfRangeException or InvalidCastException
-                                                      or NullReferenceException or NotImplementedException
-                                                      or NotSupportedException or NPOI.SS.Formula.FormulaParseException)
+                catch (Exception)
                 {
-                    // A rule the format cannot hold is left out, with the warning; it never fails the save.
+                    // A rule the format cannot hold is left out, with the warning; it never fails the
+                    // save. NPOI throws many kinds here (a reference to another workbook gives its
+                    // own RuntimeException), so every exception counts.
                     _conditionalFormatsNotSaved++;
                 }
             }
@@ -150,7 +149,7 @@ public sealed partial class LegacyXlsFileAdapter
             {
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[xls-limits]: {_conditionalFormatsNotSaved:N0} conditional format{(_conditionalFormatsNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_conditionalFormatsNotSaved == 1 ? "has" : "have")} a formula the Excel 97-2003 format cannot hold (such as a reference to another sheet); {(_conditionalFormatsNotSaved == 1 ? "it was" : "they were")} not saved."));
+                    $"[xls-limits]: {_conditionalFormatsNotSaved:N0} conditional format{(_conditionalFormatsNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_conditionalFormatsNotSaved == 1 ? "has" : "have")} a formula the Excel 97-2003 format cannot hold (a reference to another sheet or workbook, an array constant, a union or an intersection); {(_conditionalFormatsNotSaved == 1 ? "it was" : "they were")} not saved."));
             }
         }
 
@@ -314,10 +313,20 @@ public sealed partial class LegacyXlsFileAdapter
             var formula = text.Trim();
             if (formula.StartsWith('='))
                 formula = formula[1..];
-            var parsed = NPOI.HSSF.Model.HSSFFormulaParser.Parse(formula, _hssf, NPOI.SS.Formula.FormulaType.Cell, sheetIndex);
+            var parsed = CheckedCfTokens(NPOI.HSSF.Model.HSSFFormulaParser.Parse(formula, _hssf, NPOI.SS.Formula.FormulaType.Cell, sheetIndex));
+            return parsed.Select(ptg => ToOffsetToken(ptg, anchor)).ToArray();
+        }
+
+        // Excel refuses the whole file ("Office has detected a problem with this file") for an
+        // array constant or a union in a conditional format, as its own dialog refuses them and
+        // intersections; and the format has no reference to another sheet. Such a rule is left out.
+        private static Ptg[] CheckedCfTokens(Ptg[] parsed)
+        {
             if (parsed.Any(ptg => ptg is Ref3DPtg or Area3DPtg or DeletedRef3DPtg or DeletedArea3DPtg))
                 throw new NotSupportedException("The Excel 97-2003 format has no conditional format that refers to another sheet.");
-            return parsed.Select(ptg => ToOffsetToken(ptg, anchor)).ToArray();
+            if (parsed.Any(ptg => ptg is ArrayPtg or UnionPtg or IntersectionPtg or MemFuncPtg or MemAreaPtg or MemErrPtg))
+                throw new NotSupportedException("Excel has no conditional format with an array constant, a union or an intersection.");
+            return parsed;
         }
 
         private static Ptg ToOffsetToken(Ptg ptg, (int Row, int Col) anchor)
@@ -567,8 +576,8 @@ public sealed partial class LegacyXlsFileAdapter
             }
             if (!string.IsNullOrWhiteSpace(value))
             {
-                threshold.ParsedExpression = NPOI.HSSF.Model.HSSFFormulaParser.Parse(
-                    value.Trim().TrimStart('='), _hssf, NPOI.SS.Formula.FormulaType.Cell, sheetIndex);
+                threshold.ParsedExpression = CheckedCfTokens(NPOI.HSSF.Model.HSSFFormulaParser.Parse(
+                    value.Trim().TrimStart('='), _hssf, NPOI.SS.Formula.FormulaType.Cell, sheetIndex));
                 threshold.Type = 7;
                 return;
             }

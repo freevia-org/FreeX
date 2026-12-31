@@ -205,8 +205,14 @@ public sealed class XlsConditionalFormatTests
             .Which[25].Should().Be(0x30);
     }
 
-    [Fact]
-    public void ARuleTheFormatCannotHold_IsLeftOut_WithAWarning_AndTheRestAreSaved()
+    [Theory]
+    [InlineData("Other!A1>1")]
+    // Excel refused the whole file for these two ("Office has detected a problem with this file").
+    [InlineData("A1>SUM({1,2,3})")]
+    [InlineData("SUM((A1:A2,B1:B2))>0")]
+    // NPOI threw its own exception for this one, which failed the save.
+    [InlineData("A1>'[Book2.xlsx]Sheet1'!$A$1")]
+    public void ARuleTheFormatCannotHold_IsLeftOut_WithAWarning_AndTheRestAreSaved(string formula)
     {
         var workbook = new Workbook("Cf");
         var sheet = workbook.AddSheet("Sheet1");
@@ -215,7 +221,7 @@ public sealed class XlsConditionalFormatTests
         {
             AppliesTo = GridRange.ParseCellOrRange("A1", sheet.Id),
             RuleType = CfRuleType.Formula,
-            FormulaText = "Other!A1>1",
+            FormulaText = formula,
             Priority = 1,
         });
         sheet.ConditionalFormats.Add(new ConditionalFormat
