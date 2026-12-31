@@ -5,6 +5,23 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class NoteTableLayoutPlannerTests
 {
+    [Theory]
+    [InlineData(TableCellVerticalAlignment.Top, 0)]
+    [InlineData(TableCellVerticalAlignment.Center, 29)]
+    [InlineData(TableCellVerticalAlignment.Bottom, 58)]
+    public void ContentOffsetUsesFullRowHeightAndAsymmetricPadding(TableCellVerticalAlignment alignment, double expected)
+    {
+        var table = Table.Create(1, 1);
+        table.Rows[0].HeightPt = 60;
+        var cell = table.Rows[0].Cells[0];
+        cell.Margins = new TableCellMargins(3, 0, 6, 0);
+        cell.VerticalAlignment = alignment;
+
+        var box = NoteTableLayoutPlanner.Build(table, 200, (_, _) => 10).Cells.Single();
+
+        NoteTableLayoutPlanner.ResolveContentOffset(table, box).Should().Be(expected);
+    }
+
     [Fact]
     public void BuildUsesCellMarginsBeforeTableDefaultsForMeasurementAndHeight()
     {
