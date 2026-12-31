@@ -26017,7 +26017,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        _session.ExpandSingleCellSelectionToCurrentRegion();
+        var selection = RemoveDuplicatesPlanner.ResolveSelection(
+            _session.ActiveSheet, _session.SelectedRange, _session.SelectedRanges,
+            (_, _) => ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForRemoveDuplicatesAdjacentData()));
+        if (selection.Status == RemoveDuplicatesSelectionStatus.MultipleRanges)
+        {
+            ShowEditIssue(UiText.Get("MainWindowMessage_RemoveDuplicatesMultipleSelections"));
+            return;
+        }
+        if (selection.Status != RemoveDuplicatesSelectionStatus.Ready)
+            return;
+
+        if (selection.Range != _session.SelectedRange)
+            _session.SelectRange(selection.Range);
         RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
         var plan = await ShowRemoveDuplicatesInputDialogAsync();
         if (plan is null)
@@ -33427,6 +33439,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // reaches all of them at once, mirroring the WPF host's SaveWorkbookToTargetAsync in
         // MainWindow.Backstage.cs.
         var operationCancellation = _fileOperationCancellationSession.Begin();
+        var declinedLegacyFormatLosses = false;
         try
         {
             var progress = new Progress<WorkbookSaveProgressUpdate>(
@@ -33467,8 +33480,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     progress,
                     invocation.CancellationToken,
                     invocation.ExpectedLastWriteTimeUtc,
-                    losses => Dispatcher.UIThread.InvokeAsync(
-                        () => ResolveLegacyFormatSaveLossConfirm(losses) == UserMessageResult.Ok).GetTask()),
+                    losses => Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        var proceed = ResolveLegacyFormatSaveLossConfirm(losses) == UserMessageResult.Ok;
+                        declinedLegacyFormatLosses = !proceed;
+                        return proceed;
+                    }).GetTask()),
                 PrepareAsync: async _ =>
                 {
                     fileAccessIdentity ??= await _workbookFileAccessService.CreateIdentityAsync(
@@ -33534,7 +33551,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             if (workflowResult.Outcome == WorkbookFileOperationOutcome.Canceled)
             {
-                ShowSaveIssue(UiText.Get("File_SaveCanceledMessage"));
+                // Cancel in the Excel 97-2003 warning is the user's own answer: no note, as on Windows.
+                if (!declinedLegacyFormatLosses)
+                    ShowSaveIssue(UiText.Get("File_SaveCanceledMessage"));
                 return false;
             }
 

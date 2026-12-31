@@ -61,7 +61,11 @@ public sealed class LegacyFormatSaveLossConfirmTests
                 if (proceed)
                     File.ReadAllBytes(xlsPath).Length.Should().BeGreaterThan(3);
                 else
+                {
                     File.ReadAllBytes(xlsPath).Should().Equal(1, 2, 3);
+                    // Cancel is the user's own answer: no "save canceled" note.
+                    window.StatusTextForTest.Text.Should().NotBe(UiText.Get("File_SaveCanceledMessage"));
+                }
             }
             finally
             {

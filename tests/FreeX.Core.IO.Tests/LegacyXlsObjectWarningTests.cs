@@ -19,14 +19,13 @@ public sealed class LegacyXlsObjectWarningTests
         var workbook = new Workbook("Objects");
         var sheet = workbook.AddSheet("Data");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new Cell { Value = new NumberValue(1) });
-        sheet.DataValidations.Add(new DataValidation { Type = DvType.List, Formula1 = "a,b" });
-        sheet.DataValidations.Add(new DataValidation { Type = DvType.WholeNumber, Formula1 = "1" });
         sheet.Sparklines.Add(new SparklineModel());
+        sheet.Pictures.Add(new PictureModel());
 
         var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, new MemoryStream());
 
         result.Warnings.Should().ContainSingle().Which.Should()
-            .StartWith("[xls-save]: Saving to the Excel 97-2003 format does not write this workbook's 2 data validation rules and 1 sparkline yet, so they were left out.")
+            .StartWith("[xls-save]: Saving to the Excel 97-2003 format does not write this workbook's 1 picture and 1 sparkline yet, so they were left out.")
             .And.Contain("The format has no sparklines.");
     }
 
@@ -45,12 +44,12 @@ public sealed class LegacyXlsObjectWarningTests
     {
         var adapter = new LegacyXlsFileAdapter();
         var workbook = adapter.Load(new MemoryStream(XlsWithValidationAndRule()));
-        workbook.Sheets[0].DataValidations[0].Formula1 = "Other,Closed";
+        workbook.Sheets[0].ConditionalFormats[0].Value1 = "20";
 
         var result = adapter.SaveWithWarnings(workbook, new MemoryStream());
 
         result.Warnings.Should().ContainSingle().Which.Should()
-            .StartWith("[xls-save]: The data validations were changed in FreeX.");
+            .StartWith("[xls-save]: The conditional formats were changed in FreeX.");
     }
 
     [Fact]

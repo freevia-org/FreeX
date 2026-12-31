@@ -592,7 +592,7 @@ public sealed class SetCellParagraphFormattingCommand(
     int blockIndex, int rowIndex, int cellStartColumn, int paragraphIndex,
     ParagraphFormatting formatting) : IDocumentCommand
 {
-    private ParagraphFormatting? _previous;
+    private readonly TableParagraphFormattingChange _change = new();
     public string Label => "Format cell paragraph";
 
     public bool HasEffect(IDocumentCommandContext context) =>
@@ -603,15 +603,14 @@ public sealed class SetCellParagraphFormattingCommand(
     {
         if (!TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, rowIndex, cellStartColumn,
                 paragraphIndex, out var paragraph)) return;
-        _previous = paragraph.Formatting;
-        paragraph.Formatting = formatting;
+        _change.Apply(context, paragraph, formatting);
     }
 
     public void Revert(IDocumentCommandContext context)
     {
-        if (_previous is not null && TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, rowIndex,
+        if (TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, rowIndex,
                 cellStartColumn, paragraphIndex, out var paragraph))
-            paragraph.Formatting = _previous;
+            _change.Revert(paragraph);
     }
 }
 
@@ -619,7 +618,7 @@ public sealed class SetCellParagraphFormattingCommand(
 public sealed class SetTableParagraphFormattingCommand(
     int blockIndex, TableParagraphAddress address, ParagraphFormatting formatting) : IDocumentCommand
 {
-    private ParagraphFormatting? _previous;
+    private readonly TableParagraphFormattingChange _change = new();
     public string Label => "Format table paragraph";
 
     public bool HasEffect(IDocumentCommandContext context) =>
@@ -629,14 +628,48 @@ public sealed class SetTableParagraphFormattingCommand(
     public void Apply(IDocumentCommandContext context)
     {
         if (!TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, address, out var paragraph)) return;
-        _previous = paragraph.Formatting;
-        paragraph.Formatting = formatting;
+        _change.Apply(context, paragraph, formatting);
     }
 
     public void Revert(IDocumentCommandContext context)
     {
-        if (_previous is not null && TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, address, out var paragraph))
-            paragraph.Formatting = _previous;
+        if (TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, address, out var paragraph))
+            _change.Revert(paragraph);
+    }
+}
+
+/// <summary>Preserves the same revision and imported-list state as a body paragraph format edit.</summary>
+internal sealed class TableParagraphFormattingChange
+{
+    private ParagraphFormatting? _previous;
+    private ParagraphFormatRevision? _previousRevision;
+    private PreservedNumbering? _previousNumbering;
+    private bool _clearedNumbering;
+
+    public void Apply(IDocumentCommandContext context, Paragraph paragraph, ParagraphFormatting formatting)
+    {
+        _previous = paragraph.Formatting;
+        _previousRevision = paragraph.ParagraphFormatRevision;
+        _previousNumbering = paragraph.PreservedNumbering;
+        _clearedNumbering = false;
+        paragraph.Formatting = formatting;
+        if (TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
+            && formatting != _previous && paragraph.ParagraphFormatRevision is null)
+            paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(_previous, context.RevisionAuthor);
+
+        if (_previousNumbering is not null && formatting.ListKind != _previous.ListKind)
+        {
+            paragraph.PreservedNumbering = null;
+            _clearedNumbering = true;
+        }
+    }
+
+    public void Revert(Paragraph paragraph)
+    {
+        if (_previous is null) return;
+        paragraph.Formatting = _previous;
+        paragraph.ParagraphFormatRevision = _previousRevision;
+        if (_clearedNumbering) paragraph.PreservedNumbering = _previousNumbering;
     }
 }
 

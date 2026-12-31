@@ -1190,14 +1190,44 @@ public sealed partial class DocumentView : Control
         _findNested = new FindNestedState(request, match, resume, CaptureFindMarkCaret());
         FindNestedMatch = match;
 
-        // This surface does not lay a nested table out (its text is model-only here), so no caret or
-        // selection can sit in it: the cue is the cell of the top-level table that holds it, brought into
-        // view and shaded until the caret moves or the document is edited.
         if (_laidOutWidth < 0)
             Relayout(FallbackWidth);
         Focus();
         InvalidateVisual();
         ScrollToCaretRequested?.Invoke();
+    }
+
+    internal IReadOnlyList<Rect> FindNestedMatchRects()
+    {
+        if (_findNested is not { Match: { Path: { Count: > 0 } path } match } state
+            || state.Caret != CaptureFindMarkCaret() || match.Block < 0 || match.Block >= _doc.Blocks.Count
+            || _doc.Blocks[match.Block] is not Table table)
+            return [];
+
+        TableCell? cell = null;
+        foreach (var step in path)
+        {
+            if (step.Row < 0 || step.Row >= table.Rows.Count || step.Cell < 0 || step.Cell >= table.Rows[step.Row].Cells.Count)
+                return [];
+            cell = table.Rows[step.Row].Cells[step.Cell];
+            if (step.NestedIndex < 0) break;
+            if (step.NestedIndex >= cell.NestedTables.Count) return [];
+            table = cell.NestedTables[step.NestedIndex];
+        }
+        if (cell is null) return [];
+
+        var rects = new List<Rect>();
+        for (var p = Math.Max(0, match.FirstParagraph); p <= match.LastParagraph && p < cell.Paragraphs.Count; p++)
+        {
+            var paragraph = cell.Paragraphs[p];
+            var start = p == match.FirstParagraph ? match.Start : 0;
+            var end = p == match.LastParagraph ? match.EndOffset : int.MaxValue;
+            foreach (var glyph in _nestedAutomationText)
+                if (ReferenceEquals(glyph.Paragraph, paragraph) && glyph.Start < end
+                    && glyph.Start + glyph.Length > start && glyph.Bounds.Width > 0 && glyph.Bounds.Height > 0)
+                    rects.Add(glyph.Bounds);
+        }
+        return rects;
     }
 
     /// <summary>
@@ -1206,6 +1236,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal Rect? FindNestedCueRect()
     {
+        if (FindNestedMatchRects().FirstOrDefault() is { Width: > 0 } matchRect)
+            return matchRect;
         if (_findNested is not { Match: { Path: { Count: > 0 } path } match } state
             || state.Caret != CaptureFindMarkCaret()
             || match.Block < 0
@@ -1318,7 +1350,9 @@ public sealed partial class DocumentView : Control
     }
 
     private FindMarkCaretState CaptureFindMarkCaret() =>
-        new(_caret, _selectionAnchor, _cellCaret, _cellAnchor, _hfCaret, _hfSelectionAnchor);
+        new(_caret, _selectionAnchor, _cellCaret, _cellAnchor, _hfCaret, _hfSelectionAnchor,
+            _nestedCaret is { } nested ? (nested.Paragraph, nested.Offset) : null,
+            _nestedCaret is not null ? (_nestedAnchorParagraph, _nestedAnchor) : null);
 
     /// <summary>
     /// A chart, WordArt or SmartArt that Find Next landed on is also selected as a drawing object, like a
@@ -1355,7 +1389,9 @@ public sealed partial class DocumentView : Control
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellCaret,
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellAnchor,
         (HfTarget Target, int Offset)? HfCaret,
-        (HfTarget Target, int Offset)? HfAnchor);
+        (HfTarget Target, int Offset)? HfAnchor,
+        (Paragraph Paragraph, int Offset)? NestedCaret,
+        (int? ParagraphIndex, int Offset)? NestedAnchor);
 
     private sealed record FindMarkState(FindReplaceMatch Match, FindMarkCaretState Caret);
 
@@ -18214,7 +18250,13 @@ public sealed partial class DocumentView : Control
 
         // Find Next landed in a table nested in a cell (a table this surface does not lay out): shade the
         // top-level cell that holds it until the caret moves or the document is edited.
-        if (FindNestedCueRect() is { } nestedFindCue)
+        var nestedFindRects = FindNestedMatchRects();
+        if (nestedFindRects.Count > 0)
+        {
+            foreach (var rect in nestedFindRects)
+                context.FillRectangle(CellBlockSelectionBrush, rect);
+        }
+        else if (FindNestedCueRect() is { } nestedFindCue)
             context.FillRectangle(CellBlockSelectionBrush, nestedFindCue);
 
         foreach (var (x, y, lineHeight) in _tabBarSpans)
@@ -34720,7 +34762,7 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
-        var (run, paragraph) = GetCaretFormatting();
+        var (run, paragraph) = CellPainterSourceFormatting() ?? GetCaretFormatting();
         _editingSession.Interaction.ToggleFormatPainter(
             run,
             paragraph,
@@ -34732,7 +34774,14 @@ public sealed partial class DocumentView : Control
 
     public bool ApplyFormatPainterToSelection()
     {
-        if (IsEditingLocked || NormalizedSelection() is null)
+        if (IsEditingLocked)
+            return false;
+
+        if (_nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null)
+            return false;
+        if (_cellCaret is not null || SelectedCellRange is not null)
+            return _editingSession.Interaction.TryApplyFormatPainter(TryApplyCellFormatPainter);
+        if (NormalizedSelection() is null)
             return false;
 
         if (!_editingSession.Interaction.TryApplyFormatPainter(CurrentBodyTextRange()))
