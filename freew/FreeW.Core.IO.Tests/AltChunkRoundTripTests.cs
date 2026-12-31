@@ -319,6 +319,56 @@ public class AltChunkRoundTripTests
     }
 
     [Fact]
+    public void NestedWordPackageAltChunk_DoesNotReuseDifferentStyleTypeAndInheritsRunDefaults()
+    {
+        var nested = new TextDocument
+        {
+            DefaultRun = new RunFormatting { CharacterScalePercent = 135, CharacterSpacingPt = 2 }
+        };
+        nested.Styles["OldC"] = new DocumentStyle { Id = "OldC", Name = "Shared Old", Type = StyleType.Character };
+        nested.Styles["NewC"] = new DocumentStyle { Id = "NewC", Name = "Shared New", Type = StyleType.Character };
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("tracked")
+        {
+            StyleId = "NewC",
+            FormatRevision = new FormatRevision(RunFormatting.Default, "Editor", null)
+            {
+                HasPreviousStyleId = true, PreviousStyleId = "OldC"
+            }
+        });
+        nested.Blocks.Add(paragraph);
+        var source = AuthorPackageWithAltChunk(
+            chunkPartName: "afchunk.docx",
+            chunkContentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+            includeChunkLocalImage: false,
+            chunkBytes: WriteDocument(nested),
+            documentStyles: """
+                <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                  <w:style w:type="paragraph" w:styleId="OldC"><w:name w:val="Shared Old"/></w:style>
+                  <w:style w:type="paragraph" w:styleId="NewC"><w:name w:val="Shared New"/></w:style>
+                </w:styles>
+                """);
+        var imported = ReadDocument(source);
+        var target = imported.Blocks[1].Should().BeOfType<Paragraph>().Which;
+        var run = target.Runs.Single();
+        var current = imported.Styles[run.StyleId!];
+        var previous = imported.Styles[run.FormatRevision!.PreviousStyleId!];
+        current.Type.Should().Be(StyleType.Character);
+        previous.Type.Should().Be(StyleType.Character);
+        current.Name.Should().Be("Shared New 2");
+        previous.Name.Should().Be("Shared Old 2");
+        current.Run.CharacterScalePercent.Should().Be(135);
+        current.Run.CharacterSpacingPt.Should().Be(2);
+        previous.Run.CharacterScalePercent.Should().Be(135);
+        previous.Run.CharacterSpacingPt.Should().Be(2);
+        var entry = RevisionList.Enumerate(imported).Single(e => ReferenceEquals(e.Run, run));
+        RevisionList.Reject(imported, entry).Should().BeTrue();
+        imported.Styles[run.StyleId!].Should().BeSameAs(previous);
+        imported.Styles.Values.Select(style => style.Name).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Should().HaveCount(imported.Styles.Count);
+    }
+
+    [Fact]
     public void NestedWordPackageAltChunk_WithInvalidPayload_RetainsItsPayloadAndBodyMarker()
     {
         var sourceBytes = AuthorPackageWithAltChunk(

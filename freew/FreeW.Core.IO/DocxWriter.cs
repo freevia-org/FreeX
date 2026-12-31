@@ -3254,7 +3254,7 @@ public static partial class DocxWriter
         // The nested w:pPr captures the previous paragraph formatting. Use the style-scoped builder
         // (alignment, indents, spacing) since pPrChange carries only formatting, never list/section
         // instance concerns. Always emit the element even when empty to signal "previously default".
-        var previous = BuildStyleParagraphProperties(revision.PreviousParagraphFormatting) ?? new XElement(W + "pPr");
+        var previous = BuildStyleParagraphProperties(revision.PreviousParagraphFormatting, includeFlowBorderAndShading: true) ?? new XElement(W + "pPr");
         var previousStyleId = revision.HasPreviousStyleId ? revision.PreviousStyleId : currentStyleId;
         if (previousStyleId is { Length: > 0 })
             previous.AddFirst(new XElement(W + "pStyle", new XAttribute(W + "val", previousStyleId)));
@@ -11206,6 +11206,9 @@ public static partial class DocxWriter
         if (includeFlowBorderAndShading && f.SuppressAutoHyphensIsSet)
             pPr.Add(new XElement(W + "suppressAutoHyphens",
                 f.SuppressAutoHyphens ? null : new XAttribute(W + "val", "0")));
+
+        if (includeFlowBorderAndShading && f.Rtl)
+            pPr.Add(new XElement(W + "bidi"));
 
         // w:spacing carries before/after and line spacing — CT_PPrBase order: after bidi, before ind.
         // Styles can override their base style with explicit zero or default spacing too.

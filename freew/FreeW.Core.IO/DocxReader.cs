@@ -3148,38 +3148,59 @@ public static partial class DocxReader
         prefix += sequence + "_";
         var defaultStyleId = prefix + "DocumentDefaults";
 
-        var styleMap = nested.Styles.Keys.ToDictionary(
-            id => id,
-            id => target.Styles.ContainsKey(id) ? prefix + id : id,
-            StringComparer.Ordinal);
         target.Styles[defaultStyleId] = new DocumentStyle
         {
             Id = defaultStyleId,
-            Name = "Imported document defaults",
+            Name = StyleManager.MakeNameUnique(target, "Imported document defaults"),
             Run = nested.DefaultRun,
             Paragraph = nested.DefaultParagraph
         };
+
+        // Resolve all IDs before copying styles so forward references use the same mapping.
+        // Names can be reused only within the same style type.
+        var styleMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var usedIds = target.Styles.Keys.ToHashSet(StringComparer.Ordinal);
+        var usedNames = target.Styles.Values.Select(style => style.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<(StyleType Type, string Name), string>();
+        foreach (var existing in target.Styles.Values)
+            byName.TryAdd((existing.Type, existing.Name.ToUpperInvariant()), existing.Id);
         foreach (var style in nested.Styles.Values)
         {
-            // r167: this is the third hand-written "merge another document's style catalog into this
-            // one" in FreeW, after DocumentMerge and DocumentCompare. All three disambiguated only by
-            // ID. A nested style whose display NAME already belongs to a differently-id'd style in the
-            // host produced two w:style elements sharing one w:name -- invalid OOXML that Word
-            // collapses unpredictably on reload. Reuse the host's own style when the name is taken, so
-            // the altChunk content adopts it rather than importing a same-named shadow copy.
-            if (StyleManager.FindStyleIdByName(target, style.Name) is { } existingId
-                && !string.Equals(existingId, styleMap[style.Id], StringComparison.Ordinal))
+            var key = (style.Type, style.Name.ToUpperInvariant());
+            if (byName.TryGetValue(key, out var existingId))
             {
                 styleMap[style.Id] = existingId;
                 continue;
             }
 
+            var id = style.Id;
+            if (!usedIds.Add(id))
+            {
+                var baseId = prefix + id;
+                id = baseId;
+                for (var suffix = 2; !usedIds.Add(id); suffix++)
+                    id = baseId + "_" + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            styleMap[style.Id] = id;
+            var name = style.Name;
+            for (var suffix = 2; !usedNames.Add(name); suffix++)
+                name = style.Name + " " + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            names[style.Id] = name;
+            byName[key] = id;
+        }
+
+        foreach (var style in nested.Styles.Values)
+        {
             var id = styleMap[style.Id];
+            if (target.Styles.ContainsKey(id) || !names.TryGetValue(style.Id, out var name))
+                continue;
             var (effectiveRun, effectiveParagraph) = ResolveNestedStyle(nested, style.Id);
             target.Styles[id] = new DocumentStyle
             {
                 Id = id,
-                Name = style.Name,
+                Name = name,
                 Type = style.Type,
                 // Style inheritance is flattened against the nested document's defaults. The host's
                 // defaults must not leak into materialized altChunk content.
@@ -3229,6 +3250,8 @@ public static partial class DocxReader
         EastAsiaFontFamily = direct.EastAsiaFontFamily ?? inherited.EastAsiaFontFamily,
         ComplexScriptFontFamily = direct.ComplexScriptFontFamily ?? inherited.ComplexScriptFontFamily,
         FontSizePt = direct.FontSizePt ?? inherited.FontSizePt,
+        CharacterSpacingPt = direct.CharacterSpacingPt != 0 ? direct.CharacterSpacingPt : inherited.CharacterSpacingPt,
+        CharacterScalePercent = direct.CharacterScalePercent != 0 ? direct.CharacterScalePercent : inherited.CharacterScalePercent,
         ColorHex = direct.ColorHex ?? inherited.ColorHex,
         ThemeColor = direct.ColorHex is not null || direct.ThemeColor is not null
             ? direct.ThemeColor
