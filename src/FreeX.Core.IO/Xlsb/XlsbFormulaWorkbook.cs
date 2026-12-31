@@ -75,7 +75,61 @@ internal sealed class XlsbFormulaWorkbook : IXlsbFormulaWorkbook
     public void AddName(XlsbDefinedName name) => _names.Add(name);
 
     /// <summary>Extern-sheet entries read from a file, in file order.</summary>
-    public void AddExternSheet(int first, int last) => _externSheets.Add((first, last));
+    public void AddExternSheet(int first, int last)
+    {
+        _externSheets.Add((first, last));
+        _externSheetBooks.Add(0);
+    }
+
+    // The linked workbook each extern-sheet entry belongs to, by its formula number ([1]); 0 for
+    // this workbook.
+    private readonly List<int> _externSheetBooks = [];
+
+    private readonly List<XlsbExternalBook> _linkedBooks = [];
+
+    /// <summary>The workbooks this one links to, in formula number order ([1], [2]...).</summary>
+    public IReadOnlyList<XlsbExternalBook> LinkedBooks => _linkedBooks;
+
+    /// <summary>A workbook this one links to, numbered next ([1], [2]...).</summary>
+    public void AddLinkedBook(XlsbExternalBook book)
+    {
+        book.Number = _linkedBooks.Count + 1;
+        _linkedBooks.Add(book);
+    }
+
+    /// <summary>
+    /// The extern-sheet entries to write, each with the index of its SUPBOOK: the linked workbooks
+    /// come first, in number order, and this workbook after them, as Excel writes them.
+    /// </summary>
+    public IEnumerable<(int SupBook, int First, int Last)> ExternSheetEntries =>
+        _externSheets.Select((entry, index) => (SupBookOf(_externSheetBooks[index]), entry.First, entry.Last));
+
+    /// <summary>The linked workbooks written as SUPBOOK records: those with a part (a DDE or OLE link has none).</summary>
+    public IEnumerable<XlsbExternalBook> WrittenLinkedBooks => _linkedBooks.Where(book => book.RelId is not null);
+
+    private int SupBookOf(int book) =>
+        _linkedBooks.Take(book == 0 ? _linkedBooks.Count : book - 1).Count(linked => linked.RelId is not null);
+
+    /// <summary>True when an entry of this workbook's own sheets is written.</summary>
+    public bool RefersToOwnSheets => _externSheetBooks.Contains(0);
+
+    /// <summary>Index into the extern-sheet table for sheets of linked workbook <paramref name="book"/>; -2 for its names.</summary>
+    public int GetLinkedSheetIndex(int book, int firstSheet, int lastSheet)
+    {
+        for (var index = 0; index < _externSheets.Count; index++)
+        {
+            if (_externSheetBooks[index] == book && _externSheets[index] == (firstSheet, lastSheet))
+                return index;
+        }
+
+        _externSheets.Add((firstSheet, lastSheet));
+        _externSheetBooks.Add(book);
+        return _externSheets.Count - 1;
+    }
+
+    /// <summary>A linked workbook by its formula number, or null.</summary>
+    public XlsbExternalBook? FindLinkedBook(int number) =>
+        number >= 1 && number <= _linkedBooks.Count ? _linkedBooks[number - 1] : null;
 
     private readonly HashSet<int> _otherWorkbookSheets = [];
 
@@ -84,9 +138,36 @@ internal sealed class XlsbFormulaWorkbook : IXlsbFormulaWorkbook
     {
         _otherWorkbookSheets.Add(_externSheets.Count);
         _externSheets.Add((-2, -2));
+        _externSheetBooks.Add(-1);
     }
 
     public bool IsOtherWorkbook(int externSheetIndex) => _otherWorkbookSheets.Contains(externSheetIndex);
+
+    private readonly Dictionary<int, (XlsbExternalBook Book, int First, int Last)> _externalSheets = [];
+
+    /// <summary>
+    /// An extern-sheet entry for sheets of another workbook, read from a file. -2 for both sheets
+    /// means the workbook itself, as the names it defines use.
+    /// </summary>
+    public void AddExternalSheet(XlsbExternalBook book, int first, int last)
+    {
+        _externalSheets[_externSheets.Count] = (book, first, last);
+        _externSheets.Add((-2, -2));
+        _externSheetBooks.Add(book.Number);
+    }
+
+    public bool TryGetExternalSheet(int externSheetIndex, out XlsbExternalBook book, out int firstSheet, out int lastSheet)
+    {
+        if (_externalSheets.TryGetValue(externSheetIndex, out var entry))
+        {
+            (book, firstSheet, lastSheet) = entry;
+            return true;
+        }
+
+        book = null!;
+        firstSheet = lastSheet = -1;
+        return false;
+    }
 
     public int GetSheetIndex(string sheetName)
     {
@@ -101,14 +182,7 @@ internal sealed class XlsbFormulaWorkbook : IXlsbFormulaWorkbook
     public string GetSheetName(int sheetIndex) =>
         sheetIndex >= 0 && sheetIndex < _sheets.Count ? _sheets[sheetIndex] : "#REF";
 
-    public int GetExternSheetIndex(int firstSheet, int lastSheet)
-    {
-        var index = _externSheets.IndexOf((firstSheet, lastSheet));
-        if (index >= 0)
-            return index;
-        _externSheets.Add((firstSheet, lastSheet));
-        return _externSheets.Count - 1;
-    }
+    public int GetExternSheetIndex(int firstSheet, int lastSheet) => GetLinkedSheetIndex(0, firstSheet, lastSheet);
 
     public bool TryGetExternSheet(int externSheetIndex, out int firstSheet, out int lastSheet)
     {

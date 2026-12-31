@@ -510,7 +510,7 @@ internal static class XlsbPivotCachePart
         return 0x2A;
     }
 
-    private static string ErrorText(byte code)
+    internal static string ErrorText(byte code)
     {
         foreach (var (errorText, errorCode) in Errors)
         {

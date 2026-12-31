@@ -250,6 +250,11 @@ internal sealed class XlsbFormulaDecompiler
             {
                 var ixti = reader.U16();
                 var nameIndex = reader.I32();
+                if (_workbook.TryGetExternalSheet(ixti, out var book, out _, out _))
+                {
+                    _stack.Push(ExternalNameText(book, nameIndex));
+                    break;
+                }
                 // A name in another workbook or an add-in (=SomeAddin.xlam!Func(1)): its index counts
                 // that workbook's names, not this one's, so it must not be read as one of ours.
                 if (_workbook.IsOtherWorkbook(ixti))
@@ -375,8 +380,39 @@ internal sealed class XlsbFormulaDecompiler
         return sheetPrefix + name;
     }
 
+    // A name of a linked workbook: [1]!Total, or [1]Data2!Local for one local to a sheet.
+    private static string ExternalNameText(XlsbExternalBook book, int nameIndex)
+    {
+        if (nameIndex < 1 || nameIndex > book.Names.Count)
+            throw new XlsbFormulaException("A formula refers to a name the linked workbook does not define.");
+        var name = book.Names[nameIndex - 1];
+        var prefix = "[" + book.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]";
+        return name.SheetIndex >= 0
+            ? ExternalSheetPrefix(prefix, book.SheetName(name.SheetIndex)) + name.Name
+            : prefix + "!" + name.Name;
+    }
+
+    // [1]Data!, [1]Data:Data2! or '[1]My Data'!, as .xlsx writes a reference to a linked workbook.
+    private static string ExternalSheetPrefix(string book, string sheets, bool singleSheet = true)
+    {
+        var quoted = QuoteSheetName(sheets, singleSheet);
+        return quoted.StartsWith('\'')
+            ? "'" + book + quoted[1..] + "!"
+            : book + quoted + "!";
+    }
+
     private string ExternPrefix(int ixti)
     {
+        if (_workbook.TryGetExternalSheet(ixti, out var book, out var firstSheet, out var lastSheet))
+        {
+            if (firstSheet < 0 || lastSheet < 0)
+                throw new XlsbFormulaException("A formula refers to a linked workbook without naming one of its sheets.");
+            var sheets = firstSheet == lastSheet
+                ? book.SheetName(firstSheet)
+                : book.SheetName(firstSheet) + ":" + book.SheetName(lastSheet);
+            return ExternalSheetPrefix("[" + book.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]", sheets, firstSheet == lastSheet);
+        }
+
         if (!_workbook.TryGetExternSheet(ixti, out var first, out var last))
             throw new XlsbFormulaException("The formula refers to another workbook, which FreeX cannot open from .xlsb yet.");
         return SheetPrefix(first, last);
