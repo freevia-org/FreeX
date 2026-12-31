@@ -250,6 +250,10 @@ internal sealed class XlsbFormulaDecompiler
             {
                 var ixti = reader.U16();
                 var nameIndex = reader.I32();
+                // A name in another workbook or an add-in (=SomeAddin.xlam!Func(1)): its index counts
+                // that workbook's names, not this one's, so it must not be read as one of ours.
+                if (_workbook.IsOtherWorkbook(ixti))
+                    throw new XlsbFormulaException("The formula uses a name in another workbook or an add-in, which FreeX cannot open from .xlsb yet.");
                 string? sheetPrefix = null;
                 if (_workbook.TryGetExternSheet(ixti, out var first, out var last) && first >= 0 && first == last)
                     sheetPrefix = SheetPrefix(first, last);
@@ -365,9 +369,9 @@ internal sealed class XlsbFormulaDecompiler
     {
         if (!_workbook.TryGetName(nameIndex, out var name, out _, out _))
             return "#NAME?";
-        // LET/LAMBDA parameters are hidden "_xlpm." names; FreeX writes them bare.
-        if (sheetPrefix is null && name.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase))
-            return name["_xlpm.".Length..];
+        // A LET/LAMBDA parameter is a hidden "_xlpm." name, and keeps that prefix, as SpreadsheetML
+        // writes it: Excel refuses an .xlsx whose LET names a bare parameter. The .xlsx loader
+        // shows it bare.
         return sheetPrefix + name;
     }
 

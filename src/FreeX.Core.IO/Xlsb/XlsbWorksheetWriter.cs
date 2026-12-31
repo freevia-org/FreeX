@@ -306,6 +306,7 @@ internal sealed class XlsbWorksheetWriter
         if (sheetData is not null)
         {
             var sharedAnchors = new Dictionary<string, (int Row, int Column)>(StringComparer.Ordinal);
+            sheetData = WithEveryArrayCell(sheetData);
             var nextRow = 0;
             foreach (var row in sheetData.Elements(M("row")))
             {
@@ -368,6 +369,11 @@ internal sealed class XlsbWorksheetWriter
 
         if (formula is not null && TryWriteFormulaCell(cell, formula, type, valueText, style, row, column, sharedAnchors))
             return;
+        if (formula is null && ArrayAnchorOf(row, column) is { } anchor)
+        {
+            WriteArrayMemberCell(type, valueText, style, column, anchor);
+            return;
+        }
 
         switch (type)
         {
@@ -589,6 +595,119 @@ internal sealed class XlsbWorksheetWriter
                 .I32(sharedFormula.ExtraData.Length).Bytes(sharedFormula.ExtraData));
         }
         return true;
+    }
+
+    // The array formulas of the sheet being written (a spilled formula or one entered with
+    // Ctrl+Shift+Enter): the range each covers and the cell that holds its formula.
+    private readonly List<(XlsbCellRange Range, int Row, int Column)> _arrays = [];
+
+    private (int Row, int Column)? ArrayAnchorOf(int row, int column)
+    {
+        foreach (var (range, anchorRow, anchorColumn) in _arrays)
+        {
+            if (row >= range.FirstRow && row <= range.LastRow && column >= range.FirstColumn && column <= range.LastColumn &&
+                (row != anchorRow || column != anchorColumn))
+            {
+                return (anchorRow, anchorColumn);
+            }
+        }
+
+        return null;
+    }
+
+    // SpreadsheetML keeps an array formula in its first cell and only values in the rest of its
+    // range; .xlsb needs every cell of the range to be a formula cell pointing at the first one,
+    // and Excel stops responding on a file where one is a plain value or missing. Returns the
+    // sheet's data with a cell for each place of an array range that has none.
+    private XElement WithEveryArrayCell(XElement sheetData)
+    {
+        _arrays.Clear();
+        foreach (var row in sheetData.Elements(M("row")))
+        {
+            foreach (var cell in row.Elements(M("c")))
+            {
+                if (cell.Element(M("f")) is { } formula && formula.Attr("t") == "array" &&
+                    XlsbCellRange.TryParse(formula.Attr("ref"), out var range) && !range.IsSingleCell &&
+                    XlsbCellRange.TryParse(cell.Attr("r"), out var anchor))
+                {
+                    _arrays.Add((range, anchor.FirstRow, anchor.FirstColumn));
+                }
+            }
+        }
+
+        if (_arrays.Count == 0)
+            return sheetData;
+
+        var copy = new XElement(sheetData);
+        foreach (var (range, _, _) in _arrays)
+        {
+            for (var rowIndex = range.FirstRow; rowIndex <= range.LastRow; rowIndex++)
+            {
+                var rowNumber = rowIndex + 1;
+                var row = copy.Elements(M("row")).FirstOrDefault(r => r.IntAttr("r") == rowNumber);
+                if (row is null)
+                {
+                    row = new XElement(M("row"), new XAttribute("r", rowNumber));
+                    var after = copy.Elements(M("row")).LastOrDefault(r => r.IntAttr("r") < rowNumber);
+                    if (after is null)
+                        copy.AddFirst(row);
+                    else
+                        after.AddAfterSelf(row);
+                }
+
+                for (var column = range.FirstColumn; column <= range.LastColumn; column++)
+                {
+                    var name = XlsbCellRange.CellName(rowIndex, column);
+                    var cells = row.Elements(M("c")).ToList();
+                    if (cells.Any(c => c.Attr("r") == name))
+                        continue;
+
+                    var cell = new XElement(M("c"), new XAttribute("r", name));
+                    var before = cells.LastOrDefault(c => XlsbCellRange.TryParse(c.Attr("r"), out var at) && at.FirstColumn < column);
+                    if (before is null)
+                        row.AddFirst(cell);
+                    else
+                        before.AddAfterSelf(cell);
+                }
+            }
+        }
+
+        return copy;
+    }
+
+    // A cell of an array formula's range other than its first: the value it shows, and PtgExp
+    // pointing at the first cell, as Excel writes it.
+    private void WriteArrayMemberCell(string type, string? valueText, int style, int column, (int Row, int Column) anchor)
+    {
+        var (tokens, extra) = ExpToken(anchor.Row, anchor.Column);
+        var header = CellHeader(column, style);
+        int recordType;
+        switch (type)
+        {
+            case "s" when int.TryParse(valueText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sst):
+                recordType = XlsbRecordType.FmlaString;
+                header.WideString(_strings.Text(sst));
+                break;
+            case "str" or "inlineStr":
+                recordType = XlsbRecordType.FmlaString;
+                header.WideString(valueText ?? string.Empty);
+                break;
+            case "b":
+                recordType = XlsbRecordType.FmlaBool;
+                header.U8(IsTrue(valueText) ? 1 : 0);
+                break;
+            case "e":
+                recordType = XlsbRecordType.FmlaError;
+                header.U8(ErrorCode(valueText));
+                break;
+            default:
+                recordType = XlsbRecordType.FmlaNum;
+                header.F64(double.TryParse(valueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : 0);
+                break;
+        }
+
+        header.U16(0).I32(tokens.Length).Bytes(tokens).I32(extra.Length).Bytes(extra);
+        _writer.Write(recordType, header);
     }
 
     // PtgExp points at the anchor cell of a shared or array formula: row in the token, column in the extra data.
