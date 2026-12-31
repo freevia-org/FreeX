@@ -340,6 +340,8 @@ public static class TrackChanges
             {
                 paragraph.Formatting = pFormatRevision.PreviousParagraphFormatting;
                 if (pFormatRevision.HasPreviousStyleId) paragraph.StyleId = pFormatRevision.PreviousStyleId;
+                if (pFormatRevision.HasPreviousNumberingState)
+                    paragraph.PreservedNumbering = pFormatRevision.PreviousPreservedNumbering;
             }
             paragraph.ParagraphFormatRevision = null;
         }

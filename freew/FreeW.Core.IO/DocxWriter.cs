@@ -148,8 +148,12 @@ public static partial class DocxWriter
 
         // Emit a numbering part when a paragraph is decorated as a list or a chapter-numbered
         // section needs the linked heading-list definition.
-        var hasLists = EnumerateStoryParagraphs(document).Any(p => p.Formatting.ListKind != ListKind.None
-            && p.InheritedNumbering?.Matches(p) != true && !UsesImportedList(p));
+        var hasLists = EnumerateStoryParagraphs(document).Any(p =>
+                (p.Formatting.ListKind != ListKind.None
+                    && p.InheritedNumbering?.Matches(p) != true && !UsesImportedList(p))
+                || p.ParagraphFormatRevision?.PreviousParagraphFormatting.ListKind != ListKind.None
+                    && p.ParagraphFormatRevision is not null)
+            || document.Styles.Values.Any(s => s.Type == StyleType.Paragraph && s.Paragraph.ListKind != ListKind.None);
         var includeFreeWNumbering = hasLists || chapterPageNumberingLevels.Count > 0;
 
         // Preserved numbering FreeW does not model: when the source carried a numbering.xml AND at least one
@@ -3275,7 +3279,9 @@ public static partial class DocxWriter
     /// paragraph previously had default formatting". This element is the LAST child of the paragraph's
     /// w:pPr, after w:sectPr, mirroring how w:rPrChange is the last child of w:rPr.
     /// </summary>
-    private static XElement BuildPPrChange(ParagraphFormatRevision revision, IdAllocator ids, string? currentStyleId)
+    private static XElement BuildPPrChange(
+        ParagraphFormatRevision revision, IdAllocator ids, string? currentStyleId,
+        PreservedNumberingPlan? preservedNumbering, int? previousListNumId)
     {
         var change = new XElement(W + "pPrChange",
             new XAttribute(W + "id", ids.NextRevisionId()));
@@ -3283,15 +3289,41 @@ public static partial class DocxWriter
             change.Add(new XAttribute(W + "author", author));
         if (revision.DateXml is { Length: > 0 } date)
             change.Add(new XAttribute(W + "date", date));
-        // The nested w:pPr captures the previous paragraph formatting. Use the style-scoped builder
-        // (alignment, indents, spacing) since pPrChange carries only formatting, never list/section
-        // instance concerns. Always emit the element even when empty to signal "previously default".
-        var previous = BuildStyleParagraphProperties(revision.PreviousParagraphFormatting, includeFlowBorderAndShading: true) ?? new XElement(W + "pPr");
+        var previous = revision.PreviousParagraphFormatting;
+        var properties = BuildStyleParagraphProperties(previous, includeFlowBorderAndShading: true) ?? new XElement(W + "pPr");
         var previousStyleId = revision.HasPreviousStyleId ? revision.PreviousStyleId : currentStyleId;
         if (previousStyleId is { Length: > 0 })
-            previous.AddFirst(new XElement(W + "pStyle", new XAttribute(W + "val", previousStyleId)));
-        change.Add(previous);
+            properties.AddFirst(new XElement(W + "pStyle", new XAttribute(W + "val", previousStyleId)));
+        if (revision.PreviousPreservedNumbering is { } preserved
+            && preservedNumbering?.NumIdRemap.TryGetValue(preserved.NumId, out var mapped) == true)
+        {
+            InsertNumberingProperties(properties, mapped, preserved.Ilvl);
+        }
+        else if (previous.ListKind != ListKind.None || previous.ListKindIsSet)
+        {
+            var numId = previous.ListKind switch
+            {
+                ListKind.Bullet => BulletNumId,
+                ListKind.Number => NumberNumId,
+                ListKind.MultiLevel => MultiLevelNumId,
+                _ => 0
+            };
+            InsertNumberingProperties(properties, previousListNumId ?? numId, previous.ListLevel);
+        }
+        change.Add(properties);
         return change;
+    }
+
+    private static void InsertNumberingProperties(XElement properties, int numId, int level)
+    {
+        var numPr = new XElement(W + "numPr",
+            numId == 0 ? null : new XElement(W + "ilvl", new XAttribute(W + "val", Math.Clamp(level, 0, ListLevelCount - 1))),
+            new XElement(W + "numId", new XAttribute(W + "val", numId)));
+        var next = properties.Elements().FirstOrDefault(e =>
+            e.Name != W + "pStyle" && e.Name != W + "keepNext" && e.Name != W + "keepLines" && e.Name != W + "pageBreakBefore"
+            && e.Name != W + "framePr" && e.Name != W + "widowControl");
+        if (next is null) properties.Add(numPr);
+        else next.AddBeforeSelf(numPr);
     }
 
     private static XElement BuildBlockSdtProperties(BlockContentControl control)
@@ -4083,6 +4115,20 @@ public static partial class DocxWriter
             pPr.Add(new XElement(W + "pStyle", new XAttribute(W + "val", paragraph.StyleId)));
 
         var f = paragraph.Formatting;
+        // Resolve the previous properties against the story state on entry. Writing the current
+        // paragraph may itself restart the list and change the active instance.
+        int? previousListNumId = null;
+        if (paragraph.ParagraphFormatRevision is { } previousRevision && restartOverrides is not null)
+        {
+            var baseId = previousRevision.PreviousParagraphFormatting.ListKind switch
+            {
+                ListKind.Bullet => BulletNumId,
+                ListKind.Number => NumberNumId,
+                ListKind.MultiLevel => MultiLevelNumId,
+                _ => 0
+            };
+            previousListNumId = restartOverrides.ResolveSnapshotNumId(previousRevision, baseId);
+        }
         // Children MUST follow the CT_PPr schema sequence, otherwise Word's strict validator
         // rejects the paragraph. The relevant slots, in order (subset emitted here), are:
         //   pStyle, keepNext, keepLines, pageBreakBefore, framePr, widowControl, numPr,
@@ -4140,6 +4186,10 @@ public static partial class DocxWriter
         // numbering definition FreeW could not represent. Re-emit it pointing at the preserved definition's
         // REMAPPED numId (disjoint from FreeW's fixed ids), keeping the original ilvl. Only when a merge plan
         // exists and it actually remapped this numId (a numPr referencing a missing w:num is dropped, as before).
+        else if (f.ListKind == ListKind.None && f.ListKindIsSet)
+        {
+            pPr.Add(new XElement(W + "numPr", new XElement(W + "numId", new XAttribute(W + "val", 0))));
+        }
         else if (f.ListKind == ListKind.None && paragraph.InheritedNumbering is { } inherited
             && paragraph.StyleId == inherited.StyleId)
         {
@@ -4338,7 +4388,7 @@ public static partial class DocxWriter
         // An empty nested w:pPr is always emitted (signals "previous default formatting"), mirroring how
         // w:rPrChange always carries a nested w:rPr even when empty.
         if (paragraph.ParagraphFormatRevision is { } pPrRevision && ids is not null)
-            pPr.Add(BuildPPrChange(pPrRevision, ids, paragraph.StyleId));
+            pPr.Add(BuildPPrChange(pPrRevision, ids, paragraph.StyleId, preservedNumbering, previousListNumId));
 
         return pPr.HasElements ? pPr : null;
     }
@@ -9446,7 +9496,8 @@ public static partial class DocxWriter
         // one (style-level numbering FreeW does not model). Both re-emit against the preserved numbering.xml
         // under the same disjoint-id remap, so a document that only has style-level numbering still builds a
         // plan. Authored-from-scratch / FreeW-only-lists documents have neither, so the plan stays null.
-        var hasParagraphPreserved = EnumerateStoryParagraphs(document).Any(p => p.PreservedNumbering is not null);
+        var hasParagraphPreserved = EnumerateStoryParagraphs(document).Any(p =>
+            p.PreservedNumbering is not null || p.ParagraphFormatRevision?.PreviousPreservedNumbering is not null);
         var hasStylePreserved = document.Styles.Values.Any(s => s.PreservedNumbering is not null);
         if (!hasParagraphPreserved && !hasStylePreserved)
             return null;
@@ -9531,7 +9582,8 @@ public static partial class DocxWriter
     /// </remarks>
     private sealed class RestartNumbering(
         IReadOnlyDictionary<Paragraph, RestartGroup> anchors,
-        IReadOnlyDictionary<(ListKind Kind, string? MarkerText, ListNumberFormat NumberFormat), MarkerGroup>? markerGroups = null)
+        IReadOnlyDictionary<(ListKind Kind, string? MarkerText, ListNumberFormat NumberFormat), MarkerGroup>? markerGroups = null,
+        IReadOnlyDictionary<ParagraphFormatRevision, Paragraph>? snapshots = null)
     {
         private readonly Dictionary<(ListKind Kind, int Level), int> _activeNumIds = [];
         private readonly IReadOnlyDictionary<(ListKind, string?, ListNumberFormat), MarkerGroup> _markerGroups =
@@ -9559,6 +9611,21 @@ public static partial class DocxWriter
 
         /// <summary>Clears the active ids; called once per story so stories never inherit each other's runs.</summary>
         public void BeginStory() => _activeNumIds.Clear();
+
+        // A previous-format snapshot must not advance or otherwise affect the live story's counters.
+        public int ResolveSnapshotNumId(ParagraphFormatRevision revision, int baseNumId)
+        {
+            if (snapshots is null || !snapshots.TryGetValue(revision, out var paragraph))
+                return baseNumId;
+            if (anchors.TryGetValue(paragraph, out var anchor))
+                return anchor.NumId;
+            var f = paragraph.Formatting;
+            if (f.ListStartOverride is null && f.ListKind is ListKind.Number or ListKind.MultiLevel
+                && _activeNumIds.TryGetValue((f.ListKind, Math.Clamp(f.ListLevel, 0, ListLevelCount - 1)), out var active))
+                return active;
+            return _markerGroups.TryGetValue((f.ListKind, f.ListMarkerText, f.ListNumberFormat), out var marker)
+                ? marker.NumId : baseNumId;
+        }
 
         /// <summary>
         /// Resolves the w:numId for a list paragraph: a restart anchor claims (and becomes) its dedicated
@@ -9607,7 +9674,7 @@ public static partial class DocxWriter
     }
 
     /// <summary>One allocated restart-override w:num: its id and the list group whose counter it resets.</summary>
-    private readonly record struct RestartGroup(int NumId, ListKind Kind, int Level, int StartAt);
+    private readonly record struct RestartGroup(int NumId, ListKind Kind, int Level, int StartAt, int AbstractNumId);
 
     /// <summary>
     /// One allocated marker-override abstractNum/num pair: shared by every Bullet/Number paragraph using the
@@ -9647,14 +9714,15 @@ public static partial class DocxWriter
     {
         var anchors = new Dictionary<Paragraph, RestartGroup>();
         var markerGroups = new Dictionary<(ListKind, string?, ListNumberFormat), MarkerGroup>();
+        var snapshots = new Dictionary<ParagraphFormatRevision, Paragraph>(ReferenceEqualityComparer.Instance);
         // Override numIds must be clear of FreeW's fixed 1/2/3 AND the preserved range (4..4+preserved.Nums.Count-1).
         var nextOverrideNumId = PreservedNumIdStart + (preserved?.Nums.Count ?? 0);
         // Marker abstractNumIds must be clear of FreeW's fixed 0/1/2 AND the preserved abstract range
         // (3..3+preserved.AbstractNums.Count-1).
         var nextMarkerAbstractId = PreservedAbstractNumIdStart + (preserved?.AbstractNums.Count ?? 0);
-        foreach (var paragraph in EnumerateStoryParagraphs(document))
+        void Plan(Paragraph paragraph)
         {
-            if (paragraph.InheritedNumbering?.Matches(paragraph) == true || UsesImportedList(paragraph)) continue;
+            if (paragraph.InheritedNumbering?.Matches(paragraph) == true || UsesImportedList(paragraph)) return;
             var f = paragraph.Formatting;
 
             if (f.ListKind is ListKind.Bullet or ListKind.Number)
@@ -9672,16 +9740,30 @@ public static partial class DocxWriter
             }
 
             if (f.ListKind is not (ListKind.Number or ListKind.MultiLevel))
-                continue;
+                return;
             if (f.ListStartOverride is not { } startAt)
-                continue;
+                return;
             var level = Math.Clamp(f.ListLevel, 0, ListLevelCount - 1);
+            var abstractId = markerGroups.TryGetValue((f.ListKind, f.ListMarkerText, f.ListNumberFormat), out var marker)
+                ? marker.AbstractNumId : f.ListKind == ListKind.MultiLevel ? 2 : 1;
             // A paragraph reached twice by the enumeration (header content is flattened into both a layout
             // table and the part's paragraph list) is one anchor, allocated once.
             if (!anchors.ContainsKey(paragraph))
-                anchors[paragraph] = new RestartGroup(nextOverrideNumId++, f.ListKind, level, startAt);
+                anchors[paragraph] = new RestartGroup(nextOverrideNumId++, f.ListKind, level, startAt, abstractId);
         }
-        return new RestartNumbering(anchors, markerGroups);
+        foreach (var paragraph in EnumerateStoryParagraphs(document))
+        {
+            Plan(paragraph);
+            if (paragraph.ParagraphFormatRevision is not { } revision
+                || revision.PreviousPreservedNumbering is { } previousNumbering
+                    && preserved?.NumIdRemap.ContainsKey(previousNumbering.NumId) == true
+                || snapshots.ContainsKey(revision))
+                continue;
+            var snapshot = new Paragraph { Formatting = revision.PreviousParagraphFormatting };
+            snapshots.Add(revision, snapshot);
+            Plan(snapshot);
+        }
+        return new RestartNumbering(anchors, markerGroups, snapshots);
     }
 
     /// <summary>
@@ -9826,13 +9908,8 @@ public static partial class DocxWriter
         // only time a paragraph can carry ListStartOverride. Bullets are excluded by BuildRestartOverrides.
         if (restartOverrides is not null && includeFreeWNumbering)
         {
-            foreach (var (overrideNumId, kind, level, startAt) in restartOverrides.Groups)
+            foreach (var (overrideNumId, _, level, startAt, abstractNumId) in restartOverrides.Groups)
             {
-                var abstractNumId = kind switch
-                {
-                    ListKind.MultiLevel => 2,
-                    _ => 1  // Number → decimal abstractNum
-                };
                 numbering.Add(new XElement(W + "num",
                     new XAttribute(W + "numId", overrideNumId),
                     new XElement(W + "abstractNumId", new XAttribute(W + "val", abstractNumId)),
@@ -10898,6 +10975,7 @@ public static partial class DocxWriter
                 // the original ilvl. A numPr whose numId the plan did not remap (no matching w:num) is
                 // dropped, exactly like a paragraph's preserved numPr.
                 if (!chapterPageNumberingStyleIds.Contains(style.Id)
+                    && !style.Paragraph.ListKindIsSet
                     && preservedNumbering is not null
                     && style.PreservedNumbering is { } sn
                     && preservedNumbering.NumIdRemap.TryGetValue(sn.NumId, out var mappedNumId))
@@ -10906,6 +10984,20 @@ public static partial class DocxWriter
                     pPr.Add(new XElement(W + "numPr",
                         new XElement(W + "ilvl", new XAttribute(W + "val", sn.Ilvl)),
                         new XElement(W + "numId", new XAttribute(W + "val", mappedNumId))));
+                }
+                else if (!chapterPageNumberingStyleIds.Contains(style.Id)
+                    && (style.Paragraph.ListKindIsSet || style.Paragraph.ListKind != ListKind.None)
+                    && (style.PreservedNumbering is null || style.Paragraph.ListKindIsSet))
+                {
+                    pPr ??= new XElement(W + "pPr");
+                    var numId = style.Paragraph.ListKind switch
+                    {
+                        ListKind.Bullet => BulletNumId,
+                        ListKind.Number => NumberNumId,
+                        ListKind.MultiLevel => MultiLevelNumId,
+                        _ => 0
+                    };
+                    InsertNumberingProperties(pPr, numId, style.Paragraph.ListLevel);
                 }
                 if (pPr is not null)
                     element.Add(pPr);

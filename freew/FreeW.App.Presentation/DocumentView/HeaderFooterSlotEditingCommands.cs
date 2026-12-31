@@ -51,6 +51,7 @@ public sealed class EditHeaderFooterModelParagraphCommand(
     private ParagraphFormatting? _formatting;
     private string? _style;
     private ParagraphFormatRevision? _formatRevision;
+    private PreservedNumbering? _numbering;
     private List<BookmarkBoundary>? _bookmarks;
     private List<PermissionBoundary>? _permissions;
     public string Label => "Edit header/footer";
@@ -63,12 +64,14 @@ public sealed class EditHeaderFooterModelParagraphCommand(
         _formatting = paragraph.Formatting;
         _style = paragraph.StyleId;
         _formatRevision = paragraph.ParagraphFormatRevision;
+        _numbering = paragraph.PreservedNumbering;
         _bookmarks = [.. paragraph.BookmarkBoundaries];
         _permissions = [.. paragraph.PermissionBoundaries];
         edit(paragraph);
         if (TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
             && paragraph.Formatting != _formatting && paragraph.ParagraphFormatRevision is null)
-            paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(_formatting, context.RevisionAuthor);
+            paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(
+                _formatting, context.RevisionAuthor, _numbering);
     }
     public void Revert(IDocumentCommandContext context)
     {
@@ -81,6 +84,7 @@ public sealed class EditHeaderFooterModelParagraphCommand(
         paragraph.Formatting = _formatting!;
         paragraph.StyleId = _style;
         paragraph.ParagraphFormatRevision = _formatRevision;
+        paragraph.PreservedNumbering = _numbering;
         paragraph.BookmarkBoundaries.Clear();
         if (_bookmarks is not null) paragraph.BookmarkBoundaries.AddRange(_bookmarks);
         paragraph.PermissionBoundaries.Clear();

@@ -23,12 +23,12 @@ public static class DocumentParagraphFormattingResolver
     /// </summary>
     private static ParagraphFormatting ApplyNumberingLevelIndent(ParagraphFormatting resolved, ParagraphFormatting direct)
     {
-        if (direct.ListLevelIndentLeftPt is null && direct.ListLevelFirstLineIndentPt is null)
+        if (resolved.ListLevelIndentLeftPt is null && resolved.ListLevelFirstLineIndentPt is null)
             return resolved;
-        var left = !direct.IndentLeftIsSet && direct.ListLevelIndentLeftPt is { } levelLeft
+        var left = !direct.IndentLeftIsSet && resolved.ListLevelIndentLeftPt is { } levelLeft
             ? levelLeft
             : resolved.IndentLeftPt;
-        var first = !direct.FirstLineIndentIsSet && direct.ListLevelFirstLineIndentPt is { } levelFirst
+        var first = !direct.FirstLineIndentIsSet && resolved.ListLevelFirstLineIndentPt is { } levelFirst
             ? levelFirst
             : resolved.FirstLineIndentPt;
         return resolved with { IndentLeftPt = left, FirstLineIndentPt = first };
@@ -57,9 +57,19 @@ public static class DocumentParagraphFormattingResolver
                     ? document.DefaultParagraph
                     : direct;
         var shadingFrom = direct.ShadingIsSet || direct.ShadingColorHex is not null ? direct : style;
+        var listFrom = direct.ListKindIsSet || direct.ListKind != ListKind.None ? direct : style;
 
         return direct with
         {
+            ListKind = listFrom.ListKind,
+            ListKindIsSet = listFrom.ListKindIsSet,
+            ListLevel = listFrom.ListLevel,
+            ListStartOverride = listFrom.ListStartOverride,
+            ListMarkerText = listFrom.ListMarkerText,
+            ListNumberFormat = listFrom.ListNumberFormat,
+            ImportedMultiLevelList = listFrom.ImportedMultiLevelList,
+            ListLevelIndentLeftPt = listFrom.ListLevelIndentLeftPt,
+            ListLevelFirstLineIndentPt = listFrom.ListLevelFirstLineIndentPt,
             MirrorIndents = direct.MirrorIndents ?? style.MirrorIndents ?? document.DefaultParagraph.MirrorIndents,
             ContextualSpacing = direct.ContextualSpacing
                 ?? style.ContextualSpacing
@@ -195,6 +205,7 @@ public static class DocumentParagraphFormattingResolver
         var defaults = ParagraphFormatting.Default;
         var lineFrom = over.LineSpacingIsSet ? over : inherited;
         var shadingFrom = over.ShadingIsSet || over.ShadingColorHex is not null ? over : inherited;
+        var listFrom = over.ListKindIsSet || over.ListKind != ListKind.None ? over : inherited;
         return over with
         {
             Alignment = over.AlignmentIsSet || over.Alignment != defaults.Alignment
@@ -226,9 +237,15 @@ public static class DocumentParagraphFormattingResolver
             IndentLeftIsSet = over.IndentLeftIsSet || inherited.IndentLeftIsSet,
             IndentRightIsSet = over.IndentRightIsSet || inherited.IndentRightIsSet,
             FirstLineIndentIsSet = over.FirstLineIndentIsSet || inherited.FirstLineIndentIsSet,
-            ListKind = over.ListKind != defaults.ListKind ? over.ListKind : inherited.ListKind,
-            ListLevel = over.ListLevel != defaults.ListLevel ? over.ListLevel : inherited.ListLevel,
-            ListStartOverride = over.ListStartOverride ?? inherited.ListStartOverride,
+            ListKind = listFrom.ListKind,
+            ListKindIsSet = listFrom.ListKindIsSet,
+            ListLevel = listFrom.ListLevel,
+            ListStartOverride = listFrom.ListStartOverride,
+            ListMarkerText = listFrom.ListMarkerText,
+            ListNumberFormat = listFrom.ListNumberFormat,
+            ImportedMultiLevelList = listFrom.ImportedMultiLevelList,
+            ListLevelIndentLeftPt = listFrom.ListLevelIndentLeftPt,
+            ListLevelFirstLineIndentPt = listFrom.ListLevelFirstLineIndentPt,
             Border = over.BorderIsSet ? over.Border : over.Border ?? inherited.Border,
             BorderIsSet = over.BorderIsSet || inherited.BorderIsSet,
             PageBreakBefore = inherited.PageBreakBefore || over.PageBreakBefore,

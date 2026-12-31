@@ -189,6 +189,30 @@ public static partial class DocxReader
         var altChunkRelationships = ReadAltChunkRelationships(archive);
         var subDocumentRelationships = ReadSubDocumentRelationships(archive);
         var (numbering, startOverrides) = ReadNumbering(archive, document);
+        // Styles are read before numbering. Resolve their list properties once the numbering
+        // definitions are available, so paragraphs can inherit them even after a direct override
+        // is removed (for example by rejecting a tracked list cancellation).
+        foreach (var style in document.Styles.Values)
+        {
+            if (style.Type != StyleType.Paragraph || style.PreservedNumbering is not { } num
+                || !numbering.ContainsKey(num.NumId))
+                continue;
+            var numPr = new XElement(W + "numPr",
+                new XElement(W + "ilvl", new XAttribute(W + "val", num.Ilvl)),
+                new XElement(W + "numId", new XAttribute(W + "val", num.NumId)));
+            var list = ReadParagraphFormatting(new XElement(W + "pPr", numPr), numbering, null, startOverrides);
+            style.Paragraph = style.Paragraph with
+            {
+                ListKind = list.ListKind,
+                ListLevel = list.ListLevel,
+                ListStartOverride = list.ListStartOverride,
+                ListMarkerText = list.ListMarkerText,
+                ListNumberFormat = list.ListNumberFormat,
+                ImportedMultiLevelList = list.ImportedMultiLevelList,
+                ListLevelIndentLeftPt = list.ListLevelIndentLeftPt,
+                ListLevelFirstLineIndentPt = list.ListLevelFirstLineIndentPt
+            };
+        }
 
         MarkDuplicateDrawingIdentities(documentXml.Root);
 
@@ -2335,6 +2359,10 @@ public static partial class DocxReader
     {
         var paragraph = new Paragraph();
         var pPr = p.Element(W + "pPr");
+        // Capture the state before reading this paragraph's current numbering. The previous
+        // properties can reference the same instance and may represent a continuation.
+        var previousNumberingState = pPr?.Element(W + "pPrChange") is not null
+            ? startOverrides?.ForSnapshot() : null;
         // Body/table/header/footer paragraphs share the document default spacing (w:docDefaults); note and
         // comment paragraphs still use the neutral fallback because they are read outside the document flow.
         var docDefaults = preservedDrawingTarget?.DefaultParagraph;
@@ -2360,7 +2388,7 @@ public static partial class DocxReader
             paragraph.Frame = paragraph.DropCap is null ? ReadParagraphFrame(pPr) : null;
             // A paragraph whose formatting was changed under Track Changes carries a w:pPrChange as the
             // last child of its w:pPr; parse the author/date and the nested previous w:pPr into the model.
-            ApplyParagraphFormatRevision(paragraph, pPr);
+            ApplyParagraphFormatRevision(paragraph, pPr, numbering, previousNumberingState);
             // A tracked Enter/Backspace under Track Changes marks the paragraph MARK itself (not its
             // runs) as inserted/deleted via w:pPr/w:rPr/w:ins or w:del; parse that onto the paragraph.
             ApplyParagraphMarkRevision(paragraph, pPr);
@@ -8590,6 +8618,7 @@ public static partial class DocxReader
                 ? -DxaToPoints(hangAttr.Value)
                 : DxaToPoints(indent?.Attribute(W + "firstLine")?.Value),
             ListKind = listKind,
+            ListKindIsSet = numPr?.Element(W + "numId")?.Attribute(W + "val")?.Value == "0",
             ListLevel = listLevel,
             ListStartOverride = listStartOverride,
             ListMarkerText = listMarkerText,
@@ -8885,6 +8914,20 @@ public static partial class DocxReader
         {
             _explicitOverrides = explicitOverrides;
             _defaultStarts = defaultStarts;
+        }
+
+        // A revision sees the preceding live sequence but must never consume its overrides.
+        public NumberingRestartState ForSnapshot()
+        {
+            var snapshot = new NumberingRestartState(_explicitOverrides, _defaultStarts)
+            {
+                _lastNumberNumId = _lastNumberNumId,
+                _lastMultiLevelNumId = _lastMultiLevelNumId
+            };
+            snapshot._consumedOverrides.UnionWith(_consumedOverrides);
+            foreach (var (key, value) in _instanceCounts)
+                snapshot._instanceCounts[key] = value;
+            return snapshot;
         }
 
         /// <summary>
@@ -9286,25 +9329,33 @@ public static partial class DocxReader
     /// w:author/w:date of the change. A paragraph with no pPrChange is left untouched. Mirrors
     /// <see cref="ApplyFormatRevision"/> for run-level changes.
     /// </summary>
-    private static void ApplyParagraphFormatRevision(Paragraph paragraph, XElement? pPr)
+    private static void ApplyParagraphFormatRevision(
+        Paragraph paragraph, XElement? pPr, IReadOnlyDictionary<int, ListKind> numbering,
+        NumberingRestartState? startOverrides)
     {
         var pPrChange = pPr?.Element(W + "pPrChange");
         if (pPrChange is null)
             return;
         // The nested w:pPr inside w:pPrChange holds the previous paragraph formatting. Parse it using
-        // the same path as the current pPr, without numbering resolution (list state is not tracked
-        // in pPrChange) and without document defaults (the previous snapshot is self-contained).
+        // the same path as the current pPr, including list state and explicit cancellation, without
+        // document defaults (the previous snapshot is self-contained).
         var previousPPr = pPrChange.Element(W + "pPr");
         var previous = previousPPr is not null
-            ? ReadParagraphFormatting(previousPPr)
+            ? ReadParagraphFormatting(previousPPr, numbering, null, startOverrides)
             : ParagraphFormatting.Default;
         var author = pPrChange.Attribute(W + "author")?.Value;
         var date = pPrChange.Attribute(W + "date")?.Value;
         var previousStyleId = previousPPr?.Element(W + "pStyle")?.Attribute(W + "val")?.Value;
+        var preserved = previousPPr is not null
+            && (previous.ListKind == ListKind.None && !previous.ListKindIsSet
+                || previous.ImportedMultiLevelList is not null)
+            ? ReadPreservedNumbering(previousPPr) : null;
         paragraph.ParagraphFormatRevision = new ParagraphFormatRevision(previous, author, date)
         {
             HasPreviousStyleId = paragraph.StyleId is not null || previousStyleId is not null,
-            PreviousStyleId = previousStyleId
+            PreviousStyleId = previousStyleId,
+            PreviousPreservedNumbering = preserved,
+            HasPreviousNumberingState = true
         };
     }
 

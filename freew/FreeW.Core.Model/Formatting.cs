@@ -612,6 +612,8 @@ public sealed record ParagraphFormatting
     /// </summary>
     public double? ListLevelFirstLineIndentPt { get; init; }
     public ListKind ListKind { get; init; } = ListKind.None;
+    /// <summary>Distinguishes an explicit list cancellation (w:numId=0) from an inherited list.</summary>
+    public bool ListKindIsSet { get; init; }
     public int ListLevel { get; init; }
     public ImportedMultiLevelList? ImportedMultiLevelList { get; init; }
 
