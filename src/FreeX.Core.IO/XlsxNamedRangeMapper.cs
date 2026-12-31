@@ -809,6 +809,9 @@ internal static class XlsxNamedRangeMapper
         return false;
     }
 
+    private static bool IsLinkedWorkbookReference(string formulaText) =>
+        formulaText.StartsWith('[') || formulaText.StartsWith("'[", StringComparison.Ordinal);
+
     private static void SaveWorkbookDefinedName(
         Workbook workbook,
         XLWorkbook xlWorkbook,
@@ -892,7 +895,10 @@ internal static class XlsxNamedRangeMapper
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[XlsxNamedRangeMapper] Skipping named formula '{name}': {ex.Message}");
-            warnings?.Add($"[named-formula] Named formula '{name}' could not be saved and was skipped.");
+            // ClosedXML refuses a reference to a linked workbook spelled with its path (from an
+            // .xls); SaveToPackage writes the name, and the link is numbered as Excel numbers it.
+            if (!IsLinkedWorkbookReference(formulaText.TrimStart('=')))
+                warnings?.Add($"[named-formula] Named formula '{name}' could not be saved and was skipped.");
         }
     }
 

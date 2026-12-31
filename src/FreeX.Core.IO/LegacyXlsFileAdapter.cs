@@ -202,7 +202,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadWorkbookProperties(hssf, workbook);
         LoadWorkbookProtection(hssf, workbook);
         LoadFileSharing(hssf, workbook);
-        LoadExternalLinks(sourceBytes, workbook);
+        var linkTable = LoadExternalLinks(sourceBytes, workbook);
         LoadCalculationOptions(hssf, workbook);
         if (hssf.ActiveSheetIndex >= 0 && hssf.ActiveSheetIndex < hssf.NumberOfSheets)
             workbook.ActiveSheetIndex = hssf.ActiveSheetIndex;
@@ -255,6 +255,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 (embeddedChartCount == 1 ? "it was" : "they were") +
                 " dropped and will not appear after loading.");
         }
+
+        LoadLinkedWorkbookNameFormulas(hssf, workbook, linkTable);
 
         var sourceSheetIds = workbook.Sheets
             .Take(hssf.NumberOfSheets)
@@ -2969,8 +2971,19 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (formula.Contains('/') && formula.Contains("'[", StringComparison.Ordinal))
             formula = WithBackslashBookPaths(formula);
 
-        return formula.Contains(":", StringComparison.Ordinal) ? WithDriveRoot(formula) : formula;
+        formula = formula.Contains(":", StringComparison.Ordinal) ? WithDriveRoot(formula) : formula;
+        return formula.Contains("':", StringComparison.Ordinal) ? WithLinkedSheetSpans(formula) : formula;
     }
+
+    // NPOI shows a 3-D reference to a linked workbook's sheets as '[Book.xlsx]Jan':Mar!A1 (or
+    // ...:'Mar 2'!A1); Excel's form, which the formula engine reads, is '[Book.xlsx]Jan:Mar'!A1.
+    private static readonly System.Text.RegularExpressions.Regex LinkedSheetSpan = new(
+        @"'(\[(?:[^'\]]|'')+\](?:[^']|'')*)':(?:'((?:[^']|'')+)'|([^'!:()\s,]+))!",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    internal static string WithLinkedSheetSpans(string formula) =>
+        LinkedSheetSpan.Replace(formula, match =>
+            "'" + match.Groups[1].Value + ":" + (match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value.Replace("'", "''")) + "'!");
 
     // NPOI joins a linked workbook's folders with the platform's separator, so the same .xls shows
     // "[C:Data/Book.xlsx]" on Linux and macOS. The path is shown with backslashes everywhere, as

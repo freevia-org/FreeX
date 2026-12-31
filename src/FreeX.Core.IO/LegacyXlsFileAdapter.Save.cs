@@ -1363,7 +1363,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             try
             {
-                cell.SetCellFormula(ToBiffFormula(formulaText));
+                if (!TryWriteLinkedNameFormula(cell, formulaText))
+                    cell.SetCellFormula(ToBiffFormula(formulaText));
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
@@ -1383,6 +1384,139 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 or NPOI.SS.Formula.FormulaParseException
                 // NPOI's link table throws this for a reference to a workbook it has no link for.
                 or NPOI.Util.RuntimeException;
+
+        // A span of a linked workbook's sheets, '[Book.xlsx]Jan:Mar'!A1, in the form NPOI's parser
+        // reads: '[Book.xlsx]Jan':Mar!A1.
+        private static readonly System.Text.RegularExpressions.Regex LinkedSheetSpanReference = new(
+            @"'(\[(?:[^'\]]|'')+\](?:[^':]|'')*):((?:[^']|'')+)'!",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private static string ToNpoiSheetSpans(string formula) =>
+            LinkedSheetSpanReference.Replace(formula, match =>
+            {
+                var last = match.Groups[2].Value;
+                var plain = last.All(ch => char.IsLetterOrDigit(ch) || ch is '_' or '.') && !char.IsDigit(last[0]);
+                return "'" + match.Groups[1].Value + "':" + (plain ? last : "'" + last + "'") + "!";
+            });
+
+        // A name in a linked workbook ([1]!Total, '[1]Data2'!Local), as the model shows it.
+        private static readonly System.Text.RegularExpressions.Regex LinkedNameReference = new(
+            @"(?:'\[(\d+)\]((?:[^']|'')*)'|\[(\d+)\]([^!'\[\]()\s,:]*))!([A-Za-z_\\][\w.\\]*)",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        // NPOI's parser cannot write a name in a linked workbook. When the file already has that
+        // name (an EXTERNNAME, as in an .xls from Excel), the formula is parsed with a number in its
+        // place, and the number is swapped for the NameX token that names it. False when the formula
+        // has no such name or the file lacks one it uses.
+        private bool TryWriteLinkedNameFormula(ICell cell, string formulaText)
+        {
+            if (!formulaText.Contains('[') || _workbook.ExternalLinks.Count == 0)
+                return false;
+
+            var swaps = new List<(double Placeholder, int ExternSheet, int Name)>();
+            var missing = false;
+            var text = LinkedNameReference.Replace(formulaText, match =>
+            {
+                if (formulaText.AsSpan(0, match.Index).Count('"') % 2 != 0)
+                    return match.Value;
+
+                var number = int.Parse(match.Groups[match.Groups[1].Success ? 1 : 3].Value, CultureInfo.InvariantCulture);
+                var name = match.Groups[5].Value;
+                if (number < 1 || number > _workbook.ExternalLinks.Count ||
+                    !_workbook.ExternalLinks[number - 1].DefinedNames.Any(candidate => string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return match.Value;
+                }
+
+                if (FindLinkedName(number, name) is not { } found)
+                {
+                    missing = true;
+                    return match.Value;
+                }
+
+                var placeholder = 1e300 * (swaps.Count + 1);
+                swaps.Add((placeholder, found.ExternSheet, found.Name));
+                return placeholder.ToString("R", CultureInfo.InvariantCulture);
+            });
+            if (missing || swaps.Count == 0)
+                return false;
+
+            cell.SetCellFormula(ToBiffFormula(text));
+            if (cell is not HSSFCell { CellValueRecord: NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula })
+                return false;
+
+            var tokens = formula.FormulaTokens;
+            for (var index = 0; index < tokens.Length; index++)
+            {
+                if (tokens[index] is NPOI.SS.Formula.PTG.NumberPtg number &&
+                    swaps.FirstOrDefault(swap => swap.Placeholder == number.Value) is { Placeholder: > 0 } swap)
+                {
+                    // Value class, as Excel writes it (0x59): a reference-class token gives #VALUE! in
+                    // Excel for a name that belongs to one of the linked sheets.
+                    var nameX = new NPOI.SS.Formula.PTG.NameXPtg(swap.ExternSheet, swap.Name);
+                    nameX.PtgClass = NPOI.SS.Formula.PTG.Ptg.CLASS_VALUE;
+                    tokens[index] = nameX;
+                }
+            }
+
+            formula.SetParsedExpression(tokens);
+            return true;
+        }
+
+        // The EXTERNSHEET entry and EXTERNNAME index of a name in the model's linked workbook
+        // number <paramref name="number"/>, from the file's link table.
+        private (int ExternSheet, int Name)? FindLinkedName(int number, string name)
+        {
+            var link = _workbook.ExternalLinks[number - 1];
+            _fileBookNames ??= BuildFileBookNames();
+            if (!_externalBookNames.TryGetValue(number, out var book) &&
+                (link.TargetUri is null || !_fileBookNames.TryGetValue(link.TargetUri, out book)))
+            {
+                return null;
+            }
+
+            // Excel names a linked workbook's name through the EXTERNSHEET entry for the whole
+            // workbook (first sheet -2); through an entry for one of its sheets, a name that belongs
+            // to a sheet gives #VALUE!. A file without that entry uses the workbook's first one.
+            var links = _hssf.Workbook;
+            int? chosen = null;
+            for (var externSheet = 0; externSheet < 4096; externSheet++)
+            {
+                NPOI.SS.Formula.ExternalSheet? sheet;
+                int first;
+                try
+                {
+                    sheet = links.GetExternalSheet(externSheet);
+                    first = links.GetFirstSheetIndexFromExternSheetIndex(externSheet);
+                }
+                catch (Exception exception) when (exception is ArgumentException or IndexOutOfRangeException or NPOI.Util.RuntimeException)
+                {
+                    // Past the last EXTERNSHEET entry.
+                    break;
+                }
+
+                if (sheet is null || !string.Equals(sheet.WorkbookName, book, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                chosen ??= externSheet;
+                if (first == -2)
+                {
+                    chosen = externSheet;
+                    break;
+                }
+            }
+
+            if (chosen is not { } entry)
+                return null;
+
+            for (var index = 0; links.GetExternalName(entry, index) is { } externalName; index++)
+            {
+                if (string.Equals(externalName.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return (entry, index);
+            }
+
+            return null;
+        }
 
         // External workbook links, by the 1-based index the model's formulas use ([1]Sheet1!A1).
         private readonly Dictionary<int, string> _externalBookNames = [];
@@ -1687,7 +1821,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             formula = NormalizeFormula(formula);
             if (formula.Contains("'[", StringComparison.Ordinal))
-                formula = WithFileBookNames(formula);
+                formula = ToNpoiSheetSpans(WithFileBookNames(formula));
             if (_externalBookNames.Count == 0 || !formula.Contains('['))
                 return formula;
 
