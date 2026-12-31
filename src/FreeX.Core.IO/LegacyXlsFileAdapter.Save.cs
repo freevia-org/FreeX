@@ -117,7 +117,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return XlsxSaveResult.Clean;
         }
 
-        var sourceFileSystem = source is null ? null : new POIFSFileSystem(new MemoryStream(source.Bytes, writable: false));
+        var sourceFileSystem = source is null ? null : OpenHssfFileSystem(source.Bytes);
         using var hssf = sourceFileSystem is null
             ? new HSSFWorkbook()
             : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
