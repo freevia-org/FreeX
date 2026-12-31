@@ -885,7 +885,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         private static bool IsNameWriteFailure(Exception exception) =>
             exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException
-                or NullReferenceException;
+            || IsNpoiNullReference(exception);
 
         private int SheetIndexOf(SheetId sheetId)
         {
@@ -1384,9 +1384,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 or NPOI.SS.Formula.FormulaParseException
                 // NPOI's link table throws this for a reference to a workbook it has no link for.
                 or NPOI.Util.RuntimeException
-                // and its parser this for a name in a linked workbook ([1]!Total), whose sheet it
-                // looks up without checking there is one.
-                or NullReferenceException;
+            || IsNpoiNullReference(exception);
+
+        // NPOI's parser throws this for a name in a linked workbook ([1]!Total), whose sheet it
+        // looks up without checking there is one. Only a null reference raised inside NPOI counts:
+        // one in FreeX's own code is a bug and must still fail the save.
+        private static bool IsNpoiNullReference(Exception exception) =>
+            exception is NullReferenceException &&
+            exception.TargetSite?.DeclaringType?.Namespace is { } ns &&
+            (ns == "NPOI" || ns.StartsWith("NPOI.", StringComparison.Ordinal));
 
         // External workbook links, by the 1-based index the model's formulas use ([1]Sheet1!A1).
         private readonly Dictionary<int, string> _externalBookNames = [];
