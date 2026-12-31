@@ -64,7 +64,7 @@ public static class WindowsNativePrintOutput
 
     private static string AppendTimedCaptionReason(string reason, bool canMuxTimedCaptions) =>
         canMuxTimedCaptions
-            ? $"{reason} Plain WebVTT captions are muxed natively; unsupported captions require ffmpeg."
+            ? $"{reason} WebVTT text and inline bold, italic and underline are muxed natively; unsupported captions require ffmpeg."
             : $"{reason} {PresentationVideoCaptionPreflight.UnavailableReason}";
 
     /// <summary>

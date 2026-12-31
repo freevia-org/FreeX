@@ -320,8 +320,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteExternalBookPaths();
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
+            {
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteAllowEditRanges(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+            }
+
+            WriteCalculationOptions();
             WriteWorkbookView();
+            WriteFileSharing();
+            PlacePalette();
             CollectWarnings();
         }
 
@@ -401,7 +408,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 var modelSheet = modelSheets[index];
                 ordered.Add(sourceIndexById.TryGetValue(modelSheet.Id, out var sourceIndex) && sheetBySourceIndex.TryGetValue(sourceIndex, out var kept)
                     ? kept
-                    : CreateSheet(TemporarySheetName(survivingSourceIndexes.Count + index)));
+                    : _hssf.CreateSheet(TemporarySheetName(survivingSourceIndexes.Count + index)));
             }
 
             for (var index = 0; index < ordered.Count; index++)
@@ -420,48 +427,6 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         }
 
         private static string TemporarySheetName(int index) => $"~fxtmp{index}";
-
-        // Sheets this save created, which start with NPOI's page setup rather than the file's.
-        private readonly HashSet<ISheet> _createdSheets = [];
-
-        private ISheet CreateSheet(string name)
-        {
-            var sheet = _hssf.CreateSheet(name);
-            _createdSheets.Add(sheet);
-            return sheet;
-        }
-
-        // NPOI starts a new sheet set to fit on one page, 1 wide by 1 tall, with margins of 0.75
-        // and 1 inch, so every new workbook or .xlsx saved as .xls printed shrunk onto one page.
-        // A new sheet gets the model's scaling and margins instead (Excel's defaults on a sheet
-        // that has none of its own). A sheet from the file keeps what the file says.
-        private void WritePageDefaults(Sheet modelSheet, HSSFSheet target)
-        {
-            if (!_createdSheets.Contains(target))
-                return;
-
-            var fit = modelSheet.FitToPage == true;
-            target.FitToPage = fit;
-            var setup = target.PrintSetup;
-            var scale = modelSheet.ScaleToFit;
-            if (fit)
-            {
-                setup.FitWidth = (short)Math.Clamp(scale.FitToPagesWide ?? 0, 0, short.MaxValue);
-                setup.FitHeight = (short)Math.Clamp(scale.FitToPagesTall ?? 0, 0, short.MaxValue);
-            }
-            else
-            {
-                setup.Scale = (short)Math.Clamp(scale.ScalePercent ?? 100, 10, 400);
-            }
-
-            var margins = modelSheet.PageMargins;
-            target.SetMargin(MarginType.LeftMargin, margins.Left);
-            target.SetMargin(MarginType.RightMargin, margins.Right);
-            target.SetMargin(MarginType.TopMargin, margins.Top);
-            target.SetMargin(MarginType.BottomMargin, margins.Bottom);
-            setup.HeaderMargin = modelSheet.HeaderMargin;
-            setup.FooterMargin = modelSheet.FooterMargin;
-        }
 
         private static string ToBiffSheetName(string name, int index)
         {
@@ -930,7 +895,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var (outsideGrid, overLimit) = ReplacePageBreaks(modelSheet, target);
             _breaksOutsideGrid += outsideGrid;
             _breaksOverLimit += overLimit;
-            WritePageDefaults(modelSheet, target);
+            WritePageSetup(modelSheet, target);
             WriteColumns(modelSheet, target);
             WriteRows(modelSheet, target);
             WriteStyleOnlyCells(modelSheet, target);

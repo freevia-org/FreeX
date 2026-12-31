@@ -32,8 +32,7 @@ public static class PresentationPortablePrintPreparation
             selection.Sides != PrintSides.PrinterDefault ||
             selection.PrinterOptions is not null)
             throw new NotSupportedException("The PDF print handoff does not support additional printer overrides.");
-        if (request.ColorMode != PresentationPrintColorMode.Color ||
-            (request.FrameSlides && request.Layout != PresentationPrintLayoutKind.Handouts))
+        if (request.ColorMode != PresentationPrintColorMode.Color)
             throw new NotSupportedException("The selected color or frame setting is not supported by this PDF print layout.");
 
         var plan = PresentationPrintOutputPackageExecutor.BuildPackagePlan(request, presentation);

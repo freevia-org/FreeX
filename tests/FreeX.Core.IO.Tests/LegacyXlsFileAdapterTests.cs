@@ -439,7 +439,7 @@ public sealed class LegacyXlsFileAdapterTests
         sheet.PrintQualityDpi.Should().Be(600);
         sheet.PrintQualityVerticalDpi.Should().Be(300);
         sheet.PrintComments.Should().Be(WorksheetPrintComments.AtEnd);
-        sheet.PageHeader.Should().Be(new WorksheetHeaderFooter("Legacy", "Page &P", "&D"));
+        sheet.PageHeader.Should().Be(new WorksheetHeaderFooter("Legacy", "Page &[Page]", "&[Date]"));
         sheet.PageFooter.Should().Be(new WorksheetHeaderFooter("Left footer", "Center footer", "Right footer"));
         // NPOI's row 4 and column 3 are breaks Excel shows at row 6 and column E (see
         // LegacyXlsManualPageBreaksTests).
@@ -1228,6 +1228,7 @@ public sealed class LegacyXlsFileAdapterTests
         printSetup.HeaderMargin = 0.25;
         printSetup.FooterMargin = 0.35;
         printSetup.Notes = true;
+        printSetup.EndNote = true;
 
         HSSFFormulaEvaluator.EvaluateAllFormulaCells(hssf);
 
@@ -3132,7 +3133,7 @@ public sealed class LegacyXlsFileAdapterTests
             printSetup.Draft,
             printSetup.HResolution > 0 ? printSetup.HResolution : null,
             printSetup.VResolution > 0 && printSetup.VResolution != printSetup.HResolution ? printSetup.VResolution : null,
-            printSetup.Notes ? WorksheetPrintComments.AtEnd : WorksheetPrintComments.None,
+            !printSetup.Notes ? WorksheetPrintComments.None : printSetup.EndNote ? WorksheetPrintComments.AtEnd : WorksheetPrintComments.AsDisplayed,
             ToWorksheetHeaderFooter(sheet.Header),
             ToWorksheetHeaderFooter(sheet.Footer),
             rowBreaks,

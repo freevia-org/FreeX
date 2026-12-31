@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Net;
 using System.Text;
 
 namespace FreeP.App.Recording;
@@ -90,7 +89,7 @@ public static class NativeMp4CaptionMuxer
         var text = File.ReadAllText(track.Path, Encoding.UTF8).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').TrimStart('\uFEFF');
         var blocks = text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (blocks.Length < 2 || blocks[0].Trim() != "WEBVTT")
-            throw new FormatException("Only plain WebVTT captions are supported by native muxing.");
+            throw new FormatException("Unsupported WebVTT header or metadata.");
         var cues = new List<Cue>();
         var offset = Math.Max(0, (long)Math.Round(track.StartTime.TotalMilliseconds));
         var limit = videoDuration > TimeSpan.Zero ? (long)Math.Floor(videoDuration.TotalMilliseconds) : long.MaxValue;
@@ -106,9 +105,7 @@ public static class NativeMp4CaptionMuxer
             var start = checked(offset + ParseTime(times[0]));
             var end = Math.Min(limit, checked(offset + ParseTime(times[1])));
             var content = string.Join('\n', lines.Skip(timing + 1));
-            if (content.Contains('<')) throw new FormatException("WebVTT markup is not supported by native muxing.");
-            var bytes = Encoding.UTF8.GetBytes(WebUtility.HtmlDecode(content));
-            if (bytes.Length > ushort.MaxValue) throw new FormatException("Caption exceeds timed-text sample size.");
+            var bytes = WebVttTimedTextPlanner.BuildSample(content);
             if (end <= start) continue;
             if (cues.Count > 0 && start < cues[^1].End) throw new FormatException("Overlapping captions require the fallback encoder.");
             cues.Add(new Cue(start, end, bytes));
@@ -119,10 +116,7 @@ public static class NativeMp4CaptionMuxer
         foreach (var cue in cues)
         {
             if (cue.Start > position) samples.Add(new Sample(checked((uint)(cue.Start - position)), [0, 0]));
-            var bytes = new byte[cue.Text.Length + 2];
-            BinaryPrimitives.WriteUInt16BigEndian(bytes, (ushort)cue.Text.Length);
-            cue.Text.CopyTo(bytes, 2);
-            samples.Add(new Sample(checked((uint)(cue.End - cue.Start)), bytes));
+            samples.Add(new Sample(checked((uint)(cue.End - cue.Start)), cue.Text));
             position = cue.End;
         }
         return samples.ToArray();
