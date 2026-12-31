@@ -266,6 +266,28 @@ public sealed class DocumentViewHyperlinkBookmarkTests
     }
 
     [Fact]
+    public async Task FollowHyperlinkAtCaret_navigates_inserted_cross_reference()
+    {
+        var followed = false;
+        var block = -1;
+        var ran = await OnUiThread(() =>
+        {
+            var view = Build("Reference", "Target section");
+            view.MoveCaretToBlock(1, 0);
+            view.InsertBookmark("sec1");
+            var source = (Paragraph)view.Document.Blocks[0];
+            source.Runs[0].CrossReference = new CrossReferenceField(
+                CrossRefFieldKind.Ref, "sec1", CrossRefInsertAs.Text, true);
+            view.MoveCaretToBlock(0, 2);
+            followed = view.FollowHyperlinkAtCaret();
+            block = view.CaretPositionForTest.Block;
+        });
+        if (!ran) return;
+        followed.Should().BeTrue();
+        block.Should().Be(1);
+    }
+
+    [Fact]
     public async Task FollowHyperlinkAtCaret_navigates_to_bookmark_for_internal_link()
     {
         var followed = false;
