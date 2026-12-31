@@ -327,6 +327,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
             WriteCalculationOptions();
             WriteWorkbookView();
+            WriteFileSharing();
+            PlacePalette();
             CollectWarnings();
         }
 

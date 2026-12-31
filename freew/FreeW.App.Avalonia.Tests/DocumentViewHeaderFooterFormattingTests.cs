@@ -12,6 +12,36 @@ public sealed class DocumentViewHeaderFooterFormattingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Long_formatted_stories_wrap_without_losing_text(bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var first = string.Concat(Enumerable.Repeat("ordinary words ", 25));
+            var second = string.Concat(Enumerable.Repeat("bold words ", 25));
+            var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with { IndentLeftPt = 12 } };
+            paragraph.Runs.Add(new Run(first));
+            paragraph.Runs.Add(new Run(second, RunFormatting.Default with { Bold = true }));
+            var story = new HeaderFooter();
+            story.Paragraphs.Add(paragraph);
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var items = view.HeaderFooterItemsFull.ToArray();
+            items.Select(item => item.Y).Distinct().Count().Should().BeGreaterThan(2);
+            string.Concat(items.Select(item => item.Text)).Should().Be(first + second);
+            var pdf = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            string.Concat(pdf.Select(op => op.Text)).Should().Contain("ordinary words");
+            items.Where(item => item.Text.Contains("bold words")).Should().NotBeEmpty();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Tabbed_story_starts_at_the_authored_indent(bool footer)
     {
         var ran = await HeadlessUiThread.Run(() =>
