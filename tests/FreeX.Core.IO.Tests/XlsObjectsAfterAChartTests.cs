@@ -53,6 +53,63 @@ public sealed class XlsObjectsAfterAChartTests
         sheet.Comments.Should().ContainKey(new CellAddress(sheet.Id, 2, 2));
     }
 
+    [Fact]
+    public void ACellEditOnASheetWithAChart_KeepsItsDrawingAndNotesAsTheyWere()
+    {
+        var source = SheetWithAChart();
+        var adapter = new LegacyXlsFileAdapter();
+        var workbook = adapter.Load(new MemoryStream(source));
+        var sheet = workbook.Sheets[0];
+        sheet.SetCell(new CellAddress(sheet.Id, 20, 1), new NumberValue(5));
+
+        using var output = new MemoryStream();
+        var result = adapter.SaveWithWarnings(workbook, output);
+
+        result.Warnings.Should().BeEmpty();
+        DrawingRecords(output.ToArray()).Should().Equal(DrawingRecords(source));
+        var saved = adapter.Load(new MemoryStream(output.ToArray())).Sheets[0];
+        saved.Comments.Should().ContainSingle().Which.Value.Should().Be("A note");
+        saved.GetCell(new CellAddress(saved.Id, 20, 1))!.Value.Should().Be(new NumberValue(5));
+    }
+
+    [Fact]
+    public void AChangedNoteOnASheetWithAChart_IsNamed_AndTheFileKeepsItsNote()
+    {
+        var source = SheetWithAChart();
+        var adapter = new LegacyXlsFileAdapter();
+        var workbook = adapter.Load(new MemoryStream(source));
+        var sheet = workbook.Sheets[0];
+        sheet.Comments[new CellAddress(sheet.Id, 2, 2)] = "Changed";
+
+        using var output = new MemoryStream();
+        var result = adapter.SaveWithWarnings(workbook, output);
+
+        result.Warnings.Should().ContainSingle(warning => warning.Contains("notes on sheet 'Sheet1' were changed"));
+        DrawingRecords(output.ToArray()).Should().Equal(DrawingRecords(source));
+    }
+
+    // The sheet's drawing, note and chart records, in order, as the file has them.
+    private static List<string> DrawingRecords(byte[] file)
+    {
+        var stream = new POIFSFileSystem(new MemoryStream(file)).CreateDocumentInputStream("Workbook");
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        var bytes = copy.ToArray();
+        var records = new List<string>();
+        var bofs = 0;
+        for (var offset = 0; offset + 4 <= bytes.Length;)
+        {
+            var type = BitConverter.ToUInt16(bytes, offset);
+            var length = BitConverter.ToUInt16(bytes, offset + 2);
+            if (type == 0x0809)
+                bofs++;
+            if (bofs >= 2 && type is 0x00EC or 0x005D or 0x01B6 or 0x003C or 0x001C or 0x0809 or 0x000A)
+                records.Add(type.ToString("X4", System.Globalization.CultureInfo.InvariantCulture) + ":" + Convert.ToHexString(bytes, offset + 4, length));
+            offset += 4 + length;
+        }
+        return records;
+    }
+
     // One sheet with, in Excel's order, a note on B2, a chart, a rectangle with text, a text box
     // and a line with an arrowhead at its end. NPOI cannot write a chart, so a drop-down stands in
     // for its drawing object, its OBJ record is replaced by a chart's, and the chart's own
@@ -135,6 +192,7 @@ public sealed class XlsObjectsAfterAChartTests
         var chart = new List<byte>();
         chart.AddRange([0x09, 0x08, 0x10, 0x00, 0x00, 0x06, 0x20, 0x00]);
         chart.AddRange(new byte[12]);
+        chart.AddRange([0x01, 0x10, 0x02, 0x00, 0x00, 0x00]);
         chart.AddRange([0x0A, 0x00, 0x00, 0x00]);
         return [.. stream.AsSpan(0, standIn), .. chartObject, .. stream.AsSpan(standInEnd, at - standInEnd), .. chart, .. stream.AsSpan(at)];
     }

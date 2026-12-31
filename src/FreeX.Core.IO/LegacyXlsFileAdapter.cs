@@ -302,6 +302,20 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
     }
 
+    // True when the sheet's records hold an embedded chart's substream. The drawing of such a
+    // sheet is not one block NPOI can rewrite: the chart's records must stay right after its OBJ
+    // record, and NPOI would write the drawing back in one piece without them.
+    internal static bool HasEmbeddedChartStream(HSSFSheet sheet)
+    {
+        var records = sheet.Sheet.Records;
+        for (var index = 1; index < records.Count - 1; index++)
+        {
+            if (records[index] is BOFRecord)
+                return true;
+        }
+        return false;
+    }
+
     private static int CountEmbeddedLegacyCharts(NPOIWorkbook sourceWorkbook)
     {
         var count = 0;
