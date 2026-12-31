@@ -30,6 +30,137 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task InsertedNotePageCrossReferences_FollowBookmarkPages(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var runs = (endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content)[0].Runs;
+            runs.Clear();
+            var reference = new Run("old")
+            {
+                CrossReference = new CrossReferenceField(CrossRefFieldKind.PageRef, "target", CrossRefInsertAs.PageNumber, true)
+            };
+            runs.Add(reference);
+            var target = new Paragraph("Target")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            target.BookmarkNames.Add("target");
+            doc.Blocks.Add(target);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<PdfText>().Select(op => op.Text));
+            Assert.DoesNotContain("old", text);
+            Assert.Contains("2", text);
+            Assert.Equal("old", reference.Text);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task FootnoteSectionFields_UsePhysicalSectionPageCount()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var runs = doc.Footnotes[1].Content[0].Runs;
+            runs.Clear();
+            runs.Add(Run.ComplexFieldRun(" SECTION ", "old-section"));
+            runs.Add(new Run("/"));
+            var count = Run.ComplexFieldRun(" SECTIONPAGES ", "old-count");
+            runs.Add(count);
+            runs.Add(new Run("/"));
+            runs.Add(Run.ComplexFieldRun(" SECTIONPAGES ", "locked",
+                sequence: new ComplexFieldSequenceMetadata(IsLocked: true)));
+            doc.Blocks.Add(new Paragraph("Second page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<PdfText>().Select(op => op.Text));
+            Assert.Contains("1/2/locked", text);
+            Assert.Equal("old-count", count.Text);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NotePageReferences_FollowBookmarkWithoutChangingCachedOrLockedText(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            var reference = Run.ComplexFieldRun(" PAGEREF target ", "old");
+            var locked = Run.ComplexFieldRun(" PAGEREF target ", "locked",
+                sequence: new ComplexFieldSequenceMetadata(IsLocked: true));
+            content[0].Runs.Clear();
+            content[0].Runs.Add(reference);
+            content[0].Runs.Add(new Run("/"));
+            content[0].Runs.Add(locked);
+            content[0].Runs.Add(new Run("/"));
+            content[0].Runs.Add(Run.ComplexFieldRun(" PAGEREF missing ", "missing"));
+            var target = new Paragraph("Target")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            target.BookmarkNames.Add("target");
+            doc.Blocks.Add(target);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<PdfText>().Select(op => op.Text));
+            Assert.Contains("2/locked/missing", text);
+            Assert.Equal("old", reference.Text);
+            Assert.Equal("locked", locked.Text);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoteTablePdf_UsesAuthoredBordersAndCellOverrides(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            var blocks = endnote ? doc.Endnotes[1].StoryBlocks : doc.Footnotes[1].StoryBlocks;
+            var table = Table.Create(1, 1);
+            table.Borders = new TableBorders { Top = new(ColorToken: "123456", WidthPt: 2) };
+            table.Rows[0].Cells[0].Borders = new CellBorders { Bottom = new(ColorHex: "ABCDEF", WidthPt: 1) };
+            NoteStory.SetBlocks(content, blocks, [table]);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var lines = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfLine>().ToArray();
+            Assert.Contains(lines, line => line.Color == new PdfColor(0x12, 0x34, 0x56) && Math.Abs(line.LineWidth - 2) < 0.01);
+            Assert.Contains(lines, line => line.Color == new PdfColor(0xAB, 0xCD, 0xEF));
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(VerticalAlign.Superscript, -1.6)]
+    [InlineData(VerticalAlign.Subscript, 5.28)]
+    [InlineData(VerticalAlign.Baseline, 0)]
+    public void NestedMarkerDrawing_UsesScriptSizeAndLineOffset(VerticalAlign alignment, double expectedOffset)
+    {
+        var format = RunFormatting.Default with { FontSizePt = 12, VerticalAlign = alignment };
+        var (draw, offset) = DocumentView.MarkerDrawingFormat(format, 16);
+        Assert.Equal(alignment == VerticalAlign.Baseline ? 12 : 12 * 0.583, draw.FontSizePt!.Value, 3);
+        Assert.Equal(expectedOffset, offset, 3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ImportedNestedTableNoteMarks_AreRaisedAndReducedInPdf(bool endnote)
     {
         var ran = await OnUiThread(() =>

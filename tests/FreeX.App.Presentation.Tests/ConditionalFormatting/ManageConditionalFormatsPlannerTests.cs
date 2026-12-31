@@ -73,6 +73,37 @@ public sealed class ManageConditionalFormatsPlannerTests
     }
 
     [Fact]
+    public void AppliesToRanges_RoundTripDisjointAreasAndQuotedCurrentSheet()
+    {
+        var sheetId = SheetId.New();
+        var rule = new ConditionalFormat
+        {
+            AppliesTo = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 1)),
+            AdditionalRanges = [new GridRange(new CellAddress(sheetId, 1, 3), new CellAddress(sheetId, 3, 3))]
+        };
+
+        ManageConditionalFormatsPlanner.FormatAppliesToRanges(rule).Should().Be("$A$1:$A$3,$C$1:$C$3");
+        ManageConditionalFormatsPlanner.TryParseAppliesToRanges(
+            "='O''Brien, Data'!$A$1:$A$3,'O''Brien, Data'!$C$1:$C$3",
+            sheetId, "O'Brien, Data", out var ranges).Should().BeTrue();
+        ranges.Should().Equal(rule.AllRanges);
+    }
+
+    [Theory]
+    [InlineData("$A$1:$A$3,")]
+    [InlineData("$A$1,,C2")]
+    [InlineData("$A$1,not a range")]
+    [InlineData("'Other, Sheet'!A1,B2")]
+    [InlineData("'Unclosed,Sheet!A1")]
+    [InlineData("A1::B2")]
+    public void AppliesToRanges_RejectsEntireInvalidEdit(string text)
+    {
+        ManageConditionalFormatsPlanner.TryParseAppliesToRanges(text, SheetId.New(), "Sheet1", out var ranges)
+            .Should().BeFalse();
+        ranges.Should().BeEmpty();
+    }
+
+    [Fact]
     public void DescribeRule_ReturnsResourcePlanForIconSetFlags()
     {
         var rule = new ConditionalFormat

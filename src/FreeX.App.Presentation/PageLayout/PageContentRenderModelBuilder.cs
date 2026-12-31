@@ -580,8 +580,10 @@ public static class PageContentRenderModelBuilder
                 }
                 if (borderSegments is not null)
                     borders = PageCellBorders.None;
-                var diagonalDown = ResolveEdge(style.BorderDiagonalDown, theme);
-                var diagonalUp = ResolveEdge(style.BorderDiagonalUp, theme);
+                var diagonalDown = ResolveEdge(cfResult.Style is { } downStyle && downStyle.BorderDiagonalDown.Style != BorderStyle.None
+                    ? downStyle.BorderDiagonalDown : style.BorderDiagonalDown, theme);
+                var diagonalUp = ResolveEdge(cfResult.Style is { } upStyle && upStyle.BorderDiagonalUp.Style != BorderStyle.None
+                    ? upStyle.BorderDiagonalUp : style.BorderDiagonalUp, theme);
                 if (sheet.PrintBlackAndWhite)
                 {
                     if (diagonalDown.IsVisible) diagonalDown = diagonalDown with { Color = new PresentationRgb(0, 0, 0) };

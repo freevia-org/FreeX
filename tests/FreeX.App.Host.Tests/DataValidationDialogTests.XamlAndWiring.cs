@@ -268,7 +268,7 @@ public sealed partial class DataValidationDialogTests
     public void MainWindow_ClearAllCanRemoveMatchingValidationIncludingDisjointAreas()
     {
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.DataFilterCommands.cs");
-        var clear = SourceMethodExtractor.ExtractMethodSource(source, "private IWorkbookCommand CreateClearMatchingDataValidationCommand(");
+        var clear = SourceMethodExtractor.ExtractMethodSource(source, "internal IWorkbookCommand CreateClearMatchingDataValidationCommand(");
 
         source.Should().Contain("dlg.ApplyToSameSettings && existingRule is not null");
         clear.Should().Contain("rule.HasSameSettings(existingRule)");

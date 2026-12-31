@@ -47,6 +47,7 @@ internal sealed class FileCommands
     private readonly FreeWDocumentFileWorkflow _documentWorkflow;
     private readonly FreeWDocumentFileCommandSession _fileCommands;
     private readonly Func<string?> _promptPdfImportPath;
+    private readonly Func<bool>? _commitPendingPanes;
 
     public FileCommands(
         Window window,
@@ -58,9 +59,10 @@ internal sealed class FileCommands
         IUserMessageService? messageService = null,
         Func<DocumentSaveCompatibilityPlan, bool>? confirmSaveCompatibility = null,
         Func<string?>? promptPdfImportPath = null,
-        Action? commitPendingPanes = null)
+        Func<bool>? commitPendingPanes = null)
     {
         _window = window;
+        _commitPendingPanes = commitPendingPanes;
         _editor = editor;
         _options = options ?? new FreeWOptions();
         _persistence = new DocumentPersistenceWorkflow(adapters)
@@ -101,7 +103,8 @@ internal sealed class FileCommands
                 // CurrentMailMergeDocument already does for every other mail-merge operation.
                 GetDocument: () =>
                 {
-                    commitPendingPanes?.Invoke();
+                    if (commitPendingPanes?.Invoke() == false)
+                        throw new OperationCanceledException("Header/footer edits cannot be represented.");
                     return _editor.MailMergeSession?.Template ?? _editor.Model;
                 },
                 LoadDocumentAsync: (document, _) =>
@@ -254,7 +257,10 @@ internal sealed class FileCommands
     /// File &gt; New. Routes through the shared dirty-gate so unsaved work is not silently lost
     /// (previously FreeW dropped changes without prompting). Returns false if the user cancels.
     /// </summary>
-    public bool New() => _fileCommands.NewAsync().GetAwaiter().GetResult();
+    private bool WithPendingPanes(Func<bool> action) =>
+        (_commitPendingPanes?.Invoke() ?? true) && action();
+
+    public bool New() => WithPendingPanes(() => _fileCommands.NewAsync().GetAwaiter().GetResult());
 
     /// <summary>
     /// File &gt; New from a built-in template: same dirty gate as <see cref="New"/>, then loads the
@@ -262,14 +268,14 @@ internal sealed class FileCommands
     /// </summary>
     public bool NewFromBuiltInTemplate(string templateId) =>
         BuiltInDocumentTemplates.Find(templateId) is { } template
-        && _fileCommands.NewFromTemplateAsync(template.Create).GetAwaiter().GetResult();
+        && WithPendingPanes(() => _fileCommands.NewFromTemplateAsync(template.Create).GetAwaiter().GetResult());
 
     /// <summary>
     /// File &gt; New from a personal template file (.dotx/.dotm): creates a new untitled document
     /// based on it; the template file itself is not opened for editing.
     /// </summary>
     public bool NewFromTemplateFile(string templatePath) =>
-        _fileCommands.NewFromTemplatePathAsync(templatePath).GetAwaiter().GetResult();
+        WithPendingPanes(() => _fileCommands.NewFromTemplatePathAsync(templatePath).GetAwaiter().GetResult());
 
     /// <summary>The folder personal templates are listed from and template saves start in.</summary>
     public string PersonalTemplatesFolderPath =>
@@ -279,34 +285,34 @@ internal sealed class FileCommands
     /// File &gt; Open. Dirty-gates first, then shows the open dialog and loads the chosen file.
     /// Returns false if the user cancels at either step.
     /// </summary>
-    public bool Open() => _fileCommands.OpenAsync().GetAwaiter().GetResult();
+    public bool Open() => WithPendingPanes(() => _fileCommands.OpenAsync().GetAwaiter().GetResult());
 
     public bool OpenRecentPath(string path) =>
-        _fileCommands.OpenSelectedPathAsync(path).GetAwaiter().GetResult();
+        WithPendingPanes(() => _fileCommands.OpenSelectedPathAsync(path).GetAwaiter().GetResult());
 
     public bool OpenFromFolder(string folderPath) =>
-        _fileCommands.OpenAsync(folderPath).GetAwaiter().GetResult();
+        WithPendingPanes(() => _fileCommands.OpenAsync(folderPath).GetAwaiter().GetResult());
 
     /// <summary>
     /// File &gt; Import PDF (text only). This is deliberately not a normal Open path: PDF extraction is lossy,
     /// read-only text import, so the result becomes an untitled dirty document that must be saved elsewhere.
     /// </summary>
     public bool ImportPdfText() =>
-        _fileCommands.ImportPdfTextAsync().GetAwaiter().GetResult();
+        WithPendingPanes(() => _fileCommands.ImportPdfTextAsync().GetAwaiter().GetResult());
 
     /// <summary>
     /// Dialog-free PDF text import for tests and host integrations. The PDF path is never associated with the
     /// document or recent-files list because the imported text must be saved to a writable document format.
     /// </summary>
     public bool ImportPdfTextPath(string path) =>
-        _fileCommands.ImportPdfTextPathAsync(path).GetAwaiter().GetResult();
+        WithPendingPanes(() => _fileCommands.ImportPdfTextPathAsync(path).GetAwaiter().GetResult());
 
     /// <summary>
     /// Loads a specific path (recent-files click / drag-drop / startup). Does NOT dirty-gate: callers
     /// that bypass the dialog already chose to replace the document. Returns true on success.
     /// </summary>
     public bool OpenPath(string path) =>
-        _fileCommands.OpenPathAsync(path).GetAwaiter().GetResult();
+        WithPendingPanes(() => _fileCommands.OpenPathAsync(path).GetAwaiter().GetResult());
 
     /// <summary>
     /// Plans the command-line document arguments through the same shared startup-file planner the
@@ -324,7 +330,7 @@ internal sealed class FileCommands
     /// when there is one, otherwise falls through to Save-As. Returns true on a successful (or no-op)
     /// save, false on cancel/error.
     /// </summary>
-    public bool Save() => _fileCommands.SaveAsync().GetAwaiter().GetResult();
+    public bool Save() => WithPendingPanes(() => _fileCommands.SaveAsync().GetAwaiter().GetResult());
 
     /// <summary>File &gt; Save As. Always prompts for a target. Returns true on a successful save.</summary>
     public bool SaveAs() => SaveAs(preferredExtension: null);
@@ -332,25 +338,25 @@ internal sealed class FileCommands
     public bool SaveAs(string? preferredExtension) =>
         string.IsNullOrWhiteSpace(preferredExtension)
             ? SaveAsSuggested(suggestedFileName: null, preferredExtension: null)
-            : _fileCommands.SaveAsFormatAsync(preferredExtension).GetAwaiter().GetResult();
+            : WithPendingPanes(() => _fileCommands.SaveAsFormatAsync(preferredExtension).GetAwaiter().GetResult());
 
     public bool SaveAsSuggested(string? suggestedFileName, string? preferredExtension) =>
-        _fileCommands
+        WithPendingPanes(() => _fileCommands
             .SaveAsAsync(suggestedFileName, preferredExtension)
             .GetAwaiter()
-            .GetResult();
+            .GetResult());
 
     /// <summary>
     /// File &gt; Save a Copy. Writes to a chosen path WITHOUT changing the current file or dirty state,
     /// reusing the same resolver + adapter plumbing as Save-As. Returns true on a successful save.
     /// </summary>
-    public bool SaveCopy() => _fileCommands.SaveCopyAsync().GetAwaiter().GetResult();
+    public bool SaveCopy() => WithPendingPanes(() => _fileCommands.SaveCopyAsync().GetAwaiter().GetResult());
 
     internal bool SaveCopyToPath(string path, int filterIndex = 0) =>
-        _fileCommands
+        WithPendingPanes(() => _fileCommands
             .SavePathAsync(path, filterIndex, DocumentSaveExecutionKind.SaveCopy)
             .GetAwaiter()
-            .GetResult();
+            .GetResult());
 
     /// <summary>
     /// Save-before-close gate, called from the window's Closing handler. Returns true if the window

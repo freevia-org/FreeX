@@ -123,6 +123,33 @@ public sealed class WorkbookOpenServiceCalcTrustTests
             "the file's own BIFF sheet recalc flag asked for a forced recalculation on open");
     }
 
+    [Fact]
+    public async Task LoadAsync_LegacyXlsInManualModeKeepsItsSavedValuesEvenWhenItAsksForACalculation()
+    {
+        using var temp = new TestTemporaryDirectory();
+        var tempPath = Path.Combine(temp.Path, "manual.xls");
+        var workbook = new Workbook("manual");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(2));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new Cell { FormulaText = "A1*10", Value = new NumberValue(5) });
+        workbook.CalculationMode = WorkbookCalculationMode.Manual;
+        workbook.HasPendingManualRecalculation = true;
+        using (var stream = File.Create(tempPath))
+            new LegacyXlsFileAdapter().Save(workbook, stream);
+        var recalculateCalled = false;
+        var service = new WorkbookOpenService(_ => recalculateCalled = true);
+
+        await service.LoadAsync(
+            tempPath,
+            new LegacyXlsFileAdapter(),
+            ".xls",
+            new FileFormatDescriptor(".xls", "Excel 97-2003 Workbook", CanOpen: true, CanSave: false),
+            new TestProgress<WorkbookOpenProgressUpdate>(_ => { }));
+
+        recalculateCalled.Should().BeFalse(
+            "in manual calculation the saved values stay until the user calculates, as in Excel");
+    }
+
     private static byte[] CreateXlsxWithFormula(string formula, string calcMode)
     {
         var parts = new (string Name, string Content)[]

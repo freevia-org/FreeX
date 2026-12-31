@@ -209,12 +209,15 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         var styleCache = new Dictionary<short, StyleId>();
         var palette = hssf.GetCustomPalette();
+        var sheetObjects = new List<(SheetObjectCounts File, Sheet Sheet)>();
         for (var sheetIndex = 0; sheetIndex < hssf.NumberOfSheets; sheetIndex++)
         {
             var sourceSheet = hssf.GetSheetAt(sheetIndex);
             var sheet = workbook.AddSheet(string.IsNullOrWhiteSpace(sourceSheet.SheetName)
                 ? $"Sheet{sheetIndex + 1}"
                 : sourceSheet.SheetName);
+            if (sourceSheet is HSSFSheet objectSheet)
+                sheetObjects.Add((CountSheetObjects(objectSheet), sheet));
 
             var visibility = hssf.GetSheetVisibility(sheetIndex);
             sheet.IsHidden = visibility is SheetVisibility.Hidden or SheetVisibility.VeryHidden;
@@ -240,21 +243,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadDefinedNames(hssf, workbook);
         LoadTableFilterRows(workbook);
 
-        // R92-io-legacy-format-read-5-3: legacy BIFF embedded charts are anchored via internal
-        // "_xlchart.N" defined names (see IsExcelReservedDefinedName below, which exists only to
-        // hide them from the user-visible Name Manager) but the chart sub-streams themselves are
-        // never modeled -- LoadDrawingObjects only reads pictures/simple shapes. Report the loss so
-        // it isn't silent, since no XlsxFeatureReport gate exists for a legacy .xls/.xlsb open.
-        var embeddedChartCount = CountEmbeddedLegacyCharts(hssf);
-        if (embeddedChartCount > 0)
-        {
-            warnings.Add(
-                $"[charts]: This workbook contains {embeddedChartCount} embedded chart" +
-                (embeddedChartCount == 1 ? "" : "s") +
-                " that FreeX cannot yet read from legacy .xls/.xlsb files; " +
-                (embeddedChartCount == 1 ? "it was" : "they were") +
-                " dropped and will not appear after loading.");
-        }
+        // Charts, and any picture, shape, text box or control the reader could not take in, stay
+        // in the file but are not shown. Charts anchored only by an "_xlchart.N" name count too.
+        var namedCharts = CountEmbeddedLegacyCharts(hssf);
+        if (namedCharts > 0 && sheetObjects.Sum(pair => pair.File.Charts) == 0 && sheetObjects.Count > 0)
+            sheetObjects[0].File.Charts = namedCharts;
+        AddUnshownObjectsWarning(sheetObjects, warnings);
 
         LoadLinkedWorkbookNameFormulas(hssf, workbook, linkTable);
 
@@ -566,7 +560,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
     private static void LoadCalculationOptions(HSSFWorkbook sourceWorkbook, Workbook workbook)
     {
-        workbook.FullCalculationOnLoad = sourceWorkbook.ForceFormulaRecalculation;
+        // RECALCID holds the version of the calculation engine that last calculated the file; 0
+        // asks for a full calculation when the file opens. NPOI's ForceFormulaRecalculation reads it
+        // the other way round, so every .xls Excel saved looked like one asking for it. A file
+        // without the record keeps its cached values, as before.
+        workbook.FullCalculationOnLoad = sourceWorkbook.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.RecalcIdRecord.sid)
+            is NPOI.HSSF.Record.RecalcIdRecord { EngineId: 0 };
 
         if (FindCalculationRecord<CalcModeRecord>(sourceWorkbook, CalcModeRecord.sid) is { } calcMode)
         {
@@ -1593,12 +1592,19 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
     private static void LoadPrintSetup(IPrintSetup printSetup, Sheet sheet)
     {
-        sheet.PageOrientation = printSetup.Landscape
-            ? WorksheetPageOrientation.Landscape
-            : WorksheetPageOrientation.Portrait;
-        // An exotic paper size keeps its code, as on opening an .xlsx.
-        sheet.PaperSizeCode = printSetup.PaperSize > 0 ? printSetup.PaperSize : PaperSizeCodes.DefaultCode;
-        sheet.PaperSize = PaperSizeCodes.TryGetEnum(sheet.PaperSizeCode, out var paperSize) ? paperSize : MapPaperSize(printSetup.PaperSize);
+        // A sheet never set up for a printer (fNoPls, which NPOI calls ValidSettings) holds leftover
+        // values for the paper, orientation, scale, copies and resolution that Excel ignores, using
+        // the printer's defaults instead; they stay at the defaults of a new sheet here too.
+        var printerSettings = !printSetup.ValidSettings;
+        if (printerSettings)
+        {
+            sheet.PageOrientation = printSetup.Landscape
+                ? WorksheetPageOrientation.Landscape
+                : WorksheetPageOrientation.Portrait;
+            // An exotic paper size keeps its code, as on opening an .xlsx.
+            sheet.PaperSizeCode = printSetup.PaperSize > 0 ? printSetup.PaperSize : PaperSizeCodes.DefaultCode;
+            sheet.PaperSize = PaperSizeCodes.TryGetEnum(sheet.PaperSizeCode, out var paperSize) ? paperSize : MapPaperSize(printSetup.PaperSize);
+        }
         sheet.HeaderMargin = ValidMarginOrDefault(printSetup.HeaderMargin, sheet.HeaderMargin);
         sheet.FooterMargin = ValidMarginOrDefault(printSetup.FooterMargin, sheet.FooterMargin);
         sheet.PageOrder = printSetup.LeftToRight
@@ -1607,11 +1613,11 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.FirstPageNumber = printSetup.UsePage && printSetup.PageStart > 0
             ? printSetup.PageStart
             : null;
-        sheet.PrintCopies = printSetup.Copies > 0 ? printSetup.Copies : null;
+        sheet.PrintCopies = printerSettings && printSetup.Copies > 0 ? printSetup.Copies : null;
         sheet.PrintBlackAndWhite = printSetup.NoColor;
         sheet.PrintDraftQuality = printSetup.Draft;
-        sheet.PrintQualityDpi = printSetup.HResolution > 0 ? printSetup.HResolution : null;
-        sheet.PrintQualityVerticalDpi = printSetup.VResolution > 0 && printSetup.VResolution != printSetup.HResolution
+        sheet.PrintQualityDpi = printerSettings && printSetup.HResolution > 0 ? printSetup.HResolution : null;
+        sheet.PrintQualityVerticalDpi = printerSettings && printSetup.VResolution > 0 && printSetup.VResolution != printSetup.HResolution
             ? printSetup.VResolution
             : null;
         sheet.PrintComments = ReadPrintComments(printSetup);
@@ -1620,7 +1626,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         // every sheet's setup, and a sheet that doesn't fit prints at its scale.
         sheet.ScaleToFit = sheet.FitToPage == true && (printSetup.FitWidth > 0 || printSetup.FitHeight > 0)
             ? new WorksheetScaleToFit(null, PositiveOrNull(printSetup.FitWidth), PositiveOrNull(printSetup.FitHeight))
-            : new WorksheetScaleToFit(PositiveOrDefault(printSetup.Scale, 100), null, null);
+            : new WorksheetScaleToFit(printerSettings ? PositiveOrDefault(printSetup.Scale, 100) : 100, null, null);
     }
 
     private static WorksheetPaperSize MapPaperSize(short paperSize) =>
@@ -3027,6 +3033,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     private static string NormalizeFormula(string formula)
     {
         formula = formula.StartsWith('=') ? formula[1..] : formula;
+        // Excel stores functions newer than the format as names with its prefix (_xlfn.CONCAT);
+        // they read as Excel shows them, and the save adds the prefixes back.
+        formula = XlsxClosedXmlCellMapper.RemoveFormulaPrefixes(formula);
         if (formula.Contains("://", StringComparison.Ordinal))
             formula = WithoutWebAddressLength(formula);
 

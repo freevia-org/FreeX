@@ -37,6 +37,16 @@ internal interface IXlsbFormulaWorkbook
     /// <summary>True when an extern-sheet index refers to another workbook or an add-in, not this workbook.</summary>
     bool IsOtherWorkbook(int externSheetIndex) => false;
 
+    /// <summary>A workbook this one links to, by the number formulas give it ([1]); null when there is none.</summary>
+    XlsbExternalBook? FindLinkedBook(int number) => null;
+
+    /// <summary>Index into the BrtExternSheet table for sheets of a linked workbook; -2 for both names the workbook itself.</summary>
+    int GetLinkedSheetIndex(int book, int firstSheet, int lastSheet) =>
+        throw new XlsbFormulaException("External workbook references are not supported in .xlsb formulas.");
+
+    /// <summary>The linked workbook and its sheet span an extern-sheet index refers to, when it is another workbook.</summary>
+    bool TryGetExternalSheet(int externSheetIndex, out XlsbExternalBook book, out int firstSheet, out int lastSheet);
+
     /// <summary>
     /// 1-based index of a defined name (sheet-scoped first, then workbook-scoped). When the name is not
     /// defined, adds it so the formula can still refer to it, as Excel does.
@@ -172,6 +182,19 @@ internal sealed class XlsbFormulaCompiler
             case XlsbFunctionExpr function:
                 EmitFunction(function, cls, forceArray);
                 break;
+            case XlsbCallExpr call:
+            {
+                // As Excel writes LAMBDA(x,x*2)(3): the function, the arguments, then PtgFuncVar
+                // with index 255 and the argument count + 1, the same as a call by name.
+                if (call.Arguments.Count + 1 > 255)
+                    throw new XlsbFormulaException("Too many function arguments.");
+                Emit(call.Callee, ClassValue, forceArray);
+                foreach (var argument in call.Arguments)
+                    Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
+                var callClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
+                _tokens.U8(0x02 | callClass).U8(call.Arguments.Count + 1).U16(XlsbFunctionTable.NamedCallIndex);
+                break;
+            }
             case XlsbParenExpr paren:
                 Emit(paren.Inner, cls, forceArray);
                 _tokens.U8(0x15);
@@ -242,6 +265,16 @@ internal sealed class XlsbFormulaCompiler
 
     private int ExternSheetFor(XlsbSheetSpec sheet)
     {
+        if (sheet.Book > 0)
+        {
+            var book = LinkedBook(sheet.Book);
+            var firstLinked = LinkedSheet(book, sheet.FirstSheet);
+            var lastLinked = sheet.LastSheet is null ? firstLinked : LinkedSheet(book, sheet.LastSheet);
+            if (lastLinked < firstLinked)
+                (firstLinked, lastLinked) = (lastLinked, firstLinked);
+            return _workbook.GetLinkedSheetIndex(sheet.Book, firstLinked, lastLinked);
+        }
+
         var first = _workbook.GetSheetIndex(sheet.FirstSheet);
         var last = sheet.LastSheet is null ? first : _workbook.GetSheetIndex(sheet.LastSheet);
         if (first < 0 || last < 0)
@@ -249,6 +282,34 @@ internal sealed class XlsbFormulaCompiler
         if (last < first)
             (first, last) = (last, first);
         return _workbook.GetExternSheetIndex(first, last);
+    }
+
+    // A name of a linked workbook: PtgNameX through the entry for the workbook itself, and the
+    // name's place in the link's list, as Excel writes it. An .xlsx link may leave out the sheet a
+    // name belongs to, so a name of that spelling in any scope is the next choice.
+    private void EmitLinkedName(XlsbSheetSpec linked, string name, byte cls)
+    {
+        var book = LinkedBook(linked.Book);
+        var scope = linked.FirstSheet.Length == 0 ? -1 : LinkedSheet(book, linked.FirstSheet);
+        var index = book.Names.FindIndex(candidate => candidate.SheetIndex == scope &&
+            string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+            index = book.Names.FindIndex(candidate => string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+            throw new XlsbFormulaException($"The linked workbook's name {name} is not in the link.");
+        _tokens.U8(0x19 | cls).U16(_workbook.GetLinkedSheetIndex(linked.Book, -2, -2)).I32(index + 1);
+    }
+
+    private XlsbExternalBook LinkedBook(int number) =>
+        _workbook.FindLinkedBook(number)
+        ?? throw new XlsbFormulaException($"The formula refers to linked workbook [{number}], which the workbook has no link for.");
+
+    private static int LinkedSheet(XlsbExternalBook book, string sheetName)
+    {
+        var index = book.SheetNames.FindIndex(name => string.Equals(name, sheetName, StringComparison.OrdinalIgnoreCase));
+        return index >= 0
+            ? index
+            : throw new XlsbFormulaException($"The linked workbook has no sheet {sheetName}.");
     }
 
     // RgceLoc / RgceLocRel: row (4 bytes), column (14 bits) with relative flags in the top bits.
@@ -332,6 +393,12 @@ internal sealed class XlsbFormulaCompiler
         if (name.Name.StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase))
             throw new XlsbFormulaException($"The LET/LAMBDA parameter {name.Name[ParameterPrefix.Length..]} is used outside its LET or LAMBDA.");
 
+        if (name.Sheet is { Book: > 0 } linked)
+        {
+            EmitLinkedName(linked, name.Name, cls);
+            return;
+        }
+
         if (name.Sheet is not null)
         {
             var sheet = _workbook.GetSheetIndex(name.Sheet.FirstSheet);
@@ -394,6 +461,20 @@ internal sealed class XlsbFormulaCompiler
             return;
         }
 
+        if (function.Linked is { } linked)
+        {
+            // A function of a linked workbook or an add-in: its name, the arguments, then
+            // PtgFuncVar with index 255 and the argument count + 1.
+            if (function.Arguments.Count + 1 > 255)
+                throw new XlsbFormulaException("Too many function arguments.");
+            EmitLinkedName(linked, function.Name, ClassRef);
+            foreach (var argument in function.Arguments)
+                Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
+            var linkedClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
+            _tokens.U8(0x02 | linkedClass).U8(function.Arguments.Count + 1).U16(XlsbFunctionTable.NamedCallIndex);
+            return;
+        }
+
         if (XlsbFunctionTable.TryGetByName(bareName, out var info))
         {
             EmitBuiltInFunction(function, info, cls, forceArray);
@@ -407,9 +488,22 @@ internal sealed class XlsbFormulaCompiler
         if (argumentCount > 255)
             throw new XlsbFormulaException("Too many function arguments.");
 
-        // An Excel function written without its storage prefix still needs it in the file.
-        if (bareName.Length == name.Length && FreeX.Core.Formula.BuiltInFunctions.Exists(name))
-            name = XlsbFunctionTable.FuturePrefix + name.ToUpperInvariant();
+        // A LET or LAMBDA parameter holding a LAMBDA is called through its hidden "_xlpm." name:
+        // LET(f,LAMBDA(n,n+1),f(5)).
+        if (bareName.Length == name.Length && IsParameter(name) && !FreeX.Core.Formula.BuiltInFunctions.Exists(ParameterName(name)))
+        {
+            _tokens.U8(0x23).I32(_workbook.GetOrAddParameterNameIndex(ParameterPrefix + ParameterName(name)));
+            foreach (var argument in function.Arguments)
+                Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
+            var callClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
+            _tokens.U8(0x02 | callClass).U8(argumentCount).U16(XlsbFunctionTable.NamedCallIndex);
+            return;
+        }
+
+        // An Excel function written without its storage prefix still needs it in the file; a
+        // function Excel stores bare (JIS, a user-defined or add-in function) keeps its name.
+        if (bareName.Length == name.Length && ExcelFunctionPrefixes.ForBinary(name) is { Length: > 0 } prefix)
+            name = prefix + name.ToUpperInvariant();
 
         // A LAMBDA kept in a defined name is called through that name.
         var nameIndex = bareName.Length == name.Length && _workbook.FindDefinedName(name, _sheetIndex) is { } definedIndex
@@ -418,9 +512,32 @@ internal sealed class XlsbFormulaCompiler
         _tokens.U8(0x23).I32(nameIndex);
         foreach (var argument in function.Arguments)
             Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
-        var resultClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
+        // Where a reference is expected, a function that returns one gives a reference, as Excel
+        // stores it: value class is shown as SUM(@IFS(...)), and as #NULL! in XLOOKUP(...):B3.
+        var resultClass = forceArray ? ClassArray
+            : cls == ClassRef ? NamedCallClassWhereReferenceExpected(StripPrefix(name))
+            : cls;
         _tokens.U8(0x02 | resultClass).U8(argumentCount).U16(XlsbFunctionTable.NamedCallIndex);
     }
+
+    private static byte NamedCallClassWhereReferenceExpected(string name) =>
+        NamedFunctionsReturningReferences.Contains(name) ? ClassRef
+        : NamedFunctionsReturningArrays.Contains(name) ? ClassArray
+        : ClassValue;
+
+    // The functions Excel calls by name that return a reference, and those that return an array,
+    // read from the classes Excel 365 writes for each of them inside SUM(...).
+    private static readonly HashSet<string> NamedFunctionsReturningReferences = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DROP", "IFS", "REDUCE", "SWITCH", "TAKE", "TRIMRANGE", "XLOOKUP",
+    };
+
+    private static readonly HashSet<string> NamedFunctionsReturningArrays = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "BYCOL", "BYROW", "CHOOSECOLS", "CHOOSEROWS", "EXPAND", "FIELDVALUE", "FILTER", "GROUPBY", "HSTACK",
+        "MAKEARRAY", "MAP", "MODE.MULT", "MUNIT", "PIVOTBY", "RANDARRAY", "REGEXEXTRACT", "SCAN", "SEQUENCE",
+        "SORT", "SORTBY", "STOCKHISTORY", "TEXTSPLIT", "TOCOL", "TOROW", "UNIQUE", "VSTACK", "WRAPCOLS", "WRAPROWS",
+    };
 
     private const string ParameterPrefix = "_xlpm.";
 
@@ -536,8 +653,10 @@ internal sealed class XlsbFormulaCompiler
     {
         if (forceArray)
             return ClassArray;
+        // Where a reference is expected, a function that returns a reference or an array gives
+        // one, as Excel stores SUM(TRANSPOSE(...)); value class would be read as SUM(@TRANSPOSE(...)).
         if (cls == ClassRef)
-            return info.ReturnClass == 'R' ? ClassRef : ClassValue;
+            return info.ReturnClass switch { 'R' => ClassRef, 'A' => ClassArray, _ => ClassValue };
         return cls;
     }
 
