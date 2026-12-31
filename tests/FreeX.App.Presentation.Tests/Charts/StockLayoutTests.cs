@@ -8,6 +8,38 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class StockLayoutTests
 {
     [Fact]
+    public void Volume_outside_date_categories_does_not_extend_the_volume_axis()
+    {
+        var chart = Chart(ChartType.Stock);
+        ChartSeriesData Series(double?[] volumes) => new()
+        {
+            SeriesIndex = 0, Name = "Stock", Values = [15, 16],
+            HighValues = [20, 22], LowValues = [10, 11], VolumeValues = volumes
+        };
+        string[] dates = ["2026-01-01", "2026-01-02"];
+        var expected = ChartLayoutEngine.Layout(Request(chart, dates, [Series([100, 200])]));
+        var actual = ChartLayoutEngine.Layout(Request(chart, dates, [Series([100, 200, 100000])]));
+
+        actual.ValueAxis!.Scale.Minimum.Should().Be(expected.ValueAxis!.Scale.Minimum);
+        actual.ValueAxis.Scale.Maximum.Should().Be(expected.ValueAxis.Scale.Maximum);
+        actual.Series.Single(s => s.IsStockVolumeSeries).Bars.Select(b => b.Value).Should().Equal(100, 200);
+    }
+
+    [Fact]
+    public void Volume_only_outside_date_categories_does_not_create_a_volume_axis()
+    {
+        var chart = Chart(ChartType.Stock);
+        var series = new ChartSeriesData
+        {
+            SeriesIndex = 0, Name = "Stock", Values = [15, 16],
+            HighValues = [20, 22], LowValues = [10, 11], VolumeValues = [null, null, 100000]
+        };
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["2026-01-01", "2026-01-02"], [series]));
+        layout.Series.Should().NotContain(s => s.IsStockVolumeSeries);
+        layout.SecondaryValueAxis.Should().BeNull();
+    }
+
+    [Fact]
     public void StockAxesHonorCustomCrossingAndMaximumPlacement()
     {
         var chart = Chart(ChartType.Stock, c =>
