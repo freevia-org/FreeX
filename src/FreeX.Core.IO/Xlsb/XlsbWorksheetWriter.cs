@@ -597,23 +597,12 @@ internal sealed class XlsbWorksheetWriter
         return true;
     }
 
-    // The array formulas of the sheet being written (a spilled formula or one entered with
-    // Ctrl+Shift+Enter): the range each covers and the cell that holds its formula.
-    private readonly List<(XlsbCellRange Range, int Row, int Column)> _arrays = [];
+    // The cells of the sheet's array formulas (a spilled formula or one entered with
+    // Ctrl+Shift+Enter) other than the one holding the formula, each with that first cell.
+    private readonly Dictionary<(int Row, int Column), (int Row, int Column)> _arrayMembers = [];
 
-    private (int Row, int Column)? ArrayAnchorOf(int row, int column)
-    {
-        foreach (var (range, anchorRow, anchorColumn) in _arrays)
-        {
-            if (row >= range.FirstRow && row <= range.LastRow && column >= range.FirstColumn && column <= range.LastColumn &&
-                (row != anchorRow || column != anchorColumn))
-            {
-                return (anchorRow, anchorColumn);
-            }
-        }
-
-        return null;
-    }
+    private (int Row, int Column)? ArrayAnchorOf(int row, int column) =>
+        _arrayMembers.TryGetValue((row, column), out var anchor) ? anchor : null;
 
     // SpreadsheetML keeps an array formula in its first cell and only values in the rest of its
     // range; .xlsb needs every cell of the range to be a formula cell pointing at the first one,
@@ -621,53 +610,90 @@ internal sealed class XlsbWorksheetWriter
     // sheet's data with a cell for each place of an array range that has none.
     private XElement WithEveryArrayCell(XElement sheetData)
     {
-        _arrays.Clear();
+        _arrayMembers.Clear();
+        var arrays = new List<XlsbCellRange>();
         foreach (var row in sheetData.Elements(M("row")))
         {
             foreach (var cell in row.Elements(M("c")))
             {
-                if (cell.Element(M("f")) is { } formula && formula.Attr("t") == "array" &&
-                    XlsbCellRange.TryParse(formula.Attr("ref"), out var range) && !range.IsSingleCell &&
-                    XlsbCellRange.TryParse(cell.Attr("r"), out var anchor))
+                if (cell.Element(M("f")) is not { } formula || formula.Attr("t") != "array" ||
+                    !XlsbCellRange.TryParse(formula.Attr("ref"), out var range) || range.IsSingleCell ||
+                    !XlsbCellRange.TryParse(cell.Attr("r"), out var anchor))
                 {
-                    _arrays.Add((range, anchor.FirstRow, anchor.FirstColumn));
+                    continue;
+                }
+
+                arrays.Add(range);
+                for (var rowIndex = range.FirstRow; rowIndex <= range.LastRow; rowIndex++)
+                {
+                    for (var column = range.FirstColumn; column <= range.LastColumn; column++)
+                    {
+                        if (rowIndex != anchor.FirstRow || column != anchor.FirstColumn)
+                            _arrayMembers.TryAdd((rowIndex, column), (anchor.FirstRow, anchor.FirstColumn));
+                    }
                 }
             }
         }
 
-        if (_arrays.Count == 0)
+        if (arrays.Count == 0)
             return sheetData;
 
         var copy = new XElement(sheetData);
-        foreach (var (range, _, _) in _arrays)
+        var rows = new SortedDictionary<int, XElement>();
+        foreach (var row in copy.Elements(M("row")))
+        {
+            if (row.IntAttr("r") is var number and > 0)
+                rows.TryAdd(number, row);
+        }
+
+        // Cells already in each row, by column, kept in step as cells are added.
+        var cellsByRow = new Dictionary<int, SortedDictionary<int, XElement>>();
+        SortedDictionary<int, XElement> CellsOf(int rowNumber, XElement row)
+        {
+            if (!cellsByRow.TryGetValue(rowNumber, out var cells))
+            {
+                cells = [];
+                foreach (var cell in row.Elements(M("c")))
+                {
+                    if (XlsbCellRange.TryParse(cell.Attr("r"), out var at))
+                        cells.TryAdd(at.FirstColumn, cell);
+                }
+
+                cellsByRow[rowNumber] = cells;
+            }
+
+            return cells;
+        }
+
+        foreach (var range in arrays)
         {
             for (var rowIndex = range.FirstRow; rowIndex <= range.LastRow; rowIndex++)
             {
                 var rowNumber = rowIndex + 1;
-                var row = copy.Elements(M("row")).FirstOrDefault(r => r.IntAttr("r") == rowNumber);
-                if (row is null)
+                if (!rows.TryGetValue(rowNumber, out var row))
                 {
                     row = new XElement(M("row"), new XAttribute("r", rowNumber));
-                    var after = copy.Elements(M("row")).LastOrDefault(r => r.IntAttr("r") < rowNumber);
-                    if (after is null)
+                    var after = rows.Keys.LastOrDefault(r => r < rowNumber);
+                    if (after == 0)
                         copy.AddFirst(row);
                     else
-                        after.AddAfterSelf(row);
+                        rows[after].AddAfterSelf(row);
+                    rows[rowNumber] = row;
                 }
 
+                var cells = CellsOf(rowNumber, row);
                 for (var column = range.FirstColumn; column <= range.LastColumn; column++)
                 {
-                    var name = XlsbCellRange.CellName(rowIndex, column);
-                    var cells = row.Elements(M("c")).ToList();
-                    if (cells.Any(c => c.Attr("r") == name))
+                    if (cells.ContainsKey(column))
                         continue;
 
-                    var cell = new XElement(M("c"), new XAttribute("r", name));
-                    var before = cells.LastOrDefault(c => XlsbCellRange.TryParse(c.Attr("r"), out var at) && at.FirstColumn < column);
-                    if (before is null)
+                    var cell = new XElement(M("c"), new XAttribute("r", XlsbCellRange.CellName(rowIndex, column)));
+                    var before = cells.Keys.LastOrDefault(c => c < column, -1);
+                    if (before < 0)
                         row.AddFirst(cell);
                     else
-                        before.AddAfterSelf(cell);
+                        cells[before].AddAfterSelf(cell);
+                    cells[column] = cell;
                 }
             }
         }
