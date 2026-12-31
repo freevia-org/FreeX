@@ -10459,9 +10459,6 @@ public sealed partial class DocumentView : Control
     {
         // Default fallback header/footer distance: Word default 0.5 in = 36 pt.
         const double DefaultHfDistancePt = 36.0;
-        // Word's footer edge distance is measured from the bottom of the emitted footer story,
-        // not its first line. Keep the small leading that the native footer surface contributes.
-        const double FooterStoryLeadingDip = 8.0;
 
         var diffOddEven = HeaderFooterPagePlanner.UsesDifferentOddEvenPages(_doc);
 
@@ -10548,7 +10545,7 @@ public sealed partial class DocumentView : Control
             {
                 // Footer distance is from the BOTTOM of the page upward. Start with that edge,
                 // emit the real story to measure its height, then move just those new footer
-                // items upward by that story height plus the native leading. This deliberately
+                // items upward by that story height. This deliberately
                 // leaves the body, header, and page-paginator geometry untouched.
                 var pageBottom = pageTop + LayoutPaperSizeAt(pi).Height;
                 var footerStartIndex = _headerFooterItems.Count;
@@ -10564,7 +10561,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionPageCount,
                     pageNumberDisplay, styleReferencePageSpans);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
-                var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
+                var footerShift = -footerStoryHeight;
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
                     _headerFooterItems[itemIndex].Y += footerShift;
                 for (var index = footerStartBar; index < _tabBarSpans.Count; index++)

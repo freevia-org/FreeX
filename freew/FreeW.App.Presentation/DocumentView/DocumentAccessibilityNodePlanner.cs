@@ -645,7 +645,9 @@ public static class DocumentAccessibilityNodePlanner
                 continue;
             }
 
-            var target = run.HyperlinkUrl ?? run.HyperlinkAnchor;
+            var linkAnchor = run.HyperlinkAnchor ?? (run.CrossReference is { Hyperlink: true } reference
+                ? reference.Target : null);
+            var target = run.HyperlinkUrl ?? linkAnchor;
             if (!string.IsNullOrWhiteSpace(target))
             {
                 var groupStart = runIndex;
@@ -654,12 +656,14 @@ public static class DocumentAccessibilityNodePlanner
                 var linkChildren = new List<DocumentAccessibilityNode>();
                 var tooltip = run.HyperlinkTooltip;
                 var url = run.HyperlinkUrl;
-                var anchor = run.HyperlinkAnchor;
+                var anchor = linkAnchor;
                 while (runIndex < paragraph.Runs.Count)
                 {
                     var candidate = paragraph.Runs[runIndex];
+                    var candidateAnchor = candidate.HyperlinkAnchor ?? (candidate.CrossReference is { Hyperlink: true } candidateReference
+                        ? candidateReference.Target : null);
                     if (!string.Equals(candidate.HyperlinkUrl, url, StringComparison.Ordinal)
-                        || !string.Equals(candidate.HyperlinkAnchor, anchor, StringComparison.Ordinal)
+                        || !string.Equals(candidateAnchor, anchor, StringComparison.Ordinal)
                         || !string.Equals(candidate.HyperlinkTooltip, tooltip, StringComparison.Ordinal))
                         break;
                     groupText.Append(candidate.Text);

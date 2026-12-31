@@ -5,13 +5,16 @@ namespace FreeP.App.Avalonia.Tests;
 
 public sealed class SlideShowAnimationTimingParityTests
 {
-    [Fact]
-    public void PulseVideoScaleMatchesSlideshowTracks()
+    [Theory]
+    [InlineData(AnimationPreset.Pulse)]
+    [InlineData(AnimationPreset.Grow)]
+    [InlineData(AnimationPreset.Shrink)]
+    public void ScaleEmphasisVideoMatchesSlideshowTracks(AnimationPreset preset)
     {
         var slide = new Slide();
         slide.Shapes.Add(new SlideShape { Id = 1 });
         var animation = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Emphasis,
-            Preset = AnimationPreset.Pulse, DurationMs = 400 };
+            Preset = preset, DurationMs = 400 };
         slide.Animations.Add(animation);
         var video = PresentationVideoShapeAnimationPlanner.Plan(slide, 800, 800, 600, 120);
         video.CanRender.Should().BeTrue();
