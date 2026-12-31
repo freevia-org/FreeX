@@ -527,9 +527,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         if (FindCalculationRecord<CalcModeRecord>(sourceWorkbook, CalcModeRecord.sid) is { } calcMode)
         {
-            workbook.CalculationMode = calcMode.GetCalcMode() == CalcModeRecord.MANUAL
-                ? WorkbookCalculationMode.Manual
-                : WorkbookCalculationMode.Automatic;
+            workbook.CalculationMode = ReadCalculationMode(calcMode);
         }
 
         if (FindCalculationRecord<IterationRecord>(sourceWorkbook, IterationRecord.sid) is { } iteration)
