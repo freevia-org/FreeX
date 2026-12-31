@@ -31182,11 +31182,17 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>The complete visible text of the hyperlink span under the caret.</summary>
-    public string? HyperlinkDisplayTextAtCaret() =>
-        TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _)
-        && _doc.Blocks[block] is Paragraph paragraph
-            ? SpanText(paragraph, start, end)
-            : null;
+    public string? HyperlinkDisplayTextAtCaret()
+    {
+        if (_cellCaret is not null)
+            return TryFindCellHyperlinkSpan(out var span)
+                ? string.Concat(span.Cells.Skip(span.Start).Take(span.End - span.Start).Select(cell => cell.Ch))
+                : null;
+        return TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _)
+            && _doc.Blocks[block] is Paragraph paragraph
+                ? SpanText(paragraph, start, end)
+                : null;
+    }
 
     /// <summary>The current ScreenTip under the caret, or null when no linked ScreenTip exists.</summary>
     public string? HyperlinkTooltipAtCaret()
@@ -31212,6 +31218,14 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void EditHyperlink(string newTarget, string? newDisplayText)
     {
+        if (_cellCaret is not null)
+        {
+            if (HyperlinkTarget.TryParse(newTarget, out var cellTarget) && TryFindCellHyperlinkSpan(out var cellSpan))
+                ApplyCellHyperlinkSpan(cellSpan,
+                    link => new LinkInfo(cellTarget.Url, cellTarget.Anchor, link.Tooltip), newDisplayText);
+            return;
+        }
+
         if (!HyperlinkTarget.TryParse(newTarget, out var parsedTarget)
             || !TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out var current))
         {
@@ -31260,6 +31274,13 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void RemoveHyperlink()
     {
+        if (_cellCaret is not null)
+        {
+            if (TryFindCellHyperlinkSpan(out var span))
+                ApplyCellHyperlinkSpan(span, _ => null);
+            return;
+        }
+
         if (TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _))
             ApplyLinkSpan(block, start, end, _ => null);
     }
@@ -31269,6 +31290,16 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetHyperlinkTooltip(string? tip)
     {
+        if (_cellCaret is not null)
+        {
+            if (TryFindCellHyperlinkSpan(out var span))
+            {
+                var cellTip = string.IsNullOrWhiteSpace(tip) ? null : tip.Trim();
+                ApplyCellHyperlinkSpan(span, link => link with { Tooltip = cellTip });
+            }
+            return;
+        }
+
         if (!TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out var current))
             return;
 
@@ -31304,6 +31335,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public IReadOnlyList<(string? Url, string? Anchor, string? Tooltip)> HyperlinksAtCaret()
     {
+        if (_cellCaret is not null)
+            return CellHyperlinksAtCaret();
         if (CurrentParagraph() is not { } paragraph)
             return [];
 
@@ -36449,6 +36482,7 @@ public sealed partial class DocumentView : Control
             // w:sdt keeps its exact character extent across an edit to the text around it instead of
             // being flattened away (or swallowing its neighbours).
             var control = cells[i].Control;
+            var styleId = cells[i].StyleId;
             var customXml = cells[i].InlineCustomXml;
             var smartTag = cells[i].SmartTag;
             var bidiScope = cells[i].BidiScope;
@@ -36466,6 +36500,7 @@ public sealed partial class DocumentView : Control
                    && cells[i].FootnoteId == footnoteId
                    && cells[i].EndnoteId == endnoteId
                    && cells[i].CustomNoteMarkFollows == customNoteMarkFollows
+                   && cells[i].StyleId == styleId
                    && SameContentControl(cells[i].Control, control)
                    && ReferenceEquals(cells[i].InlineCustomXml, customXml)
                    && ReferenceEquals(cells[i].SmartTag, smartTag)
@@ -36486,6 +36521,7 @@ public sealed partial class DocumentView : Control
                 FootnoteId = footnoteId,
                 EndnoteId = endnoteId,
                 CustomNoteMarkFollows = customNoteMarkFollows,
+                StyleId = styleId,
                 Control = control,
                 InlineCustomXml = customXml,
                 SmartTag = smartTag,
