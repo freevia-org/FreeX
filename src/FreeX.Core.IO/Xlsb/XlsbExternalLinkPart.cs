@@ -331,7 +331,7 @@ internal static class XlsbExternalLinkPart
     // A linked name's definition, in the layout NameDefinition reads: a cell or range of one of the
     // linked sheets, nothing for a function, or #REF! for anything else.
     private static byte[] NameTokens(string? refersTo, List<string> sheets)
-    {        // A function of an add-in or a workbook has no definition in the link.
+    {        // A function of an add-in or a workbook has no definition in the link.
         if (string.IsNullOrEmpty(refersTo))
             return [];
 
