@@ -1,0 +1,206 @@
+using System.Buffers.Binary;
+using System.Reflection;
+using FluentAssertions;
+using FreeX.Core.Model;
+using NPOI.HSSF.Model;
+using NPOI.HSSF.Record;
+using NPOI.HSSF.UserModel;
+using NPOI.SS.Formula.PTG;
+using NPOI.SS.UserModel;
+using NPOI.SS.Util;
+using NPOI.Util;
+
+namespace FreeX.Core.IO.Tests;
+
+/// <summary>
+/// Conditional formats in the Excel 97-2003 format, as Excel writes them: CF records whose
+/// relative references are offsets from the cell being formatted (=B2&gt;A2 on B2 is stored as
+/// A1&gt;IV1), a CFEx record for each with the rule's place in the order, its "Stop If True", its
+/// full colors and the kind of rule it was made as, and CF12 records for color scales, data bars
+/// and icon sets. The reader showed the offsets as addresses, gave every rule the first place,
+/// read a bold rule as underlined, and left out the CF12 and CFEx records.
+/// </summary>
+public sealed class XlsConditionalFormatTests
+{
+    [Fact]
+    public void ExcelsRecords_AreReadAsExcelShowsTheRules()
+    {
+        var sheet = Load(Xls((book, sheet) =>
+        {
+            var formats = sheet.SheetConditionalFormatting;
+
+            // =B2>A2 on B2:B10, bold: second in Excel's order.
+            var relative = (HSSFConditionalFormattingRule)formats.CreateConditionalFormattingRule("A1>0");
+            relative.CfRuleRecord.ParsedExpression1 = Tokens(RefN(0, 0), RefN(0, 0xFF), [0x0D]);
+            relative.CreateFontFormatting().SetFontStyle(false, true);
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("B2:B10")], relative);
+
+            // Between 3 and 4 on A1:A5, a pale red fill: first, and not "Stop If True".
+            var between = formats.CreateConditionalFormattingRule(ComparisonOperator.Between, "3", "4");
+            between.CreatePatternFormatting().FillBackgroundColor = 10;
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("A1:A5")], between);
+
+            // Top 3 on E1:E20, as the formula Excel writes for Excel 97-2003.
+            var top = formats.CreateConditionalFormattingRule("LARGE(($E$1:$E$20),MIN(3,COUNT($E$1:$E$20)))<=E1");
+            top.CreatePatternFormatting().FillBackgroundColor = 13;
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("E1:E20")], top);
+
+            // Cells that contain "t1" on C1:C20, kept with the formula as an .xlsx keeps it.
+            var text = (HSSFConditionalFormattingRule)formats.CreateConditionalFormattingRule("A1>0");
+            text.CfRuleRecord.ParsedExpression1 = Tokens([0x17, 2, 0, (byte)'t', (byte)'1'], RefN(0, 0), [0x42, 2, 0x52, 0], [0x41, 3, 0], [0x41, 0x26, 0]);
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("C1:C20")], text);
+
+            Number(sheet);
+            AddAfterTable(sheet,
+                CfEx("B2:B10", id: 1, rule: 0, template: 0x01, priority: 2, stopIfTrue: true),
+                CfEx("A1:A5", id: 2, rule: 0, template: 0x00, priority: 1, stopIfTrue: false, fill: (0xFF, 0xC7, 0xCE), comparison: 1),
+                CfEx("E1:E20", id: 3, rule: 0, template: 0x05, priority: 3, stopIfTrue: false, parameters: [0x01, 3, 0]),
+                CfEx("C1:C20", id: 4, rule: 0, template: 0x08, priority: 4, stopIfTrue: true));
+        }));
+
+        sheet.ConditionalFormats.Select(Describe).Should().Equal(
+            "1 A1:A5 CellValue Between 3 4 stop=False",
+            "2 B2:B10 Formula B2>A2 stop=True",
+            "3 E1:E20 Top10 top 3 stop=False",
+            "4 C1:C20 ContainsText \"t1\" NOT(ISERROR(SEARCH(\"t1\",C1))) stop=True");
+        var bold = sheet.ConditionalFormats[1].FormatIfTrue!;
+        (bold.Bold, bold.DxfBold, bold.Underline, bold.DxfUnderline).Should().Be((true, true, false, null));
+        // The full color of the CFEx record, not the palette's nearest.
+        sheet.ConditionalFormats[0].FormatIfTrue!.FillColor.Should().Be(new CellColor(0xFF, 0xC7, 0xCE));
+    }
+
+    [Fact]
+    public void AnExcel97File_KeepsItsOrder_AndEachRuleStopsAtTheFirstTrue()
+    {
+        var sheet = Load(Xls((book, sheet) =>
+        {
+            var formats = sheet.SheetConditionalFormatting;
+            var first = formats.CreateConditionalFormattingRule(ComparisonOperator.GreaterThan, "5");
+            first.CreateFontFormatting().SetFontStyle(true, false);
+            var second = formats.CreateConditionalFormattingRule(ComparisonOperator.LessThan, "2");
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("A1:A5"), CellRangeAddress.ValueOf("C1:C2")], first, second);
+            var third = formats.CreateConditionalFormattingRule("$A$1=1");
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("B1")], third);
+        }));
+
+        sheet.ConditionalFormats.Select(Describe).Should().Equal(
+            "1 A1:A5,C1:C2 CellValue GreaterThan 5 - stop=True",
+            "2 A1:A5,C1:C2 CellValue LessThan 2 - stop=True",
+            "3 B1 Formula $A$1=1 stop=True");
+        var italic = sheet.ConditionalFormats[0].FormatIfTrue!;
+        (italic.Italic, italic.Bold, italic.Underline).Should().Be((true, false, false));
+    }
+
+    [Fact]
+    public void ColorScalesAndIconSets_AreRead()
+    {
+        var sheet = Load(Xls((book, sheet) =>
+        {
+            var formats = (HSSFSheetConditionalFormatting)sheet.SheetConditionalFormatting;
+            var scale = formats.CreateConditionalFormattingColorScaleRule();
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("A1:A10")], scale);
+            var icons = formats.CreateConditionalFormattingRule(IconSet.GYR_3_ARROW);
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("D1:D10")], icons);
+        }));
+
+        sheet.ConditionalFormats.Select(format => format.RuleType).Should().Equal(
+            CfRuleType.ColorScale, CfRuleType.IconSet);
+        sheet.ConditionalFormats[0].UseThreeColorScale.Should().BeTrue();
+        sheet.ConditionalFormats[1].IconSetStyle.Should().Be("3Arrows");
+        sheet.ConditionalFormats[1].IconSetThresholds.Should().HaveCount(3);
+    }
+
+    private static string Describe(ConditionalFormat format)
+    {
+        var ranges = string.Join(",", format.AllRanges.Select(range => range.Start == range.End ? range.Start.ToA1() : range.ToString()));
+        var body = format.RuleType switch
+        {
+            CfRuleType.CellValue => $"{format.Operator} {format.Value1} {format.Value2 ?? "-"}",
+            CfRuleType.Formula => format.FormulaText,
+            CfRuleType.Top10 => $"{(format.AboveAverage ? "top" : "bottom")} {format.TopBottomRank}{(format.TopBottomPercent ? "%" : "")}",
+            CfRuleType.ContainsText => $"\"{format.TextRuleText}\" {format.FormulaText}",
+            _ => format.FormulaText,
+        };
+        return $"{format.Priority} {ranges} {format.RuleType} {body} stop={format.StopIfTrue}";
+    }
+
+    private static byte[] RefN(int row, int col) =>
+        [0x2C, (byte)row, (byte)(row >> 8), (byte)col, 0xC0];
+
+    private static Ptg[] Tokens(params byte[][] parts)
+    {
+        var bytes = parts.SelectMany(part => part).ToArray();
+        return Ptg.ReadTokens(bytes.Length, new LittleEndianByteArrayInputStream(bytes));
+    }
+
+    private static void Number(HSSFSheet sheet)
+    {
+        var table = sheet.Sheet.ConditionalFormattingTable;
+        for (var index = 0; index < sheet.Sheet.NumConditionalFormattings; index++)
+            table.Get(index).Header.ID = index + 1;
+    }
+
+    private static void AddAfterTable(HSSFSheet sheet, params UnknownRecord[] records)
+    {
+        var list = (System.Collections.IList)typeof(InternalSheet)
+            .GetField("records", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(sheet.Sheet)!;
+        var at = list.IndexOf(sheet.Sheet.ConditionalFormattingTable) + 1;
+        foreach (var record in records)
+            list.Insert(at++, record);
+    }
+
+    // A CFEx record as Excel writes one (MS-XLS 2.4.42), for a rule of a CF block.
+    private static UnknownRecord CfEx(
+        string range, int id, int rule, int template, int priority, bool stopIfTrue,
+        (byte R, byte G, byte B)? fill = null, byte[]? parameters = null, int comparison = 0)
+    {
+        var area = CellRangeAddress.ValueOf(range);
+        var data = new List<byte>();
+        void U16(int value) => data.AddRange(BitConverter.GetBytes((ushort)value));
+        U16(0x087B);
+        U16(1);
+        U16(area.FirstRow);
+        U16(area.LastRow);
+        U16(area.FirstColumn);
+        U16(area.LastColumn);
+        data.AddRange(new byte[4]);
+        U16(id);
+        U16(rule);
+        data.Add((byte)comparison);
+        data.Add((byte)template);
+        U16(priority);
+        data.Add((byte)(stopIfTrue ? 0x03 : 0x01));
+        data.Add((byte)(fill is null ? 0 : 1));
+        if (fill is { } color)
+        {
+            // DXFN: only a pattern block, then the extension with the fill as RGB.
+            var dxf = new List<byte>();
+            dxf.AddRange(BitConverter.GetBytes(1u << 29));
+            dxf.AddRange(new byte[2]);
+            dxf.AddRange([0, 0, 0x40, 0x05]);
+            dxf.AddRange([0, 0, 0xFF, 0xFF, 0, 0, 1, 0]);
+            dxf.AddRange([5, 0, 20, 0, 2, 0, 0, 0, color.R, color.G, color.B, 0xFF]);
+            dxf.AddRange(new byte[8]);
+            data.AddRange(BitConverter.GetBytes(dxf.Count));
+            data.AddRange(dxf);
+        }
+        data.Add(16);
+        var block = new byte[16];
+        (parameters ?? []).CopyTo(block, 0);
+        data.AddRange(block);
+        return new UnknownRecord(0x087B, data.ToArray());
+    }
+
+    private static byte[] Xls(Action<HSSFWorkbook, HSSFSheet> build)
+    {
+        using var book = new HSSFWorkbook();
+        var sheet = (HSSFSheet)book.CreateSheet("Sheet1");
+        build(book, sheet);
+        using var stream = new MemoryStream();
+        book.Write(stream);
+        return stream.ToArray();
+    }
+
+    private static Sheet Load(byte[] bytes) =>
+        new LegacyXlsFileAdapter().LoadWithWarnings(new MemoryStream(bytes)).Workbook.Sheets[0];
+}
