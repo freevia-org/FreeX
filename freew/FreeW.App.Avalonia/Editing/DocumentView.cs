@@ -177,7 +177,7 @@ public sealed partial class DocumentView : Control
     private readonly List<NoteRenderItem> _noteItems = new();
     private readonly Dictionary<Run, Run> _noteProjectedRunSources = new(ReferenceEqualityComparer.Instance);
     private readonly List<(double X1, double X2, double Y)> _noteSeparators = new();
-    private readonly List<(double X1, double Y1, double X2, double Y2)> _noteTableEdges = new();
+    private readonly List<(Rect Bounds, TableCellBorderVisualPlan Plan)> _noteTableEdges = new();
     // DB1/DB2: per-page true footnote band height (0-based page index → band height in DIP).
     // Populated by BuildFootnoteItems after a first-pass body layout; ReserveContentY uses it to shrink
     // the effective text area on that page so body text reflows above the footnote band.
@@ -4876,7 +4876,8 @@ public sealed partial class DocumentView : Control
             Rect sourceRect,
             IBrush? fill,
             bool hasTableBorder,
-            TableCellBorderVisualPlan? cellBorderPlan)
+            TableCellBorderVisualPlan? cellBorderPlan,
+            List<Free.Shared.Pdf.PdfDrawOp>? target = null)
         {
             var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
             // The editor can enforce a minimum display paper size. PDF surfaces must
@@ -4897,7 +4898,7 @@ public sealed partial class DocumentView : Control
                 clippedTop,
                 clippedRight - clippedLeft,
                 clippedBottom - clippedTop);
-            var ops = tableOpsByPage[pageIndex];
+            var ops = target ?? tableOpsByPage[pageIndex];
             var xPt = PdfPageX(clippedRect.Left);
             var yPt = pageHeightPt - ((clippedRect.Bottom - pageTopDip) / PxPerPoint);
             var widthPt = clippedRect.Width / PxPerPoint;
@@ -5741,16 +5742,12 @@ public sealed partial class DocumentView : Control
                 Math.Max(0, x1Pt), yPt, Math.Max(0, x2Pt), yPt,
                 new Free.Shared.Pdf.PdfColor(0x70, 0x70, 0x70), 0.5));
         }
-        foreach (var (x1, y1, x2, y2) in _noteTableEdges)
+        foreach (var (bounds, plan) in _noteTableEdges)
         {
-            var pageIndex = PageIndexFromPageSpaceY(y1);
+            var pageIndex = PageIndexFromPageSpaceY(bounds.Top);
             if (pageIndex < 0) continue;
             EnsurePage(pageIndex);
-            var top = _surfacePlan.PageTopDip(pageIndex);
-            pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfLine(
-                PdfPageX(x1), pageHeightPt - (y1 - top) / PxPerPoint,
-                PdfPageX(x2), pageHeightPt - (y2 - top) / PxPerPoint,
-                new Free.Shared.Pdf.PdfColor(0x70, 0x70, 0x70), 0.5));
+            AddTableOpsForPage(pageIndex, bounds, null, false, plan, pagesOps[pageIndex]);
         }
 
         var columnRuleCountsByPage = new List<int>();
@@ -11633,13 +11630,23 @@ public sealed partial class DocumentView : Control
                     var pad = NoteTableLayoutPlanner.CellPaddingDip;
                     if (emit)
                     {
-                        if (table.Formatting.Borders)
+                        var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
+                        var tableBorders = table.Formatting.Borders ? table.Borders ?? new TableBorders
                         {
-                            if (box.Cell.Borders?.NoTop != true) _noteTableEdges.Add((bx, by, bx + box.Width, by));
-                            if (box.Cell.Borders?.NoBottom != true) _noteTableEdges.Add((bx, by + box.Height, bx + box.Width, by + box.Height));
-                            if (box.Cell.Borders?.NoLeft != true) _noteTableEdges.Add((bx, by, bx, by + box.Height));
-                            if (box.Cell.Borders?.NoRight != true) _noteTableEdges.Add((bx + box.Width, by, bx + box.Width, by + box.Height));
-                        }
+                            Top = defaultEdge, Bottom = defaultEdge, Left = defaultEdge, Right = defaultEdge,
+                            InsideHorizontal = defaultEdge, InsideVertical = defaultEdge
+                        } : null;
+                        var startColumn = TableGridProjection.ProjectRow(table.Rows[box.Row])
+                            .First(projected => ReferenceEquals(projected.Cell, box.Cell)).StartColumn;
+                        var columns = TableColumnLayoutPlanner.ResolveGridColumnCount(table);
+                        var plan = tableBorders is not null
+                            ? TableCellBorderVisualPlanner.BuildForTableCell(tableBorders, box.Cell.Borders,
+                                box.Row, box.Row + box.RowSpan - 1, startColumn,
+                                Math.Min(columns - 1, startColumn + TableGridProjection.NormalizeSpan(box.Cell.GridSpan) - 1),
+                                table.Rows.Count, columns, table.RightToLeft, PxPerPoint)
+                            : TableCellBorderVisualPlanner.Build(box.Cell.Borders, PxPerPoint);
+                        if (plan.HasVisibleEdges || plan.HasVisibleDiagonals)
+                            _noteTableEdges.Add((new Rect(bx, by, box.Width, box.Height), plan));
                         LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad, by + pad,
                             Math.Max(1, box.Width - 2 * pad), true);
                     }
@@ -18593,8 +18600,8 @@ public sealed partial class DocumentView : Control
             // BuildFootnoteItems / BuildEndnoteItems). Separators draw first so the text sits below them.
             foreach (var (x1, x2, sy) in _noteSeparators)
                 context.DrawLine(NoteSeparatorPen, new Point(x1, sy), new Point(x2, sy));
-            foreach (var (x1, y1, x2, y2) in _noteTableEdges)
-                context.DrawLine(NoteSeparatorPen, new Point(x1, y1), new Point(x2, y2));
+            foreach (var (bounds, plan) in _noteTableEdges)
+                DrawCellBorderEdges(context, bounds, plan);
 
             foreach (var note in _noteItems)
             {

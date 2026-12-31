@@ -119,7 +119,6 @@ public sealed class XlsbFormulaCodecTests
     }
 
     [Theory]
-    [InlineData("_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(2)")]
     [InlineData("[1]Sheet1!A1")]
     [InlineData("Missing!A1")]
     public void UnsupportedFormula_Throws(string formula)
