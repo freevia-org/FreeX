@@ -9,11 +9,13 @@ public sealed partial class MainWindow
 
     // The first selection follows File > Open's existing save/discard gate. Subsequent
     // selections get their own windows, and each successful open retains its access item.
-    internal async Task OpenDialogFilesAsync(
+    internal async Task<bool> OpenDialogFilesAsync(
         IReadOnlyList<IStorageItem> files, Func<IEnumerable<MainWindow>> windows,
-        Func<MainWindow>? createSibling = null)
+        Func<MainWindow>? createSibling = null,
+        Func<MainWindow, IStorageItem, Task<bool>>? openFile = null)
     {
         var usedOwner = false;
+        var openedAny = false;
         for (var index = 0; index < files.Count; index++)
         {
             var item = files[index];
@@ -23,6 +25,7 @@ public sealed partial class MainWindow
                 existing.Activate();
                 item.Dispose();
                 usedOwner = true;
+                openedAny = true;
                 continue;
             }
 
@@ -38,8 +41,14 @@ public sealed partial class MainWindow
                     target = sibling;
                 }
                 usedOwner = true;
-                var opened = await target.OpenNativeFileAsync(item, fromOpenDialog: true, replaceCurrent: true);
-                if (opened) continue;
+                var opened = openFile is null
+                    ? await target.OpenNativeFileAsync(item, fromOpenDialog: true, replaceCurrent: true)
+                    : await openFile(target, item);
+                if (opened)
+                {
+                    openedAny = true;
+                    continue;
+                }
                 sibling?.Close();
             }
             catch (Exception exception)
@@ -54,6 +63,7 @@ public sealed partial class MainWindow
                 files[remaining].Dispose();
             break;
         }
+        return openedAny;
     }
 
     internal async Task<bool> OpenNativeFileAsync(IStorageItem item, bool fromOpenDialog = false, bool replaceCurrent = false)

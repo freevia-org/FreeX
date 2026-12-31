@@ -2307,15 +2307,8 @@ public static partial class DocxWriter
             footnotes.Add(new XAttribute(XNamespace.Xmlns + "pic", Pic.NamespaceName));
         }
 
-        XElement Separator(int id, string type) =>
-            new(W + "footnote",
-                new XAttribute(W + "type", type),
-                new XAttribute(W + "id", id),
-                new XElement(W + "p",
-                    new XElement(W + "r", new XElement(W + type))));
-
-        footnotes.Add(Separator(-1, "separator"));
-        footnotes.Add(Separator(0, "continuationSeparator"));
+        footnotes.Add(BuildNoteSeparator("footnote", -1, "separator", document.FootnoteSeparators));
+        footnotes.Add(BuildNoteSeparator("footnote", 0, "continuationSeparator", document.FootnoteSeparators));
 
         // Footnote chart references resolve against word/_rels/footnotes.xml.rels.
         var noteDrawings = RunDrawings.Empty(document.Comments.Keys.ToHashSet()) with
@@ -2370,15 +2363,8 @@ public static partial class DocxWriter
             endnotes.Add(new XAttribute(XNamespace.Xmlns + "pic", Pic.NamespaceName));
         }
 
-        XElement Separator(int id, string type) =>
-            new(W + "endnote",
-                new XAttribute(W + "type", type),
-                new XAttribute(W + "id", id),
-                new XElement(W + "p",
-                    new XElement(W + "r", new XElement(W + type))));
-
-        endnotes.Add(Separator(-1, "separator"));
-        endnotes.Add(Separator(0, "continuationSeparator"));
+        endnotes.Add(BuildNoteSeparator("endnote", -1, "separator", document.EndnoteSeparators));
+        endnotes.Add(BuildNoteSeparator("endnote", 0, "continuationSeparator", document.EndnoteSeparators));
 
         // Endnote chart references resolve against word/_rels/endnotes.xml.rels.
         var noteDrawings = RunDrawings.Empty(document.Comments.Keys.ToHashSet()) with
@@ -2404,6 +2390,26 @@ public static partial class DocxWriter
         }
 
         return new XDocument(endnotes);
+    }
+
+    private static XElement BuildNoteSeparator(string elementName, int id, string type, Dictionary<string, string> saved)
+    {
+        if (saved.TryGetValue(type, out var xml))
+        {
+            try
+            {
+                var element = XElement.Parse(xml, LoadOptions.PreserveWhitespace);
+                if (element.Name == W + elementName && (string?)element.Attribute(W + "type") == type
+                    && !element.DescendantsAndSelf().Attributes().Any(attribute => attribute.Name.Namespace == R))
+                {
+                    element.SetAttributeValue(W + "id", id);
+                    return element;
+                }
+            }
+            catch (XmlException) { }
+        }
+        return new XElement(W + elementName, new XAttribute(W + "type", type), new XAttribute(W + "id", id),
+            new XElement(W + "p", new XElement(W + "r", new XElement(W + type))));
     }
 
     private static IReadOnlyList<XElement> BuildNoteContent(

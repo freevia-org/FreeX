@@ -745,6 +745,21 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 if (string.Equals(targetFormula.Attribute(attribute.Name)?.Value, attribute.Value, StringComparison.Ordinal))
                     continue;
 
+                // Whether a formula is an array, a shared formula or a data table is the model's: the
+                // written formula has its own t and ref when it is one, and a spill that grew or shrank
+                // keeps its new size. Only a one-cell dynamic array (cm), which the model holds without
+                // an extent, takes them from the source. A Ctrl+Shift+Enter array the model holds as
+                // one writes its own; copied onto a formula entered again as an ordinary one, they made
+                // it a Ctrl+Shift+Enter array.
+                // A one-cell ref written as "D1:D1" takes Excel's own "D1".
+                if (attribute.Name.LocalName is "t" or "ref" or "si" &&
+                    (targetFormula.Attribute(attribute.Name) is { } own
+                        ? !IsSameOneCellRange(own.Value, attribute.Value)
+                        : sourceCell.Attribute("cm") is null))
+                {
+                    continue;
+                }
+
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);
                 changed = true;
             }
@@ -1082,6 +1097,21 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 if (string.Equals(targetFormula.Attribute(attribute.Name)?.Value, attribute.Value, StringComparison.Ordinal))
                     continue;
 
+                // Whether a formula is an array, a shared formula or a data table is the model's: the
+                // written formula has its own t and ref when it is one, and a spill that grew or shrank
+                // keeps its new size. Only a one-cell dynamic array (cm), which the model holds without
+                // an extent, takes them from the source. A Ctrl+Shift+Enter array the model holds as
+                // one writes its own; copied onto a formula entered again as an ordinary one, they made
+                // it a Ctrl+Shift+Enter array.
+                // A one-cell ref written as "D1:D1" takes Excel's own "D1".
+                if (attribute.Name.LocalName is "t" or "ref" or "si" &&
+                    (targetFormula.Attribute(attribute.Name) is { } own
+                        ? !IsSameOneCellRange(own.Value, attribute.Value)
+                        : sourceCell.Attribute("cm") is null))
+                {
+                    continue;
+                }
+
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);
                 changed = true;
             }
@@ -1210,13 +1240,23 @@ internal static partial class XlsxWorksheetMetadataPreserver
         return true;
     }
 
+    // "D1:D1", as a one-cell array is written, and "D1", as Excel writes it.
+    private static bool IsSameOneCellRange(string written, string source) =>
+        written.Split(':') is [var first, var last] &&
+        string.Equals(first, source, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(last, source, StringComparison.OrdinalIgnoreCase);
+
     private static bool SameArrayFormula(XElement sourceCell, XElement targetCell, XNamespace workbookNs)
     {
         var sourceFormula = sourceCell.Element(workbookNs + "f");
         var targetFormula = targetCell.Element(workbookNs + "f");
         return sourceFormula is not null && targetFormula is not null &&
             (string?)sourceFormula.Attribute("t") == "array" &&
-            (string?)targetFormula.Attribute("t") == "array" &&
+            // A one-cell dynamic array whose result is #CALC! (FILTER with no match) has no extent
+            // in the model and is written as a plain formula; the formula's attributes are copied
+            // back from the source below, which makes it this array again, so its cm must stay too:
+            // without it Excel reads a Ctrl+Shift+Enter array that never spills.
+            (string?)targetFormula.Attribute("t") is "array" or null &&
             string.Equals(
                 NormalizeFormulaXmlText(sourceFormula.Value),
                 NormalizeFormulaXmlText(targetFormula.Value),

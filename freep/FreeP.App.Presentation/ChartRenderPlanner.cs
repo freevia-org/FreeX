@@ -3536,21 +3536,37 @@ public static partial class ChartRenderPlanner
         if (frame.HasPlot && frame.IsScatterLike)
             return BuildXyMinorGridLinePrimitivePlan(chart, frame.Plot);
 
-        if (!frame.HasPlot || frame.IsPie || frame.IsRadar ||
-            !chart.ValueAxis.HasMinorGridlines)
+        if (!frame.HasPlot || frame.IsPie || frame.IsRadar)
             return EmptyMinorGridLinePrimitivePlan();
+
+        var dateLines = new List<ChartGridLinePlan>();
+        if (chart.CategoryAxis.HasMinorGridlines && ChartDateAxisPlanner.TryPlan(chart) is { } dateAxis)
+        {
+            foreach (var tick in dateAxis.MinorTicks)
+            {
+                if (chart.CategoryAxis.HasMajorGridlines &&
+                    dateAxis.MajorTicks.Any(major => Math.Abs(major.Fraction - tick.Fraction) < 1e-9))
+                    continue;
+                double x = frame.Plot.X + tick.Fraction * frame.Plot.Width;
+                dateLines.Add(new ChartGridLinePlan(new(x, frame.Plot.Y), new(x, frame.Plot.Bottom)));
+            }
+        }
+
+        var stroke = new ChartStrokePlan(new SrgbColor(0xB7, 0xB7, 0xB7), Alpha: 170, Thickness: 0.75);
+        if (!chart.ValueAxis.HasMinorGridlines)
+            return new ChartMajorGridLinePrimitivePlan(dateLines, stroke);
 
         var (minValue, maxValue, majorUnit) = ResolvePrimaryValueAxisRange(chart, frame.Plot, frame.Surface3DContext);
         double minorUnit = chart.ValueAxis.MinorUnit is > 0
             ? chart.ValueAxis.MinorUnit.Value
             : majorUnit / 5.0;
         if (!(minorUnit > 0) || maxValue <= minValue)
-            return EmptyMinorGridLinePrimitivePlan();
+            return new ChartMajorGridLinePrimitivePlan(dateLines, stroke);
 
         double steps = ResolveFiniteAxisStepCount(minValue, maxValue, minorUnit);
         int tickCount = ResolveBoundedAxisTickCount(steps);
         var plot = frame.Plot;
-        var lines = new List<ChartGridLinePlan>(Math.Max(0, tickCount - 1));
+        var lines = dateLines;
         for (int index = 1; index < tickCount; index++)
         {
             // Preserve authored unit positions when the final interval is partial.
@@ -3585,7 +3601,7 @@ public static partial class ChartRenderPlanner
 
         return new ChartMajorGridLinePrimitivePlan(
             lines,
-            new ChartStrokePlan(new SrgbColor(0xB7, 0xB7, 0xB7), Alpha: 170, Thickness: 0.75));
+            stroke);
     }
 
     private static ChartMajorGridLinePrimitivePlan BuildXyMinorGridLinePrimitivePlan(

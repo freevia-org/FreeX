@@ -1190,14 +1190,44 @@ public sealed partial class DocumentView : Control
         _findNested = new FindNestedState(request, match, resume, CaptureFindMarkCaret());
         FindNestedMatch = match;
 
-        // This surface does not lay a nested table out (its text is model-only here), so no caret or
-        // selection can sit in it: the cue is the cell of the top-level table that holds it, brought into
-        // view and shaded until the caret moves or the document is edited.
         if (_laidOutWidth < 0)
             Relayout(FallbackWidth);
         Focus();
         InvalidateVisual();
         ScrollToCaretRequested?.Invoke();
+    }
+
+    internal IReadOnlyList<Rect> FindNestedMatchRects()
+    {
+        if (_findNested is not { Match: { Path: { Count: > 0 } path } match } state
+            || state.Caret != CaptureFindMarkCaret() || match.Block < 0 || match.Block >= _doc.Blocks.Count
+            || _doc.Blocks[match.Block] is not Table table)
+            return [];
+
+        TableCell? cell = null;
+        foreach (var step in path)
+        {
+            if (step.Row < 0 || step.Row >= table.Rows.Count || step.Cell < 0 || step.Cell >= table.Rows[step.Row].Cells.Count)
+                return [];
+            cell = table.Rows[step.Row].Cells[step.Cell];
+            if (step.NestedIndex < 0) break;
+            if (step.NestedIndex >= cell.NestedTables.Count) return [];
+            table = cell.NestedTables[step.NestedIndex];
+        }
+        if (cell is null) return [];
+
+        var rects = new List<Rect>();
+        for (var p = Math.Max(0, match.FirstParagraph); p <= match.LastParagraph && p < cell.Paragraphs.Count; p++)
+        {
+            var paragraph = cell.Paragraphs[p];
+            var start = p == match.FirstParagraph ? match.Start : 0;
+            var end = p == match.LastParagraph ? match.EndOffset : int.MaxValue;
+            foreach (var glyph in _nestedAutomationText)
+                if (ReferenceEquals(glyph.Paragraph, paragraph) && glyph.Start < end
+                    && glyph.Start + glyph.Length > start && glyph.Bounds.Width > 0 && glyph.Bounds.Height > 0)
+                    rects.Add(glyph.Bounds);
+        }
+        return rects;
     }
 
     /// <summary>
@@ -1206,6 +1236,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal Rect? FindNestedCueRect()
     {
+        if (FindNestedMatchRects().FirstOrDefault() is { Width: > 0 } matchRect)
+            return matchRect;
         if (_findNested is not { Match: { Path: { Count: > 0 } path } match } state
             || state.Caret != CaptureFindMarkCaret()
             || match.Block < 0
@@ -10459,9 +10491,6 @@ public sealed partial class DocumentView : Control
     {
         // Default fallback header/footer distance: Word default 0.5 in = 36 pt.
         const double DefaultHfDistancePt = 36.0;
-        // Word's footer edge distance is measured from the bottom of the emitted footer story,
-        // not its first line. Keep the small leading that the native footer surface contributes.
-        const double FooterStoryLeadingDip = 8.0;
 
         var diffOddEven = HeaderFooterPagePlanner.UsesDifferentOddEvenPages(_doc);
 
@@ -10548,7 +10577,7 @@ public sealed partial class DocumentView : Control
             {
                 // Footer distance is from the BOTTOM of the page upward. Start with that edge,
                 // emit the real story to measure its height, then move just those new footer
-                // items upward by that story height plus the native leading. This deliberately
+                // items upward by that story height. This deliberately
                 // leaves the body, header, and page-paginator geometry untouched.
                 var pageBottom = pageTop + LayoutPaperSizeAt(pi).Height;
                 var footerStartIndex = _headerFooterItems.Count;
@@ -10564,7 +10593,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionPageCount,
                     pageNumberDisplay, styleReferencePageSpans);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
-                var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
+                var footerShift = -footerStoryHeight;
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
                     _headerFooterItems[itemIndex].Y += footerShift;
                 for (var index = footerStartBar; index < _tabBarSpans.Count; index++)
@@ -11677,7 +11706,7 @@ public sealed partial class DocumentView : Control
                     var box = cells[c];
                     var bx = left + box.X + placement.Item2;
                     var by = y + box.Y - top;
-                    var pad = NoteTableLayoutPlanner.CellPaddingDip;
+                    var pad = NoteTableLayoutPlanner.ResolvePadding(table, box.Cell);
                     if (emit)
                     {
                         var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
@@ -11697,8 +11726,9 @@ public sealed partial class DocumentView : Control
                             : TableCellBorderVisualPlanner.Build(box.Cell.Borders, PxPerPoint);
                         if (plan.HasVisibleEdges || plan.HasVisibleDiagonals)
                             _noteTableEdges.Add((new Rect(bx, by, box.Width, box.Height), plan));
-                        LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad, by + pad,
-                            Math.Max(1, box.Width - 2 * pad), true);
+                        LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad.Left,
+                            by + pad.Top + NoteTableLayoutPlanner.ResolveContentOffset(table, box),
+                            Math.Max(1, box.Width - pad.Left - pad.Right), true);
                     }
                 }
                 y += bottom - top;
@@ -13916,7 +13946,7 @@ public sealed partial class DocumentView : Control
         var capStart = capText is null ? -1 : cells.FindIndex(cell =>
             !cell.IsTextElementContinuation && (cell.TextElement ?? cell.Ch.ToString()) == capText);
         var reviewPolicy = CurrentReviewDisplayPolicy;
-        var pf = ResolveParagraphFmt(paragraph);
+        var pf = ImportedWordLineSpacingPlanner.ApplyHeadingClearance(_doc, paragraph, ResolveParagraphFmt(paragraph));
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
         var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
@@ -15316,7 +15346,8 @@ public sealed partial class DocumentView : Control
     }
 
     private double MeasureTableRowHeight(
-        int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold)
+        int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold,
+        bool excludeMerged = false, int? onlyCell = null)
     {
         var importedStyle = ResolveImportedTableStyle(table);
         var defaultMargins = table.DefaultCellMargins ?? TableCellMargins.Default;
@@ -15325,6 +15356,9 @@ public sealed partial class DocumentView : Control
         var row = table.Rows[rowIndex];
         foreach (var projected in TableGridProjection.ProjectRow(row))
         {
+            if (onlyCell is { } selected && projected.CellIndex != selected
+                || excludeMerged && projected.Cell.VerticalMerge != VerticalMergeState.None)
+                continue;
             var column = projected.StartColumn;
             if (column >= widths.Count)
                 break;
@@ -15360,7 +15394,7 @@ public sealed partial class DocumentView : Control
                     + (margins.TopPt + margins.BottomPt) * PxPerPoint;
             height = Math.Max(height, cellHeight);
         }
-        return ApplyAuthoredTableRowHeight(row, height);
+        return onlyCell is null ? ApplyAuthoredTableRowHeight(row, height) : height;
     }
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
@@ -15487,7 +15521,18 @@ public sealed partial class DocumentView : Control
         {
             var rowIndex = pr;
             rowHeights[pr] = MeasureTableRowHeight(blockIndex, table, pr, colWidths,
-                cellIndex => EffectiveFillFor(rowIndex, cellIndex).EffectiveBold) + flowCellSpacingRowReservation;
+                cellIndex => EffectiveFillFor(rowIndex, cellIndex).EffectiveBold,
+                excludeMerged: tableLayoutPlan.HasVerticalMerges) + flowCellSpacingRowReservation;
+        }
+        if (tableLayoutPlan.HasVerticalMerges)
+        {
+            var mergedCells = Enumerable.Range(0, table.Rows.Count)
+                .SelectMany(row => TableGridProjection.ProjectRow(table.Rows[row])
+                    .Where(cell => cell.Cell.VerticalMerge == VerticalMergeState.Restart)
+                    .Select(cell => (Row: row, Column: cell.StartColumn, Height: MeasureTableRowHeight(
+                        blockIndex, table, row, colWidths,
+                        index => EffectiveFillFor(row, index).EffectiveBold, onlyCell: cell.CellIndex))));
+            rowHeights = TableCellVerticalLayoutPlanner.ResolveMergedRowHeights(table, rowHeights, mergedCells);
         }
 
         var floatingAnchorContentY = _layoutContentY;
@@ -15661,6 +15706,8 @@ public sealed partial class DocumentView : Control
             }
 
             rowHeight = ApplyAuthoredTableRowHeight(row, rowHeight) + flowCellSpacingRowReservation;
+            if (tableLayoutPlan.HasVerticalMerges)
+                rowHeight = rowHeights[r];
 
             TableRowFragmentPlan? fragments = null;
             var fragmentStarts = new List<double>();
@@ -16261,7 +16308,6 @@ public sealed partial class DocumentView : Control
 
         if (floatingVisualYOffsetDip is > 0)
             _layoutContentY += floatingVisualYOffsetDip.Value;
-        _layoutContentY += 8;
     }
 
     private static InlineImage? InlineDisplayImage(Run run) =>
@@ -18200,7 +18246,13 @@ public sealed partial class DocumentView : Control
 
         // Find Next landed in a table nested in a cell (a table this surface does not lay out): shade the
         // top-level cell that holds it until the caret moves or the document is edited.
-        if (FindNestedCueRect() is { } nestedFindCue)
+        var nestedFindRects = FindNestedMatchRects();
+        if (nestedFindRects.Count > 0)
+        {
+            foreach (var rect in nestedFindRects)
+                context.FillRectangle(CellBlockSelectionBrush, rect);
+        }
+        else if (FindNestedCueRect() is { } nestedFindCue)
             context.FillRectangle(CellBlockSelectionBrush, nestedFindCue);
 
         foreach (var (x, y, lineHeight) in _tabBarSpans)

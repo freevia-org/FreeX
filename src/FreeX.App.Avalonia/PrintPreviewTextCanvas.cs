@@ -1,4 +1,5 @@
 using System.Text;
+using System.Globalization;
 
 using Avalonia;
 using Avalonia.Controls;
@@ -140,7 +141,98 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         {
             SelectAllText();
             e.Handled = true;
+            return;
         }
+
+        if (e.Key is not (Key.Left or Key.Right or Key.Home or Key.End) ||
+            (e.KeyModifiers & ~(KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Alt)) != 0)
+            return;
+
+        EnsureReadingOrder();
+        if (_runs.Count == 0)
+            return;
+
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        var command = e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        var control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var word = e.KeyModifiers.HasFlag(KeyModifiers.Alt) || control;
+        var current = _selectionEnd ?? new TextPosition(0, 0);
+        var previous = current;
+        if (!shift && HasSelection && e.Key is Key.Left or Key.Right && !word && !command && _anchor is { } anchor)
+        {
+            var ordered = ComparePositions(anchor, current);
+            current = e.Key == Key.Left ? (ordered <= 0 ? anchor : current) : (ordered >= 0 ? anchor : current);
+        }
+        else
+        {
+            current = MoveTextPosition(current, e.Key, word, command, control);
+        }
+
+        SetSelection(shift ? _anchor ?? previous : current, current);
+        e.Handled = true;
+    }
+
+    private static int ComparePositions(TextPosition left, TextPosition right) =>
+        left.Run != right.Run ? left.Run.CompareTo(right.Run) : left.Offset.CompareTo(right.Offset);
+
+    private TextPosition MoveTextPosition(TextPosition current, Key key, bool word, bool command, bool control)
+    {
+        var run = Math.Clamp(current.Run, 0, _runs.Count - 1);
+        var text = _logicalText[_runs[run].Block];
+        var offset = Math.Clamp(current.Offset, 0, text.Length);
+        if (key is Key.Home or Key.End || command && key is Key.Left or Key.Right)
+        {
+            var end = key is Key.End or Key.Right;
+            if (control && key is Key.Home or Key.End)
+                run = end ? _runs.Count - 1 : 0;
+            else if (_sources.TryGetValue(_runs[run].InstructionIndex, out var source))
+            {
+                // A formatted line can consist of several separately painted runs.
+                var step = end ? 1 : -1;
+                while (run + step >= 0 && run + step < _runs.Count &&
+                    _sources.TryGetValue(_runs[run + step].InstructionIndex, out var adjacent) &&
+                    adjacent.GroupIndex == source.GroupIndex)
+                    run += step;
+            }
+            return new TextPosition(run, end ? _logicalText[_runs[run].Block].Length : 0);
+        }
+
+        var forward = key == Key.Right;
+        while (forward && offset == text.Length && run + 1 < _runs.Count)
+        {
+            text = _logicalText[_runs[++run].Block];
+            offset = 0;
+        }
+        while (!forward && offset == 0 && run > 0)
+        {
+            text = _logicalText[_runs[--run].Block];
+            offset = text.Length;
+        }
+
+        var boundaries = StringInfo.ParseCombiningCharacters(text);
+        var index = Array.BinarySearch(boundaries, offset);
+        if (index < 0)
+            index = ~index - 1;
+        if (word)
+        {
+            bool IsWord(int i) => i >= 0 && i < boundaries.Length &&
+                (char.IsLetterOrDigit(text, boundaries[i]) || text[boundaries[i]] == '_');
+            if (forward)
+            {
+                while (index < boundaries.Length && IsWord(index)) index++;
+                while (index < boundaries.Length && !IsWord(index)) index++;
+            }
+            else
+            {
+                if (index >= boundaries.Length || boundaries[index] == offset) index--;
+                while (index >= 0 && !IsWord(index)) index--;
+                while (index > 0 && IsWord(index - 1)) index--;
+            }
+        }
+        else
+            index += forward ? 1 : (index >= 0 && boundaries[index] < offset ? 0 : -1);
+
+        return new TextPosition(run, index < 0 ? 0 : index >= boundaries.Length ? text.Length : boundaries[index]);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

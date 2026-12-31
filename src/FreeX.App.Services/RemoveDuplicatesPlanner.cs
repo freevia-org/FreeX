@@ -1,9 +1,21 @@
 using System.Globalization;
+using Free.Shared.AppServices;
 using FreeX.App.Presentation;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
+
+public enum RemoveDuplicatesSelectionStatus
+{
+    Ready,
+    Cancelled,
+    MultipleRanges
+}
+
+public readonly record struct RemoveDuplicatesSelectionResult(
+    RemoveDuplicatesSelectionStatus Status,
+    GridRange Range);
 
 public enum RemoveDuplicatesPlanStatus
 {
@@ -66,6 +78,38 @@ public sealed record WorkbookRemoveDuplicatesResult(
 
 public static class RemoveDuplicatesPlanner
 {
+    /// <summary>Resolve the selection before presenting column choices or creating a removal command.</summary>
+    public static RemoveDuplicatesSelectionResult ResolveSelection(
+        Sheet sheet,
+        GridRange selectedRange,
+        IReadOnlyList<GridRange> selectedRanges,
+        Func<GridRange, GridRange, UserMessageResult> prompt)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentNullException.ThrowIfNull(selectedRanges);
+        ArgumentNullException.ThrowIfNull(prompt);
+
+        if (selectedRanges.Distinct().Count() > 1)
+            return new(RemoveDuplicatesSelectionStatus.MultipleRanges, selectedRange);
+
+        if (selectedRange is { RowCount: 1, ColCount: 1 })
+        {
+            var region = SelectionRangeService.GetCurrentRegion(sheet, selectedRange.Start);
+            return new(RemoveDuplicatesSelectionStatus.Ready, region ?? selectedRange);
+        }
+
+        if (QuickSortRangePlanner.ResolveAdjacentDataExpansion(sheet, selectedRange) is not { } expanded)
+            return new(RemoveDuplicatesSelectionStatus.Ready, selectedRange);
+
+        return prompt(selectedRange, expanded) switch
+        {
+            UserMessageResult.Yes => new(RemoveDuplicatesSelectionStatus.Ready, expanded),
+            UserMessageResult.No => new(RemoveDuplicatesSelectionStatus.Ready, selectedRange),
+            _ => new(RemoveDuplicatesSelectionStatus.Cancelled, selectedRange)
+        };
+    }
+
+
     public static RemoveDuplicatesPlanResult CreatePlan(
         GridRange range,
         bool hasHeaders,

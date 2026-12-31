@@ -384,6 +384,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth python3-pil fontconfig fonts-liberation fonts-noto-core fonts-crosextra-carlito fonts-crosextra-caladea
+          /usr/bin/python3 -m unittest discover -s freew/tests -p test_compare_visual_pages.py
           root="$RUNNER_TEMP/freew-visual-linux"
           mkdir -p "$root"
           project=freew/tools/FreeW.PageLayoutShot/FreeW.PageLayoutShot.csproj

@@ -6,13 +6,16 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class PresentationVideoShapeAnimationPlannerTests
 {
-    [Fact]
-    public void StandalonePulseUsesSharedScaleTimingAndRejectsComposition()
+    [Theory]
+    [InlineData(AnimationPreset.Pulse)]
+    [InlineData(AnimationPreset.Grow)]
+    [InlineData(AnimationPreset.Shrink)]
+    public void StandaloneScaleUsesSharedTimingAndRejectsComposition(AnimationPreset preset)
     {
         var slide = SlideWithShapes(1);
         slide.Animations.Add(new ShapeAnimation
         {
-            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Pulse,
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = preset,
             DelayMs = 100, DurationMs = 400, RepeatCount = 2, AutoReverse = true
         });
         var plan = Plan(slide);

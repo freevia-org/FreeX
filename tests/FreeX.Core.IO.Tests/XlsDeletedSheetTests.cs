@@ -90,7 +90,8 @@ public sealed class XlsDeletedSheetTests
         new RemoveSheetCommand(workbook.Sheets[1].Id).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
         var reloaded = Load(Save(workbook, out _)).Sheets[0];
 
-        reloaded.DataValidations.Single().Formula1.Should().Be("Glob");
+        // A list from a name is "=Glob" in the model, as in .xlsx.
+        reloaded.DataValidations.Single().Formula1.Should().Be("=Glob");
         reloaded.ConditionalFormats.Single().FormulaText.Should().Be("COUNT(Glob)>1");
     }
 

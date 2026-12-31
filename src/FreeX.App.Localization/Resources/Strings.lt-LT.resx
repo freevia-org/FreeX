@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0} failai nepalaiko darbaknygės funkcijų, pvz., kelių darbalapių ar diagramų. Jei tęsite, bus įrašyti tik dabartinio darbalapio duomenys, o kiti darbalapiai, diagramos ir formatavimas bus prarasti. Palikti šį formatą?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Suderinamumo tikrintuvas</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Excel 97-2003 formatas nepalaiko toliau nurodytų šios darbaknygės funkcijų, todėl jos bus prarastos arba pakeistos, jei įrašysite šiuo formatu:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Tęsti įrašymą šiuo formatu?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Rikiavimo įspėjimas</value>
   </data>

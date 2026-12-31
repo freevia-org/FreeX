@@ -320,6 +320,8 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
         var sortShiftRegion = new CellShiftRegion(startRow, endRow, startCol, endCol);
         if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, sortShiftRegion)) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfOverlapsDataTable(sheet, _range) is { } dataTableRejection)
+            return dataTableRejection;
         // Sorting a pivot's cells as plain rows breaks the report; the pivot sorts its own fields.
         if (CommandGuards.RejectIfOverlapsPivot(sheet, new GridRange(
                 new CellAddress(sheet.Id, sortShiftRegion.StartRow, sortShiftRegion.StartCol),

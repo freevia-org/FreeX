@@ -20831,6 +20831,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Datoteke {0} ne podržavaju značajke radne knjige kao što su više radnih listova ili grafikoni. Ako nastavite, spremit će se samo podaci trenutnog radnog lista, a ostali radni listovi, grafikoni i oblikovanje bit će izgubljeni. Zadržati ovaj oblik?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Provjera kompatibilnosti</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Sljedeće značajke u ovoj radnoj knjizi nisu podržane u formatu Excel 97-2003 i bit će izgubljene ili promijenjene ako je spremite u tom formatu:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Nastaviti spremanje u tom formatu?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Upozorenje o sortiranju</value>
   </data>

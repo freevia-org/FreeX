@@ -5,6 +5,22 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class ImportedWordLineSpacingPlannerTests
 {
+    [Theory]
+    [InlineData("Heading1", true, 11)]
+    [InlineData("Title", true, 12.5)]
+    [InlineData("Heading2", true, 8)]
+    [InlineData("Heading1", false, 8)]
+    public void HeadingClearanceIsDisplayOnlyAndShared(string style, bool applicationDefaults, double expected)
+    {
+        var document = new TextDocument { UseWordApplicationDefaultRunFormatting = applicationDefaults };
+        var paragraph = new Paragraph { StyleId = style };
+        var authored = ParagraphFormatting.Default with { SpaceAfterPt = 8, SpaceAfterIsSet = true };
+        var display = ImportedWordLineSpacingPlanner.ApplyHeadingClearance(document, paragraph, authored);
+        display.SpaceAfterPt.Should().Be(expected);
+        paragraph.Formatting.SpaceAfterPt.Should().Be(ParagraphFormatting.Default.SpaceAfterPt);
+        authored.SpaceAfterPt.Should().Be(8);
+    }
+
     [Fact]
     public void ImportedApplicationDefaultsUseNativeLineHeightCalibration()
     {

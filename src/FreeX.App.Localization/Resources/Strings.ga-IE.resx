@@ -20831,6 +20831,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Ní thacaíonn comhaid {0} le gnéithe leabhair oibre amhail bileoga oibre iolracha nó cairteacha. Má leanann tú ar aghaidh, ní shábhálfar ach sonraí na bileoige oibre reatha, agus caillfear bileoga oibre eile, cairteacha agus formáidiú. An bhfuil tú ag iarraidh an fhormáid seo a choinneáil?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Seiceálaí Comhoiriúnachta</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Ní thacaíonn formáid Excel 97-2003 leis na gnéithe seo a leanas sa leabhar oibre seo, agus caillfear nó athrófar iad má shábhálann tú san fhormáid seo é:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Leanúint ar aghaidh ag sábháil san fhormáid seo?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Rabhadh Sórtála</value>
   </data>

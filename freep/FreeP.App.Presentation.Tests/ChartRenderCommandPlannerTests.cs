@@ -7,6 +7,46 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartRenderCommandPlannerTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void DateMinorGridlines_UseCalendarTicksInBothProfiles(bool reversed, bool major)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Line, Categories = { "2024-02-28", "2024-03-03" } };
+        var axis = chart.CategoryAxis;
+        axis.IsDateAxis = true;
+        axis.ReverseOrder = reversed;
+        axis.HasMajorGridlines = major;
+        axis.HasMinorGridlines = true;
+        axis.MajorUnit = 2;
+        axis.MinorUnit = 1;
+        axis.BaseTimeUnit = ChartDateAxisTimeUnit.Days;
+        chart.ValueAxis.HasMinorGridlines = false;
+        chart.Series.Add(new ChartSeries { Values = { 1, 2 } });
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var dates = ChartDateAxisPlanner.TryPlan(candidate)!;
+            var expected = dates.MinorTicks.Where(t => !major ||
+                !dates.MajorTicks.Any(m => Math.Abs(m.Fraction - t.Fraction) < 1e-9)).ToArray();
+            Assert.NotEmpty(expected);
+            Assert.Equal(expected.Length, scene.MinorGridLines.GridLines.Count);
+            for (int i = 0; i < expected.Length; i++)
+                Assert.Equal(scene.Frame.Plot.X + expected[i].Fraction * scene.Frame.Plot.Width,
+                    scene.MinorGridLines.GridLines[i].Start.X, 8);
+            foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+            {
+                var commands = ChartRenderCommandPlanner.Plan(scene, profile);
+                foreach (var line in scene.MinorGridLines.GridLines)
+                    Assert.Contains(commands.OfType<ChartRenderCommand.Line>(), c =>
+                        c.Primitive.Start == line.Start && c.Primitive.End == line.End &&
+                        c.Primitive.Stroke == scene.MinorGridLines.Stroke);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(ChartType.Scatter, false, false)]
     [InlineData(ChartType.Scatter, true, false)]
     [InlineData(ChartType.Scatter, false, true)]
