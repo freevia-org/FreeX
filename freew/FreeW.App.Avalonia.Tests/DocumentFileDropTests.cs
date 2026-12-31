@@ -4,11 +4,71 @@ using Free.Shared.AppServices;
 using FreeW.App.Presentation.Options;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
+using Free.Shared.Shell.Avalonia;
 
 namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentFileDropTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Duplicate_drop_activates_existing_document_without_replacing_dirty_receiver(bool sameWindow)
+    {
+        using var temp = new TestTemporaryDirectory("FreeW.DropDuplicate-");
+        var path = Path.Combine(temp.Path, "opened.docx");
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("Original"));
+        DocxWriter.Write(document, path);
+        IStorageFile FileItem()
+        {
+            var item = DispatchProxy.Create<IStorageFile, NativeFileActivationTests.TestStorageFile>();
+            ((NativeFileActivationTests.TestStorageFile)(object)item).FilePath = path;
+            return item;
+        }
+        var original = FileItem();
+        var duplicate = FileItem();
+        var ran = await HeadlessUiThread.RunAsync(async () =>
+        {
+            var store = ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(temp.Path, "settings.json"));
+            MainWindow NewWindow() => new([], new FreeWOptions(), store,
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true);
+            var owner = NewWindow();
+            var receiver = sameWindow ? owner : NewWindow();
+            owner.Show();
+            if (!sameWindow) receiver.Show();
+            try
+            {
+                Assert.True(await owner.OpenNativeFileAsync(original));
+                receiver.Editor.InsertText("Draft ");
+                Assert.True(receiver.SharedWindowIsDirty);
+                var previousPath = receiver.SharedWindowPath;
+                var previousText = receiver.Editor.Document.Blocks.OfType<Paragraph>().First().PlainText;
+                Assert.True(await receiver.OpenDroppedNativeFilesAsync([duplicate], [receiver, owner]));
+                Assert.Equal(previousPath, receiver.SharedWindowPath);
+                Assert.True(receiver.SharedWindowIsDirty);
+                Assert.Equal(previousText, receiver.Editor.Document.Blocks.OfType<Paragraph>().First().PlainText);
+                Assert.Equal(1, ((NativeFileActivationTests.TestStorageFile)(object)duplicate).DisposeCount);
+                Assert.Equal(0, ((NativeFileActivationTests.TestStorageFile)(object)original).DisposeCount);
+            }
+            finally
+            {
+                foreach (var window in sameWindow ? new[] { owner } : new[] { receiver, owner })
+                {
+                    var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    window.Closed += (_, _) => closed.TrySetResult();
+                    window.Close();
+                    await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                }
+            }
+            Assert.Equal(1, ((NativeFileActivationTests.TestStorageFile)(object)original).DisposeCount);
+            Assert.Equal(1, ((NativeFileActivationTests.TestStorageFile)(object)duplicate).DisposeCount);
+        });
+        Assert.True(ran);
+    }
+
     [Fact]
     public void Selects_first_existing_supported_local_path()
     {

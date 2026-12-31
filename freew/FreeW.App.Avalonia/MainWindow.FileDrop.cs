@@ -1,5 +1,6 @@
 using System.Text;
 using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Free.Shared.AppServices;
@@ -70,7 +71,8 @@ public sealed partial class MainWindow
 
     // Finder may grant access through the storage item. Keep the successful item alive
     // with its document window, using the same ownership path as native file activation.
-    internal async Task<bool> OpenDroppedNativeFilesAsync(IReadOnlyList<IStorageItem> files)
+    internal async Task<bool> OpenDroppedNativeFilesAsync(
+        IReadOnlyList<IStorageItem> files, IEnumerable<MainWindow>? windows = null)
     {
         var selected = files.OfType<IStorageFile>().FirstOrDefault(file =>
             SelectDroppedDocumentPath([file.TryGetLocalPath()], _documentPersistence.CanOpenPath) is not null);
@@ -80,6 +82,15 @@ public sealed partial class MainWindow
 
         if (selected is null)
             return false;
+
+        windows ??= (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?
+            .Windows.OfType<MainWindow>() ?? [this];
+        if (selected.TryGetLocalPath() is { } path && FindNativeFileWindow(windows, path) is { } existing)
+        {
+            try { existing.Activate(); }
+            finally { selected.Dispose(); }
+            return true;
+        }
 
         try
         {
