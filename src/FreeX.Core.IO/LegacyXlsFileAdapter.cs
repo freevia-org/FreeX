@@ -523,7 +523,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
     private static void LoadCalculationOptions(HSSFWorkbook sourceWorkbook, Workbook workbook)
     {
-        workbook.FullCalculationOnLoad = sourceWorkbook.ForceFormulaRecalculation;
+        // RECALCID holds the version of the calculation engine that last calculated the file; 0
+        // asks for a full calculation when the file opens. NPOI's ForceFormulaRecalculation reads it
+        // the other way round, so every .xls Excel saved looked like one asking for it. A file
+        // without the record keeps its cached values, as before.
+        workbook.FullCalculationOnLoad = sourceWorkbook.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.RecalcIdRecord.sid)
+            is NPOI.HSSF.Record.RecalcIdRecord { EngineId: 0 };
 
         if (FindCalculationRecord<CalcModeRecord>(sourceWorkbook, CalcModeRecord.sid) is { } calcMode)
         {
