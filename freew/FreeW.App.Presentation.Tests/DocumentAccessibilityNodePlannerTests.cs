@@ -746,6 +746,31 @@ public sealed class DocumentAccessibilityNodePlannerTests
     }
 
     [Fact]
+    public void Build_exposes_inserted_cross_reference_as_internal_hyperlink()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("See "));
+        paragraph.Runs.Add(new Run("target")
+        {
+            CrossReference = new CrossReferenceField(CrossRefFieldKind.PageRef, "mark", CrossRefInsertAs.PageNumber, true)
+        });
+        paragraph.Runs.Add(new Run(" plain")
+        {
+            CrossReference = new CrossReferenceField(CrossRefFieldKind.Ref, "other", CrossRefInsertAs.Text, false)
+        });
+        document.Blocks.Add(paragraph);
+
+        var links = DocumentAccessibilityNodePlanner.Build(document).ById.Values
+            .Where(node => node.Kind == DocumentAccessibilityNodeKind.Hyperlink).ToArray();
+        var link = links.Should().ContainSingle().Subject;
+        link.HyperlinkTarget.Should().Be("mark");
+        link.IsInternalHyperlink.Should().BeTrue();
+        link.Value.Should().Be("target");
+    }
+
+    [Fact]
     public void Build_keeps_a_hyperlinked_field_a_field()
     {
         var document = TextDocument.CreateEmpty();
