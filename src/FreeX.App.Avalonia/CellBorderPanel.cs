@@ -52,6 +52,7 @@ internal sealed class CellBorderPanel : Panel
     private readonly CellBorderNeighborEdges _neighbors;
     private readonly double _zoomFactor;
     private readonly WorkbookTheme _theme;
+    private readonly Rect? _diagonalBounds;
     private Size _lastArrange = new(-1, -1);
     private TopLevel? _subscribedTopLevel;
 
@@ -65,14 +66,16 @@ internal sealed class CellBorderPanel : Panel
         CellStyle style,
         CellBorderNeighborEdges neighbors = default,
         double zoomFactor = 1.0,
-        WorkbookTheme? theme = null)
+        WorkbookTheme? theme = null,
+        Rect? diagonalBounds = null)
     {
         _style = style;
         _neighbors = neighbors;
         _zoomFactor = double.IsFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1.0;
         _theme = theme ?? WorkbookTheme.Office;
+        _diagonalBounds = diagonalBounds;
         IsHitTestVisible = false;
-        ClipToBounds = false;
+        ClipToBounds = diagonalBounds.HasValue;
     }
 
     // ── Measure / Arrange ────────────────────────────────────────────────────────────────────────
@@ -158,10 +161,11 @@ internal sealed class CellBorderPanel : Panel
         // Diagonal borders — drawn across the cell interior (not edge-aligned).
         // Down = Top-Left → Bottom-Right  (Excel diagonalDown="1")
         // Up   = Bottom-Left → Top-Right  (Excel diagonalUp="1")
+        var diagonal = _diagonalBounds ?? new Rect(0, 0, w, h);
         if (_style.BorderDiagonalDown.Style != BorderStyle.None)
-            AddDiagonal(_style.BorderDiagonalDown, new Point(0, 0), new Point(w, h));
+            AddDiagonal(_style.BorderDiagonalDown, new Point(diagonal.Left, diagonal.Top), new Point(diagonal.Right, diagonal.Bottom));
         if (_style.BorderDiagonalUp.Style != BorderStyle.None)
-            AddDiagonal(_style.BorderDiagonalUp,   new Point(0, h), new Point(w, 0));
+            AddDiagonal(_style.BorderDiagonalUp, new Point(diagonal.Left, diagonal.Bottom), new Point(diagonal.Right, diagonal.Top));
     }
 
     private void AddEdge(CellBorder border, Point p1, Point p2, bool isHorizontal)

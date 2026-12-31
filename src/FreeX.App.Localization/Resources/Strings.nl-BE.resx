@@ -20831,6 +20831,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0}-bestanden ondersteunen geen werkmapfuncties zoals meerdere werkbladen of grafieken. Als u doorgaat, worden alleen de gegevens van het huidige werkblad opgeslagen en gaan andere werkbladen, grafieken en opmaak verloren. Deze indeling behouden?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Compatibiliteitscontrole</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>De volgende onderdelen van deze werkmap worden niet ondersteund door de indeling Excel 97-2003 en gaan verloren of worden gewijzigd als u de werkmap in deze indeling opslaat:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Doorgaan met opslaan in deze indeling?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Sorteerwaarschuwing</value>
   </data>

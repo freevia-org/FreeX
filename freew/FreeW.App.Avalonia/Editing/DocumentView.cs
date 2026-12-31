@@ -15313,7 +15313,8 @@ public sealed partial class DocumentView : Control
     }
 
     private double MeasureTableRowHeight(
-        int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold)
+        int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold,
+        bool excludeMerged = false, int? onlyCell = null)
     {
         var importedStyle = ResolveImportedTableStyle(table);
         var defaultMargins = table.DefaultCellMargins ?? TableCellMargins.Default;
@@ -15322,6 +15323,9 @@ public sealed partial class DocumentView : Control
         var row = table.Rows[rowIndex];
         foreach (var projected in TableGridProjection.ProjectRow(row))
         {
+            if (onlyCell is { } selected && projected.CellIndex != selected
+                || excludeMerged && projected.Cell.VerticalMerge != VerticalMergeState.None)
+                continue;
             var column = projected.StartColumn;
             if (column >= widths.Count)
                 break;
@@ -15357,7 +15361,7 @@ public sealed partial class DocumentView : Control
                     + (margins.TopPt + margins.BottomPt) * PxPerPoint;
             height = Math.Max(height, cellHeight);
         }
-        return ApplyAuthoredTableRowHeight(row, height);
+        return onlyCell is null ? ApplyAuthoredTableRowHeight(row, height) : height;
     }
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
@@ -15484,7 +15488,18 @@ public sealed partial class DocumentView : Control
         {
             var rowIndex = pr;
             rowHeights[pr] = MeasureTableRowHeight(blockIndex, table, pr, colWidths,
-                cellIndex => EffectiveFillFor(rowIndex, cellIndex).EffectiveBold) + flowCellSpacingRowReservation;
+                cellIndex => EffectiveFillFor(rowIndex, cellIndex).EffectiveBold,
+                excludeMerged: tableLayoutPlan.HasVerticalMerges) + flowCellSpacingRowReservation;
+        }
+        if (tableLayoutPlan.HasVerticalMerges)
+        {
+            var mergedCells = Enumerable.Range(0, table.Rows.Count)
+                .SelectMany(row => TableGridProjection.ProjectRow(table.Rows[row])
+                    .Where(cell => cell.Cell.VerticalMerge == VerticalMergeState.Restart)
+                    .Select(cell => (Row: row, Column: cell.StartColumn, Height: MeasureTableRowHeight(
+                        blockIndex, table, row, colWidths,
+                        index => EffectiveFillFor(row, index).EffectiveBold, onlyCell: cell.CellIndex))));
+            rowHeights = TableCellVerticalLayoutPlanner.ResolveMergedRowHeights(table, rowHeights, mergedCells);
         }
 
         var floatingAnchorContentY = _layoutContentY;
@@ -15658,6 +15673,8 @@ public sealed partial class DocumentView : Control
             }
 
             rowHeight = ApplyAuthoredTableRowHeight(row, rowHeight) + flowCellSpacingRowReservation;
+            if (tableLayoutPlan.HasVerticalMerges)
+                rowHeight = rowHeights[r];
 
             TableRowFragmentPlan? fragments = null;
             var fragmentStarts = new List<double>();
@@ -16258,7 +16275,6 @@ public sealed partial class DocumentView : Control
 
         if (floatingVisualYOffsetDip is > 0)
             _layoutContentY += floatingVisualYOffsetDip.Value;
-        _layoutContentY += 8;
     }
 
     private static InlineImage? InlineDisplayImage(Run run) =>

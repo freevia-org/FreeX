@@ -27,6 +27,7 @@ internal sealed class XlsbWorksheetReader
     private readonly List<XElement> _elements = [];
     private readonly Dictionary<(int Row, int Column), (byte[] Tokens, byte[] Extra, XlsbCellRange Range)> _shared = [];
     private readonly HashSet<(int Row, int Column)> _arrayAnchors = [];
+    private (int Row, int Column, XElement Formula)? _dataTable; // BrtTable, for the cell that follows
     private int _cellMetadata; // BrtCellMeta: the metadata of the next cell, 1-based; 0 for none
     private int _valueMetadata; // BrtValueMeta: the value metadata of the next cell, 1-based; 0 for none
 
@@ -109,10 +110,22 @@ internal sealed class XlsbWorksheetReader
                 case XlsbRecordType.ValueMeta:
                     _valueMetadata = r.I32();
                     break;
+                case XlsbRecordType.Table:
+                    _dataTable = ReadDataTable(r, row);
+                    break;
                 case >= XlsbRecordType.CellBlank and <= XlsbRecordType.FmlaError:
                 case XlsbRecordType.CellRString:
                     if (currentRow is not null)
-                        currentRow.Add(ReadCell(record, r, row, records, i));
+                    {
+                        var cell = ReadCell(record, r, row, records, i);
+                        if (_dataTable is { } table && cell.Attr("r") == XlsbCellRange.CellName(table.Row, table.Column))
+                        {
+                            cell.Element(M("f"))?.Remove();
+                            cell.AddFirst(table.Formula);
+                        }
+                        _dataTable = null;
+                        currentRow.Add(cell);
+                    }
                     _cellMetadata = 0;
                     _valueMetadata = 0;
                     break;
@@ -429,6 +442,36 @@ internal sealed class XlsbWorksheetReader
         if ((flags & 0x0002) != 0) row.SetAttributeValue("thickBot", "1");
         if ((flags2 & 0x01) != 0) row.SetAttributeValue("ph", "1");
         return (index, row);
+    }
+
+    // BrtTable: the table's result range, the row and column input cells, then its flags. Excel keeps
+    // the result cells as values; SpreadsheetML keeps the table on the first of them.
+    private (int Row, int Column, XElement Formula)? ReadDataTable(XlsbPayloadReader r, int row)
+    {
+        var range = r.Range();
+        var first = (Row: r.I32(), Column: r.I32());
+        var second = (Row: r.I32(), Column: r.I32());
+        var flags = r.U8();
+        // fAlwaysCalc 0x01, fRw 0x02, fTbl2 0x10; any other bit (an input cell that was deleted)
+        // is not one FreeX knows how to keep.
+        if ((flags & ~0x13) != 0)
+        {
+            _warnings.AddCell("[xlsb]: What-if data tables are kept as their current values only", _sheetName, range.FirstRow, range.FirstColumn);
+            return null;
+        }
+
+        var twoInputs = (flags & 0x10) != 0;
+        var formula = new XElement(M("f"),
+            new XAttribute("t", "dataTable"),
+            new XAttribute("ref", range.ToString()),
+            new XAttribute("dt2D", twoInputs ? "1" : "0"),
+            new XAttribute("dtr", (flags & 0x02) != 0 ? "1" : "0"),
+            new XAttribute("r1", XlsbCellRange.CellName(first.Row, first.Column)));
+        if (twoInputs)
+            formula.SetAttributeValue("r2", XlsbCellRange.CellName(second.Row, second.Column));
+        if ((flags & 0x01) != 0)
+            formula.SetAttributeValue("ca", "1");
+        return (range.FirstRow, range.FirstColumn, formula);
     }
 
     private XElement ReadCell(XlsbRecord record, XlsbPayloadReader r, int row, List<XlsbRecord> records, int index)

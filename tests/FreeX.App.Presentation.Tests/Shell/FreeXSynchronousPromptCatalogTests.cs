@@ -51,6 +51,20 @@ public sealed class FreeXSynchronousPromptCatalogTests
         lossy.Icon.Should().Be(UserMessageIcon.Warning);
     }
 
+    [Fact]
+    public void LegacyFormatSaveLoss_ListsTheLossesAndCancelsWhenDismissed()
+    {
+        var descriptor = FreeXSynchronousPromptCatalog.ForLegacyFormatSaveLoss(["[xls-limits]: one", "[formulas]: two"]);
+
+        descriptor.Kind.Should().Be(FreeXSynchronousPromptKind.LegacyFormatSaveLoss);
+        descriptor.Title.ResourceKey.Should().Be(FreeXSynchronousPromptCatalog.LegacyFormatSaveLossTitleResourceKey);
+        descriptor.Message.ResourceKey.Should().Be(FreeXSynchronousPromptCatalog.LegacyFormatSaveLossBodyResourceKey);
+        descriptor.Message.Arguments.Should().Equal("\u2022 [xls-limits]: one\n\u2022 [formulas]: two");
+        descriptor.Buttons.Should().Be(UserMessageButtons.OkCancel);
+        descriptor.DismissedResult.Should().Be(UserMessageResult.Cancel);
+        descriptor.Icon.Should().Be(UserMessageIcon.Warning);
+    }
+
     [Theory]
     [InlineData(null, null, "")]
     [InlineData("", null, "")]

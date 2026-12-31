@@ -20838,6 +20838,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Датотеке {0} не подржавају функције радне свеске као што су више радних листова или графикони. Ако наставите, биће сачувани само подаци тренутног радног листа, а остали радни листови, графикони и обликовање биће изгубљени. Желите ли да задржите овај формат?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Провера компатибилности</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Следеће функције у овој радној свесци нису подржане у формату Excel 97-2003 и биће изгубљене или промењене ако је сачувате у овом формату:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Наставити чување у овом формату?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Упозорење о сортирању</value>
   </data>

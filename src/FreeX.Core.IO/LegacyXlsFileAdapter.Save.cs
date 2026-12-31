@@ -382,6 +382,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
         private int _tablesNotSaved;
+        private int _dataTablesNotSaved;
         private readonly HashSet<uint> _tableIds = [];
         private int _tableFiltersDropped;
         private int _sheetFiltersDropped;
@@ -404,6 +405,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         public void Write()
         {
+            if (_source is not null)
+                LegacyXlsDataTables.RemoveForSave(_hssf);
             var targetSheets = ReconcileSheets();
             if (_source is null)
                 ApplyDefaultFont();
@@ -1023,6 +1026,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteRows(modelSheet, target);
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
+            _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
             WriteSheetView(modelSheet, target);
             _tablesNotSaved += LegacyXlsStructuredTables.Write(_workbook, modelSheet, target, _tableIds, out var filtersDropped);
@@ -2637,6 +2641,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     $"[xls-limits]: {_textTruncated:N0} cell{(_textTruncated == 1 ? "" : "s")} had text longer than 32,767 characters and {(_textTruncated == 1 ? "was" : "were")} shortened."));
             }
 
+            if (_dataTablesNotSaved > 0)
+                Warnings.Add(string.Create(CultureInfo.InvariantCulture, $"[xls-limits]: {_dataTablesNotSaved:N0} What-If data table{(_dataTablesNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV; {(_dataTablesNotSaved == 1 ? "its" : "their")} results were saved as values."));
             if (_tablesNotSaved > 0)
             {
                 Warnings.Add(string.Create(

@@ -805,6 +805,12 @@ public sealed partial class MainWindow
         ref Func<string, UserMessageResult>? handler) =>
         handler = LossyFormatFeatureLossConfirmOverrideForTest;
 
+    internal Func<IReadOnlyList<string>, UserMessageResult>? LegacyFormatSaveLossConfirmOverrideForTest;
+
+    partial void ResolveLegacyFormatSaveLossConfirmHandler(
+        ref Func<IReadOnlyList<string>, UserMessageResult>? handler) =>
+        handler = LegacyFormatSaveLossConfirmOverrideForTest;
+
     partial void ResolveSaveFailureNoticeHandler(ref Action<string, string, UserMessageIcon>? handler) =>
         handler = SaveFailureNoticeOverrideForTest;
 

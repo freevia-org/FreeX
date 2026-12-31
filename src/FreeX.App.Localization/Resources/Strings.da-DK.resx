@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0}-filer understøtter ikke projektmappefunktioner som flere regneark eller diagrammer. Hvis du fortsætter, gemmes kun dataene i det aktuelle regneark, og andre regneark, diagrammer og formatering går tabt. Vil du beholde dette format?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Kompatibilitetskontrol</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Følgende funktioner i denne projektmappe understøttes ikke af formatet Excel 97-2003 og vil gå tabt eller blive ændret, hvis du gemmer i dette format:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Vil du fortsætte med at gemme i dette format?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Sorteringsadvarsel</value>
   </data>

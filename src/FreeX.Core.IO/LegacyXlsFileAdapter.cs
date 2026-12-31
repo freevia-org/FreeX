@@ -229,6 +229,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             LoadSheetLayout(sourceSheet, sheet, palette);
             LoadMergedRegions(sourceSheet, sheet);
             LoadCells(hssf, sourceSheet, workbook, sheet, styleCache);
+            if (sourceSheet is HSSFSheet dataTableSheet)
+                LegacyXlsDataTables.Load(dataTableSheet, sheet, warnings);
             if (sourceSheet is HSSFSheet hssfSheet)
                 LoadHyperlinks(hssfSheet, sheet);
             if (sourceSheet is HSSFSheet tableSheet)
@@ -2882,6 +2884,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
     private static Cell MapCell(NPOICell sourceCell, bool uses1904DateSystem)
     {
+        // A data table's result cell: its value; the table is registered from its TABLE record.
+        if (sourceCell.CellType == CellType.Formula && LegacyXlsDataTables.IsResultCell(sourceCell))
+            return Cell.FromValue(MapCachedFormulaValue(sourceCell, uses1904DateSystem));
+
         if (sourceCell.CellType == CellType.Formula)
         {
             var formulaText = NormalizeFormula(sourceCell.CellFormula);
