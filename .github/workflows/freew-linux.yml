@@ -69,6 +69,7 @@ jobs:
             xauth \
             x11-utils \
             xdotool \
+            imagemagick \
             dbus-x11 \
             at-spi2-core \
             python3-pyatspi \
@@ -282,18 +283,27 @@ jobs:
 
           # Capture a screenshot of the live UI as visual evidence (non-fatal).
           screenshot="$artifact_root/freew-$runtime-linux-screenshot.png"
-          cat > "$RUNNER_TEMP/freew-capture.sh" <<CAP
+          cat > "$RUNNER_TEMP/freew-capture.sh" <<'CAP'
           #!/usr/bin/env bash
-          set -u
-          "$published/FreeW" >/tmp/freew-ui.log 2>&1 &
-          app_pid=\$!
-          sleep 10
-          import -window root "$screenshot" 2>/tmp/freew-import.log || true
-          kill "\$app_pid" 2>/dev/null || true
+          set -eu
+          app=$1
+          screenshot=$2
+          "$app" >"$RUNNER_TEMP/freew-ui.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true' EXIT
+          # Wait for the mapped desktop window rather than assuming a fixed startup time.
+          window=$(timeout 30 xdotool search --sync --onlyvisible --name 'FreeW' | head -n 1)
+          test -n "$window"
+          sleep 2
+          import -window root "$screenshot" 2>"$RUNNER_TEMP/freew-import.log"
+          test -s "$screenshot"
           CAP
           screenshot_status="failed"
-          if xvfb-run -a --server-args="-screen 0 1280x820x24" bash "$RUNNER_TEMP/freew-capture.sh" && [[ -f "$screenshot" ]]; then
+          if xvfb-run -a --server-args="-screen 0 1280x820x24" bash "$RUNNER_TEMP/freew-capture.sh" "$published/FreeW" "$screenshot" && [[ -s "$screenshot" ]]; then
             screenshot_status="captured"
+          else
+            echo "FreeW screenshot capture failed; UI and image tool diagnostics:" >&2
+            cat "$RUNNER_TEMP/freew-ui.log" "$RUNNER_TEMP/freew-import.log" >&2 || true
           fi
           echo "ui_screenshot_status=$screenshot_status" >> "$evidence_path"
 
