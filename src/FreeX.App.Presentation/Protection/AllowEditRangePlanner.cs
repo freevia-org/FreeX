@@ -89,11 +89,9 @@ public static class AllowEditRangePlanner
         SheetId sheetId,
         AllowEditRangeResult result,
         string? password,
-        bool passwordChanged,
-        IReadOnlyDictionary<GridRange, string?>? existingPasswords = null)
+        bool passwordChanged)
     {
         ArgumentNullException.ThrowIfNull(result);
-        existingPasswords ??= new Dictionary<GridRange, string?>();
 
         switch (result)
         {
@@ -111,18 +109,11 @@ public static class AllowEditRangePlanner
             case { Action: AllowEditRangeAction.Modify, PreviousRange: { } previousRange, Range: { } range }:
                 var modifyCommands = new List<IWorkbookCommand>
                 {
-                    new RemoveAllowEditRangeCommand(sheetId, previousRange)
+                    new ModifyAllowEditRangeCommand(sheetId, previousRange, range)
                 };
-                if (range != previousRange)
-                    modifyCommands.Add(new SetAllowEditRangePasswordCommand(sheetId, previousRange, null));
-                modifyCommands.Add(new AllowEditRangeCommand(sheetId, range));
                 if (passwordChanged)
                 {
                     modifyCommands.Add(new SetAllowEditRangePasswordCommand(sheetId, range, password));
-                }
-                else if (range != previousRange && existingPasswords.TryGetValue(previousRange, out var carriedPassword))
-                {
-                    modifyCommands.Add(new SetAllowEditRangePasswordCommand(sheetId, range, carriedPassword));
                 }
 
                 return new AllowEditRangeCommandPlan(
