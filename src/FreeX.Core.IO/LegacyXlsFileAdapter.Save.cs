@@ -150,6 +150,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         using var hssf = sourceFileSystem is null
             ? new HSSFWorkbook()
             : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
+        NpoiSharedValues.Isolate(hssf);
 
         var writer = new BiffWorkbookWriter(hssf, workbook, source);
         writer.Write();
