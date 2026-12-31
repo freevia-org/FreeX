@@ -60,10 +60,11 @@ public sealed class PresentationVideoShapeAnimationPlan
         var result = new List<PresentationVideoShapeAnimationState>();
         foreach (var group in _tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
-            var pulse = group.FirstOrDefault(track => track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Pulse);
-            if (pulse is not null)
+            var scale = group.FirstOrDefault(track => track.Playback.EffectKind is
+                SlideShowShapeAnimationEffectKind.Pulse or SlideShowShapeAnimationEffectKind.GrowShrink);
+            if (scale is not null)
             {
-                var frame = Sample(pulse, elapsedMs);
+                var frame = Sample(scale, elapsedMs);
                 result.Add(new(group.Key, 1, 0, 0, frame.ScaleX, frame.ScaleY));
                 continue;
             }
@@ -135,7 +136,7 @@ public static class PresentationVideoShapeAnimationPlanner
     /// Supports whole top-level shapes and nonoverlapping paragraph/character-range Appear/Fade
     /// entrances and exits. Whole shapes also support FlyIn, Zoom and one motion path.
     /// One whole-shape Spin can compose with visibility (including Zoom), translation or text fades.
-    /// A standalone whole-shape Pulse uses the shared slideshow scale trajectory.
+    /// Standalone whole-shape Pulse and Grow/Shrink use the shared slideshow scale trajectory.
     /// Unsupported or ambiguous tracks invalidate the entire plan rather than silently
     /// exporting a static or partially animated slide.
     /// </summary>
@@ -200,6 +201,10 @@ public static class PresentationVideoShapeAnimationPlanner
                 : animation.Kind == AnimationKind.Emphasis && animation.Preset == AnimationPreset.Pulse
                     ? animation.ParagraphRangeStart.HasValue || animation.HasCharacterRange
                         ? "Text-range Pulse is not supported." : null
+                : animation.Kind == AnimationKind.Emphasis && animation.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
+                    ? animation.ParagraphRangeStart.HasValue || animation.HasCharacterRange ||
+                      SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 0).EffectKind != SlideShowShapeAnimationEffectKind.GrowShrink
+                        ? "Text-targeted Grow/Shrink is not supported." : null
                 : animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit)
                     ? "Only entrance, exit, motion and standalone Spin are supported."
                 : animation.Preset is not (AnimationPreset.Appear or AnimationPreset.Fade or AnimationPreset.FlyIn or AnimationPreset.Zoom)
@@ -241,10 +246,11 @@ public static class PresentationVideoShapeAnimationPlanner
 
         foreach (var group in tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
-            if (group.Any(track => track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Pulse))
+            if (group.Any(track => track.Playback.EffectKind is
+                SlideShowShapeAnimationEffectKind.Pulse or SlideShowShapeAnimationEffectKind.GrowShrink))
             {
                 if (group.Count() != 1)
-                    diagnostics.Add(new(group.Key, "Pulse cannot be composed with other shape tracks by the video sampler."));
+                    diagnostics.Add(new(group.Key, "Scale emphasis cannot be composed with other shape tracks by the video sampler."));
                 continue;
             }
             int spins = group.Count(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
