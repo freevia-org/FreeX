@@ -49,17 +49,19 @@ public sealed class DocumentViewCellJustificationTests
 
             // The final line remains at natural spacing, including its internal words.
             var last = lines[^1].ToArray();
-            foreach (var glyph in last)
+            var leftLast = leftGlyphs.Where(g => Math.Abs(g.Y - leftGlyphs[^1].Y) < 0.1).ToArray();
+            last.Length.Should().Be(leftLast.Length);
+            for (var i = 0; i < last.Length; i++)
             {
-                var natural = leftGlyphs.Single(g => g.CellParaOffset == glyph.CellParaOffset);
-                glyph.X.Should().BeApproximately(natural.X, 0.1);
+                last[i].Ch.Should().Be(leftLast[i].Ch);
+                last[i].X.Should().BeApproximately(leftLast[i].X, 0.1);
             }
 
             var pdfText = justified.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
             var alpha = pdfText.Single(op => op.Text.StartsWith("alpha", StringComparison.Ordinal));
             var bravo = pdfText.Single(op => op.Text.StartsWith("bravo", StringComparison.Ordinal));
-            var alphaGlyph = justifiedGlyphs.Single(g => g.CellParaOffset == 0);
-            var bravoGlyph = justifiedGlyphs.Single(g => g.CellParaOffset == text.IndexOf("bravo", StringComparison.Ordinal));
+            var alphaGlyph = justifiedGlyphs[0];
+            var bravoGlyph = justifiedGlyphs.First(g => g.Ch == 'b');
             (bravo.X - alpha.X).Should().BeApproximately((bravoGlyph.X - alphaGlyph.X) * 0.75, 0.1);
         });
     }
