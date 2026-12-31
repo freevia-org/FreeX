@@ -160,6 +160,34 @@ public sealed class DocumentViewCharacterScaleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Mixed_inline_grapheme_uses_leading_scale_as_one_text_element(bool field)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            foreach (var (text, scale) in new[] { ("e", 150), ("\u0301", 50), ("x", 100) })
+                paragraph.Runs.Add(new Run(text, RunFormatting.Default with { FontSizePt = 24, CharacterScalePercent = scale }));
+            paragraph.Runs.Add(field
+                ? new Run("cached") { FieldKind = RunFieldKind.PageNumber }
+                : new Run("\t"));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var drawing = new DrawingGroup();
+            using (var context = drawing.Open()) view.Render(context);
+            var pdf = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
+            Assert.Contains(pdf, p => p.HorizontalScale == 1.5 && p.Text.Contains("e\u0301"));
+            Assert.DoesNotContain(pdf, p => p.HorizontalScale == .5 && p.Text.Contains('\u0301'));
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Literal_scale_survives_adjacent_tab_or_field(bool field)
     {
         Assert.True(await HeadlessUiThread.Run(() =>

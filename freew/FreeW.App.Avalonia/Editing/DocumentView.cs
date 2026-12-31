@@ -13893,6 +13893,9 @@ public sealed partial class DocumentView : Control
             for (var index = 0; index < cells.Count; index++)
                 if (IsScalableShapeCell(cells[index]))
                     cells[index] = cells[index] with { CharacterScale = BodyCharacterScale(cells[index].Fmt) };
+        if (cells.Any(cell => cell.CharacterScale != 1)
+            && !HasScaledShape(cells) && !CanShapeBidi(cells, 0, cells.Count, pf.Rtl))
+            PrepareScaledLiteralGraphemes(cells);
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
         var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
@@ -37483,6 +37486,31 @@ public sealed partial class DocumentView : Control
             cells[start] = first with { TextElement = text[start..end] };
             for (var i = start + 1; i < end; i++)
                 cells[i] = cells[i] with { IsTextElementContinuation = true };
+        }
+    }
+
+    // The fallback layout still owns a whole grapheme at its leading source cell. A scale
+    // change within that grapheme must not turn its combining marks into separate glyphs.
+    private static void PrepareScaledLiteralGraphemes(List<Cell> cells)
+    {
+        var text = new string(cells.Select(cell => cell.Ch).ToArray());
+        var starts = StringInfo.ParseCombiningCharacters(text);
+        for (var n = 0; n < starts.Length; n++)
+        {
+            var start = starts[n];
+            var end = n + 1 < starts.Length ? starts[n + 1] : text.Length;
+            if (end - start <= 1) continue;
+            var first = cells[start];
+            if (!Enumerable.Range(start, end - start).All(i => IsScalableShapeCell(cells[i]))
+                || !Enumerable.Range(start + 1, end - start - 1)
+                    .Any(i => cells[i].CharacterScale != first.CharacterScale)) continue;
+            cells[start] = first with { TextElement = text[start..end], IsTextElementContinuation = false };
+            for (var i = start + 1; i < end; i++)
+                cells[i] = cells[i] with
+                {
+                    Fmt = first.Fmt, CharacterScale = first.CharacterScale,
+                    TextElement = null, IsTextElementContinuation = true
+                };
         }
     }
 
