@@ -168,6 +168,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues);
 
         byte[] written;
+        byte[] sourceBytes;
         using (var buffer = new MemoryStream())
         {
             // Excel encrypts a file whose workbook structure is protected with a password, using
@@ -191,13 +192,23 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 hssf.Write(buffer, leaveOpen: true);
+                written = buffer.ToArray();
+
+                // The file a later save starts from keeps the linked workbooks' paths as the opened
+                // file has them (see RestoreExternalBookPaths).
+                sourceBytes = written;
+                if (writer.RebasedExternalBookPaths)
+                {
+                    writer.RestoreExternalBookPaths();
+                    using var unrebased = new MemoryStream();
+                    hssf.Write(unrebased, leaveOpen: true);
+                    sourceBytes = unrebased.ToArray();
+                }
             }
             finally
             {
                 NPOI.HSSF.Record.Crypto.Biff8EncryptionKey.CurrentUserPassword = previousPassword;
             }
-
-            written = buffer.ToArray();
         }
 
         stream.Write(written);
@@ -210,7 +221,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             Sources.AddOrUpdate(
                 workbook,
                 new LegacyXlsSource(
-                    written,
+                    sourceBytes,
                     workbook.Sheets.Select(sheet => sheet.Id).ToList(),
                     MergeStyleMaps(source.SourceXfIndexByStyleId, writer.XfIndexByStyleId),
                     source.UnmodeledFeatureFingerprint,
@@ -1833,6 +1844,32 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // A linked workbook kept by a path relative to this workbook's folder is given the path
         // that names the same file from the folder the workbook is saved to, as Excel's Save As
         // does (see ExternalLinkPathRebase). The cached values that follow the record stay.
+        // The SUPBOOK records a save to another folder replaced, with the records they replaced.
+        private readonly List<(NPOI.HSSF.Record.SupBookRecord Rebased, NPOI.HSSF.Record.SupBookRecord Original)> _rebasedBooks = [];
+
+        /// <summary>True when this save wrote linked workbooks' paths for another folder.</summary>
+        public bool RebasedExternalBookPaths => _rebasedBooks.Count > 0;
+
+        /// <summary>
+        /// Puts back the paths as the opened file keeps them. The workbook's formulas name its linked
+        /// workbooks by those paths, relative to the opened file, so the file a later save starts
+        /// from keeps them too; each save writes them for its own folder.
+        /// </summary>
+        public void RestoreExternalBookPaths()
+        {
+            var records = _hssf.Workbook.GetWorkbookRecordList();
+            foreach (var (rebased, original) in _rebasedBooks)
+            {
+                var index = records.Records.IndexOf(rebased);
+                if (index < 0)
+                    continue;
+                records.Remove(index);
+                records.Add(index, original);
+            }
+
+            _rebasedBooks.Clear();
+        }
+
         private void RebaseExternalBookPaths()
         {
             if (ExternalLinkPathRebase.Folders(_workbook) is not { } folders)
@@ -1849,8 +1886,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     continue;
                 }
 
+                var rebased = NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(encoded, book.SheetNames);
                 records.Remove(index);
-                records.Add(index, NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(encoded, book.SheetNames));
+                records.Add(index, rebased);
+                _rebasedBooks.Add((rebased, book));
             }
         }
 

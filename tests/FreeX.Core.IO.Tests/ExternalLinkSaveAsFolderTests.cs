@@ -152,7 +152,7 @@ public sealed class ExternalLinkSaveAsFolderTests
         }
         else
         {
-            ExternalLinkPathRebase.XlsxTarget("/home/me/a/Src.xlsx", "/home/me/b").Should().Be("file:///home/me/a/Src.xlsx");
+            ExternalLinkPathRebase.XlsxTarget("/home/me/a/My Src.xlsx", "/home/me/b").Should().Be("../a/My%20Src.xlsx");
         }
     }
 

@@ -8,8 +8,13 @@ namespace FreeX.Core.IO;
 /// (<c>Src.xlsx</c>, <c>sub/Deep.xlsx</c>), so written unchanged into another folder it would name a
 /// file next to the new copy. Excel rewrites it for the new place: relative when the linked file is
 /// in the new folder or below it, from the root of the drive when it is on the same drive
-/// (<c>/Users/me/a/Src.xlsx</c>), and as a full path otherwise. A link that already names its file
-/// in full, or a web address, is left as it is.
+/// (<c>/Users/me/a/Src.xlsx</c>), and as a full path otherwise. On a system without drives an
+/// .xlsx gets a path up and down from the new folder (<c>../a/Src.xlsx</c>), which Excel follows
+/// on Windows too; an .xls a full path, since Excel does not follow a parent folder there. A link
+/// that already names its file in full, or a web address, is left as it is.
+/// <para>The workbook's own record of its links (its formulas, and the opened file's parts) stays
+/// relative to the file it was opened from, so every save, a Save As and each Save after it,
+/// rewrites them from there for its own folder, and a failed save changes nothing.</para>
 /// </summary>
 internal static class ExternalLinkPathRebase
 {
@@ -30,7 +35,7 @@ internal static class ExternalLinkPathRebase
             var from = Path.GetDirectoryName(Path.GetFullPath(basePath));
             var to = Path.GetDirectoryName(Path.GetFullPath(savePath));
             if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to) ||
-                string.Equals(TrimSeparator(from), TrimSeparator(to), StringComparison.OrdinalIgnoreCase))
+                string.Equals(TrimSeparator(from), TrimSeparator(to), PathComparison))
             {
                 return null;
             }
@@ -85,7 +90,7 @@ internal static class ExternalLinkPathRebase
     public static string? RelativeBelow(string fullPath, string to)
     {
         var folder = TrimSeparator(to) + Path.DirectorySeparatorChar;
-        return fullPath.StartsWith(folder, StringComparison.OrdinalIgnoreCase) ? fullPath[folder.Length..] : null;
+        return fullPath.StartsWith(folder, PathComparison) ? fullPath[folder.Length..] : null;
     }
 
     /// <summary>The target of an .xlsx <c>externalLinkPath</c> relationship, as Excel writes it.</summary>
@@ -102,7 +107,12 @@ internal static class ExternalLinkPathRebase
             return "/" + Escape(fullPath[root.Length..].Replace('\\', '/'));
         }
 
-        return fullPath.StartsWith('/') ? "file://" + Escape(fullPath) : "file:///" + Escape(fullPath);
+        // A system without drives: relative, up and down from the new folder, which Excel on any
+        // system follows ("../a/Src.xlsx"); a full /tmp/... path names nothing on Windows.
+        if (fullPath.StartsWith('/'))
+            return Escape(Path.GetRelativePath(to, fullPath).Replace('\\', '/'));
+
+        return "file:///" + Escape(fullPath);
     }
 
     /// <summary>The path an .xls SUPBOOK record keeps, before encoding, with backslashes: relative
@@ -111,6 +121,10 @@ internal static class ExternalLinkPathRebase
         (RelativeBelow(fullPath, to) ?? fullPath).Replace('/', '\\');
 
     private static string Escape(string path) => path.Replace("%", "%25", StringComparison.Ordinal).Replace(" ", "%20", StringComparison.Ordinal);
+
+    // File names differ only in case on Linux; Windows and macOS file systems ignore it.
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
     private static string TrimSeparator(string path) => path.TrimEnd('\\', '/');
 }
