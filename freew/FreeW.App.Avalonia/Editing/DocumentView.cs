@@ -17022,7 +17022,9 @@ public sealed partial class DocumentView : Control
                 stop.LineIndex,
                 rotationRadians,
                 rotationCenter,
-                shapeData.ChildPath);
+                shapeData.ChildPath,
+                shapeData.BlockIndex,
+                shapeData.RunIndex);
         }
     }
 
@@ -17041,11 +17043,13 @@ public sealed partial class DocumentView : Control
         int lineIndex,
         double rotationRadians,
         Point rotationCenter,
-        IReadOnlyList<int>? childPath = null) =>
+        IReadOnlyList<int>? childPath,
+        int frameBlockIndex,
+        int frameRunIndex) =>
         _shapeTextCaretStops.Add(new ShapeTextCaretStop(
             blockIndex, runIndex, paragraphIndex, textRunIndex, offset, x, y, height, lineIndex,
             rotationRadians, rotationCenter.X, rotationCenter.Y,
-            childPath?.ToArray()));
+            childPath?.ToArray(), frameBlockIndex, frameRunIndex));
 
     private static FloatingShapeData BuildFloatingShapeData(
         DrawingObjectVisualPlan plan,
@@ -21731,11 +21735,10 @@ public sealed partial class DocumentView : Control
                     || hitRun.Shape is not { } hitShape || LinkedTextBoxStory.Resolve(_doc, hitShape) is not { } chain
                     || chain[0].BlockIndex != active.BlockIndex || chain[0].RunIndex != active.RunIndex)
                     return false;
-                var frame = _floatingShapes.FirstOrDefault(s => s.BlockIndex == floatHit.BlockIndex && s.RunIndex == floatHit.RunIndex);
-                if (frame is null) return false;
                 localPoint = point;
                 var frameStops = _shapeTextCaretStops.Where(s => s.BlockIndex == active.BlockIndex
-                    && s.RunIndex == active.RunIndex && frame.Rect.Contains(new Point(s.X, s.Y))).ToArray();
+                    && s.RunIndex == active.RunIndex && s.FrameBlockIndex == floatHit.BlockIndex
+                    && s.FrameRunIndex == floatHit.RunIndex).ToArray();
                 if (frameStops.Length == 0) return false;
                 var nearest = frameStops.OrderBy(s => VerticalDistance(point.Y, s.Y, s.Height))
                     .ThenBy(s => Math.Abs(point.X - s.X)).First();
@@ -38412,7 +38415,9 @@ public sealed partial class DocumentView : Control
         double RotationRadians,
         double RotationCenterX,
         double RotationCenterY,
-        IReadOnlyList<int>? ChildPath);
+        IReadOnlyList<int>? ChildPath,
+        int FrameBlockIndex,
+        int FrameRunIndex);
 
     private sealed class FloatingShapeData
     {
