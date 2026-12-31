@@ -12,6 +12,28 @@ public sealed class DocumentViewHeaderFooterFormattingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Long_tabbed_stories_wrap_without_losing_text(bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var right = string.Concat(Enumerable.Repeat("long tabbed text ", 35));
+            var story = new HeaderFooter("Left\t" + right);
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var items = view.HeaderFooterItemsFull.ToArray();
+            items.Select(item => item.Y).Distinct().Count().Should().BeGreaterThan(3);
+            string.Concat(items.Select(item => item.Text)).Should().Be("Left" + right);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Fields_and_inline_objects_do_not_disable_story_wrapping(bool footer)
     {
         var ran = await HeadlessUiThread.Run(() =>
