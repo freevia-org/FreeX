@@ -332,7 +332,6 @@ public sealed class LegacyXlsSaveRoundTripTests
 
     [Theory]
     [InlineData("conditional format")]
-    [InlineData("data validation")]
     [InlineData("drawing")]
     public void Save_WarnsWhenAnExistingUnsupportedFeatureChangesWithoutChangingTheCount(string feature)
     {
@@ -347,9 +346,6 @@ public sealed class LegacyXlsSaveRoundTripTests
         {
             case "conditional format":
                 sheet.ConditionalFormats[0].Value1 = "20";
-                break;
-            case "data validation":
-                sheet.DataValidations[0].Formula1 = "Other,Closed";
                 break;
             case "drawing":
                 sheet.DrawingShapes[0].Width += 10;

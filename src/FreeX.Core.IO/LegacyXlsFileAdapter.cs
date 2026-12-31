@@ -962,72 +962,11 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
     private static void LoadDataValidations(HSSFWorkbook sourceWorkbook, Workbook workbook)
     {
-        if (sourceWorkbook.NumberOfSheets == 0 || workbook.Sheets.Count == 0)
-            return;
-
         for (var sheetIndex = 0; sheetIndex < sourceWorkbook.NumberOfSheets && sheetIndex < workbook.Sheets.Count; sheetIndex++)
         {
-            if (sourceWorkbook.GetSheetAt(sheetIndex) is not HSSFSheet sourceSheet)
-                continue;
-
-            var sheet = workbook.GetSheetAt(sheetIndex);
-
-            IReadOnlyList<IDataValidation> validations;
-            try
-            {
-                validations = sourceSheet.GetDataValidations();
-            }
-            catch
-            {
-                continue;
-            }
-
-            foreach (var sourceValidation in validations)
-            {
-                if (TryCreateDataValidation(sourceValidation, sheet.Id, out var validation))
-                    sheet.DataValidations.Add(validation);
-            }
+            if (sourceWorkbook.GetSheetAt(sheetIndex) is HSSFSheet sourceSheet)
+                LegacyXlsDataValidations.Load(sourceWorkbook, sourceSheet, workbook.GetSheetAt(sheetIndex));
         }
-    }
-
-    private static bool TryCreateDataValidation(
-        IDataValidation sourceValidation,
-        SheetId sheetId,
-        out DataValidation validation)
-    {
-        validation = new DataValidation();
-        var regions = sourceValidation.Regions?.CellRangeAddresses;
-        if (regions is null || regions.Length == 0)
-            return false;
-
-        validation.AppliesTo = ToGridRange(regions[0], sheetId);
-        foreach (var region in regions.Skip(1))
-            validation.AdditionalRanges.Add(ToGridRange(region, sheetId));
-
-        var constraint = sourceValidation.ValidationConstraint;
-        validation.Type = MapDataValidationType(constraint.GetValidationType());
-        validation.Operator = MapDataValidationOperator(constraint.Operator);
-        validation.AllowBlank = sourceValidation.EmptyCellAllowed;
-        validation.ShowDropdown = !sourceValidation.SuppressDropDownArrow;
-        validation.AlertStyle = MapDataValidationAlertStyle(sourceValidation.ErrorStyle);
-        validation.ShowInputMessage = sourceValidation.ShowPromptBox;
-        validation.ShowErrorMessage = sourceValidation.ShowErrorBox;
-        validation.ErrorTitle = NullIfEmpty(sourceValidation.ErrorBoxTitle);
-        validation.ErrorMessage = NullIfEmpty(sourceValidation.ErrorBoxText);
-        validation.PromptTitle = NullIfEmpty(sourceValidation.PromptBoxTitle);
-        validation.PromptMessage = NullIfEmpty(sourceValidation.PromptBoxText);
-
-        if (validation.Type == DvType.List && constraint.ExplicitListValues is { Length: > 0 } explicitValues)
-        {
-            validation.Formula1 = string.Join(",", explicitValues);
-        }
-        else
-        {
-            validation.Formula1 = NullIfEmpty(constraint.Formula1);
-            validation.Formula2 = NullIfEmpty(constraint.Formula2);
-        }
-
-        return true;
     }
 
     private static GridRange ToGridRange(CellRangeAddressBase range, SheetId sheetId) =>
