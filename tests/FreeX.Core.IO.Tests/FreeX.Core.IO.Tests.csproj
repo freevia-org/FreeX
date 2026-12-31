@@ -46,6 +46,9 @@
     <None Include="Fixtures/PivotTable.xlsx" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/CellGradientFillLinear.xlsx" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/Excel_native_shapes_fill_outline_004.xlsx" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/ExternalLinkSaved091Edited.xlsx" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/ExternalLinkSaved091TwoLinksEdited.xlsx" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/ExternalLinkSaved091Unedited.xlsx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
