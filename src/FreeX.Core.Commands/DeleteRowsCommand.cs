@@ -268,6 +268,10 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         // row's new position. Real Excel's table banding is purely positional and reflows
         // immediately after any row delete just like it does after an insert.
         _tableRebandSnapshot = RebandTablesAfterRowDelete(ctx.Workbook, sheet);
+        // A What-If Data Table whose input cell was in the deleted rows shows #REF!, as in Excel.
+        // Undone with the reband cells, before them.
+        if (CellShiftDataTables.ShowDeletedInputs(sheet) is { } dataTableResults)
+            _tableRebandSnapshot = [.. dataTableResults, .. _tableRebandSnapshot ?? []];
 
         // R103-commands-dependency-deleted-band-1: mirror DeleteCellsCommand's Apply-side fix
         // (InsertDeleteCellsCommand.cs, `_range.AllCells()`) for the band that this delete
