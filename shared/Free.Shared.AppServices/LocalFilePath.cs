@@ -14,6 +14,21 @@ public static class LocalFilePath
             return false;
 
         var path = candidate.Trim();
+        // Unix paths are filesystem names even when they contain URI characters such as
+        // '%' or '#'. Normalize before URI parsing so literal names survive shell activation
+        // and equivalent paths share the same identity for startup-window deduplication.
+        if (!isWindows && IsUnixAbsolutePath(path))
+        {
+            if (path.Contains('\0', StringComparison.Ordinal))
+                return false;
+
+            if (!OperatingSystem.IsWindows())
+                return FilePathPolicy.TryGetFullPath(path, out normalizedPath);
+
+            normalizedPath = path;
+            return true;
+        }
+
         if (TryCreateExplicitUri(path, out var uri))
         {
             if (!uri.IsFile)

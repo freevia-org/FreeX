@@ -7,6 +7,16 @@ namespace FreeP.App.Compositor;
 /// <summary>Selects already laid-out output pages without changing slide grouping or notes flow.</summary>
 public static class PresentationPrintOutputPages
 {
+    public static PdfRasterDocument Select(PdfRasterDocument document, PrintPageRange? range)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (range is null)
+            return document;
+
+        var pages = Resolve(range, document.Pages.Count);
+        return document with { Pages = pages.Select(page => document.Pages[page - 1]).ToArray() };
+    }
+
     public static PdfContentDocument Select(PdfContentDocument document, PrintPageRange? range)
     {
         ArgumentNullException.ThrowIfNull(document);
