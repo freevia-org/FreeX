@@ -751,6 +751,7 @@ public sealed partial class NativeJsonAdapter
         public List<CellPhoneticGuideDto> CellPhoneticGuides { get; set; } = [];
         public List<string> AllowEditRanges { get; set; } = [];
         public List<AllowEditRangePasswordDto> AllowEditRangePasswords { get; set; } = [];
+        public List<AllowEditRangeInfoDto>? AllowEditRangeInfo { get; set; }
         public WorksheetBackgroundDto? BackgroundImage { get; set; }
         public List<PictureDto> Pictures { get; set; } = [];
         public List<TextBoxDto> TextBoxes { get; set; } = [];
@@ -1239,6 +1240,18 @@ public sealed partial class NativeJsonAdapter
     {
         public string? Range { get; set; }
         public string? Password { get; set; }
+    }
+
+    /// <summary>
+    /// The title and listed users of an entry in <see cref="SheetDto.AllowEditRanges"/> (see
+    /// <see cref="Sheet.AllowEditRangeInfo"/>); the binary users are base64.
+    /// </summary>
+    private class AllowEditRangeInfoDto
+    {
+        public string? Range { get; set; }
+        public string? Title { get; set; }
+        public string? UsersSddl { get; set; }
+        public string? UsersBinary { get; set; }
     }
 
     private class UIntDoubleDto

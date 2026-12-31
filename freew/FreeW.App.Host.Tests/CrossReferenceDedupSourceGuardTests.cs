@@ -19,9 +19,9 @@ public sealed class CrossReferenceDedupSourceGuardTests
             StringComparison.Ordinal));
         sources[0].Should().Contain("ReferenceEdits.InsertCrossReference(");
         sources[1].Should().Contain("MutationReferences.InsertCrossReference(");
-        sources[0].Should().NotContain("CrossReferences.PlanInsertion(");
-        // Avalonia inspects the plan to validate protected bookmark owners before editing.
-        sources[1].Should().Contain("CrossReferences.PlanInsertion(");
+        sources.Should().OnlyContain(source => !source.Contains(
+            "CrossReferences.PlanInsertion(",
+            StringComparison.Ordinal));
         sources.Should().OnlyContain(source => !source.Contains(
             "new InsertCrossReferenceCommand(",
             StringComparison.Ordinal));

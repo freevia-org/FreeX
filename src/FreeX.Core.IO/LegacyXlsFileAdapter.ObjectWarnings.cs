@@ -61,7 +61,9 @@ public sealed partial class LegacyXlsFileAdapter
         return counts;
     }
 
-    // The list's lct field: 1 is a drop-down control, 3 an AutoFilter arrow, 6 a validation list.
+    // The list's lct field: 1 is a drop-down control, 3 an AutoFilter arrow, 6 a validation list,
+    // 2, 5 and 7 a PivotTable field or AutoComplete list. Excel 365 writes 0 for a drop-down
+    // control placed on a sheet.
     private static bool IsSheetDropDownControl(ObjRecord obj)
     {
         var list = obj.SubRecords.OfType<LbsDataSubRecord>().FirstOrDefault();
@@ -70,7 +72,7 @@ public sealed partial class LegacyXlsFileAdapter
         {
             return false;
         }
-        return ((Convert.ToInt32(flags, CultureInfo.InvariantCulture) >> 8) & 0xFF) == 1;
+        return ((Convert.ToInt32(flags, CultureInfo.InvariantCulture) >> 8) & 0xFF) is 0 or 1;
     }
 
     private const System.Reflection.BindingFlags BindingFlags =

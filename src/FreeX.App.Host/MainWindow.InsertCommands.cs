@@ -179,7 +179,8 @@ public partial class MainWindow
     private void InsertLinkBtn_Click(object sender, RoutedEventArgs e)
     {
         if (SheetGrid.SelectedRange is not { } selectedRange) return;
-        var prefill = HyperlinkDialogPrefill.FromCell(_workbook.GetSheet(_currentSheetId), selectedRange.Start);
+        var target = HyperlinkDialogPlanner.ResolveCellTarget(selectedRange, SheetGrid.ActiveCell);
+        var prefill = HyperlinkDialogPrefill.FromCell(_workbook.GetSheet(_currentSheetId), target);
         var dialog = new HyperlinkDialog(prefill.Target, prefill.DisplayText, _currentFilePath) { Owner = this };
         dialog.ApplyPrefill(prefill, _workbook);
         if (dialog.ShowDialog() != true) return;
@@ -188,7 +189,8 @@ public partial class MainWindow
                 sheetId =>
                 {
                     var currentRange = SheetGrid.SelectedRange ?? selectedRange;
-                    var address = GroupedSheetRangePlanner.RemapRangeToSheet(currentRange, sheetId).Start;
+                    var currentTarget = HyperlinkDialogPlanner.ResolveCellTarget(currentRange, SheetGrid.ActiveCell);
+                    var address = new CellAddress(sheetId, currentTarget.Row, currentTarget.Col);
                     return new SetHyperlinkCommand(
                         sheetId,
                         address,

@@ -52,6 +52,16 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     private static readonly FieldInfo? UseSelFsRecordOptionsField =
         typeof(UseSelFSRecord).GetField("_options", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
+    private static readonly MethodInfo? HssfGetOptRecordMethod =
+        typeof(HSSFShape).GetMethod(
+            "GetOptRecord",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+    private static readonly MethodInfo? HssfGetTextObjectRecordMethod =
+        typeof(HSSFSimpleShape).GetMethod(
+            "GetTextObjectRecord",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
     private static readonly MethodInfo? HssfGetObjRecordMethod =
         typeof(HSSFSimpleShape).GetMethod(
             "GetObjRecord",
@@ -219,7 +229,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 ? $"Sheet{sheetIndex + 1}"
                 : sourceSheet.SheetName);
             if (sourceSheet is HSSFSheet objectSheet)
+            {
                 sheetObjects.Add((CountSheetObjects(objectSheet), sheet));
+                SetAsideEmbeddedChartStreams(objectSheet);
+            }
 
             var visibility = hssf.GetSheetVisibility(sheetIndex);
             sheet.IsHidden = visibility is SheetVisibility.Hidden or SheetVisibility.VeryHidden;
@@ -235,7 +248,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 LoadHyperlinks(hssfSheet, sheet);
             if (sourceSheet is HSSFSheet tableSheet)
                 LegacyXlsStructuredTables.LoadCalculatedColumns(tableSheet, sheet);
-            LoadDrawingObjects(hssf, workbook, sourceSheet, sheet);
+            LoadDrawingObjects(hssf, workbook, sourceSheet, sheet, warnings);
             LoadLegacyPivotTables(workbook, sourceSheet, sheet);
         }
 
@@ -262,6 +275,50 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             .ToList();
         RegisterSource(workbook, sourceBytes, sourceSheetIds, styleCache);
         return workbook;
+    }
+
+    // An embedded chart is a substream of its own, BOF to EOF, between the sheet's drawing
+    // records. NPOI reads the drawing records only up to it, so every note, shape and control that
+    // Excel wrote after the chart was lost, and a note lost its text. The reader works on its own
+    // copy of the file (the save starts again from the file), so the chart streams are taken out
+    // of the copy before anything reads the drawing.
+    private static void SetAsideEmbeddedChartStreams(HSSFSheet sheet)
+    {
+        var records = sheet.Sheet.Records;
+        for (var index = 1; index < records.Count; index++)
+        {
+            if (records[index] is not BOFRecord)
+                continue;
+
+            var end = index;
+            var depth = 0;
+            for (; end < records.Count; end++)
+            {
+                if (records[end] is BOFRecord)
+                    depth++;
+                else if (records[end] is EOFRecord && --depth == 0)
+                    break;
+            }
+
+            if (end >= records.Count - 1)
+                return;
+            records.RemoveRange(index, end - index + 1);
+            index--;
+        }
+    }
+
+    // True when the sheet's records hold an embedded chart's substream. The drawing of such a
+    // sheet is not one block NPOI can rewrite: the chart's records must stay right after its OBJ
+    // record, and NPOI would write the drawing back in one piece without them.
+    internal static bool HasEmbeddedChartStream(HSSFSheet sheet)
+    {
+        var records = sheet.Sheet.Records;
+        for (var index = 1; index < records.Count - 1; index++)
+        {
+            if (records[index] is BOFRecord)
+                return true;
+        }
+        return false;
     }
 
     private static int CountEmbeddedLegacyCharts(NPOIWorkbook sourceWorkbook)
@@ -943,11 +1000,16 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 continue;
 
             string? rangePassword = null;
+            AllowEditRangeInfo? info = null;
             if (featRecord.SharedFeature is FeatProtection featProtection)
             {
                 var verifier = featProtection.GetPasswordVerifier();
                 if (verifier != 0)
                     rangePassword = ((ushort)verifier).ToString("X4", CultureInfo.InvariantCulture);
+                var title = featProtection.GetTitle();
+                var users = ReadEditRangeUsers(featRecord);
+                if (!string.IsNullOrEmpty(title) || users is not null)
+                    info = new AllowEditRangeInfo(string.IsNullOrEmpty(title) ? null : title, UsersBinary: users);
             }
 
             foreach (var cellRef in featRecord.CellRefs ?? [])
@@ -956,7 +1018,36 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 sheet.AllowEditRanges.Add(range);
                 if (rangePassword is not null)
                     sheet.AllowEditRangePasswords[range] = rangePassword;
+                if (info is not null)
+                    sheet.AllowEditRangeInfo[range] = info;
             }
+        }
+    }
+
+    // The users who may edit a range without its password: the security descriptor that follows
+    // the title in the FEAT record's protection when its fSD flag is set (MS-XLS 2.5.92). NPOI
+    // keeps it but does not expose it, so it is read from the record as NPOI writes it back.
+    private static byte[]? ReadEditRangeUsers(FeatRecord record)
+    {
+        if (record.SharedFeature is not FeatProtection { } protection || protection.GetFSD() == 0)
+            return null;
+        try
+        {
+            var bytes = record.Serialize();
+            var position = 4 + 12 + 2 + 1 + 4;
+            var refs = BitConverter.ToUInt16(bytes, position);
+            position += 2 + 4 + 2 + (8 * refs) + 4 + 4;
+            var length = BitConverter.ToUInt16(bytes, position);
+            var highByte = (bytes[position + 2] & 1) != 0;
+            position += 3 + (highByte ? 2 * length : length);
+            var size = BitConverter.ToInt32(bytes, position);
+            position += 4;
+            return size > 0 && position + size <= bytes.Length ? bytes.AsSpan(position, size).ToArray() : null;
+        }
+        catch (ArgumentException)
+        {
+            // A record shorter than its own lengths say: no users are read.
+            return null;
         }
     }
 
@@ -1525,34 +1616,94 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
     }
 
-    private static void LoadDrawingObjects(HSSFWorkbook sourceWorkbook, Workbook workbook, ISheet sourceSheet, Sheet sheet)
+    // One object FreeX cannot read is named and left out; the rest of the sheet, and the rest of
+    // its objects, are read as usual. The file keeps every object when it is saved as .xls.
+    private static void LoadDrawingObjects(
+        HSSFWorkbook sourceWorkbook, Workbook workbook, ISheet sourceSheet, Sheet sheet, List<string> warnings)
     {
-        if (sourceSheet is not HSSFSheet { DrawingPatriarch: HSSFPatriarch patriarch })
+        HSSFPatriarch? patriarch;
+        try
+        {
+            patriarch = (sourceSheet as HSSFSheet)?.DrawingPatriarch as HSSFPatriarch;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            warnings.Add($"[drawings]: The pictures, shapes and other objects on sheet '{sheet.Name}' could not be read, " +
+                         "so they are not shown. They are kept when the workbook is saved as .xls, and left out when " +
+                         "it is saved in another format.");
+            return;
+        }
+        if (patriarch is null)
             return;
 
-        foreach (var sourcePicture in EnumeratePictures(patriarch.Children))
+        var unread = new List<string>();
+        void Read<TShape>(IEnumerable<TShape> shapes, Action<TShape> read) where TShape : HSSFShape =>
+            ReadEachDrawingObject(shapes, read, unread);
+
+        Read(EnumeratePictures(patriarch.Children), sourcePicture =>
         {
             if (TryCreatePicture(sourcePicture, sheet, out var picture))
                 sheet.Pictures.Add(picture);
-        }
-
-        foreach (var sourceTextBox in EnumerateTextBoxes(patriarch.Children))
+        });
+        Read(EnumerateTextBoxes(patriarch.Children), sourceTextBox =>
         {
             if (TryCreateTextBox(sourceTextBox, sheet, out var textBox))
                 sheet.TextBoxes.Add(textBox);
-        }
-
-        foreach (var sourceControl in EnumerateFormControls(patriarch.Children))
+        });
+        Read(EnumerateFormControls(patriarch.Children), sourceControl =>
         {
             if (TryCreateFormControl(sourceWorkbook, workbook, sourceControl, sheet, out var control))
                 sheet.FormControls.Add(control);
-        }
-
-        foreach (var sourceShape in EnumerateSimpleShapes(patriarch.Children))
+        });
+        Read(EnumerateSimpleShapes(patriarch.Children), sourceShape =>
         {
             if (TryCreateDrawingShape(sourceShape, sheet, out var shape))
                 sheet.DrawingShapes.Add(shape);
+        });
+
+        if (unread.Count > 0)
+        {
+            var shown = unread.Count <= 10 ? unread : [.. unread.Take(10), $"{unread.Count - 10} more"];
+            warnings.Add($"[drawings]: On sheet '{sheet.Name}', FreeX could not read {string.Join("; ", shown)}, so " +
+                         (unread.Count == 1 ? "it is" : "they are") + " not shown. They are kept when the workbook is " +
+                         "saved as .xls, and left out when it is saved in another format.");
         }
+    }
+
+    internal static void ReadEachDrawingObject<TShape>(IEnumerable<TShape> shapes, Action<TShape> read, List<string> unread)
+        where TShape : HSSFShape
+    {
+        foreach (var shape in shapes)
+        {
+            try
+            {
+                read(shape);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                unread.Add(UnreadShapeLabel(shape));
+            }
+        }
+    }
+
+    private static string UnreadShapeLabel(HSSFShape shape)
+    {
+        string? name;
+        try
+        {
+            name = FirstNonBlank(shape.Name, shape.ShapeName);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            name = null;
+        }
+        var kind = shape switch
+        {
+            HSSFPicture => "picture",
+            HSSFTextbox => "text box",
+            _ => "shape"
+        };
+        return name is null ? $"a {kind}" : $"{kind} '{name}'";
     }
 
     private static void LoadLegacyPivotTables(Workbook workbook, ISheet sourceSheet, Sheet sheet)
@@ -1772,15 +1923,14 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
     }
 
+    // NPOI gives charts, buttons, check boxes and the other controls the same shape type as a
+    // drop-down (a host control), so the OBJ record says which one a shape is.
     private static IEnumerable<HSSFSimpleShape> EnumerateFormControls(IEnumerable<HSSFShape> shapes)
     {
         foreach (var shape in shapes)
         {
-            if (shape is HSSFCombobox comboBox)
-            {
-                yield return comboBox;
-            }
-            else if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } comboShape)
+            if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } comboShape &&
+                (TryGetObjRecord(comboShape)?.SubRecords.OfType<CommonObjectDataSubRecord>().FirstOrDefault()?.ObjectType ?? CommonObjectType.ComboBox) == CommonObjectType.ComboBox)
             {
                 yield return comboShape;
             }
@@ -1845,14 +1995,16 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         {
             Anchor = new ModelCellAddress(sheet.Id, anchorRow, anchorCol),
             Name = FirstNonBlank(sourceTextBox.Name, sourceTextBox.ShapeName),
-            Text = sourceTextBox.String?.String ?? "",
+            Text = ReadHssfShapeText(sourceTextBox) ?? "",
             AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, Math.Min(anchor.Dx1, anchor.Dx2)),
             AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, Math.Min(anchor.Dy1, anchor.Dy2)),
             RotationDegrees = sourceTextBox.RotationDegree,
             FlipHorizontal = anchor.IsHorizontallyFlipped || sourceTextBox.FlipHorizontal || sourceTextBox.IsFlipHorizontal,
             FlipVertical = anchor.IsVerticallyFlipped || sourceTextBox.FlipVertical || sourceTextBox.IsFlipVertical,
-            HasFill = !sourceTextBox.IsNoFill,
-            IsSourceLoaded = true
+            // Not IsSourceLoaded: that marks an object the .xlsx writer copies from the .xlsx it
+            // came from, and leaves out of what it writes itself. An object from an .xls has no
+            // such copy, so it was lost when the workbook was saved as .xlsx.
+            HasFill = !sourceTextBox.IsNoFill
         };
 
         if (TryGetHssfRgbColor(sourceTextBox.FillColor, out var fillColor))
@@ -2042,14 +2194,21 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             RotationDegrees = sourceShape.RotationDegree,
             FlipHorizontal = anchor.IsHorizontallyFlipped || sourceShape.FlipHorizontal || sourceShape.IsFlipHorizontal,
             FlipVertical = anchor.IsVerticallyFlipped || sourceShape.FlipVertical || sourceShape.IsFlipVertical,
-            HasFill = kind is not DrawingShapeKind.Line && !sourceShape.IsNoFill,
-            IsSourceLoaded = true
+            // Not IsSourceLoaded, as for a text box: the .xlsx writer would leave it out.
+            HasFill = kind is not DrawingShapeKind.Line && !sourceShape.IsNoFill
         };
 
         if (TryGetHssfRgbColor(sourceShape.FillColor, out var fillColor))
             shape.FillColor = fillColor;
         if (TryGetHssfRgbColor(sourceShape.LineStyleColor, out var outlineColor))
             shape.OutlineColor = outlineColor;
+        if (kind is not DrawingShapeKind.Line && ReadHssfShapeText(sourceShape) is { Length: > 0 } text)
+            shape.ShapeText = text;
+        if (kind is DrawingShapeKind.Line)
+        {
+            shape.HeadArrowhead = ReadHssfArrowhead(sourceShape, 0x01D0);
+            shape.TailArrowhead = ReadHssfArrowhead(sourceShape, 0x01D1);
+        }
 
         var (width, height) = GetHssfAnchorSize(sheet, anchor);
         if (width > 0)
@@ -2058,6 +2217,43 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             shape.Height = height;
 
         return true;
+    }
+
+    // A shape's text, from its TXO record. A shape without text has none, and NPOI's String
+    // throws for it.
+    private static string? ReadHssfShapeText(HSSFSimpleShape shape) =>
+        HssfGetTextObjectRecordMethod?.Invoke(shape, null) is TextObjectRecord { Str: { } text } ? text.String : null;
+
+    // A line's arrowheads, from its shape properties (MS-ODRAW 2.3.8): the kind at 0x01D0 (start)
+    // or 0x01D1 (end), its width and its length in the two properties after the end's own.
+    private static DrawingArrowhead? ReadHssfArrowhead(HSSFSimpleShape shape, int kindProperty)
+    {
+        if (HssfGetOptRecordMethod?.Invoke(shape, null) is not NPOI.DDF.EscherOptRecord options)
+            return null;
+        int? Value(int id) => options.EscherProperties
+            .OfType<NPOI.DDF.EscherSimpleProperty>()
+            .FirstOrDefault(property => property.PropertyNumber == id)?.PropertyValue;
+
+        var type = Value(kindProperty) switch
+        {
+            1 => DrawingArrowheadType.Triangle,
+            2 => DrawingArrowheadType.Stealth,
+            3 => DrawingArrowheadType.Diamond,
+            4 => DrawingArrowheadType.Oval,
+            5 => DrawingArrowheadType.Arrow,
+            _ => DrawingArrowheadType.None,
+        };
+        if (type == DrawingArrowheadType.None)
+            return null;
+
+        var sizes = kindProperty == 0x01D0 ? (Width: 0x01D2, Length: 0x01D3) : (Width: 0x01D4, Length: 0x01D5);
+        static DrawingArrowheadSize Size(int? value) => value switch
+        {
+            0 => DrawingArrowheadSize.Small,
+            2 => DrawingArrowheadSize.Large,
+            _ => DrawingArrowheadSize.Medium,
+        };
+        return new DrawingArrowhead(type, Size(Value(sizes.Width)), Size(Value(sizes.Length)));
     }
 
     private static DrawingShapeKind? MapHssfShapeKind(int shapeType) =>
@@ -2069,9 +2265,34 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             _ => null
         };
 
+    // A drawing colour is RGB, or (with 0x08000000 set, fSchemeIndex in MS-ODRAW 2.2.2) an index
+    // into the workbook's colours: 0x40 the window text, black, 0x41 its background, white, and
+    // 8 to 63 the palette. A shape whose colour is left at its default has such an index (NPOI
+    // reports the default too), and without it a line would be saved to .xlsx with no line at all.
     private static bool TryGetHssfRgbColor(int value, out CellColor color)
     {
         color = default;
+        if ((value & ~0xFF) == 0x08000000)
+        {
+            var index = (short)(value & 0xFF);
+            if (index == 0x40)
+            {
+                color = new CellColor(0, 0, 0);
+                return true;
+            }
+            if (index == 0x41)
+            {
+                color = new CellColor(255, 255, 255);
+                return true;
+            }
+            if (NPOI.HSSF.Util.HSSFColor.GetIndexHash().TryGetValue(index, out var paletteColor) &&
+                paletteColor.RGB is [var red, var green, var blue])
+            {
+                color = new CellColor(red, green, blue);
+                return true;
+            }
+            return false;
+        }
         if (value < 0 || value > 0xFFFFFF)
             return false;
 

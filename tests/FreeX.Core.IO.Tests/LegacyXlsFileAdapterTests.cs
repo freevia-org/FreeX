@@ -498,7 +498,7 @@ public sealed class LegacyXlsFileAdapterTests
         textBox.Anchor.Should().Be(new ModelCellAddress(sheet.Id, 8, 2));
         textBox.Text.Should().Be("Legacy textbox");
         textBox.FillColor.Should().Be(new CellColor(204, 255, 255));
-        textBox.IsSourceLoaded.Should().BeTrue();
+        textBox.IsSourceLoaded.Should().BeFalse("an object from an .xls is written by the .xlsx writer, not copied from an .xlsx");
         textBox.Width.Should().BeGreaterThan(0);
         textBox.Height.Should().BeGreaterThan(0);
         sheet.DrawingShapes.Should().ContainSingle();
@@ -507,7 +507,7 @@ public sealed class LegacyXlsFileAdapterTests
         shape.Kind.Should().Be(DrawingShapeKind.Ellipse);
         shape.FillColor.Should().Be(new CellColor(255, 230, 153));
         shape.OutlineColor.Should().Be(new CellColor(156, 101, 0));
-        shape.IsSourceLoaded.Should().BeTrue();
+        shape.IsSourceLoaded.Should().BeFalse("an object from an .xls is written by the .xlsx writer, not copied from an .xlsx");
         shape.Width.Should().BeGreaterThan(0);
         shape.Height.Should().BeGreaterThan(0);
         sheet.FormControls.Should().ContainSingle();
@@ -653,7 +653,8 @@ public sealed class LegacyXlsFileAdapterTests
                 ViewStateFingerprints: ReadImportedViewStateFingerprints(workbook),
                 AutoFilterFingerprints: ReadImportedAutoFilterFingerprints(workbook),
                 SheetProtectionFingerprints: ReadImportedSheetProtectionFingerprints(workbook),
-                DataValidationFingerprints: ReadImportedDataValidationFingerprints(workbook));
+                DataValidationFingerprints: ReadImportedDataValidationFingerprints(workbook),
+                ConditionalFormatFingerprints: ReadImportedConditionalFormatFingerprints(workbook));
 
             imported.Sheets.Should().Be(source.Sheets, imported.File);
             imported.Cells.Should().Be(source.Cells, imported.File);
@@ -744,6 +745,7 @@ public sealed class LegacyXlsFileAdapterTests
                 imported.AutoFilterFingerprints.Should().BeEquivalentTo(source.AutoFilterFingerprints, imported.File);
                 imported.SheetProtectionFingerprints.Should().BeEquivalentTo(source.SheetProtectionFingerprints, imported.File);
                 imported.DataValidationFingerprints.Should().BeEquivalentTo(source.DataValidationFingerprints, imported.File);
+                imported.ConditionalFormatFingerprints.Should().BeEquivalentTo(source.ConditionalFormatFingerprints, imported.File);
                 imported.Styles.Should().BeGreaterThanOrEqualTo(source.Styles, imported.File);
                 imported.Dimensions.Should().BeGreaterThanOrEqualTo(source.Dimensions, imported.File);
             }
@@ -1311,6 +1313,7 @@ public sealed class LegacyXlsFileAdapterTests
         var autoFilterFingerprints = new List<string>();
         var sheetProtectionFingerprints = new List<string>();
         var dataValidationFingerprints = new List<string>();
+        var conditionalFormatFingerprints = new List<string>();
         var activeSheetIndex = hssf.ActiveSheetIndex >= 0 && hssf.ActiveSheetIndex < hssf.NumberOfSheets
             ? hssf.ActiveSheetIndex
             : (int?)null;
@@ -1319,6 +1322,10 @@ public sealed class LegacyXlsFileAdapterTests
         for (var sheetIndex = 0; sheetIndex < hssf.NumberOfSheets; sheetIndex++)
         {
             var sheet = hssf.GetSheetAt(sheetIndex);
+            // As Excel reads them: NPOI stops reading a sheet's drawing at an embedded chart's
+            // substream, losing every note and object after it.
+            if (sheet is HSSFSheet chartSheet)
+                SetAsideSourceChartStreams(chartSheet);
             sheetNames.Add(sheet.SheetName);
             sheetVisibilityFingerprints.Add(CreateSheetVisibilityFingerprint(
                 sheetIndex,
@@ -1524,11 +1531,33 @@ public sealed class LegacyXlsFileAdapterTests
 
                 try
                 {
-                    // One rule for each rule of a block, whatever its ranges; what each rule means is
+                    // One rule for each rule of a block, on the block's ranges, of the record's kind and
+                    // operator (NPOI reads those right). What each rule means -- formulas relative to
+                    // the range, the place in the order, the colors, the kinds Excel 2007 added -- is
                     // checked in XlsConditionalFormatTests, on records as Excel writes them.
                     var sheetFormats = hssfSheet.SheetConditionalFormatting;
                     for (var formatIndex = 0; formatIndex < sheetFormats.NumConditionalFormattings; formatIndex++)
-                        conditionalFormats += sheetFormats.GetConditionalFormattingAt(formatIndex).NumberOfRules;
+                    {
+                        var block = sheetFormats.GetConditionalFormattingAt(formatIndex);
+                        var ranges = block.GetFormattingRanges().Select(range => range.FormatAsString());
+                        for (var ruleIndex = 0; ruleIndex < block.NumberOfRules; ruleIndex++)
+                        {
+                            var rule = ((HSSFConditionalFormattingRule)block.GetRule(ruleIndex)).CfRuleRecord;
+                            conditionalFormats++;
+                            conditionalFormatFingerprints.Add(CreateConditionalFormatFingerprint(
+                                sheetIndex,
+                                ranges,
+                                rule.ConditionType switch
+                                {
+                                    1 => "value",
+                                    3 => "scale",
+                                    4 => "bar",
+                                    6 => "icons",
+                                    _ => "rule",
+                                },
+                                rule.ConditionType == 1 ? SourceConditionalFormatOperator(rule.ComparisonOperation) : ""));
+                        }
+                    }
                 }
                 catch
                 {
@@ -1630,7 +1659,8 @@ public sealed class LegacyXlsFileAdapterTests
             ViewStateFingerprints: viewStateFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
             AutoFilterFingerprints: orderedAutoFilterFingerprints,
             SheetProtectionFingerprints: sheetProtectionFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
-            DataValidationFingerprints: dataValidationFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray());
+            DataValidationFingerprints: dataValidationFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
+            ConditionalFormatFingerprints: conditionalFormatFingerprints.OrderBy(value => value, StringComparer.Ordinal).ToArray());
     }
 
     private static LegacyXlsCorpusSummary ReadExcelDataReaderSourceSummary(string path, Stream stream)
@@ -1804,7 +1834,8 @@ public sealed class LegacyXlsFileAdapterTests
             ViewStateFingerprints: [],
             AutoFilterFingerprints: [],
             SheetProtectionFingerprints: [],
-            DataValidationFingerprints: []);
+            DataValidationFingerprints: [],
+            ConditionalFormatFingerprints: []);
     }
 
     private static IReadOnlyList<string> ReadImportedSheetVisibilityFingerprints(Workbook workbook) =>
@@ -2682,15 +2713,37 @@ public sealed class LegacyXlsFileAdapterTests
         }
     }
 
+    private static void SetAsideSourceChartStreams(HSSFSheet sheet)
+    {
+        var records = sheet.Sheet.Records;
+        for (var index = 1; index < records.Count; index++)
+        {
+            if (records[index] is not NPOI.HSSF.Record.BOFRecord)
+                continue;
+            var end = index;
+            for (var depth = 0; end < records.Count; end++)
+            {
+                if (records[end] is NPOI.HSSF.Record.BOFRecord)
+                    depth++;
+                else if (records[end] is NPOI.HSSF.Record.EOFRecord && --depth == 0)
+                    break;
+            }
+            if (end >= records.Count - 1)
+                return;
+            records.RemoveRange(index, end - index + 1);
+            index--;
+        }
+    }
+
+    // A chart and every control but a drop-down have the drop-down's shape type in NPOI; the
+    // OBJ record says which it is.
     private static IEnumerable<HSSFSimpleShape> EnumerateSourceFormControls(IEnumerable<HSSFShape> shapes)
     {
         foreach (var shape in shapes)
         {
-            if (shape is HSSFCombobox comboBox)
-            {
-                yield return comboBox;
-            }
-            else if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } comboShape)
+            if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } comboShape &&
+                (LegacyXlsFileAdapter.TryGetObjRecord(comboShape)?.SubRecords.OfType<NPOI.HSSF.Record.CommonObjectDataSubRecord>().FirstOrDefault()?.ObjectType
+                    ?? NPOI.HSSF.Record.CommonObjectType.ComboBox) == NPOI.HSSF.Record.CommonObjectType.ComboBox)
             {
                 yield return comboShape;
             }
@@ -2838,6 +2891,45 @@ public sealed class LegacyXlsFileAdapterTests
             .Select(value => value!)
             .OrderBy(value => value, StringComparer.Ordinal)
             .ToArray();
+
+    private static IReadOnlyList<string> ReadImportedConditionalFormatFingerprints(Workbook workbook) =>
+        workbook.Sheets
+            .SelectMany((sheet, sheetIndex) => sheet.ConditionalFormats
+                .Select(format => CreateConditionalFormatFingerprint(
+                    sheetIndex,
+                    format.AllRanges.Select(range => range.Start == range.End ? range.Start.ToA1() : range.ToString()),
+                    format.RuleType switch
+                    {
+                        CfRuleType.CellValue => "value",
+                        CfRuleType.ColorScale => "scale",
+                        CfRuleType.DataBar => "bar",
+                        CfRuleType.IconSet => "icons",
+                        _ => "rule",
+                    },
+                    format.RuleType == CfRuleType.CellValue ? format.Operator.ToString() : "")))
+            .OrderBy(value => value, StringComparer.Ordinal)
+            .ToArray();
+
+    // Each block's ranges, in any order, as one rule of the record's kind: a cell value rule with
+    // its operator, a color scale, data bar or icon set, or any other ("rule": a formula, which is
+    // also how Excel writes the kinds Excel 2007 added, or a top/bottom rule in a CF12 record).
+    private static string CreateConditionalFormatFingerprint(int sheetIndex, IEnumerable<string> ranges, string kind, string comparison) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"{sheetIndex}|{string.Join(",", ranges.Order(StringComparer.Ordinal))}|{kind}|{comparison}");
+
+    private static string SourceConditionalFormatOperator(byte comparison) => comparison switch
+    {
+        1 => nameof(CfOperator.Between),
+        2 => nameof(CfOperator.NotBetween),
+        3 => nameof(CfOperator.Equal),
+        4 => nameof(CfOperator.NotEqual),
+        5 => nameof(CfOperator.GreaterThan),
+        6 => nameof(CfOperator.LessThan),
+        7 => nameof(CfOperator.GreaterThanOrEqual),
+        8 => nameof(CfOperator.LessThanOrEqual),
+        _ => "none",
+    };
 
     private static IReadOnlyList<string> ReadImportedDataValidationFingerprints(Workbook workbook) =>
         workbook.Sheets
@@ -4791,7 +4883,8 @@ public sealed class LegacyXlsFileAdapterTests
         IReadOnlyList<string>? ViewStateFingerprints = null,
         IReadOnlyList<string>? AutoFilterFingerprints = null,
         IReadOnlyList<string>? SheetProtectionFingerprints = null,
-        IReadOnlyList<string>? DataValidationFingerprints = null);
+        IReadOnlyList<string>? DataValidationFingerprints = null,
+        IReadOnlyList<string>? ConditionalFormatFingerprints = null);
 
     public static TheoryData<object, double> AdditionalNumericValues() => new()
     {

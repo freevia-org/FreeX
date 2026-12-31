@@ -7893,9 +7893,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var row = rows[ri].Row;
             var col = columns[ci].Col;
             var isBandStart = ci == 0 || ci == splitColumnCount;
-            if (!isBandStart && sheet.GetCell(new CellAddress(sheet.Id, row, col)) is null &&
-                !sheet.HasSpillValues)
-                continue;
+            if (!isBandStart)
+            {
+                var cellAtColumn = sheet.GetCell(new CellAddress(sheet.Id, row, col));
+                var hasContent = cellAtColumn is not null
+                    ? cellAtColumn.HasFormula || cellAtColumn.Value is not BlankValue and not TextValue { Value.Length: 0 }
+                    : sheet.HasSpillValues && sheet.GetValue(row, col) is not BlankValue;
+                // Only an anchor can start an overlay here. A band start also needs to
+                // look back for an anchor that has scrolled out of view.
+                if (!hasContent)
+                    continue;
+            }
             if (CenterAcrossSelectionPlanner.FindSpan(_session.Workbook, sheet, row, col) is not { } span ||
                 span.End == span.Start || (col != span.Start && !isBandStart))
                 continue;
