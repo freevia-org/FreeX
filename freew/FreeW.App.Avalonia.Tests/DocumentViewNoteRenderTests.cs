@@ -27,6 +27,38 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InsertedNotePageCrossReferences_FollowBookmarkPages(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var runs = (endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content)[0].Runs;
+            runs.Clear();
+            var reference = new Run("old")
+            {
+                CrossReference = new CrossReferenceField(CrossRefFieldKind.PageRef, "target", CrossRefInsertAs.PageNumber, true)
+            };
+            runs.Add(reference);
+            var target = new Paragraph("Target")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            target.BookmarkNames.Add("target");
+            doc.Blocks.Add(target);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<PdfText>().Select(op => op.Text));
+            Assert.DoesNotContain("old", text);
+            Assert.Contains("2", text);
+            Assert.Equal("old", reference.Text);
+        });
+        Assert.True(ran);
+    }
+
     [Fact]
     public async Task FootnoteSectionFields_UsePhysicalSectionPageCount()
     {
