@@ -468,6 +468,40 @@ public sealed class PrintPreviewTextInteractionTests
             clipboard.Text.Should().Be("pha\tBe");
         });
 
+    [Fact]
+    public Task KeyboardSelectionMovesBetweenPrintedRowsAndReverses() =>
+        Run(async (window, _) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Alpha"));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Bravo"));
+            sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Charlie"));
+            var dialog = await OpenPreviewAsync(window);
+            var runs = dialog.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
+            var alpha = runs.Single(run => run.Text == "Alpha");
+            var bravo = runs.Single(run => run.Text == "Bravo");
+            var charlie = runs.Single(run => run.Text == "Charlie");
+            var start = PointAt(alpha, 2, dialog);
+            dialog.MouseMove(start, RawInputModifiers.None);
+            dialog.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            dialog.MouseUp(start, MouseButton.Left, RawInputModifiers.None);
+
+            void Press(Key key, PhysicalKey physical)
+            {
+                dialog.KeyPress(key, RawInputModifiers.Shift, physical, null);
+                dialog.KeyRelease(key, RawInputModifiers.Shift, physical, null);
+            }
+
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            alpha.SelectedText.Should().Be("pha");
+            bravo.SelectedText.Should().Be("Br");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            charlie.SelectedText.Should().Be("Ch");
+            Press(Key.Up, PhysicalKey.ArrowUp);
+            bravo.SelectedText.Should().Be("Br");
+            charlie.SelectionStart.Should().Be(charlie.SelectionEnd);
+        });
+
     private static Task Run(Func<MainWindow, TestClipboard, Task> test) =>
         Session.Dispatch(async () =>
         {
