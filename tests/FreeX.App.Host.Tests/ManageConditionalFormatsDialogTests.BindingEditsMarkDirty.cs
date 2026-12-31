@@ -68,17 +68,13 @@ public sealed partial class ManageConditionalFormatsDialogTests
 
             var textBox = FindInFirstRow<TextBox>(dialog);
 
-            // GotFocus stashes the pre-edit text; the user then retypes the range and tabs away.
+            // The dialog commits the full range list on focus loss, after validating every area.
             textBox.RaiseEvent(new RoutedEventArgs(UIElement.GotFocusEvent));
-            textBox.Text = "A1:C3";
-
-            // With UpdateSourceTrigger=LostFocus the binding commits first and the handler runs after,
-            // which is the order production sees on a real focus change.
-            textBox.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+            textBox.SetCurrentValue(TextBox.TextProperty, "A1:C3");
             textBox.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
 
             GetControl<Button>(dialog, "_applyBtn").IsEnabled
-                .Should().BeTrue("retyping the range mutated the rule through the binding");
+                .Should().BeTrue("retyping the range committed the validated edit");
 
             DialogSourceTestSupport.InvokePrivateHandlerAllowingNonModalDialogResult(dialog, "OkBtn_Click");
 

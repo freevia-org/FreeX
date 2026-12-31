@@ -642,6 +642,10 @@ internal static partial class ViewportConditionalFormatEvaluator
             result.BorderBottom = cfStyle.BorderBottom;
         if (cfStyle.BorderLeft.Style != BorderStyle.None)
             result.BorderLeft = cfStyle.BorderLeft;
+        if (cfStyle.BorderDiagonalDown.Style != BorderStyle.None)
+            result.BorderDiagonalDown = cfStyle.BorderDiagonalDown;
+        if (cfStyle.BorderDiagonalUp.Style != BorderStyle.None)
+            result.BorderDiagonalUp = cfStyle.BorderDiagonalUp;
 
         return result;
     }
@@ -724,6 +728,10 @@ internal static partial class ViewportConditionalFormatEvaluator
             result.BorderBottom = cfStyle.BorderBottom;
         if (result.BorderLeft.Style == BorderStyle.None && cfStyle.BorderLeft.Style != BorderStyle.None)
             result.BorderLeft = cfStyle.BorderLeft;
+        if (result.BorderDiagonalDown.Style == BorderStyle.None && cfStyle.BorderDiagonalDown.Style != BorderStyle.None)
+            result.BorderDiagonalDown = cfStyle.BorderDiagonalDown;
+        if (result.BorderDiagonalUp.Style == BorderStyle.None && cfStyle.BorderDiagonalUp.Style != BorderStyle.None)
+            result.BorderDiagonalUp = cfStyle.BorderDiagonalUp;
 
         return result;
     }
