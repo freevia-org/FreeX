@@ -686,8 +686,7 @@ public partial class MainWindow
             _currentSheetId,
             dialog.Result,
             dialog.RangePassword,
-            dialog.RangePasswordChanged,
-            sheet.AllowEditRangePasswords);
+            dialog.RangePasswordChanged);
         if (plan is null)
             return;
 
