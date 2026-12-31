@@ -7,7 +7,7 @@ public sealed class TableCellBorderVisualPlannerSourceGuardTests
     {
         var source = File.ReadAllText(RepositoryFile("freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"));
 
-        source.Should().Contain("TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint)");
+        source.Should().Contain("TableCellBorderVisualPlanner.BuildForStyledTableCell(");
         source.Should().Contain("TableCellBorderVisualPlan? CellBorderPlan");
         source.Should().Contain("DrawCellEdgeLine(DrawingContext context, TableCellBorderEdgeVisualPlan edge, Rect rect)");
         source.Should().Contain("edge.IsWave ? WaveBorderBrush(edge)");
