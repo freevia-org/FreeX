@@ -30026,7 +30026,10 @@ public sealed partial class DocumentView : Control
         var last = selection?.End.ParagraphIndex ?? first;
         var formats = new List<ParagraphFormatting>();
         for (var i = first; i <= last; i++)
-            if (GetHfParagraph(caret.Target with { ParaIdx = i }) is { } p) formats.Add(p.Formatting);
+            if (GetHfParagraph(caret.Target with { ParaIdx = i }) is { } p
+                && !ContentControlInteractionPlanner.IsBlockContentControlLocked(p.BlockContentControl)
+                && !HasLockedContentControl(p))
+                formats.Add(p.Formatting);
         var value = !(formats.Count > 0 && formats.All(get));
         FormatSelectedParagraphs(f => set(f, value));
     }
@@ -30068,6 +30071,12 @@ public sealed partial class DocumentView : Control
     {
         if (TryToggleCellParagraphFlag(f => f.Border is not null,
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null })) return;
+        if (_hfCaret is not null)
+        {
+            ToggleHfParagraphFlag(f => f.Border is not null,
+                (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null });
+            return;
+        }
         if (!TryToggleShapeParagraphFlag(f => f.Border is not null,
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null }))
             ApplySelectedParagraphFormatting(indices => MutationParagraphs.ToggleBorder(indices, colorHex, widthPt));
@@ -30096,6 +30105,13 @@ public sealed partial class DocumentView : Control
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
         if (TryToggleCellParagraphFlag(f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
                 (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear })) return;
+        if (_hfCaret is not null)
+        {
+            ToggleHfParagraphFlag(
+                f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
+                (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear });
+            return;
+        }
         if (!TryToggleShapeParagraphFlag(
                 f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
                 (f, v) => f with
