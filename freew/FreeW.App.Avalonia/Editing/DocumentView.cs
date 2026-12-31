@@ -15762,6 +15762,7 @@ public sealed partial class DocumentView : Control
 
                 var ty = contentTopY;
                 var firstCellGlyph = _placed.Count;
+                var firstCellPicture = _inlineCellPictures.Count;
                 var firstCellHyphen = _automaticHyphenGlyphs.Count;
                 (double Top, double Bottom)? nestedClip = row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0
                     ? (rect.Top + topPad, Math.Max(rect.Top + topPad, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint))
@@ -16025,6 +16026,15 @@ public sealed partial class DocumentView : Control
                         }
                         var clipTop = rect.Top + topPad;
                         return (clipTop, Math.Max(clipTop, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint));
+                    }
+                    if (!rotatedCell)
+                    {
+                        for (var i = firstCellPicture; i < _inlineCellPictures.Count; i++)
+                        {
+                            var picture = _inlineCellPictures[i];
+                            var (top, bottom) = ClipBounds(picture.Rect.Top);
+                            picture.IntersectClip(new Rect(rect.Left, top, rect.Width, Math.Max(0, bottom - top)));
+                        }
                     }
                     for (var i = firstCellGlyph; i < _placed.Count; i++)
                     {
@@ -16930,6 +16940,9 @@ public sealed partial class DocumentView : Control
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
             if (InlineDisplayImage(run) is { IsFloating: false } image)
             {
+                if (IsTextHiddenInCurrentView(runFmt) || !CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
+                    continue;
+
                 var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
                 var height = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
                 if (width > maxInner)
@@ -37826,6 +37839,8 @@ public sealed partial class DocumentView : Control
         public CellTextDirection CellTextDirection { get; } = cellTextDirection;
         public Point? CellTextRotationCenter { get; private set; } = cellTextRotationCenter;
         public Rect? CellTextClip { get; private set; } = cellTextClip;
+        public void IntersectClip(Rect clip) =>
+            CellTextClip = CellTextClip is { } existing ? existing.Intersect(clip) : clip;
     }
 
     private sealed class InlineEmbeddedObjectData(

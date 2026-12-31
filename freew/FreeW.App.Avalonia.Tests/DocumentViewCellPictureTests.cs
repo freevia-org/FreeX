@@ -1,6 +1,7 @@
 using Avalonia;
 using Free.Shared.Pdf;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Tests;
@@ -160,6 +161,75 @@ public sealed class DocumentViewCellPictureTests
             Assert.True(pages.Count > 1);
             Assert.True(Assert.Single(imagePages) > 0);
             Assert.Single(pages.SelectMany(page => page.Ops).OfType<PdfImage>());
+        }));
+    }
+
+    [Fact]
+    public async Task Exact_height_horizontal_cell_clips_picture_in_export()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 1);
+            table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            table.Rows[0].HeightPt = 12;
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(Run.FromImage(Picture()));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 12000));
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
+            var clip = Assert.Single(ops.OfType<PdfClipGroup>(), group => group.Ops.OfType<PdfImage>().Any());
+            var image = Assert.Single(clip.Ops.OfType<PdfImage>());
+            Assert.InRange(image.Height, 23.9, 24.1);
+            Assert.InRange(clip.Height, 0.1, 12.1);
+            Assert.True(clip.Height < image.Height);
+        }));
+    }
+
+    [Theory]
+    [InlineData(ReviewDisplayMode.AllMarkup, 3)]
+    [InlineData(ReviewDisplayMode.SimpleMarkup, 2)]
+    [InlineData(ReviewDisplayMode.NoMarkup, 2)]
+    [InlineData(ReviewDisplayMode.Original, 2)]
+    public async Task Cell_pictures_follow_review_visibility_in_layout_and_export(ReviewDisplayMode mode, int count)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 1);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(Run.FromImage(Picture()));
+            var deleted = Run.FromImage(Picture());
+            deleted.Revision = RevisionKind.Deleted;
+            paragraph.Runs.Add(deleted);
+            var inserted = Run.FromImage(Picture());
+            inserted.Revision = RevisionKind.Inserted;
+            paragraph.Runs.Add(inserted);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 12000));
+            view.ApplyDisplayForReview(mode);
+            var images = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfImage>().Count();
+            Assert.Equal(count, images);
+            // The same layout collection is used by the on-screen renderer.
+            var pictures = typeof(DocumentView).GetField("_inlineCellPictures",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(view);
+            var collection = (System.Collections.ICollection)pictures!;
+            Assert.Equal(count, collection.Count);
+            var models = collection.Cast<object>().Select(picture => (InlineImage)picture.GetType()
+                .GetProperty("Model")!.GetValue(picture)!).ToArray();
+            Assert.Equal(mode is ReviewDisplayMode.AllMarkup or ReviewDisplayMode.Original,
+                models.Contains(deleted.Image!));
+            Assert.Equal(mode != ReviewDisplayMode.Original, models.Contains(inserted.Image!));
+            Assert.Same(deleted, paragraph.Runs[1]);
         }));
     }
 
