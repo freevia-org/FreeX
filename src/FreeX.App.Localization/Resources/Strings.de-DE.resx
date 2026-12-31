@@ -20834,6 +20834,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0}-Dateien unterstützen keine Arbeitsmappenfunktionen wie mehrere Arbeitsblätter oder Diagramme. Wenn Sie fortfahren, werden nur die Daten des aktuellen Arbeitsblatts gespeichert, und andere Arbeitsblätter, Diagramme und Formatierungen gehen verloren. Dieses Format beibehalten?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Kompatibilitätsprüfung</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Die folgenden Features in dieser Arbeitsmappe werden vom Format Excel 97-2003 nicht unterstützt und gehen verloren oder werden geändert, wenn Sie sie in diesem Format speichern:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Mit dem Speichern in diesem Format fortfahren?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Sortierwarnung</value>
   </data>

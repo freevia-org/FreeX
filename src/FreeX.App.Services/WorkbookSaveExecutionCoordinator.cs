@@ -192,6 +192,10 @@ public sealed class WorkbookSaveExecution
         {
             return WorkbookSaveExecutionResult.ExternalWriteConflict(ex);
         }
+        catch (WorkbookSaveDeclinedException ex)
+        {
+            return WorkbookSaveExecutionResult.Canceled(ex);
+        }
         catch (OperationCanceledException ex) when (request.CancellationToken.IsCancellationRequested)
         {
             return WorkbookSaveExecutionResult.Canceled(ex);

@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>{0}-tiedostot eivät tue työkirjan ominaisuuksia, kuten useita laskentataulukoita tai kaavioita. Jos jatkat, vain nykyisen laskentataulukon tiedot tallennetaan ja muut laskentataulukot, kaaviot ja muotoilut menetetään. Säilytetäänkö tämä muoto?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Yhteensopivuuden tarkistus</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Excel 97-2003 -muoto ei tue seuraavia tämän työkirjan ominaisuuksia, ja ne menetetään tai ne muuttuvat, jos tallennat tässä muodossa:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Jatketaanko tallentamista tässä muodossa?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Lajitteluvaroitus</value>
   </data>

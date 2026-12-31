@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Τα αρχεία {0} δεν υποστηρίζουν δυνατότητες βιβλίου εργασίας, όπως πολλαπλά φύλλα εργασίας ή γραφήματα. Αν συνεχίσετε, θα αποθηκευτούν μόνο τα δεδομένα του τρέχοντος φύλλου εργασίας και θα χαθούν τα άλλα φύλλα εργασίας, τα γραφήματα και η μορφοποίηση. Διατήρηση αυτής της μορφής;</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Έλεγχος συμβατότητας</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Οι παρακάτω δυνατότητες αυτού του βιβλίου εργασίας δεν υποστηρίζονται από τη μορφή Excel 97-2003 και θα χαθούν ή θα αλλάξουν, αν το αποθηκεύσετε σε αυτή τη μορφή:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Συνέχεια αποθήκευσης σε αυτή τη μορφή;</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Προειδοποίηση ταξινόμησης</value>
   </data>

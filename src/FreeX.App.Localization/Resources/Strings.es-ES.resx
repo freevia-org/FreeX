@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Los archivos {0} no admiten características de libro como varias hojas de cálculo o gráficos. Si continúa, solo se guardarán los datos de la hoja de cálculo actual y se perderán las demás hojas de cálculo, los gráficos y el formato. ¿Desea mantener este formato?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Comprobador de compatibilidad</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Las siguientes características de este libro no son compatibles con el formato Excel 97-2003 y se perderán o cambiarán si lo guarda en este formato:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+¿Desea seguir guardando en este formato?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Advertencia antes de ordenar</value>
   </data>

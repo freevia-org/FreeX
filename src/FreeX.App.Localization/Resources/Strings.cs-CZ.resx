@@ -20831,6 +20831,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Soubory {0} nepodporují funkce sešitu, jako je více listů nebo grafy. Pokud budete pokračovat, uloží se jen data aktuálního listu a ostatní listy, grafy a formátování se ztratí. Chcete zachovat tento formát?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Kontrola kompatibility</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Následující funkce v tomto sešitu nejsou ve formátu Excel 97-2003 podporovány a při uložení v tomto formátu budou ztraceny nebo změněny:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Pokračovat v ukládání v tomto formátu?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Upozornění k řazení</value>
   </data>
