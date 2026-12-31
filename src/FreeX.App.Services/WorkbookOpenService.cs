@@ -202,6 +202,9 @@ public sealed class WorkbookOpenService
             // ever builds a fresh, not-yet-published Workbook over a private FileStream.
             observeCancellationEagerly: true).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        // Links to other workbooks are kept relative to this file; a save to another folder
+        // rewrites them from here (see Workbook.ExternalLinkBasePath).
+        workbook.ExternalLinkBasePath = Path.GetFullPath(path);
         WorkbookOpenNormalizer.ApplyTextWorkbookSheetName(workbook, extension, Path.GetFileNameWithoutExtension(path));
         WorkbookOpenNormalizer.ApplyAutoRowHeightsForLargerFonts(workbook);
 
