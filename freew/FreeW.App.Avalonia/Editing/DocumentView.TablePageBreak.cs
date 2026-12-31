@@ -58,6 +58,11 @@ public sealed partial class DocumentView
             var breakIndex = _doc.Blocks.IndexOf(history.Break);
             if (breakIndex >= 0)
             {
+                // Undo restored the table caret. Redo returns to the body break,
+                // so subsequent typing must no longer route to the nested story.
+                _nestedCaret = null;
+                _nestedBlockAnchor = null;
+                _nestedAnchorParagraph = null;
                 _caret = new DocPosition(breakIndex, 0);
                 _selectionAnchor = _caret;
                 InvalidateVisual();

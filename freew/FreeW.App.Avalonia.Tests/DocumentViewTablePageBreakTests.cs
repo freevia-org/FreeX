@@ -113,6 +113,29 @@ public sealed class DocumentViewTablePageBreakTests
         Assert.True(ran);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Typing_after_redo_targets_the_body_break_not_the_table(bool nested)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var (document, table, view) = CreateTableDocument(nested);
+            PlaceInTable(view, nested);
+            view.InsertPageBreak();
+            var inserted = Assert.IsType<Paragraph>(document.Blocks[2]);
+            view.Undo();
+            view.Redo();
+            view.InsertText("X");
+
+            Assert.Equal("X", inserted.PlainText);
+            var cell = table.Rows[0].Cells[0];
+            Assert.Equal("target", nested ? cell.NestedTables[0].Rows[0].Cells[0].Paragraphs[0].PlainText
+                : cell.Paragraphs[0].PlainText);
+        });
+        Assert.True(ran);
+    }
+
     private static (TextDocument Document, Table Table, DocumentView View) CreateTableDocument(bool nested)
     {
         var table = Table.Create(1, 1);
