@@ -42,6 +42,14 @@ internal sealed class XlsbWorksheetWriter
 
     private XlsbRecordBuilder B => _b.Clear();
 
+    /// <summary>The cell metadata indexes (cm) of the workbook's dynamic-array formulas, written to
+    /// the .xlsb's metadata part as its one cell metadata record.</summary>
+    public IReadOnlySet<int> DynamicArrayCellMetadata { get; init; } = new HashSet<int>();
+
+    private bool IsDynamicArray(XElement cell) =>
+        int.TryParse(cell.Attribute("cm")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
+        DynamicArrayCellMetadata.Contains(index);
+
     public byte[] Write()
     {
         _writer.Write(XlsbRecordType.BeginSheet);
@@ -512,10 +520,10 @@ internal sealed class XlsbWorksheetWriter
                     arrayFormula = XlsbFormulaCompiler.Compile(text, _formulas, XlsbFormulaKind.Array, _sheetIndex, row, column);
                     (tokens, extra) = ExpToken(row, column);
 
-                    // A spilled formula (a dynamic array) needs the cell metadata part this writer
-                    // does not write yet; without it Excel reads the formula as a fixed array. One
-                    // that fills a single cell reads the same either way, so only a spill warns.
-                    if (cell.Attribute("cm") is not null && (formulaRange.FirstRow != formulaRange.LastRow || formulaRange.FirstColumn != formulaRange.LastColumn))
+                    // A spilled formula (a dynamic array) is marked by the cell metadata part; one
+                    // whose metadata is not that, Excel reads as a fixed array.
+                    if (cell.Attribute("cm") is not null && !IsDynamicArray(cell) &&
+                        (formulaRange.FirstRow != formulaRange.LastRow || formulaRange.FirstColumn != formulaRange.LastColumn))
                         _warnings.AddCell("[xlsb]: Spilled formulas are saved to .xlsb as fixed array formulas, so their results no longer grow or shrink with their data", _sheetName, row, column);
                     break;
                 }
@@ -582,6 +590,8 @@ internal sealed class XlsbWorksheetWriter
                 break;
         }
         header.U16(flags).I32(tokens.Length).Bytes(tokens).I32(extra.Length).Bytes(extra);
+        if (arrayFormula is not null && IsDynamicArray(cell))
+            _writer.Write(XlsbRecordType.CellMeta, new XlsbRecordBuilder().I32(1)); // BrtCellMeta: the dynamic-array record
         _writer.Write(recordType, header);
 
         if (arrayFormula is not null)
