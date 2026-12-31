@@ -659,7 +659,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 try
                 {
                     definedName.RefersToFormula = refersTo;
-                ExcelNamedCallArguments.UseReferenceClass(NameRecordField.GetValue(definedName) as NPOI.HSSF.Record.NameRecord);
+                    ExcelNamedCallArguments.UseReferenceClass(NameRecordField.GetValue(definedName) as NPOI.HSSF.Record.NameRecord);
                     // A name deleted in an earlier FreeX save and defined again is shown again.
                     if (FindNameRecord(definedName) is { IsHiddenName: true } record &&
                         string.Equals(NormalizeFormula(previous ?? "").Trim(), "#NAME?", StringComparison.Ordinal))
