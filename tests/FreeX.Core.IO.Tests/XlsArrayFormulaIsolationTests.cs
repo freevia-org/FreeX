@@ -1,5 +1,7 @@
+using System.Reflection;
 using FluentAssertions;
 using FreeX.Core.Model;
+using NPOI.HSSF.Record.Aggregates;
 using NPOI.HSSF.UserModel;
 
 namespace FreeX.Core.IO.Tests;
@@ -40,6 +42,48 @@ public sealed class XlsArrayFormulaIsolationTests
         var reloaded = Load(saved).Sheets[0].GetCell(5, 4)!;
         reloaded.FormulaText.Should().Be("B1:B3*3");
         reloaded.LegacyArrayRows.Should().Be(3u);
+    }
+
+    // Two saves at once (a background save and one by the user) each keep their own formulas.
+    [Fact]
+    public void TwoSavesAtTheSameTime_KeepTheirOwnFormulas()
+    {
+        var seed = Seed(1);
+        Parallel.For(0, 40, index =>
+        {
+            var workbook = Load(seed);
+            var formula = $"SUM(B1:B3*{index + 2})";
+            SetArray(workbook.Sheets[0], formula, 1);
+            Formula(Save(workbook), 0).Should().Be(formula);
+        });
+    }
+
+    // Nothing a save or a load does is left in NPOI's static list, so a file opened afterwards (an
+    // array, a shared formula or a data table looked up by its cell) finds only its own records.
+    [Fact]
+    public void NothingIsLeftInTheSharedList()
+    {
+        var workbook = Load(Seed(2));
+        SetArray(workbook.Sheets[0], "SUM(B1:B3*2)", 1);
+        SetArray(workbook.Sheets[1], "B1:B3*3", 3);
+        var added = workbook.AddSheet("Added");
+        SetArray(added, "B1:B3*4", 2);
+        Load(Save(workbook));
+
+        var empty = (SharedValueManager)typeof(SharedValueManager)
+            .GetField("EMPTY", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+        foreach (var field in new[] { "_arrayRecords", "_tableRecords", "_groupsBySharedFormulaRecord" })
+            ((System.Collections.ICollection)typeof(SharedValueManager).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(empty)!)
+                .Count.Should().Be(0, field);
+    }
+
+    // A newer NPOI that renames the fields this is done through must fail here, not let a save
+    // write another array's formula.
+    [Fact]
+    public void TheSheetsOfAnOpenedFile_CanBeIsolated()
+    {
+        using var opened = new HSSFWorkbook(new MemoryStream(Seed(2)));
+        NpoiSharedValues.TryIsolate(opened).Should().BeTrue();
     }
 
     private static byte[] Seed(int sheets)
