@@ -7,6 +7,49 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class PresentationPortablePrintPreparationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Full_slide_output_ranges_apply_with_and_without_paper(bool usePaper)
+    {
+        PrintPageRange.TryParseList("1,3-4", out var range).Should().BeTrue();
+        var request = new PresentationPrintRequest(PresentationPrintLayoutKind.FullPageSlides)
+        {
+            OutputPageRange = range,
+            Paper = usePaper ? new(612, 792) : null
+        };
+        var pages = new List<byte>();
+        PresentationPrintOutputPackageExecutor.BuildPackage(Deck(), request,
+            (_, index, _, _) => [(byte)(index + 1)],
+            raster => { pages.AddRange(raster.Pages.Select(p => p.ImageBytes[0])); return []; },
+            document =>
+            {
+                pages.AddRange(document.Pages.Select(p => p.Ops.OfType<PdfClipGroup>().Single()
+                    .Ops.OfType<PdfImage>().Single().ImageBytes[0]));
+                return [];
+            });
+        pages.Should().Equal(1, 3, 4);
+    }
+
+    [Fact]
+    public void Output_ranges_reject_pages_outside_the_document()
+    {
+        var act = () => PresentationPrintOutputPages.Resolve(PrintPageRange.Between(2, 5), 4);
+        act.Should().Throw<ArgumentOutOfRangeException>();
+        PrintPageRange.TryParseList("1,5", out var range).Should().BeTrue();
+        var list = () => PresentationPrintOutputPages.Resolve(range!, 4);
+        list.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Explicit_fit_overrides_previous_actual_size_setting()
+    {
+        var request = new PresentationPrintRequest(PresentationPrintLayoutKind.FullPageSlides)
+            { Scaling = PresentationPrintScaling.ActualSize };
+        PresentationPortablePrintPreparation.Prepare(Deck(), request, new()).Scaling
+            .Should().Be(PresentationPrintScaling.Fit);
+    }
+
     private static Presentation Deck()
     {
         var deck = Presentation.CreateEmpty();
