@@ -1306,6 +1306,14 @@ public static partial class DocxReader
         return map;
     }
 
+    private static void PreserveNoteSeparator(XElement element, string type, Dictionary<string, string> target)
+    {
+        // A separator can contain drawings or links. Do not retain dangling part-local references.
+        if (element.DescendantsAndSelf().Attributes().Any(attribute => attribute.Name.Namespace == R))
+            return;
+        target.TryAdd(type, element.ToString(SaveOptions.DisableFormatting));
+    }
+
     /// <summary>
     /// Loads word/footnotes.xml (if present) into <see cref="TextDocument.Footnotes"/>, reconstructing
     /// each w:footnote's paragraphs. The conventional separator footnotes (type separator /
@@ -1329,7 +1337,10 @@ public static partial class DocxReader
         {
             var type = element.Attribute(W + "type")?.Value;
             if (type is "separator" or "continuationSeparator")
+            {
+                PreserveNoteSeparator(element, type, document.FootnoteSeparators);
                 continue;
+            }
             if (!int.TryParse(element.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
                 continue;
 
@@ -1368,7 +1379,10 @@ public static partial class DocxReader
         {
             var type = element.Attribute(W + "type")?.Value;
             if (type is "separator" or "continuationSeparator")
+            {
+                PreserveNoteSeparator(element, type, document.EndnoteSeparators);
                 continue;
+            }
             if (!int.TryParse(element.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
                 continue;
 
