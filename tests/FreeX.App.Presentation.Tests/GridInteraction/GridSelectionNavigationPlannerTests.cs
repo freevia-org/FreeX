@@ -69,6 +69,25 @@ public sealed class GridSelectionNavigationPlannerTests
     }
 
     [Fact]
+    public void ProtectedCycle_CompressedRunFindsVisibleUnlockedInterior()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Protected");
+        var unlocked = workbook.RegisterStyle(new CellStyle { Locked = false });
+        sheet.SetStyleOnlyRuns([new StyleOnlyRun(2, 2, 8, unlocked)]);
+        sheet.HiddenCols.UnionWith([2, 8]);
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+        var range = Range(sheet, 1, 1, 3, 10);
+        var current = new CellAddress(sheet.Id, 1, 5);
+
+        GridSelectionNavigationPlanner.PlanSelectableCycle(workbook, sheet, range, null, current,
+            GridSelectionCycleKey.Tab, true)!.Value.Target.Should().Be(new CellAddress(sheet.Id, 2, 3));
+        GridSelectionNavigationPlanner.PlanSelectableCycle(workbook, sheet, range, null, current,
+            GridSelectionCycleKey.Tab, false)!.Value.Target.Should().Be(new CellAddress(sheet.Id, 2, 7));
+    }
+
+    [Fact]
     public void PlanCycle_TabAndEnter_AdvanceInTheirNativeTraversalOrder()
     {
         var sheet = CreateSheet();
