@@ -30048,7 +30048,28 @@ public sealed partial class DocumentView : Control
     /// Remove all character-level formatting from the selection (resets to <see cref="RunFormatting.Default"/>).
     /// Paragraph-level properties (alignment, list kind, style) are untouched.
     /// </summary>
-    public void ClearFormatting() => ApplyRunFormatting(_ => RunFormatting.Default);
+    public void ClearFormatting()
+    {
+        if (IsEditingLocked) return;
+
+        // Clear All Formatting with a collapsed body caret resets the current paragraph's
+        // character formatting, as in the WPF editor. Ordinary typing-format commands still
+        // use the pending format at a collapsed caret.
+        if (_cellCaret is null && SelectedCellRange is null && _nestedCaret is null
+            && _hfCaret is null && _shapeCaret is null && NormalizedSelection() is null)
+        {
+            var indices = SelectedParagraphIndices()
+                .Where(index => _doc.Blocks[index] is Paragraph p
+                    && p.Runs.Any(run => run.Formatting != RunFormatting.Default))
+                .ToArray();
+            if (indices.Length > 0)
+                MutationSession.FormatParagraphRuns(indices, _ => RunFormatting.Default, "Clear Formatting");
+            _pendingRunFmt = null;
+            return;
+        }
+
+        ApplyRunFormatting(_ => RunFormatting.Default);
+    }
 
     /// <summary>
     /// Set the text (foreground) colour of the selection or current paragraph to the given RRGGBB
