@@ -505,20 +505,12 @@ public sealed partial class MainWindow : Window
         if (commands.TryGet("freew.read-aloud", out var readAloudCommand))
             _readAloudCommandLifetime = readAloudCommand as IDisposable;
         _file = new FileCommands(this, editor, UpdateTitle, _options, messageService: _messageService,
-            commitPendingPanes: CommitPendingPaneEdits);
+            commitPendingPanes: () => CommitPendingPaneEdits());
         _applicationCommands = new FreeWApplicationCommandRouter(new FreeWApplicationCommandActions(
             NewDocument: () => _file.New(),
             OpenDocument: () => _file.Open(),
-            SaveDocument: () =>
-            {
-                CommitPendingPaneEdits();
-                _file.Save();
-            },
-            SaveDocumentAs: () =>
-            {
-                CommitPendingPaneEdits();
-                _file.SaveAs();
-            },
+            SaveDocument: () => _file.Save(),
+            SaveDocumentAs: () => _file.SaveAs(),
             PrintDocument: Print,
             Find: () => OpenFindReplace(FindReplaceOpenMode.Find),
             Replace: () => OpenFindReplace(FindReplaceOpenMode.Replace),
@@ -563,7 +555,7 @@ public sealed partial class MainWindow : Window
         // The Equation tab also stays up while the equation editor is open.
         editor.EquationEditor.StateChanged += (_, _) => RefreshContextualTabs();
         _autosave = new AutosaveCoordinator(editor, _file, recoverInNewWindow: OpenNewWindowWithRecoveredSnapshot,
-            commitPendingPanes: CommitPendingPaneEdits);
+            commitPendingPanes: CommitPendingPaneEditsForAutosave);
         Loaded += (_, _) =>
         {
             // R133-remediation: OfferRecovery now enumerates and offers EVERY pending snapshot, not
@@ -580,8 +572,7 @@ public sealed partial class MainWindow : Window
             // Save-before-close gate (shared FileLifecyclePlanner). Cancel the close if the user
             // backs out; only stop autosave (which deletes the recovery snapshot) once we commit to
             // closing. Previously FreeW closed without prompting and silently lost unsaved work.
-            CommitPendingPaneEdits();
-            if (!_file.ConfirmCloseAllowed())
+            if (!CommitPendingPaneEdits() || !_file.ConfirmCloseAllowed())
             {
                 e.Cancel = true;
                 return;
@@ -2362,6 +2353,8 @@ public sealed partial class MainWindow : Window
 
     private void OpenHeaderFooterPane(HeaderFooterSlotKind slot)
     {
+        if (!CommitHeaderFooterPaneEdits())
+            return;
         if (_pagedEditMode && _pagedEditPanel is not null)
         {
             // Route to the in-page region; if the slot is not visible (e.g. "even-header" when
@@ -2374,7 +2367,6 @@ public sealed partial class MainWindow : Window
         // on). While the pane is already open, stay in the section being edited: Go to Header / Go to
         // Footer and the Edit menus switch slot, not section.
         var sectionIndex = _hfActiveSlot is null ? _editor.CurrentSectionIndex() : _hfActiveSectionIndex;
-        CommitHeaderFooterPaneEdits();
         ShowHeaderFooterSlot(sectionIndex, slot);
     }
 
@@ -2391,7 +2383,8 @@ public sealed partial class MainWindow : Window
 
         // Write the edited content back to the header/footer the active section displays (its own, or
         // the shared one it is linked to) and re-render; untouched content is left exactly as it was.
-        CommitHeaderFooterPaneEdits();
+        if (!CommitHeaderFooterPaneEdits())
+            return;
 
         _hfActiveSlot  = null;
         _hfPane.Visibility = Visibility.Collapsed;
