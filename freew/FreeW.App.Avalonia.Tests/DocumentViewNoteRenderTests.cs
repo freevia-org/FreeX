@@ -714,6 +714,38 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task NoteLineHeight_UsesAuthoredSmallTextSize(bool endnote)
+    {
+        double small = 0, normal = 0;
+        var ran = await OnUiThread(() =>
+        {
+            double MeasureGap(double size)
+            {
+                var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+                var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+                content.Clear();
+                foreach (var text in new[] { "First", "Second", "Third" })
+                {
+                    var paragraph = new Paragraph();
+                    paragraph.Runs.Add(new Run(text, RunFormatting.Default with { FontSizePt = size }));
+                    content.Add(paragraph);
+                }
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 2000));
+                var items = view.NoteRenderStyledItems;
+                return items.Single(item => item.Text == "Third").Y - items.Single(item => item.Text == "Second").Y;
+            }
+            small = MeasureGap(6);
+            normal = MeasureGap(9);
+        });
+        Assert.True(ran);
+        Assert.True(small > 0 && small < normal, $"Expected smaller line advance: {small} vs {normal}");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ContinuedNotes_UseThePhysicalPagesMirroredMargins(bool endnote)
     {
         var ran = await OnUiThread(() =>
