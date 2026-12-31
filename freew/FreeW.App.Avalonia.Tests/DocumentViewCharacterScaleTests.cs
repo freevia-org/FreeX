@@ -135,6 +135,67 @@ public sealed class DocumentViewCharacterScaleTests
     }
 
     [Fact]
+    public async Task Grapheme_crossing_scale_runs_draws_at_leading_scale()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            foreach (var (text, scale) in new[] { ("e", 150), ("\u0301", 50), ("x", 100) })
+                paragraph.Runs.Add(new Run(text, RunFormatting.Default with { FontSizePt = 24, CharacterScalePercent = scale }));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var drawing = new DrawingGroup();
+            using (var context = drawing.Open()) view.Render(context);
+            var pdf = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
+            Assert.Contains(pdf, p => p.HorizontalScale == 1.5 && p.Text.Contains('e'));
+            Assert.Contains(pdf, p => p.HorizontalScale == 1 && p.Text.Contains('x'));
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Literal_scale_survives_adjacent_tab_or_field(bool field)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            DocumentView Create(int scale)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                var paragraph = new Paragraph();
+                paragraph.Runs.Add(new Run("aaaa", RunFormatting.Default with { FontSizePt = 12, CharacterScalePercent = scale }));
+                paragraph.Runs.Add(field
+                    ? new Run("cached", RunFormatting.Default with { FontSizePt = 12 }) { FieldKind = RunFieldKind.PageNumber }
+                    : new Run("\t", RunFormatting.Default with { FontSizePt = 12 }));
+                paragraph.Runs.Add(new Run("bbbb", RunFormatting.Default with { FontSizePt = 12, CharacterScalePercent = scale }));
+                doc.Blocks.Add(paragraph);
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 1056));
+                return view;
+            }
+            double Advance(DocumentView view)
+            {
+                var a = view.GetPlacedForBlock(0).Where(g => g.Ch == 'a').ToArray();
+                return a[1].X - a[0].X;
+            }
+            var normal = Create(100);
+            var scaled = Create(150);
+            Assert.Equal(Advance(normal) * 1.5, Advance(scaled), 2);
+            var pdf = scaled.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().ToArray();
+            Assert.Contains(pdf, p => p.HorizontalScale == 1.5 && p.Text.Contains('a'));
+            Assert.Contains(pdf, p => p.HorizontalScale == 1.5 && p.Text.Contains('b'));
+            if (field) Assert.Contains(pdf, p => p.HorizontalScale == 1 && p.Text.Contains('1'));
+        }));
+    }
+
+    [Fact]
     public async Task Scaled_unicode_wraps_around_floating_image_with_shaped_pdf()
     {
         Assert.True(await HeadlessUiThread.Run(() =>

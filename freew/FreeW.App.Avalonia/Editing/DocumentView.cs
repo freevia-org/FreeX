@@ -13867,7 +13867,7 @@ public sealed partial class DocumentView : Control
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveParagraphFmt(paragraph);
         // Shape plain body text before scaling its visual grapheme intervals.
-        var scaleBodyText = paragraph.DropCap is null && !HasLockedContentControl(paragraph)
+        var plainScaleParagraph = paragraph.DropCap is null && !HasLockedContentControl(paragraph)
             && paragraph.Runs.All(run => IsFloatingDrawingRun(run)
                 || (run.Image is null && run.Equation is null && run.FieldKind == RunFieldKind.None
                     && !run.FieldCodeVisible && run.ComplexField is null
@@ -13878,9 +13878,14 @@ public sealed partial class DocumentView : Control
                 && System.Globalization.CharUnicodeInfo.GetUnicodeCategory(cell.Ch) != System.Globalization.UnicodeCategory.Format)
             && paragraph.Runs.All(run => run.Ruby is null
                 && run.Text.All(ch => !char.IsControl(ch)));
-        if (scaleBodyText)
+        // Mixed LTR paragraphs can still scale their ordinary literal spans. Keep fields,
+        // tabs, revisions, equations and other structured items on their existing paths.
+        var scaleLiteralSpans = paragraph.DropCap is null && !HasLockedContentControl(paragraph)
+            && !pf.Rtl && !cells.Any(cell => IsRubyBidiText(cell.Ch));
+        if (plainScaleParagraph || scaleLiteralSpans)
             for (var index = 0; index < cells.Count; index++)
-                cells[index] = cells[index] with { CharacterScale = BodyCharacterScale(cells[index].Fmt) };
+                if (IsScalableShapeCell(cells[index]))
+                    cells[index] = cells[index] with { CharacterScale = BodyCharacterScale(cells[index].Fmt) };
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
         var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner

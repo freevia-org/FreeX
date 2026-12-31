@@ -54,7 +54,23 @@ public sealed partial class DocumentView
     }
 
     private static bool HasScaledShape(IReadOnlyList<Cell> cells) =>
-        cells.Any(c => c.CharacterScale != 1) && cells.Any(c => c.Ch > 127);
+        cells.Any(c => c.CharacterScale != 1) && cells.Any(c => c.Ch > 127)
+        && cells.All(IsScalableShapeCell);
+
+    private static bool IsScalableShapeCell(Cell cell) =>
+        !cell.Fmt.Hidden && cell.Fmt.TextEffects is null && cell.Control is null
+        && cell.Revision == RevisionKind.None && cell.EquationElement is null
+        && cell.FootnoteId is null && cell.EndnoteId is null && cell.RubyRun is null
+        && !cell.IsPageBreak && !cell.IsColumnBreak
+        && !char.IsControl(cell.Ch)
+        && (cell.SourceRun is not { } run || IsScalableLiteralRun(run));
+
+    private static bool IsScalableLiteralRun(Run run) =>
+        run.Image is null && run.Shape is null && run.Chart is null && run.WordArt is null
+        && run.SmartArt is null && run.DrawingGroup is null && run.Equation is null && run.FieldKind == RunFieldKind.None
+        && !run.FieldCodeVisible && run.ComplexField is null && run.TableFormula is null
+        && run.CrossReference is null && run.FootnoteId is null && run.EndnoteId is null
+        && run.Ruby is null && run.Control is null && !IsFloatingDrawingRun(run);
     private IReadOnlyDictionary<string, string>? _bidiRevisionColors;
 
     private bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
@@ -102,10 +118,23 @@ public sealed partial class DocumentView
     {
         var offsets = VisibleBidiOffsets(cells, start, end);
         var text = new string(offsets.Select(i => cells[i].Ch).ToArray());
+        // A grapheme is one visual unit even when its source spans differently scaled runs.
+        // Use the leading character's scale for every shaped span in that grapheme.
+        var clusterScales = new Dictionary<int, double>();
+        var hasScale = offsets.Any(i => cells[i].CharacterScale != 1);
+        var clusterStarts = StringInfo.ParseCombiningCharacters(text);
+        for (var n = 0; n < clusterStarts.Length; n++)
+        {
+            var limit = n + 1 < clusterStarts.Length ? clusterStarts[n + 1] : text.Length;
+            var scale = cells[offsets[clusterStarts[n]]].CharacterScale;
+            for (var i = clusterStarts[n]; i < limit; i++) clusterScales[offsets[i]] = scale;
+        }
         RunFormatting FormatAt(int index)
         {
             var cell = cells[index];
             var formatting = LayoutMetricFormatting(cell.Fmt);
+            if (hasScale && clusterScales.TryGetValue(index, out var scale))
+                formatting = formatting with { CharacterScalePercent = (int)Math.Round(scale * 100) };
             if (cell.Link is { HasTarget: true })
                 formatting = formatting with
                 {
