@@ -117,7 +117,8 @@ public static partial class BuiltInFunctions
         var sheetName = range.SheetName;
         if (sheetName is null) return new NumberValue(1);
 
-        var colonIndex = sheetName.IndexOf(':');
+        // A linked book's path can hold a colon ([C:\Data\Book.xlsx]Sheet1), before the span's.
+        var colonIndex = sheetName.IndexOf(':', sheetName.IndexOf(']') + 1);
         if (colonIndex < 0) return new NumberValue(1);
 
         var startName = sheetName[..colonIndex];

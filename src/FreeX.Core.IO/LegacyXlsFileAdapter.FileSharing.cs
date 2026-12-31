@@ -19,7 +19,10 @@ public sealed partial class LegacyXlsFileAdapter
             var sharing = _workbook.FileSharing;
             var readOnly = sharing?.ReadOnlyRecommended == true;
             var password = ToLegacyReservationHash(sharing?.ReservationPassword);
-            if (password is null && !string.IsNullOrWhiteSpace(sharing?.ReservationPassword))
+            // Excel 2013 and later keep only a SHA-512 hash of the password to modify in .xlsx
+            // (fileSharing hashValue), which the Excel 97-2003 format cannot hold.
+            if (password is null && (!string.IsNullOrWhiteSpace(sharing?.ReservationPassword) ||
+                                     sharing?.NativeAttributes.ContainsKey("hashValue") == true))
             {
                 Warnings.Add(
                     "The password to modify this workbook could not be saved in the Excel 97-2003 format, so the file opens for editing without it.");
