@@ -268,6 +268,66 @@ public sealed class AllowEditRangeCommand : IWorkbookCommand
     }
 }
 
+/// <summary>Changes a range's cells while retaining its password and file permission metadata.</summary>
+public sealed class ModifyAllowEditRangeCommand(SheetId sheetId, GridRange original, GridRange updated) : IWorkbookCommand
+{
+    private int _index = -1;
+    private KeyValuePair<GridRange, string?>[] _passwords = [];
+    private KeyValuePair<GridRange, AllowEditRangeInfo>[] _info = [];
+
+    public string Label => "Modify Allow Edit Range";
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        _index = -1;
+        if (original.Start.Sheet != sheetId || original.End.Sheet != sheetId ||
+            updated.Start.Sheet != sheetId || updated.End.Sheet != sheetId)
+            return CommandGuards.RejectAllowedEditRangeOnTargetSheet();
+
+        var sheet = ctx.GetSheet(sheetId);
+        var index = sheet.AllowEditRanges.IndexOf(original);
+        if (index < 0)
+            return new CommandOutcome(false, "Allowed edit range was not found.");
+        if (original == updated)
+            return new CommandOutcome(true, IsNoOp: true);
+        if (sheet.AllowEditRanges.Contains(updated))
+            return new CommandOutcome(false, "An allowed edit range already uses those cells.");
+
+        _passwords = sheet.AllowEditRangePasswords.Where(pair => pair.Key == original || pair.Key == updated).ToArray();
+        _info = sheet.AllowEditRangeInfo.Where(pair => pair.Key == original || pair.Key == updated).ToArray();
+        sheet.AllowEditRanges[index] = updated;
+        sheet.AllowEditRangePasswords.Remove(updated);
+        if (sheet.AllowEditRangePasswords.Remove(original, out var password))
+            sheet.AllowEditRangePasswords[updated] = password;
+        sheet.AllowEditRangeInfo.Remove(updated);
+        if (sheet.AllowEditRangeInfo.Remove(original, out var info))
+            sheet.AllowEditRangeInfo[updated] = info;
+        sheet.UnlockedAllowEditRanges.Remove(original);
+        sheet.UnlockedAllowEditRanges.Remove(updated);
+        _index = index;
+        return new CommandOutcome(true);
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        if (_index < 0)
+            return;
+
+        var sheet = ctx.GetSheet(sheetId);
+        sheet.AllowEditRanges[_index] = original;
+        sheet.AllowEditRangePasswords.Remove(original);
+        sheet.AllowEditRangePasswords.Remove(updated);
+        foreach (var (range, password) in _passwords)
+            sheet.AllowEditRangePasswords[range] = password;
+        sheet.AllowEditRangeInfo.Remove(original);
+        sheet.AllowEditRangeInfo.Remove(updated);
+        foreach (var (range, info) in _info)
+            sheet.AllowEditRangeInfo[range] = info;
+        sheet.UnlockedAllowEditRanges.Remove(original);
+        sheet.UnlockedAllowEditRanges.Remove(updated);
+    }
+}
+
 /// <summary>Remove an allowed edit range from a protected worksheet with undo support.</summary>
 public sealed class RemoveAllowEditRangeCommand : IWorkbookCommand
 {
