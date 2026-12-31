@@ -22,6 +22,7 @@ public static partial class EmfParser
             return null;
 
         var offset = (int)headerSize;
+        long bitmapPixels = 0;
         var count = 1u; // EMR_HEADER
         while (offset <= bytes.Length - 8 && count < MaxRecords)
         {
@@ -57,6 +58,9 @@ public static partial class EmfParser
                 _ => 0
             };
             if (minimum == 0 || size < minimum || !HasSupportedParameters(type, bytes.Slice(offset, (int)size)))
+                return null;
+            if (type is 76 or 77 or 80 or 81 or 114 &&
+                !HasSupportedDib(type, bytes.Slice(offset, (int)size), ref bitmapPixels))
                 return null;
             offset += (int)size;
         }
@@ -95,6 +99,93 @@ public static partial class EmfParser
             default:
                 return true;
         }
+    }
+
+    // The neutral image command represents a full, untransformed source bitmap.
+    // Validate before Play() allocates any decoded pixels. A cumulative budget also
+    // limits files containing many individually small (or highly compressed) DIBs.
+    private const long MaxStrictBitmapPixels = 16L * 1024 * 1024;
+
+    private static bool HasSupportedDib(uint type, ReadOnlySpan<byte> record, ref long totalPixels)
+    {
+        static int I(ReadOnlySpan<byte> s, int offset) =>
+            BinaryPrimitives.ReadInt32LittleEndian(s[offset..]);
+
+        int offBmi, cbBmi, offBits, cbBits, sx, sy, sw, sh;
+        if (type is 76 or 77 or 114)
+        {
+            // A BITBLT with no source can represent a supported solid fill.
+            if (type != 114 && I(record, 88) == 0)
+                return true;
+            if (type is 77 or 114 && record.Length < 108)
+                return false;
+            if (I(record, 80) != 0 || I(record, 44) != 0 || I(record, 48) != 0)
+                return false;
+            // XFORM must be identity, including translation.
+            if (BitConverter.Int32BitsToSingle(I(record, 52)) != 1 ||
+                BitConverter.Int32BitsToSingle(I(record, 56)) != 0 ||
+                BitConverter.Int32BitsToSingle(I(record, 60)) != 0 ||
+                BitConverter.Int32BitsToSingle(I(record, 64)) != 1 ||
+                BitConverter.Int32BitsToSingle(I(record, 68)) != 0 ||
+                BitConverter.Int32BitsToSingle(I(record, 72)) != 0)
+                return false;
+            offBmi = I(record, 84); cbBmi = I(record, 88);
+            offBits = I(record, 92); cbBits = I(record, 96);
+            sx = sy = 0;
+            sw = type == 76 ? I(record, 32) : I(record, 100);
+            sh = type == 76 ? I(record, 36) : I(record, 104);
+        }
+        else
+        {
+            if (I(record, 64) != 0) return false; // DIB_RGB_COLORS
+            sx = I(record, 32); sy = I(record, 36);
+            sw = I(record, 40); sh = I(record, 44);
+            offBmi = I(record, 48); cbBmi = I(record, 52);
+            offBits = I(record, 56); cbBits = I(record, 60);
+        }
+
+        if (sx != 0 || sy != 0 || sw <= 0 || sh <= 0 ||
+            offBmi < 0 || cbBmi < 12 || offBits < 0 || cbBits <= 0 ||
+            (long)offBmi + cbBmi > record.Length || (long)offBits + cbBits > record.Length)
+            return false;
+        if (type == 80 && (I(record, 68) != 0 || I(record, 72) != sh))
+            return false;
+
+        var header = record.Slice(offBmi, cbBmi);
+        var headerSize = ReadRecordUInt32(header, 0);
+        int width, height, depth;
+        uint compression = 0;
+        if (headerSize == 12)
+        {
+            width = BinaryPrimitives.ReadUInt16LittleEndian(header[4..]);
+            height = BinaryPrimitives.ReadUInt16LittleEndian(header[6..]);
+            if (BinaryPrimitives.ReadUInt16LittleEndian(header[8..]) != 1) return false;
+            depth = BinaryPrimitives.ReadUInt16LittleEndian(header[10..]);
+        }
+        else
+        {
+            if (headerSize is not (40 or 52 or 56 or 108 or 124) || headerSize > header.Length)
+                return false;
+            width = I(header, 4); height = I(header, 8);
+            if (BinaryPrimitives.ReadUInt16LittleEndian(header[12..]) != 1) return false;
+            depth = BinaryPrimitives.ReadUInt16LittleEndian(header[14..]);
+            compression = ReadRecordUInt32(header, 16);
+        }
+
+        // Encoded JPEG/PNG dimensions can differ from the DIB header and RLE can
+        // expand considerably. Leave these to the raster fallback.
+        if (compression is not (0 or 3 or 6) ||
+            depth is not (1 or 4 or 8 or 16 or 24 or 32) ||
+            compression is 3 or 6 && depth is not (16 or 32) ||
+            height == int.MinValue || width != sw || Math.Abs(height) != sh)
+            return false;
+
+        var pixels = (long)width * sh;
+        if (pixels > MaxStrictBitmapPixels - totalPixels) return false;
+        var stride = ((long)width * depth + 31) / 32 * 4;
+        if (stride * sh > cbBits) return false;
+        totalPixels += pixels;
+        return true;
     }
 
     private static uint ReadRecordUInt32(ReadOnlySpan<byte> bytes, int offset) =>
