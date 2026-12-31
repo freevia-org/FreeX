@@ -856,8 +856,38 @@ public sealed class AvaloniaChartRenderer
 
         if (series.BaselinePoints.Count > 0)
         {
-            // Stacked-area bands use a variable baseline and the shared layout keeps them finite.
-            canvas.Children.Add(AreaPolygon(BuildAreaPoints(series)));
+            // Close each finite band against its matching baseline, preserving gaps on log axes.
+            bool Valid(int index)
+            {
+                if (index >= series.BaselinePoints.Count) return false;
+                var top = series.Points[index].Position;
+                var bottom = series.BaselinePoints[index].Position;
+                return double.IsFinite(top.X) && double.IsFinite(top.Y) &&
+                    double.IsFinite(bottom.X) && double.IsFinite(bottom.Y);
+            }
+            var start = 0;
+            while (start < series.Points.Count)
+            {
+                while (start < series.Points.Count && !Valid(start)) start++;
+                var end = start;
+                while (end < series.Points.Count && Valid(end)) end++;
+                if (end - start >= 2)
+                {
+                    var points = new Points();
+                    for (var i = start; i < end; i++)
+                    {
+                        var p = series.Points[i].Position;
+                        points.Add(new AvaloniaPoint(p.X, p.Y));
+                    }
+                    for (var i = end - 1; i >= start; i--)
+                    {
+                        var p = series.BaselinePoints[i].Position;
+                        points.Add(new AvaloniaPoint(p.X, p.Y));
+                    }
+                    canvas.Children.Add(AreaPolygon(points));
+                }
+                start = end + 1;
+            }
         }
         else
         {
@@ -1640,36 +1670,6 @@ public sealed class AvaloniaChartRenderer
         Canvas.SetLeft(textBlock, bounds.Left + padding);
         Canvas.SetTop(textBlock, bounds.Top + padding);
         canvas.Children.Add(textBlock);
-    }
-
-    private static Points BuildAreaPoints(SeriesLayout series)
-    {
-        var points = new Points();
-        foreach (var p in series.Points)
-            points.Add(new AvaloniaPoint(p.Position.X, p.Position.Y));
-
-        if (series.BaselinePoints.Count > 0)
-        {
-            // Stacked-area band: close the ring back along the per-category bottom baseline (the
-            // cumulative top of the bands below), walked in reverse so the polygon fills exactly the
-            // ribbon between this band's top and its variable baseline — the shell analogue of
-            // WPF/OxyPlot's AreaSeries.Points/Points2. Matches the WPF stacked-area render.
-            for (var i = series.BaselinePoints.Count - 1; i >= 0; i--)
-            {
-                var b = series.BaselinePoints[i].Position;
-                points.Add(new AvaloniaPoint(b.X, b.Y));
-            }
-        }
-        else
-        {
-            // Plain (non-stacked) area: close the polygon down to the flat scalar baseline (zero line).
-            var last = series.Points[^1].Position;
-            var first = series.Points[0].Position;
-            points.Add(new AvaloniaPoint(last.X, series.AreaBaseline));
-            points.Add(new AvaloniaPoint(first.X, series.AreaBaseline));
-        }
-
-        return points;
     }
 
     // Fix 6: dash style parameter for polyline stroke.
