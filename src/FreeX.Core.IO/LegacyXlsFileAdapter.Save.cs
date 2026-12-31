@@ -447,6 +447,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WritePrintNames();
             for (var index = 0; index < targetSheets.Count; index++)
             {
+                // A chart sheet from the file is written back as the file has it: it has no cells,
+                // and its chart is not written from the model yet.
+                if (IsHssfChartSheet(targetSheets[index]))
+                    continue;
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteConditionalFormats(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
@@ -465,6 +469,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
             {
+                if (IsHssfChartSheet(targetSheets[index]))
+                    continue;
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteTabColor(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteAllowEditRanges(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
