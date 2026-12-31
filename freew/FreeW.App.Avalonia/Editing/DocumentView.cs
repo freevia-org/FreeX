@@ -32733,7 +32733,14 @@ public sealed partial class DocumentView : Control
 
             var current = ComplexFieldRunAtCaret() ?? SimpleFieldRunAtCaret(includeCrossReference: true);
             if (current is null)
+            {
+                // Word updates document fields when F9 is pressed at an ordinary body caret.
+                // Keep selection and story-specific commands confined to their active ranges.
+                if (_shapeCaret is null && _hfCaret is null && _cellCaret is null && _nestedCaret is null
+                    && !IsEditingLocked)
+                    UpdateFields();
                 return;
+            }
             selectedFields = [current];
         }
 
