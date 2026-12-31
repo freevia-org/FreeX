@@ -2571,7 +2571,8 @@ public sealed partial class DocumentView : Control
         // Cell carries it, so a w:sdt in a header/footer survives the atom round-trip. Without it the
         // rebuild flattened the field into ordinary text on the first keystroke anywhere in the story.
         ModelContentControl? Control = null,
-        LinkInfo? Link = null)
+        LinkInfo? Link = null,
+        Run? LiteralSource = null)
     {
         public bool IsAtomic => AtomicRun is not null;
         public int ModelLength => AtomicRun?.Text.Length ?? 1;
@@ -2591,7 +2592,7 @@ public sealed partial class DocumentView : Control
             else
             {
                 foreach (var ch in run.Text)
-                    atoms.Add(new HfAtom(ch, run.Formatting, null, run.Control, HfRunLink(run)));
+                    atoms.Add(new HfAtom(ch, run.Formatting, null, run.Control, HfRunLink(run), run));
             }
         }
         return atoms;
@@ -2622,17 +2623,21 @@ public sealed partial class DocumentView : Control
                    && !atoms[i].IsAtomic
                    && atoms[i].Fmt.Equals(fmt)
                    && SameContentControl(atoms[i].Control, control)
-                   && atoms[i].Link == atoms[start].Link)
+                   && atoms[i].Link == atoms[start].Link
+                   && ReferenceEquals(atoms[i].LiteralSource, atoms[start].LiteralSource))
                 i++;
             var text = new string(atoms.Skip(start).Take(i - start).Select(a => a.Ch).ToArray());
             var link = atoms[start].Link;
-            para.Runs.Add(new Run(text, fmt)
-            {
-                Control = control,
-                HyperlinkUrl = link?.Url,
-                HyperlinkAnchor = link?.Anchor,
-                HyperlinkTooltip = link?.Tooltip
-            });
+            // Keep each literal source's style and revision metadata through the atom rebuild.
+            var run = atoms[start].LiteralSource is { } source
+                ? RevisionEditPlanner.CloneRunWithText(source, text)
+                : new Run(text, fmt);
+            run.Formatting = fmt;
+            run.Control = control;
+            run.HyperlinkUrl = link?.Url;
+            run.HyperlinkAnchor = link?.Anchor;
+            run.HyperlinkTooltip = link?.Tooltip;
+            para.Runs.Add(run);
         }
     }
 
