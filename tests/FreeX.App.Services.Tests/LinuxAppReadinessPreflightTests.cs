@@ -12,7 +12,7 @@ public sealed class LinuxAppReadinessPreflightTests
         script.Should().Contain("$appId = \"io.github.tony-xmelon.freex\"");
         script.Should().Contain("\"$appId.desktop\"");
         script.Should().Contain("\"$appId.xml\"");
-        script.Should().Contain("\"$appId.svg\"");
+        script.Should().Contain("\"Free.Shared.Shell\", \"Resources\", \"FreeX.svg\"");
         script.Should().Contain("package-linux-app.sh");
         script.Should().Contain("build-appimage.sh");
         script.Should().Contain("linux-app.yml");
