@@ -144,32 +144,46 @@ public sealed class DocumentEditorInteractionSession
     }
 
     public bool TryApplyFormatPainter(DocumentTextRange selection)
+        => TryApplyFormatPainter(painter =>
+        {
+            var ranges = _editing.ResolveBodyTextRanges([selection]);
+            if (ranges.Count == 0)
+                return false;
+
+            var commands = _editing.CreateRunFormattingCommands(
+                    ranges,
+                    painter.ApplyTo,
+                    "Format Painter",
+                    skipUnchangedRanges: false)
+                .ToList();
+
+            foreach (var blockIndex in ranges
+                         .Select(range => range.Start.BlockIndex)
+                         .Distinct())
+            {
+                var paragraph = (Paragraph)_editing.Document.Blocks[blockIndex];
+                commands.Add(new SetParagraphFormattingCommand(
+                    blockIndex,
+                    painter.ApplyTo(paragraph.Formatting)));
+            }
+
+            _editing.ExecuteCommands(commands, "Format Painter");
+            return true;
+        });
+
+    /// <summary>
+    /// Applies the captured formatting through a renderer-specific selection adapter. A rejected
+    /// or empty target leaves the painter armed.
+    /// </summary>
+    public bool TryApplyFormatPainter(Func<FormatPainterClipboard, bool> apply)
     {
+        ArgumentNullException.ThrowIfNull(apply);
         if (_formatPainter is not { } painter)
             return false;
 
-        var ranges = _editing.ResolveBodyTextRanges([selection]);
-        if (ranges.Count == 0)
+        if (!apply(painter))
             return false;
 
-        var commands = _editing.CreateRunFormattingCommands(
-                ranges,
-                painter.ApplyTo,
-                "Format Painter",
-                skipUnchangedRanges: false)
-            .ToList();
-
-        foreach (var blockIndex in ranges
-                     .Select(range => range.Start.BlockIndex)
-                     .Distinct())
-        {
-            var paragraph = (Paragraph)_editing.Document.Blocks[blockIndex];
-            commands.Add(new SetParagraphFormattingCommand(
-                blockIndex,
-                painter.ApplyTo(paragraph.Formatting)));
-        }
-
-        _editing.ExecuteCommands(commands, "Format Painter");
         if (!_formatPainterLocked)
             _formatPainter = null;
         return true;
