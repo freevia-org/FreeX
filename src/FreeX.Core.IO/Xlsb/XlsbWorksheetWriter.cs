@@ -563,7 +563,9 @@ internal sealed class XlsbWorksheetWriter
                     break;
                 }
                 case "dataTable":
-                    _warnings.Add("[xlsb]: What-if data tables are written to .xlsb as their current values only.");
+                    // Excel keeps the result cells as values, after a BrtTable record.
+                    if (!TryWriteDataTable(formula, row, column))
+                        _warnings.Add("[xlsb]: What-if data tables are written to .xlsb as their current values only.");
                     return false;
                 default:
                 {
@@ -624,6 +626,32 @@ internal sealed class XlsbWorksheetWriter
                 .I32(sharedFormula.Tokens.Length).Bytes(sharedFormula.Tokens)
                 .I32(sharedFormula.ExtraData.Length).Bytes(sharedFormula.ExtraData));
         }
+        return true;
+    }
+
+    // BrtTable: the result range, the row and column input cells (the first one only for a table
+    // with one input), then fAlwaysCalc 0x01, fRw 0x02 and fTbl2 0x10.
+    private bool TryWriteDataTable(XElement formula, int row, int column)
+    {
+        if (!XlsbCellRange.TryParse(formula.Attr("ref"), out var range) ||
+            range.FirstRow != row || range.FirstColumn != column ||
+            !XlsbCellRange.TryParse(formula.Attr("r1"), out var first) || !first.IsSingleCell ||
+            IsTrue(formula.Attr("del1")) || IsTrue(formula.Attr("del2")))
+        {
+            return false;
+        }
+
+        var twoInputs = IsTrue(formula.Attr("dt2D"));
+        var second = XlsbCellRange.Cell(0, 0);
+        if (twoInputs && (!XlsbCellRange.TryParse(formula.Attr("r2"), out second) || !second.IsSingleCell))
+            return false;
+
+        var flags = (IsTrue(formula.Attr("ca")) ? 0x01 : 0) | (IsTrue(formula.Attr("dtr")) ? 0x02 : 0) | (twoInputs ? 0x10 : 0);
+        _writer.Write(XlsbRecordType.Table, B
+            .Range(range)
+            .I32(first.FirstRow).I32(first.FirstColumn)
+            .I32(second.FirstRow).I32(second.FirstColumn)
+            .U8(flags));
         return true;
     }
 

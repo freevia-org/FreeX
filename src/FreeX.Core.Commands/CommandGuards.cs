@@ -58,6 +58,16 @@ public static class CommandGuards
         return null;
     }
 
+    internal static CommandOutcome RejectChangesPartOfDataTable() =>
+        new(false, CannotChangePartOfDataTableMessage);
+
+    /// <summary>Excel refuses a sort over any result cell of a What-If Data Table, even one that
+    /// takes in the whole table.</summary>
+    internal static CommandOutcome? RejectIfOverlapsDataTable(Sheet sheet, GridRange range) =>
+        sheet.HasDataTableRanges && sheet.DataTableRegistrations.Any(table => range.Overlaps(table.BodyRange))
+            ? RejectChangesPartOfDataTable()
+            : null;
+
     internal static CommandOutcome? RejectIfStructuralEditSplitsDataTable(
         Sheet sheet, bool isRowAxis, uint start, uint end, bool isInsert)
     {

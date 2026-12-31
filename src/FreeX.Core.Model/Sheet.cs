@@ -1689,6 +1689,15 @@ public sealed partial class Sheet
         _dataTableRanges.Add(registration);
     }
 
+    /// <summary>Replaces every registered Data Table, for a row or column insert or delete that
+    /// moves them, and for its undo.</summary>
+    public void ReplaceDataTableRanges(IEnumerable<DataTableRegistration> registrations)
+    {
+        var replacement = registrations.ToList();
+        _dataTableRanges.Clear();
+        _dataTableRanges.AddRange(replacement);
+    }
+
     /// <summary>Removes a previously-registered Data Table (matched by its result-body range, e.g.
     /// on command undo).</summary>
     public void UnregisterDataTableRange(GridRange bodyRange) =>
