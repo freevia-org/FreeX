@@ -4023,10 +4023,11 @@ public partial class FileAdapterSmokeTests
         // the range password.
         // GridRange.ToString() always uses "Start:End" notation, even for a degenerate single-cell
         // range, so each area round-trips as "B2:B2"/"C3:C3" rather than the original bare "B2"/"C3".
-        protectedRanges.Should().HaveCount(2);
-        protectedRanges.Select(range => range.Attribute("sqref")!.Value)
-            .Should().BeEquivalentTo(["B2:B2", "C3:C3"]);
-        protectedRanges.Should().OnlyContain(range => range.Attribute("password")!.Value == "1234");
+        // Joined back into the one element it was (Excel repairs two ranges with the same name by
+        // removing the sheet's protection), still with the range password.
+        protectedRanges.Should().ContainSingle();
+        protectedRanges[0].Attribute("sqref")!.Value.Split(' ').Should().BeEquivalentTo(["B2:B2", "C3:C3"]);
+        protectedRanges[0].Attribute("password")!.Value.Should().Be("1234");
     }
 
     [Fact]
@@ -4093,8 +4094,8 @@ public partial class FileAdapterSmokeTests
             .ToList();
 
         // Both areas still round-trip (as modeled AllowEditRanges), covering both columns.
-        savedSqrefs.Should().Contain("B2:B10");
-        savedSqrefs.Should().Contain("D2:D10");
+        savedSqrefs.SelectMany(sqref => sqref.Split(' ')).Should().Contain("B2:B10");
+        savedSqrefs.SelectMany(sqref => sqref.Split(' ')).Should().Contain("D2:D10");
     }
 
     [Fact]

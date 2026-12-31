@@ -218,9 +218,10 @@ public partial class FileAdapterSmokeTests
             .Elements(ns + "protectedRange")
             .ToList();
 
-        savedRanges.Should().HaveCount(2);
-        savedRanges.Should().OnlyContain(
-            range => range.Attribute("name")!.Value == "PayrollCells",
+        // One element, as Excel wrote it: Excel repairs two ranges with the same name by removing
+        // the sheet's protection.
+        savedRanges.Should().ContainSingle().Which.Attribute("name")!.Value.Should().Be(
+            "PayrollCells",
             "the original multi-area protectedRange name must survive resave rather than being " +
             "replaced by the auto-generated \"FreeXAllowEditRange{n}\" placeholder name");
     }

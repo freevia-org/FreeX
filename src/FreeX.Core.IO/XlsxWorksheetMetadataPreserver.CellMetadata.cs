@@ -619,7 +619,10 @@ internal static partial class XlsxWorksheetMetadataPreserver
 
             foreach (var attribute in sourceCell.Attributes())
             {
+                // The cell's type is the model's: a number or a blank has no t, so the source's t
+                // would turn a number that replaced #SPILL! (t="e") into the error "3".
                 if (IsOfficeRevisionAttribute(attribute) ||
+                    IsModeledCellAttribute(attribute) ||
                     targetCell.Attribute(attribute.Name) is not null)
                 {
                     continue;
@@ -740,6 +743,12 @@ internal static partial class XlsxWorksheetMetadataPreserver
                     continue;
 
                 if (string.Equals(targetFormula.Attribute(attribute.Name)?.Value, attribute.Value, StringComparison.Ordinal))
+                    continue;
+
+                // The model's own array range wins: a spill that was blocked (ref="A1") and spills
+                // again after a recalculation is written over its new extent, and putting the old
+                // ref back left its results as plain values that block it in Excel.
+                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is not null)
                     continue;
 
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);
@@ -996,7 +1005,10 @@ internal static partial class XlsxWorksheetMetadataPreserver
         {
             foreach (var attribute in sourceCell.Attributes())
             {
+                // The cell's type is the model's: a number or a blank has no t, so the source's t
+                // would turn a number that replaced #SPILL! (t="e") into the error "3".
                 if (IsOfficeRevisionAttribute(attribute) ||
+                    IsModeledCellAttribute(attribute) ||
                     targetCell.Attribute(attribute.Name) is not null)
                 {
                     continue;
@@ -1074,6 +1086,12 @@ internal static partial class XlsxWorksheetMetadataPreserver
                     continue;
 
                 if (string.Equals(targetFormula.Attribute(attribute.Name)?.Value, attribute.Value, StringComparison.Ordinal))
+                    continue;
+
+                // The model's own array range wins: a spill that was blocked (ref="A1") and spills
+                // again after a recalculation is written over its new extent, and putting the old
+                // ref back left its results as plain values that block it in Excel.
+                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is not null)
                     continue;
 
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);

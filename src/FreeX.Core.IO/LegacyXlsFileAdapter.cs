@@ -189,6 +189,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             warnings.Add(MacroProjectNotPreservedWarning);
 
         using var hssf = new HSSFWorkbook(OpenHssfFileSystem(sourceBytes), preserveNodes: true);
+        // Reading adds nothing to the lists; a save checks it could isolate them.
+        NpoiSharedValues.TryIsolate(hssf);
         var workbook = new Workbook("Untitled")
         {
             Uses1904DateSystem = hssf.IsDate1904(),
