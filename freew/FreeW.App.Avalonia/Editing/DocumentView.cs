@@ -29811,6 +29811,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ChangeSelectionCase(CaseKind kind)
     {
+        if (HasTableParagraphTarget)
+        {
+            ChangeTableSelectionCase(kind);
+            return;
+        }
         if (_hfCaret is not null || NormalizedSelection() is not { } selection || IsEditingLocked)
             return;
 
