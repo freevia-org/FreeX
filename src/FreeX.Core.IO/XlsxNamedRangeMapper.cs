@@ -117,6 +117,11 @@ internal static class XlsxNamedRangeMapper
         }
     }
 
+    // A reference to a linked workbook ([1]Data!$A$1, '[1]My Data'!$A$1), which is no range of this
+    // workbook: kept as a formula, which evaluates from the link's cached values.
+    private static bool IsLinkedWorkbookRefersTo(string refersTo) =>
+        refersTo.StartsWith('[') || refersTo.StartsWith("'[", StringComparison.Ordinal);
+
     private static void LoadDefinedNames(
         IXLDefinedNames namedRanges,
         Workbook workbook,
@@ -147,6 +152,7 @@ internal static class XlsxNamedRangeMapper
                 if (IsFormulaExpression(refersToBody) || IsSheetSpanRefersTo(refersToBody) ||
                     IsBareDefinedNameAliasRefersTo(workbook, refersToBody) ||
                     IsConstantLiteralRefersTo(refersToBody) ||
+                    IsLinkedWorkbookRefersTo(refersToBody) ||
                     refersToBody.Contains("#REF!", StringComparison.OrdinalIgnoreCase))
                 {
                     // Named formula, a 3-D sheet-span reference (e.g. Sheet1:Sheet3!$A$1), a bare
@@ -809,6 +815,9 @@ internal static class XlsxNamedRangeMapper
         return false;
     }
 
+    private static bool IsLinkedWorkbookReference(string formulaText) =>
+        formulaText.StartsWith('[') || formulaText.StartsWith("'[", StringComparison.Ordinal);
+
     private static void SaveWorkbookDefinedName(
         Workbook workbook,
         XLWorkbook xlWorkbook,
@@ -892,7 +901,10 @@ internal static class XlsxNamedRangeMapper
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[XlsxNamedRangeMapper] Skipping named formula '{name}': {ex.Message}");
-            warnings?.Add($"[named-formula] Named formula '{name}' could not be saved and was skipped.");
+            // ClosedXML refuses a reference to a linked workbook spelled with its path (from an
+            // .xls); SaveToPackage writes the name, and the link is numbered as Excel numbers it.
+            if (!IsLinkedWorkbookReference(formulaText.TrimStart('=')))
+                warnings?.Add($"[named-formula] Named formula '{name}' could not be saved and was skipped.");
         }
     }
 

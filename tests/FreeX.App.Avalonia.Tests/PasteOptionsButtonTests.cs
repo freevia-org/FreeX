@@ -209,6 +209,45 @@ public sealed class PasteOptionsButtonTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task PasteOption_WhenClipboardChanges_LeavesOriginalPasteIntact()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var clipboard = new MutablePasteClipboard { Text = "=1+1" };
+            var window = new MainWindow(
+                [], WorkbookShareSheetServiceFactory.Create("macOS Share Sheet"),
+                WorkbookFileAccessServiceFactory.Create(),
+                PlatformPrintServiceSelector.Select(windowsFactory: null,
+                    cupsFactory: static () => new CupsPrintService(discoveryMode: CupsPrinterDiscoveryMode.DestinationNames)),
+                clipboard);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var destination = new CellAddress(sheet.Id, 3, 4);
+                window.Session.SelectCell(destination);
+                var paste = typeof(MainWindow).GetMethod("PasteClipboardTextCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await (Task)paste.Invoke(window, [null])!;
+                sheet.GetCell(destination)!.FormulaText.Should().NotBeNullOrEmpty();
+                clipboard.Text = "999";
+
+                await window.ApplyPasteOptionAsync("Paste Values", new GridRange(destination, destination));
+
+                sheet.GetCell(destination)!.FormulaText.Should().NotBeNullOrEmpty();
+                sheet.GetValue(destination).Should().Be(new NumberValue(2));
+                window.Session.CanUndo.Should().BeTrue();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -355,6 +394,22 @@ public sealed class PasteOptionsButtonTests
             await Release.Task;
             return PlatformClipboardReadResult<PlatformClipboardContent>.Success(new PlatformClipboardContent(Text: "123"));
         }
+
+        public ValueTask<PlatformClipboardWriteResult> WriteAsync(
+            PlatformClipboardContent content, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(PlatformClipboardWriteResult.Unavailable());
+
+        public ValueTask<PlatformClipboardWriteResult> ClearAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(PlatformClipboardWriteResult.Unavailable());
+    }
+
+    private sealed class MutablePasteClipboard : IPlatformClipboard
+    {
+        public string? Text { get; set; }
+        public ValueTask<PlatformClipboardReadResult<PlatformClipboardContent>> ReadAsync(
+            PlatformClipboardReadRequest request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(PlatformClipboardReadResult<PlatformClipboardContent>.Success(
+                new PlatformClipboardContent(Text: request.IncludeText ? Text : null)));
 
         public ValueTask<PlatformClipboardWriteResult> WriteAsync(
             PlatformClipboardContent content, CancellationToken cancellationToken = default) =>

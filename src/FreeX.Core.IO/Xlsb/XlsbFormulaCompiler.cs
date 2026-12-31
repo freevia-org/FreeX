@@ -182,6 +182,19 @@ internal sealed class XlsbFormulaCompiler
             case XlsbFunctionExpr function:
                 EmitFunction(function, cls, forceArray);
                 break;
+            case XlsbCallExpr call:
+            {
+                // As Excel writes LAMBDA(x,x*2)(3): the function, the arguments, then PtgFuncVar
+                // with index 255 and the argument count + 1, the same as a call by name.
+                if (call.Arguments.Count + 1 > 255)
+                    throw new XlsbFormulaException("Too many function arguments.");
+                Emit(call.Callee, ClassValue, forceArray);
+                foreach (var argument in call.Arguments)
+                    Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
+                var callClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
+                _tokens.U8(0x02 | callClass).U8(call.Arguments.Count + 1).U16(XlsbFunctionTable.NamedCallIndex);
+                break;
+            }
             case XlsbParenExpr paren:
                 Emit(paren.Inner, cls, forceArray);
                 _tokens.U8(0x15);
@@ -475,9 +488,22 @@ internal sealed class XlsbFormulaCompiler
         if (argumentCount > 255)
             throw new XlsbFormulaException("Too many function arguments.");
 
-        // An Excel function written without its storage prefix still needs it in the file.
-        if (bareName.Length == name.Length && FreeX.Core.Formula.BuiltInFunctions.Exists(name))
-            name = XlsbFunctionTable.FuturePrefix + name.ToUpperInvariant();
+        // A LET or LAMBDA parameter holding a LAMBDA is called through its hidden "_xlpm." name:
+        // LET(f,LAMBDA(n,n+1),f(5)).
+        if (bareName.Length == name.Length && IsParameter(name) && !FreeX.Core.Formula.BuiltInFunctions.Exists(ParameterName(name)))
+        {
+            _tokens.U8(0x23).I32(_workbook.GetOrAddParameterNameIndex(ParameterPrefix + ParameterName(name)));
+            foreach (var argument in function.Arguments)
+                Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
+            var callClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
+            _tokens.U8(0x02 | callClass).U8(argumentCount).U16(XlsbFunctionTable.NamedCallIndex);
+            return;
+        }
+
+        // An Excel function written without its storage prefix still needs it in the file; a
+        // function Excel stores bare (JIS, a user-defined or add-in function) keeps its name.
+        if (bareName.Length == name.Length && ExcelFunctionPrefixes.ForBinary(name) is { Length: > 0 } prefix)
+            name = prefix + name.ToUpperInvariant();
 
         // A LAMBDA kept in a defined name is called through that name.
         var nameIndex = bareName.Length == name.Length && _workbook.FindDefinedName(name, _sheetIndex) is { } definedIndex

@@ -114,10 +114,12 @@ internal static class WpfPresentationPrintService
             request.IncludeCommentsAndInkMarkup
                 ? WpfPresentationSlideImageRenderer.RenderSlideToPngWithPrintMarkup
                 : null);
+        var document = PresentationPrintOutputPages.Select(
+            new Free.Shared.Pdf.PdfRasterDocument(renderPlan.Pages), request.OutputPageRange);
         if (request.FrameSlides)
-            return RenderDrawOpDocument(PresentationPrintSlideFrames.Compose(new Free.Shared.Pdf.PdfRasterDocument(renderPlan.Pages)));
+            return RenderDrawOpDocument(PresentationPrintSlideFrames.Compose(document));
         return new WpfPrintPageSource(
-            renderPlan.Pages.Select(page => page.ImageBytes).ToArray(),
+            document.Pages.Select(page => page.ImageBytes).ToArray(),
             renderPlan.PageWidthPoints,
             renderPlan.PageHeightPoints);
     }

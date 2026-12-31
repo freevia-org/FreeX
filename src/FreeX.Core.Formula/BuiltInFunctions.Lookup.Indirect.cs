@@ -157,7 +157,8 @@ public static partial class BuiltInFunctions
     // TryResolveIndirectRangeReference directly) must surface #REF! instead of silently returning
     // the cached value.
     private static bool IsExternalSheetReference(string sheetName, IEvalContext ctx) =>
-        ctx.CurrentWorkbook is { } workbook && ExternalSheetReferenceResolver.TryResolve(workbook, sheetName) is not null;
+        ExternalSheetReferenceResolver.IsExternalReferenceSyntax(sheetName) ||
+        (ctx.CurrentWorkbook is { } workbook && ExternalSheetReferenceResolver.TryResolve(workbook, sheetName) is not null);
 
     internal static bool TryResolveIndirectRangeReference(
         IReadOnlyList<ScalarValue> args,

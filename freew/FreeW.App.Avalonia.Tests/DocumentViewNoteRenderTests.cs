@@ -27,6 +27,47 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Theory]
+    [InlineData(VerticalAlign.Superscript, -1.6)]
+    [InlineData(VerticalAlign.Subscript, 5.28)]
+    [InlineData(VerticalAlign.Baseline, 0)]
+    public void NestedMarkerDrawing_UsesScriptSizeAndLineOffset(VerticalAlign alignment, double expectedOffset)
+    {
+        var format = RunFormatting.Default with { FontSizePt = 12, VerticalAlign = alignment };
+        var (draw, offset) = DocumentView.MarkerDrawingFormat(format, 16);
+        Assert.Equal(alignment == VerticalAlign.Baseline ? 12 : 12 * 0.583, draw.FontSizePt!.Value, 3);
+        Assert.Equal(expectedOffset, offset, 3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportedNestedTableNoteMarks_AreRaisedAndReducedInPdf(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "First note") : DocWithFootnote(1, "First note");
+            if (endnote) doc.Endnotes[2] = new Endnote(2, "Second note");
+            else doc.Footnotes[2] = new Footnote(2, "Second note");
+            var outer = Table.Create(1, 1);
+            var nested = Table.Create(1, 1);
+            var paragraph = nested.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Add(new Run("Nested"));
+            paragraph.Runs.Add(new Run("2") { FootnoteId = endnote ? null : 2, EndnoteId = endnote ? 2 : null });
+            outer.Rows[0].Cells[0].NestedTables.Add(nested);
+            outer.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            var mark = text.Where(op => op.Text == "2").OrderBy(op => op.FontSize).First();
+            var body = text.Where(op => op.Text.Contains("Nested")).OrderByDescending(op => op.FontSize).FirstOrDefault();
+            Assert.True(mark.FontSize < (doc.DefaultRun.FontSizePt ?? 11) * 0.7);
+            if (body is not null) Assert.True(mark.Y > body.Y);
+        });
+        Assert.True(ran);
+    }
+
     [Fact]
     public async Task ImportedMixedSectionNestedNotes_AppearOnTheirReferencePages()
     {
