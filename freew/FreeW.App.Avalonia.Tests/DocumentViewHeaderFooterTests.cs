@@ -25,6 +25,43 @@ public sealed class DocumentViewHeaderFooterTests
     // so every "if (!ran) return;" below turned a failing assertion into a silently passing test.
     private static Task<bool> OnUiThread(Action action) => HeadlessUiThread.Run(action);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeaderFooter_UsesAuthoredLineAndParagraphSpacing(bool footer)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = footer ? DocWithFooter("") : DocWithHeader("");
+            var story = footer ? doc.FinalSectionHeadersFooters.Footer! : doc.FinalSectionHeadersFooters.Header!;
+            story.Paragraphs.Clear();
+            var first = new Paragraph("One\nTwo")
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    LineRule = LineSpacingRule.Exact, LineHeightPt = 12, LineSpacingIsSet = true,
+                    SpaceAfterPt = 9, SpaceAfterIsSet = true
+                }
+            };
+            var second = new Paragraph("Three")
+            {
+                Formatting = ParagraphFormatting.Default with { SpaceBeforePt = 15, SpaceBeforeIsSet = true }
+            };
+            story.Paragraphs.Add(first);
+            story.Paragraphs.Add(second);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var items = view.HeaderFooterItems;
+            var one = items.Single(item => item.Text == "One").Y;
+            var two = items.Single(item => item.Text == "Two").Y;
+            var three = items.Single(item => item.Text == "Three").Y;
+            Assert.InRange(two - one, 15.99, 16.01);
+            Assert.InRange(three - two, 35.99, 36.01);
+        });
+        Assert.True(ran);
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>

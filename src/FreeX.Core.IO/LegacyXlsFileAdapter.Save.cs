@@ -322,11 +322,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = 0; index < targetSheets.Count; index++)
             {
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteTabColor(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteAllowEditRanges(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteProtectionOptions(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
             }
 
+            WriteWorkbookWindow();
             WriteCalculationOptions();
             WriteWorkbookView();
+            WriteFileSharing();
+            PlacePalette();
             CollectWarnings();
         }
 
@@ -847,7 +852,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 : string.Equals(NormalizeFormula(definedName.RefersToFormula ?? "").Trim(), refersTo, StringComparison.Ordinal);
 
         private static bool IsNameWriteFailure(Exception exception) =>
-            exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException;
+            exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException
+            || IsNpoiNullReference(exception);
 
         private int SheetIndexOf(SheetId sheetId)
         {
@@ -1345,7 +1351,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 or NotImplementedException or NotSupportedException or IndexOutOfRangeException
                 or NPOI.SS.Formula.FormulaParseException
                 // NPOI's link table throws this for a reference to a workbook it has no link for.
-                or NPOI.Util.RuntimeException;
+                or NPOI.Util.RuntimeException
+            || IsNpoiNullReference(exception);
+
+        // NPOI's parser throws this for a name in a linked workbook ([1]!Total), whose sheet it
+        // looks up without checking there is one. Only a null reference raised inside NPOI counts:
+        // one in FreeX's own code is a bug and must still fail the save.
+        private static bool IsNpoiNullReference(Exception exception) =>
+            exception is NullReferenceException &&
+            exception.TargetSite?.DeclaringType?.Namespace is { } ns &&
+            (ns == "NPOI" || ns.StartsWith("NPOI.", StringComparison.Ordinal));
 
         // External workbook links, by the 1-based index the model's formulas use ([1]Sheet1!A1).
         private readonly Dictionary<int, string> _externalBookNames = [];
@@ -1523,11 +1538,19 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         // A link target as the encoded path a SUPBOOK record keeps (MS-XLS VirtualPath): 0x01 marks
         // an encoded path, 0x01 plus a drive letter (or @ and a server) a volume, 0x03 a folder
-        // separator and 0x04 a parent folder. A path Excel cannot hold this way is left out.
+        // separator and 0x04 a parent folder. A web address is 0x05, its length and the address,
+        // as Excel writes it. A path Excel cannot hold this way is left out.
         private static string? EncodedBookPath(string? targetUri)
         {
             if (string.IsNullOrWhiteSpace(targetUri))
                 return null;
+
+            if (Uri.TryCreate(targetUri, UriKind.Absolute, out var web) &&
+                (web.Scheme == Uri.UriSchemeHttp || web.Scheme == Uri.UriSchemeHttps || web.Scheme == Uri.UriSchemeFtp))
+            {
+                var address = Uri.UnescapeDataString(targetUri);
+                return address.Length is > 0 and <= 255 ? "\u0001\u0005" + (char)address.Length + address : null;
+            }
 
             var path = Uri.TryCreate(targetUri, UriKind.Absolute, out var uri)
                 ? uri.IsFile ? uri.LocalPath : null

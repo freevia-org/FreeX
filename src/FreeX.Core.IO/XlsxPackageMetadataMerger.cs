@@ -237,7 +237,8 @@ internal static class XlsxPackageMetadataMerger
                         excludedSourceParts))
                     continue;
 
-                if (!existingRelationships.Add(RelationshipSignature(sourceRelationship)))
+                if (!existingRelationships.Add(RelationshipSignature(sourceRelationship)) &&
+                    !IsAnotherIdForTheSameLinkedWorkbook(sourceRelationship, existingIds))
                     continue;
 
                 var copy = new XElement(sourceRelationship);
@@ -347,7 +348,8 @@ internal static class XlsxPackageMetadataMerger
             // example several rich-text runs). Dropping a duplicate signature here leaves its
             // still-referenced ID dangling in the copied drawing XML.
             if (!existingRelationships.Add(RelationshipSignature(sourceRelationship)) &&
-                !sourceEntry.FullName.StartsWith("xl/drawings/_rels/", StringComparison.OrdinalIgnoreCase))
+                !sourceEntry.FullName.StartsWith("xl/drawings/_rels/", StringComparison.OrdinalIgnoreCase) &&
+                !IsAnotherIdForTheSameLinkedWorkbook(sourceRelationship, existingIds!))
             {
                 changed = true;
                 continue;
@@ -1280,6 +1282,14 @@ internal static class XlsxPackageMetadataMerger
     private static bool IsPersonPart(string part) =>
         part.StartsWith("xl/persons/", StringComparison.OrdinalIgnoreCase) &&
         part.EndsWith(".xml", StringComparison.OrdinalIgnoreCase);
+
+    // Excel 2021 and later give a linked workbook's path two relationships to the same target, one
+    // for externalBook r:id and one for its xxl21:absoluteUrl. Both ids are referenced, so each is
+    // kept, under its own id, even though the two look alike.
+    private static bool IsAnotherIdForTheSameLinkedWorkbook(XElement relationship, IReadOnlySet<string?> existingIds) =>
+        string.Equals(NormalizeRelationshipType(relationship), ExternalLinkPathRelationshipType, StringComparison.OrdinalIgnoreCase) &&
+        relationship.Attribute("Id")?.Value is { Length: > 0 } id &&
+        !existingIds.Contains(id);
 
     private static bool ShouldRebindRelationshipReferenceOnCopiedPart(XElement relationship)
     {

@@ -721,6 +721,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadPageLayout(sourceSheet, sheet);
         LoadSheetView(sourceSheet, sheet, palette);
         LoadSheetProtection(sourceSheet, sheet);
+        if (sourceSheet is HSSFSheet protectedSource)
+            LoadProtectionOptions(protectedSource, sheet);
         LoadAllowEditRanges(sourceSheet, sheet);
         if (sourceSheet is HSSFSheet tableSheet)
             LegacyXlsStructuredTables.Load(tableSheet, sheet);
@@ -851,9 +853,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         // "allowed") when the source sheet did NOT protect it. Without this, a .xls whose Protect
         // Sheet dialog left Objects/Scenarios editable would always re-save as .xlsx with them
         // denied (Sheet.ProtectionPermissions defaults to just the two Select* entries).
-        if (!isObjectProtected)
+        // An unprotected sheet keeps the model's defaults, the options Excel's Protect Sheet dialog
+        // starts with, as XlsxSheetProtectionPermissionMapper.Read does for a sheet with no
+        // sheetProtection.
+        if (sheet.IsProtected && !isObjectProtected)
             sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditObjects);
-        if (!isScenarioProtected)
+        if (sheet.IsProtected && !isScenarioProtected)
             sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditScenarios);
 
         var nativeAttributes = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1319,8 +1324,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (sourceSheet is HSSFSheet hssfSheet)
             LoadPageLayoutView(hssfSheet, sheet);
 
-        if (TryGetTabColor(sourceSheet, palette, out var tabColor))
-            sheet.TabColor = tabColor;
+        LoadTabColor(sourceSheet, sheet, palette);
     }
 
     private static int? GetValidWindowZoom(WindowTwoRecord window)
@@ -1456,6 +1460,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sourceSheet is HSSFSheet hssfSheet
             ? hssfSheet.Sheet.Records.OfType<SelectionRecord>().ToList()
             : [];
+
+    private static void LoadTabColor(ISheet sourceSheet, Sheet sheet, HSSFPalette palette)
+    {
+        if (TryGetTabColor(sourceSheet, palette, out var tabColor))
+            sheet.TabColor = sourceSheet is HSSFSheet hssfSheet && ReadExactTabColor(hssfSheet) is { } exact ? exact : tabColor;
+    }
 
     private static bool TryGetTabColor(ISheet sourceSheet, HSSFPalette palette, out CellColor tabColor)
     {
@@ -2971,8 +2981,39 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var code => new ErrorValue(code)
         };
 
-    private static string NormalizeFormula(string formula) =>
-        formula.StartsWith('=') ? formula[1..] : formula;
+    private static string NormalizeFormula(string formula)
+    {
+        formula = formula.StartsWith('=') ? formula[1..] : formula;
+        return formula.Contains("://", StringComparison.Ordinal) ? WithoutWebAddressLength(formula) : formula;
+    }
+
+    // An .xls keeps a linked workbook's web address as 0x05, the address's length and the address.
+    // NPOI shows the length as a character in front of the address ("[&https://...]"); it is dropped.
+    private static string WithoutWebAddressLength(string formula)
+    {
+        var result = new StringBuilder(formula.Length);
+        for (var index = 0; index < formula.Length; index++)
+        {
+            result.Append(formula[index]);
+            if (formula[index] != '[' || index + 2 >= formula.Length)
+                continue;
+
+            var end = formula.IndexOf(']', index + 2);
+            if (end < 0)
+                continue;
+
+            var address = formula.AsSpan(index + 2, end - index - 2);
+            if (formula[index + 1] == address.ToString().Replace("''", "'").Length &&
+                (address.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                 address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                 address.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)))
+            {
+                index++;
+            }
+        }
+
+        return result.ToString();
+    }
 
     private static uint ToModelIndex(int zeroBasedIndex) => (uint)zeroBasedIndex + 1;
 
