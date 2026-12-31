@@ -30,6 +30,8 @@ public sealed class R201_NativeDtoCoverageContractTests
     private static readonly Dictionary<string, string> IntentionallyNotSerialized = new()
     {
         ["Workbook.FilePath"] = "where the file currently lives is not part of its content",
+        ["Workbook.ExternalLinkBasePath"] = "the opened file, which links are relative to, is not part of its content",
+        ["Workbook.ExternalLinkSavePath"] = "set only while a save writes; not part of its content",
         ["CellStyle.TableStyleBase"] =
             "marks a style FreeX painted for an Excel table, for the xlsx save only; a .fxl keeps the painted style as the cell's style",
         ["Sheet.ViewModeZoomMemory"] =
