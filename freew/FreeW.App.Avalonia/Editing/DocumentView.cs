@@ -1350,7 +1350,9 @@ public sealed partial class DocumentView : Control
     }
 
     private FindMarkCaretState CaptureFindMarkCaret() =>
-        new(_caret, _selectionAnchor, _cellCaret, _cellAnchor, _hfCaret, _hfSelectionAnchor);
+        new(_caret, _selectionAnchor, _cellCaret, _cellAnchor, _hfCaret, _hfSelectionAnchor,
+            _nestedCaret is { } nested ? (nested.Paragraph, nested.Offset) : null,
+            _nestedCaret is not null ? (_nestedAnchorParagraph, _nestedAnchor) : null);
 
     /// <summary>
     /// A chart, WordArt or SmartArt that Find Next landed on is also selected as a drawing object, like a
@@ -1387,7 +1389,9 @@ public sealed partial class DocumentView : Control
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellCaret,
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellAnchor,
         (HfTarget Target, int Offset)? HfCaret,
-        (HfTarget Target, int Offset)? HfAnchor);
+        (HfTarget Target, int Offset)? HfAnchor,
+        (Paragraph Paragraph, int Offset)? NestedCaret,
+        (int? ParagraphIndex, int Offset)? NestedAnchor);
 
     private sealed record FindMarkState(FindReplaceMatch Match, FindMarkCaretState Caret);
 
