@@ -4553,6 +4553,9 @@ public sealed class TextDocument
     /// </summary>
     public Dictionary<int, Footnote> Footnotes { get; } = [];
 
+    /// <summary>Relationship-free authored separator elements, keyed by OOXML note type.</summary>
+    public Dictionary<string, string> FootnoteSeparators { get; } = [];
+
     /// <summary>The next unused footnote id (1-based; ignores the reserved separator ids -1 and 0).</summary>
     public int NextFootnoteId() => Footnotes.Count == 0 ? 1 : Math.Max(0, Footnotes.Keys.Max()) + 1;
 
@@ -4562,6 +4565,9 @@ public sealed class TextDocument
     /// when the document has no endnotes, in which case no endnotes part is emitted.
     /// </summary>
     public Dictionary<int, Endnote> Endnotes { get; } = [];
+
+    /// <summary>Relationship-free authored separator elements, keyed by OOXML note type.</summary>
+    public Dictionary<string, string> EndnoteSeparators { get; } = [];
 
     /// <summary>The next unused endnote id (1-based; ignores the reserved separator ids -1 and 0).</summary>
     public int NextEndnoteId() => Endnotes.Count == 0 ? 1 : Math.Max(0, Endnotes.Keys.Max()) + 1;
