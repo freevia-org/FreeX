@@ -125,7 +125,7 @@ public sealed partial class DocumentView : Control
     private readonly OutlineCollapseState _outlineCollapse = new();
     private readonly List<TextMarker> _markers = new();
     private readonly record struct TextMarker(double X, double Y, string Text, RunFormatting Fmt,
-        (double Top, double Bottom)? Clip = null)
+        (double Top, double Bottom)? Clip = null, double LineHeight = 0)
     {
         public static implicit operator TextMarker((double X, double Y, string Text, RunFormatting Fmt) value) =>
             new(value.X, value.Y, value.Text, value.Fmt);
@@ -5601,18 +5601,19 @@ public sealed partial class DocumentView : Control
         {
             var marker = _markers[index++];
             var text = new StringBuilder(marker.Text);
-            var right = marker.X + Build(marker.Text, marker.Fmt).WidthIncludingTrailingWhitespace;
+            var right = marker.X + BuildForLayout(marker.Text, marker.Fmt).WidthIncludingTrailingWhitespace;
             while (index < _markers.Count)
             {
                 var next = _markers[index];
-                if (next.Y != marker.Y || next.Fmt != marker.Fmt || next.Clip != marker.Clip || Math.Abs(next.X - right) > 0.75) break;
+                if (next.Y != marker.Y || next.Fmt != marker.Fmt || next.Clip != marker.Clip
+                    || next.LineHeight != marker.LineHeight || Math.Abs(next.X - right) > 0.75) break;
                 text.Append(next.Text);
-                right = next.X + Build(next.Text, next.Fmt).WidthIncludingTrailingWhitespace;
+                right = next.X + BuildForLayout(next.Text, next.Fmt).WidthIncludingTrailingWhitespace;
                 index++;
             }
             var pageIndex = PageIndexFromPageSpaceY(marker.Y);
             var firstOp = pageIndex >= 0 && pageIndex < pagesOps.Count ? pagesOps[pageIndex].Count : 0;
-            AddTextRegion(text.ToString(), marker.Fmt, marker.X, marker.Y);
+            AddTextRegion(text.ToString(), marker.Fmt, marker.X, marker.Y, marker.LineHeight);
             if (marker.Clip is { } clip && pageIndex >= 0 && pageIndex < pagesOps.Count && pagesOps[pageIndex].Count > firstOp)
             {
                 var children = pagesOps[pageIndex].GetRange(firstOp, pagesOps[pageIndex].Count - firstOp);
@@ -17115,7 +17116,7 @@ public sealed partial class DocumentView : Control
                 var continuation = shaped && textIndex != elementStart;
                 var element = shaped && !continuation ? text[elementStart..elementEnd] : null;
                 var width = hidden || !revisionVisible || isHardBreak || continuation ? 0
-                    : Build(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
+                    : BuildForLayout(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
                 var boundary = isNote
                     ? (Start: sourceStarts[runIndex], End: sourceStarts[runIndex] + run.Text.Length)
                     : CellTextSourceBoundary.Map(sourceStarts[runIndex], run.Text.Length, text.Length,
@@ -18479,7 +18480,8 @@ public sealed partial class DocumentView : Control
             using var clip = marker.Clip is { } bounds
                 ? (IDisposable)context.PushClip(new Rect(0, marker.Y + bounds.Top, Bounds.Width,
                     Math.Max(0, bounds.Bottom - bounds.Top))) : null;
-            context.DrawText(Build(marker.Text, marker.Fmt), new Point(marker.X, marker.Y));
+            var (format, offset) = MarkerDrawingFormat(marker.Fmt, marker.LineHeight);
+            context.DrawText(Build(marker.Text, format), new Point(marker.X, marker.Y + offset));
         }
         foreach (var visual in _nestedBidiVisuals)
         {
@@ -37324,6 +37326,17 @@ public sealed partial class DocumentView : Control
         fmt.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript
             ? fmt with { FontSizePt = (fmt.FontSizePt ?? DefaultFontSizePt) * SuperSubScale }
             : fmt;
+
+    internal static (RunFormatting Format, double Offset) MarkerDrawingFormat(RunFormatting fmt, double lineHeight)
+    {
+        var offset = fmt.VerticalAlign switch
+        {
+            VerticalAlign.Superscript => lineHeight * SuperYRaiseFraction,
+            VerticalAlign.Subscript => lineHeight * SubYLowerFraction,
+            _ => 0
+        };
+        return (LayoutMetricFormatting(fmt), offset);
+    }
 
     private static double FontSizePx(RunFormatting fmt) => (fmt.FontSizePt ?? DefaultFontSizePt) * PxPerPoint;
 
