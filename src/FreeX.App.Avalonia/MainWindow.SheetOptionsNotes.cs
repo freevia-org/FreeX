@@ -16,6 +16,7 @@ using Avalonia.Threading;
 
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Comments;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 using AvaloniaHorizontalAlignment = Avalonia.Layout.HorizontalAlignment;
@@ -401,7 +402,12 @@ public sealed partial class MainWindow
                 return;
             }
 
-            _session.SelectCell(address);
+            if (!TryCommitPendingFormulaEdit() ||
+                address.Sheet != _session.ActiveSheet.Id ||
+                !CommandGuards.CanSelectCell(_session.Workbook, _session.ActiveSheet, address))
+                return;
+
+            SelectCell(address);
             RefreshShell(UiText.Format("ShellLoc_SelectedCell", FormatCellReference(address)));
         }
 
