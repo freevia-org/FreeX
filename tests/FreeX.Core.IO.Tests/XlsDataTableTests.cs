@@ -62,12 +62,44 @@ public sealed class XlsDataTableTests
         saved.GetCell(1, 4)!.FormulaText.Should().Be("SUM(C4:C5)");
     }
 
+    [Fact]
+    public void AnInsertedRowAndDeletedColumn_MoveTheTables_AndEveryOtherFormulaSurvivesTheSave()
+    {
+        // The tables move with their cells, so the saved TABLE records and tTbl cells land on the
+        // moved tables, and no other formula is written over with a table's results.
+        var workbook = Load(Save(CreateTables())).Workbook;
+        var sheet = workbook.Sheets[0];
+        sheet.SetFormula(CellAddress.Parse("M1", sheet.Id), "SUM(J4:K4)+D1");
+        var ctx = new TestCommandContext(workbook);
+        new InsertRowsCommand(sheet.Id, beforeRow: 2, count: 1).Apply(ctx).Success.Should().BeTrue();
+        new DeleteColumnsCommand(sheet.Id, 8, 1).Apply(ctx).Success.Should().BeTrue();
+        Recalculate(workbook);
+        var formulas = Formulas(sheet);
+        var values = sheet.GetOccupiedCellMap().ToDictionary(pair => Name(pair.Key), pair => sheet.GetValue(pair.Key.Row, pair.Key.Col));
+
+        var saved = Load(Save(workbook)).Workbook.Sheets[0];
+
+        Tables(saved).Should().BeEquivalentTo(
+            "B4:C6 C4 A1 - column", "E4:G6 E4 A1 B1 two", "H4:J5 H5 B1 - row");
+        formulas.Should().Contain("D1", "SUM(C5:C6)").And.Contain("L1", "SUM(I5:J5)+D1");
+        Formulas(saved).Should().Equal(formulas);
+        saved.GetOccupiedCellMap().ToDictionary(pair => Name(pair.Key), pair => saved.GetValue(pair.Key.Row, pair.Key.Col))
+            .Should().Equal(values);
+    }
+
+    private static Dictionary<string, string> Formulas(Sheet sheet) =>
+        sheet.GetOccupiedCellMap()
+            .Where(pair => pair.Value.FormulaText is not null)
+            .ToDictionary(pair => Name(pair.Key), pair => pair.Value.FormulaText!);
+
     private static IEnumerable<string> Tables(Sheet sheet) =>
         sheet.DataTableRegistrations.Select(table =>
             $"{Name(table.TableRange.Start)}:{Name(table.TableRange.End)} {Name(table.FormulaCell)} {Name(table.InputCell)} " +
             $"{(table.SecondInputCell is { } second ? Name(second) : "-")} {(table.SecondInputCell is not null ? "two" : table.IsRowOriented ? "row" : "column")}");
 
     private static string Name(CellAddress address) => CellAddress.NumberToColumnName(address.Col) + address.Row;
+
+    private static string Name((uint Row, uint Col) key) => CellAddress.NumberToColumnName(key.Col) + key.Row;
 
     // A one-input table down a column (B3:C5), a two-input table (E3:G5), a one-input table along a
     // row (I3:K4), and an ordinary formula over the first table's results (D1).
