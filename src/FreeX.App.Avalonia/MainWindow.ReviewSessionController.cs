@@ -45,7 +45,7 @@ public sealed partial class MainWindow
                     result.Success,
                     result.ErrorMessage);
             },
-            _session.SelectCell));
+            SelectCell));
 
     // The context menu belongs to the clicked cell, even inside a preserved multi-cell selection.
     // Repeat Last follows the then-current selection, while the first execution uses that target.

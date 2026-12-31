@@ -19,6 +19,33 @@ public sealed record ImportedTableStyleCellFormat(
     /// <summary>Sparse run properties contributed by the table style, not direct cell/run formatting.</summary>
     public ImportedTableStyleRunFormat RunProperties { get; init; } = new();
 
+    /// <summary>Sparse cell-edge formatting contributed by the style.</summary>
+    public CellBorders? Borders { get; init; }
+
+    /// <summary>Applies direct cell borders after the style cascade, including explicit removals.</summary>
+    public CellBorders? ApplyCellBorders(CellBorders? direct) => OverlayBorders(Borders, direct);
+
+    internal static CellBorders? OverlayBorders(CellBorders? inherited, CellBorders? over)
+    {
+        if (inherited is null) return over;
+        if (over is null) return inherited;
+        return new CellBorders
+        {
+            Top = over.NoTop ? null : over.Top ?? inherited.Top,
+            NoTop = over.NoTop || (over.Top is null && inherited.NoTop),
+            Bottom = over.NoBottom ? null : over.Bottom ?? inherited.Bottom,
+            NoBottom = over.NoBottom || (over.Bottom is null && inherited.NoBottom),
+            Left = over.NoLeft ? null : over.Left ?? inherited.Left,
+            NoLeft = over.NoLeft || (over.Left is null && inherited.NoLeft),
+            Right = over.NoRight ? null : over.Right ?? inherited.Right,
+            NoRight = over.NoRight || (over.Right is null && inherited.NoRight),
+            TopLeftToBottomRight = over.NoTopLeftToBottomRight ? null : over.TopLeftToBottomRight ?? inherited.TopLeftToBottomRight,
+            NoTopLeftToBottomRight = over.NoTopLeftToBottomRight || (over.TopLeftToBottomRight is null && inherited.NoTopLeftToBottomRight),
+            TopRightToBottomLeft = over.NoTopRightToBottomLeft ? null : over.TopRightToBottomLeft ?? inherited.TopRightToBottomLeft,
+            NoTopRightToBottomLeft = over.NoTopRightToBottomLeft || (over.TopRightToBottomLeft is null && inherited.NoTopRightToBottomLeft)
+        };
+    }
+
     /// <summary>Applies this style contribution to inherited formatting. Apply direct formatting afterwards.</summary>
     public RunFormatting ApplyRunFormatting(RunFormatting inherited)
     {
@@ -286,7 +313,8 @@ public sealed class ImportedTableStyle
             over.Italic ?? inherited.Italic,
             over.ColorHex ?? inherited.ColorHex)
         {
-            RunProperties = inherited.RunProperties.Overlay(over.RunProperties)
+            RunProperties = inherited.RunProperties.Overlay(over.RunProperties),
+            Borders = ImportedTableStyleCellFormat.OverlayBorders(inherited.Borders, over.Borders)
         };
 
     private static ParsedStyle Parse(DocumentStyle style)
@@ -378,8 +406,33 @@ public sealed class ImportedTableStyle
             ReadToggle(rPr?.Element(W + "i")),
             color)
         {
-            RunProperties = ReadRunProperties(rPr)
+            RunProperties = ReadRunProperties(rPr),
+            Borders = ReadCellBorders(tcPr?.Element(W + "tcBorders"))
         };
+    }
+
+    private static CellBorders? ReadCellBorders(XElement? borders)
+    {
+        if (borders is null) return null;
+        bool Removed(string name) => borders.Element(W + name)?.Attribute(W + "val")?.Value is "nil" or "none";
+        CellBorderEdge? Edge(string name)
+        {
+            var element = borders.Element(W + name);
+            if (element is null || Removed(name)) return null;
+            var color = element.Attribute(W + "color")?.Value;
+            var width = int.TryParse(element.Attribute(W + "sz")?.Value, NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out var size) ? size / 8.0 : 0.5;
+            return new CellBorderEdge(BorderLineStyles.FromToken(element.Attribute(W + "val")?.Value),
+                color is null or "auto" ? "#000000" : "#" + color.TrimStart('#'), width);
+        }
+        var result = new CellBorders
+        {
+            Top = Edge("top"), Bottom = Edge("bottom"), Left = Edge("left"), Right = Edge("right"),
+            TopLeftToBottomRight = Edge("tl2br"), TopRightToBottomLeft = Edge("tr2bl"),
+            NoTop = Removed("top"), NoBottom = Removed("bottom"), NoLeft = Removed("left"), NoRight = Removed("right"),
+            NoTopLeftToBottomRight = Removed("tl2br"), NoTopRightToBottomLeft = Removed("tr2bl")
+        };
+        return result.IsEmpty ? null : result;
     }
 
     private static ImportedTableStyleRunFormat ReadRunProperties(XElement? properties)

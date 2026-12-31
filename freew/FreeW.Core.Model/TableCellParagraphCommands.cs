@@ -655,7 +655,8 @@ internal sealed class TableParagraphFormattingChange
         paragraph.Formatting = formatting;
         if (TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
             && formatting != _previous && paragraph.ParagraphFormatRevision is null)
-            paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(_previous, context.RevisionAuthor);
+            paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(
+                _previous, context.RevisionAuthor, _previousNumbering);
 
         if (_previousNumbering is not null && formatting.ListKind != _previous.ListKind)
         {

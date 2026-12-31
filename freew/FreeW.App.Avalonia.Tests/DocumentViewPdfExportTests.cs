@@ -1112,6 +1112,32 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExportsBothStrokesOfDoubleCharacterBorder() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Double border", RunFormatting.Default with
+            {
+                CharacterBorder = new ParagraphBorder("#7F6000", 1.5)
+                {
+                    LineStyle = BorderLineStyle.Double,
+                    Left = false,
+                    Right = false,
+                },
+            }));
+            document.Blocks.Add(paragraph);
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var border = view.BuildPdfContent().Pages[0].Ops.OfType<PdfPath>()
+                .Single(path => path.StrokeColor == new PdfColor(0x7F, 0x60, 0x00));
+            border.Contours.Should().HaveCount(4, "top and bottom each have two strokes");
+            border.StrokeDash.Should().BeNull();
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsSuperscriptAndSubscriptScaleAndBaselines() =>
         Session.Dispatch(() =>
         {

@@ -1,3 +1,4 @@
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Comments;
@@ -263,6 +264,13 @@ public sealed class PresentationReviewSessionController
         if (addresses.Count == 0)
         {
             return new(false, null, emptyMessage, PresentationReviewRefreshPlan.None);
+        }
+
+        if (_adapter.ActiveSheet is { IsProtected: true } sheet)
+        {
+            addresses = addresses.Where(address => CommandGuards.CanSelectCell(_adapter.Workbook, sheet, address)).ToArray();
+            if (addresses.Count == 0)
+                return new(false, null, "No review items can be selected on this protected sheet.", PresentationReviewRefreshPlan.None);
         }
 
         var current = SelectedAddress ?? addresses[0];
