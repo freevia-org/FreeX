@@ -400,6 +400,48 @@ internal static class XlsxExternalLinkAuthoringWriter
             if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, entry.FullName, worksheetXml);
         }
+
+        // The workbook's names that refer to a linked workbook ('[C:\Data\Book.xlsx]Data'!$A$1 from
+        // an .xls) number it the same way.
+        if (archive.GetEntry("xl/workbook.xml") is { } workbookEntry)
+        {
+            var workbookXml = XlsxPackageXmlEditor.LoadXml(workbookEntry);
+            var namesChanged = false;
+            foreach (var definedName in workbookXml.Root?.Element(WorkbookNs + "definedNames")?.Elements(WorkbookNs + "definedName") ?? [])
+            {
+                var rewritten = RewriteBookReferences(definedName.Value, bookKeyToOrdinal);
+                if (!string.Equals(rewritten, definedName.Value, StringComparison.Ordinal))
+                {
+                    definedName.Value = rewritten;
+                    namesChanged = true;
+                }
+            }
+
+            if (namesChanged)
+                XlsxPackageXmlEditor.ReplaceXml(archive, "xl/workbook.xml", workbookXml);
+        }
+    }
+
+    private static string RewriteBookReferences(string text, IReadOnlyDictionary<string, int> bookKeyToOrdinal)
+    {
+        if (string.IsNullOrEmpty(text) || !QuotedExternalReferencePattern.IsMatch(text))
+            return text;
+
+        var stringLiteralSpans = FindDoubleQuotedStringLiteralSpans(text);
+        return QuotedExternalReferencePattern.Replace(text, match =>
+        {
+            if (IsIndexInsideAnySpan(stringLiteralSpans, match.Index))
+                return match.Value;
+
+            var book = match.Groups[1].Value.Replace("''", "'");
+            if (book.Length == 0 || book.All(char.IsAsciiDigit) ||
+                !bookKeyToOrdinal.TryGetValue(NormalizeBookKey(book), out var ordinal))
+            {
+                return match.Value;
+            }
+
+            return $"'[{ordinal}]{match.Groups[2].Value}'!";
+        });
     }
 
     private static void WriteExternalLinkPart(ZipArchive archive, string partPath, ExternalReferenceGroup reference)
@@ -417,6 +459,9 @@ internal static class XlsxExternalLinkAuthoringWriter
                     WorkbookNs + "sheetName",
                     new XAttribute("val", name)))));
         }
+
+        if (reference.CachedLink is { DefinedNames.Count: > 0 } named)
+            externalBook.Add(DefinedNames(named));
 
         if (reference.CachedLink is { CachedSheetData.Count: > 0 } link)
             externalBook.Add(CachedValues(link));
@@ -442,6 +487,21 @@ internal static class XlsxExternalLinkAuthoringWriter
                     new XAttribute("TargetMode", "External"))));
         XlsxPackageXmlEditor.ReplaceXml(archive, relsPath, relsXml);
     }
+
+    // The linked workbook's names its formulas use, as Excel writes them: refersTo with its "=",
+    // and sheetId for a name that belongs to one of the linked sheets.
+    private static XElement DefinedNames(ExternalLinkModel link) =>
+        new(
+            WorkbookNs + "definedNames",
+            link.DefinedNames.Select(name => new XElement(
+                WorkbookNs + "definedName",
+                new XAttribute("name", name.Name),
+                name.RefersTo is { Length: > 0 } refersTo
+                    ? new XAttribute("refersTo", refersTo.StartsWith('=') || refersTo.StartsWith('#') ? refersTo : "=" + refersTo)
+                    : null,
+                name.SheetId is { } sheetId
+                    ? new XAttribute("sheetId", sheetId.ToString(CultureInfo.InvariantCulture))
+                    : null)));
 
     private static XElement CachedValues(ExternalLinkModel link) =>
         new(
@@ -600,6 +660,19 @@ internal static class XlsxExternalLinkAuthoringWriter
         var order = new List<string>();
         var groups = new Dictionary<string, (string Book, List<string> SheetNames)>(StringComparer.OrdinalIgnoreCase);
 
+        // The links read from an .xls come first, in the file's order, so a formula that numbers a
+        // link ([1]!Total, for a name in a linked workbook) names the same workbook here, and a link
+        // no formula uses is kept, as Excel keeps it.
+        foreach (var link in workbook.ExternalLinks)
+        {
+            if (link.PackagePart != LegacyXlsFileAdapter.XlsExternalBookPart || link.TargetUri is not { Length: > 0 } target)
+                continue;
+
+            var linkKey = NormalizeBookKey(target);
+            if (groups.TryAdd(linkKey, (target, [])))
+                order.Add(linkKey);
+        }
+
         foreach (var sheet in workbook.Sheets)
         {
             foreach (var pair in sheet.GetOccupiedCellMap())
@@ -637,8 +710,12 @@ internal static class XlsxExternalLinkAuthoringWriter
                         order.Add(key);
                     }
 
-                    if (!group.SheetNames.Contains(sheetName, StringComparer.OrdinalIgnoreCase))
-                        group.SheetNames.Add(sheetName);
+                    // A 3-D reference ('[Book.xlsx]Jan:Mar'!A1) names its first and last sheet.
+                    foreach (var name in sheetName.Split(':'))
+                    {
+                        if (!group.SheetNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+                            group.SheetNames.Add(name);
+                    }
                 }
             }
         }
