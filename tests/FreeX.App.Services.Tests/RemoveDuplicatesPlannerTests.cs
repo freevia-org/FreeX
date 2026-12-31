@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Free.Shared.AppServices;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -6,6 +7,60 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class RemoveDuplicatesPlannerTests
 {
+    [Theory]
+    [InlineData(UserMessageResult.Yes, RemoveDuplicatesSelectionStatus.Ready, true)]
+    [InlineData(UserMessageResult.No, RemoveDuplicatesSelectionStatus.Ready, false)]
+    [InlineData(UserMessageResult.Cancel, RemoveDuplicatesSelectionStatus.Cancelled, false)]
+    public void ResolveSelection_AdjacentData_RespectsChoiceWithoutChangingCells(
+        UserMessageResult answer, RemoveDuplicatesSelectionStatus status, bool expand)
+    {
+        var sheet = CreateWorkbook().Sheets.Single();
+        for (uint row = 1; row <= 4; row++)
+        {
+            sheet.SetCell(Address(sheet, row, 1), new TextValue("A" + row));
+            sheet.SetCell(Address(sheet, row, 2), new TextValue("B" + row));
+        }
+        var selected = Range(sheet, 1, 1, 4, 1);
+        var whole = Range(sheet, 1, 1, 4, 2);
+        var calls = 0;
+        var result = RemoveDuplicatesPlanner.ResolveSelection(sheet, selected, [selected], (current, expanded) =>
+        {
+            calls++;
+            current.Should().Be(selected);
+            expanded.Should().Be(whole);
+            return answer;
+        });
+
+        calls.Should().Be(1);
+        result.Status.Should().Be(status);
+        result.Range.Should().Be(expand ? whole : selected);
+        sheet.GetValue(2, 1).Should().Be(new TextValue("A2"));
+        sheet.GetValue(2, 2).Should().Be(new TextValue("B2"));
+    }
+
+    [Fact]
+    public void ResolveSelection_WholeRegionSingleCellAndMultipleAreas_DoNotPrompt()
+    {
+        var sheet = CreateWorkbook().Sheets.Single();
+        sheet.SetCell(Address(sheet, 1, 1), new TextValue("A"));
+        sheet.SetCell(Address(sheet, 1, 2), new TextValue("B"));
+        sheet.SetCell(Address(sheet, 2, 1), new TextValue("C"));
+        sheet.SetCell(Address(sheet, 2, 2), new TextValue("D"));
+        var whole = Range(sheet, 1, 1, 2, 2);
+        var cell = Range(sheet, 2, 1, 2, 1);
+        var other = Range(sheet, 1, 2, 1, 2);
+        static UserMessageResult Unexpected(GridRange _, GridRange __) =>
+            throw new InvalidOperationException("No warning should be shown.");
+
+        RemoveDuplicatesPlanner.ResolveSelection(sheet, whole, [whole], Unexpected)
+            .Should().Be(new RemoveDuplicatesSelectionResult(RemoveDuplicatesSelectionStatus.Ready, whole));
+        RemoveDuplicatesPlanner.ResolveSelection(sheet, cell, [cell], Unexpected)
+            .Should().Be(new RemoveDuplicatesSelectionResult(RemoveDuplicatesSelectionStatus.Ready, whole));
+        RemoveDuplicatesPlanner.ResolveSelection(sheet, cell, [cell, other], Unexpected)
+            .Status.Should().Be(RemoveDuplicatesSelectionStatus.MultipleRanges);
+        sheet.GetValue(2, 2).Should().Be(new TextValue("D"));
+    }
+
     [Fact]
     public void BuildColumnChoices_UsesHeaderLabelsAndColumnLetterFallbacks()
     {

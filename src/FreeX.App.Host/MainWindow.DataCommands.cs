@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using FreeX.App.Presentation.Consolidate;
+using FreeX.App.Presentation.Shell;
 using FreeX.App.Presentation.DataTools;
 using FreeX.App.Services;
 using FreeX.Core.Calc;
@@ -372,14 +373,26 @@ public partial class MainWindow
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
 
-        // Like Excel, a single active cell stands for its current region, which gets selected.
-        if (sheet is not null && range.RowCount == 1 && range.ColCount == 1 &&
-            SelectionRangeService.GetCurrentRegion(sheet, range.Start) is { } region &&
-            (region.RowCount > 1 || region.ColCount > 1))
+        if (sheet is null)
+            return;
+
+        var selection = RemoveDuplicatesPlanner.ResolveSelection(
+            sheet, range, GetCurrentSelectionRanges(range),
+            (_, _) => ShowOwnedSynchronousPrompt(FreeXSynchronousPromptCatalog.ForRemoveDuplicatesAdjacentData()));
+        if (selection.Status == RemoveDuplicatesSelectionStatus.MultipleRanges)
         {
-            range = region;
-            SheetGrid.SelectedRange = region;
+            ShowOwnedMessage(
+                UiText.Get("MainWindowMessage_RemoveDuplicatesMultipleSelections"),
+                UiText.Get("MainWindowMessage_RemoveDuplicatesTitle"),
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
+        if (selection.Status != RemoveDuplicatesSelectionStatus.Ready)
+            return;
+
+        if (selection.Range != range)
+            SheetGrid.SelectedRange = selection.Range;
+        range = selection.Range;
 
         var columns = sheet is null
             ? RemoveDuplicatesPlanner.BuildColumnChoices(range, RemoveDuplicatesText)

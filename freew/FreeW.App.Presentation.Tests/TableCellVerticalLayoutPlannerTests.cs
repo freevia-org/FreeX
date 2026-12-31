@@ -5,6 +5,21 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class TableCellVerticalLayoutPlannerTests
 {
+    [Fact]
+    public void MergedContentUsesTheWholeSpanBeforeGrowingFlexibleRows()
+    {
+        var table = new Table();
+        table.Rows.Add(Row(Cell(2, VerticalMergeState.Restart)));
+        table.Rows.Add(Row(Cell(2, VerticalMergeState.Continue)));
+        table.Rows.Add(Row(Cell(2, VerticalMergeState.Continue)));
+        table.Rows[2].HeightRule = TableRowHeightRule.Exact;
+
+        TableCellVerticalLayoutPlanner.ResolveMergedRowHeights(table, [20, 20, 20], [(0, 0, 55)])
+            .Should().Equal(20, 20, 20);
+        TableCellVerticalLayoutPlanner.ResolveMergedRowHeights(table, [20, 20, 20], [(0, 0, 75)])
+            .Should().Equal(20, 35, 20);
+    }
+
     [Theory]
     [InlineData(TableCellVerticalAlignment.Top, 0)]
     [InlineData(TableCellVerticalAlignment.Center, 25)]

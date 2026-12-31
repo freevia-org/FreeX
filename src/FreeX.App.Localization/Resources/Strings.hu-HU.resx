@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>A(z) {0} fájlok nem támogatják az olyan munkafüzet-funkciókat, mint a több munkalap vagy a diagramok. Ha folytatja, csak az aktuális munkalap adatai lesznek mentve, a többi munkalap, a diagramok és a formázás elvész. Megtartja ezt a formátumot?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Kompatibilitás-ellenőrző</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>A munkafüzet alábbi szolgáltatásait az Excel 97-2003 formátum nem támogatja, így azok elvesznek vagy módosulnak, ha ebben a formátumban menti:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Folytatja a mentést ebben a formátumban?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Rendezési figyelmeztetés</value>
   </data>

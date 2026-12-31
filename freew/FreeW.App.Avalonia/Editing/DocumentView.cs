@@ -975,12 +975,19 @@ public sealed partial class DocumentView : Control
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (MutationBus.TryUndoAuthorized(AuthorizeHistoryUndo))
+        TablePageBreakHistory? pageBreak = null;
+        if (MutationBus.TryUndoAuthorized((command, context) =>
+            {
+                if (!AuthorizeHistoryUndo(command, context)) return false;
+                _tablePageBreakHistory.TryGetValue(command, out pageBreak);
+                return true;
+            }))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
             ClampCaret();
             ClampNestedCaret();
+            RestoreTablePageBreakCaret(pageBreak, undo: true);
         }
     }
 
@@ -990,12 +997,19 @@ public sealed partial class DocumentView : Control
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (MutationBus.TryRedoAuthorized(AuthorizeHistoryRedo))
+        TablePageBreakHistory? pageBreak = null;
+        if (MutationBus.TryRedoAuthorized((command, context) =>
+            {
+                if (!AuthorizeHistoryRedo(command, context)) return false;
+                _tablePageBreakHistory.TryGetValue(command, out pageBreak);
+                return true;
+            }))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
             ClampCaret();
             ClampNestedCaret();
+            RestoreTablePageBreakCaret(pageBreak, undo: false);
         }
     }
 
@@ -1190,14 +1204,44 @@ public sealed partial class DocumentView : Control
         _findNested = new FindNestedState(request, match, resume, CaptureFindMarkCaret());
         FindNestedMatch = match;
 
-        // This surface does not lay a nested table out (its text is model-only here), so no caret or
-        // selection can sit in it: the cue is the cell of the top-level table that holds it, brought into
-        // view and shaded until the caret moves or the document is edited.
         if (_laidOutWidth < 0)
             Relayout(FallbackWidth);
         Focus();
         InvalidateVisual();
         ScrollToCaretRequested?.Invoke();
+    }
+
+    internal IReadOnlyList<Rect> FindNestedMatchRects()
+    {
+        if (_findNested is not { Match: { Path: { Count: > 0 } path } match } state
+            || state.Caret != CaptureFindMarkCaret() || match.Block < 0 || match.Block >= _doc.Blocks.Count
+            || _doc.Blocks[match.Block] is not Table table)
+            return [];
+
+        TableCell? cell = null;
+        foreach (var step in path)
+        {
+            if (step.Row < 0 || step.Row >= table.Rows.Count || step.Cell < 0 || step.Cell >= table.Rows[step.Row].Cells.Count)
+                return [];
+            cell = table.Rows[step.Row].Cells[step.Cell];
+            if (step.NestedIndex < 0) break;
+            if (step.NestedIndex >= cell.NestedTables.Count) return [];
+            table = cell.NestedTables[step.NestedIndex];
+        }
+        if (cell is null) return [];
+
+        var rects = new List<Rect>();
+        for (var p = Math.Max(0, match.FirstParagraph); p <= match.LastParagraph && p < cell.Paragraphs.Count; p++)
+        {
+            var paragraph = cell.Paragraphs[p];
+            var start = p == match.FirstParagraph ? match.Start : 0;
+            var end = p == match.LastParagraph ? match.EndOffset : int.MaxValue;
+            foreach (var glyph in _nestedAutomationText)
+                if (ReferenceEquals(glyph.Paragraph, paragraph) && glyph.Start < end
+                    && glyph.Start + glyph.Length > start && glyph.Bounds.Width > 0 && glyph.Bounds.Height > 0)
+                    rects.Add(glyph.Bounds);
+        }
+        return rects;
     }
 
     /// <summary>
@@ -1206,6 +1250,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal Rect? FindNestedCueRect()
     {
+        if (FindNestedMatchRects().FirstOrDefault() is { Width: > 0 } matchRect)
+            return matchRect;
         if (_findNested is not { Match: { Path: { Count: > 0 } path } match } state
             || state.Caret != CaptureFindMarkCaret()
             || match.Block < 0
@@ -1318,7 +1364,9 @@ public sealed partial class DocumentView : Control
     }
 
     private FindMarkCaretState CaptureFindMarkCaret() =>
-        new(_caret, _selectionAnchor, _cellCaret, _cellAnchor, _hfCaret, _hfSelectionAnchor);
+        new(_caret, _selectionAnchor, _cellCaret, _cellAnchor, _hfCaret, _hfSelectionAnchor,
+            _nestedCaret is { } nested ? (nested.Paragraph, nested.Offset) : null,
+            _nestedCaret is not null ? (_nestedAnchorParagraph, _nestedAnchor) : null);
 
     /// <summary>
     /// A chart, WordArt or SmartArt that Find Next landed on is also selected as a drawing object, like a
@@ -1355,7 +1403,9 @@ public sealed partial class DocumentView : Control
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellCaret,
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellAnchor,
         (HfTarget Target, int Offset)? HfCaret,
-        (HfTarget Target, int Offset)? HfAnchor);
+        (HfTarget Target, int Offset)? HfAnchor,
+        (Paragraph Paragraph, int Offset)? NestedCaret,
+        (int? ParagraphIndex, int Offset)? NestedAnchor);
 
     private sealed record FindMarkState(FindReplaceMatch Match, FindMarkCaretState Caret);
 
@@ -4681,6 +4731,10 @@ public sealed partial class DocumentView : Control
             runText.Append(g.Ch);
             runEndX = Math.Max(runEndX, g.X + Math.Max(1, g.W));
             runLineHeight = Math.Max(runLineHeight, g.LineHeight);
+            // Plain PDF text uses natural space widths. Start the next run at its
+            // placed position so the expanded space survives export.
+            if (g.JustifiedSpace)
+                Flush();
         }
 
         Flush();
@@ -11674,7 +11728,7 @@ public sealed partial class DocumentView : Control
                     var box = cells[c];
                     var bx = left + box.X + placement.Item2;
                     var by = y + box.Y - top;
-                    var pad = NoteTableLayoutPlanner.CellPaddingDip;
+                    var pad = NoteTableLayoutPlanner.ResolvePadding(table, box.Cell);
                     if (emit)
                     {
                         var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
@@ -11694,8 +11748,9 @@ public sealed partial class DocumentView : Control
                             : TableCellBorderVisualPlanner.Build(box.Cell.Borders, PxPerPoint);
                         if (plan.HasVisibleEdges || plan.HasVisibleDiagonals)
                             _noteTableEdges.Add((new Rect(bx, by, box.Width, box.Height), plan));
-                        LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad, by + pad,
-                            Math.Max(1, box.Width - 2 * pad), true);
+                        LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad.Left,
+                            by + pad.Top + NoteTableLayoutPlanner.ResolveContentOffset(table, box),
+                            Math.Max(1, box.Width - pad.Left - pad.Right), true);
                     }
                 }
                 y += bottom - top;
@@ -15313,7 +15368,8 @@ public sealed partial class DocumentView : Control
     }
 
     private double MeasureTableRowHeight(
-        int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold)
+        int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold,
+        bool excludeMerged = false, int? onlyCell = null)
     {
         var importedStyle = ResolveImportedTableStyle(table);
         var defaultMargins = table.DefaultCellMargins ?? TableCellMargins.Default;
@@ -15322,6 +15378,9 @@ public sealed partial class DocumentView : Control
         var row = table.Rows[rowIndex];
         foreach (var projected in TableGridProjection.ProjectRow(row))
         {
+            if (onlyCell is { } selected && projected.CellIndex != selected
+                || excludeMerged && projected.Cell.VerticalMerge != VerticalMergeState.None)
+                continue;
             var column = projected.StartColumn;
             if (column >= widths.Count)
                 break;
@@ -15357,7 +15416,7 @@ public sealed partial class DocumentView : Control
                     + (margins.TopPt + margins.BottomPt) * PxPerPoint;
             height = Math.Max(height, cellHeight);
         }
-        return ApplyAuthoredTableRowHeight(row, height);
+        return onlyCell is null ? ApplyAuthoredTableRowHeight(row, height) : height;
     }
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
@@ -15484,7 +15543,18 @@ public sealed partial class DocumentView : Control
         {
             var rowIndex = pr;
             rowHeights[pr] = MeasureTableRowHeight(blockIndex, table, pr, colWidths,
-                cellIndex => EffectiveFillFor(rowIndex, cellIndex).EffectiveBold) + flowCellSpacingRowReservation;
+                cellIndex => EffectiveFillFor(rowIndex, cellIndex).EffectiveBold,
+                excludeMerged: tableLayoutPlan.HasVerticalMerges) + flowCellSpacingRowReservation;
+        }
+        if (tableLayoutPlan.HasVerticalMerges)
+        {
+            var mergedCells = Enumerable.Range(0, table.Rows.Count)
+                .SelectMany(row => TableGridProjection.ProjectRow(table.Rows[row])
+                    .Where(cell => cell.Cell.VerticalMerge == VerticalMergeState.Restart)
+                    .Select(cell => (Row: row, Column: cell.StartColumn, Height: MeasureTableRowHeight(
+                        blockIndex, table, row, colWidths,
+                        index => EffectiveFillFor(row, index).EffectiveBold, onlyCell: cell.CellIndex))));
+            rowHeights = TableCellVerticalLayoutPlanner.ResolveMergedRowHeights(table, rowHeights, mergedCells);
         }
 
         var floatingAnchorContentY = _layoutContentY;
@@ -15658,6 +15728,8 @@ public sealed partial class DocumentView : Control
             }
 
             rowHeight = ApplyAuthoredTableRowHeight(row, rowHeight) + flowCellSpacingRowReservation;
+            if (tableLayoutPlan.HasVerticalMerges)
+                rowHeight = rowHeights[r];
 
             TableRowFragmentPlan? fragments = null;
             var fragmentStarts = new List<double>();
@@ -16046,8 +16118,37 @@ public sealed partial class DocumentView : Control
                         }
                         var lineOrigin = tx;
                         var firstPlaced = _placed.Count;
-                        foreach (var item in line.Items)
+                        // Match body justification for ordinary horizontal LTR text. Leave
+                        // paragraph endings, explicit breaks and special layout objects alone.
+                        var wordGap = 0d;
+                        var lastVisibleItem = -1;
+                        if (!rotatedCell && !cellParagraphFormat.Rtl
+                            && cellParagraphFormat.Alignment == TextAlignment.Justify
+                            && lineIndex < paraLines.Count - 1 && !line.ManualBreak
+                            && line.AutomaticHyphenWidth == 0 && bidi is null
+                            && line.Items.All(item => !item.Hidden && !item.IsHardBreak
+                                && item.EmbeddedObject is null && item.Equation is null && item.Control is null
+                                && item.TextElement is null && !item.IsTextElementContinuation
+                                && item.RubyLeading == 0 && item.RubyTrailing == 0
+                                && item.Ch >= ' ' && item.Ch <= '~'))
                         {
+                            lastVisibleItem = line.Items.FindLastIndex(item => item.Ch != ' ');
+                            var spaces = 0;
+                            var visibleWidth = 0d;
+                            for (var i = 0; i <= lastVisibleItem; i++)
+                            {
+                                visibleWidth += line.Items[i].Width;
+                                if (i < lastVisibleItem && line.Items[i].Ch == ' ')
+                                    spaces++;
+                            }
+                            var available = Math.Max(10, cellWidth
+                                - (paintMargins.LeftPt + paintMargins.RightPt) * PxPerPoint - markerInset);
+                            if (spaces > 0)
+                                wordGap = Math.Max(0, available - visibleWidth) / spaces;
+                        }
+                        for (var itemIndexInLine = 0; itemIndexInLine < line.Items.Count; itemIndexInLine++)
+                        {
+                            var item = line.Items[itemIndexInLine];
                             if (item.EmbeddedObject is { } embeddedObject)
                             {
                                 var objectY = paintY + Math.Max(0, lineHeight - item.Height);
@@ -16074,7 +16175,9 @@ public sealed partial class DocumentView : Control
                             }
 
                             var ch = item.Ch;
-                            var w = item.Width;
+                            // The placed advance also drives selection, caret hit testing and
+                            // PDF positioning. Include justification in the space itself.
+                            var w = item.Width + (item.Ch == ' ' && itemIndexInLine < lastVisibleItem ? wordGap : 0);
                             var hidden = item.Hidden;
                             var itemFmt = pIdx < cellModel.Paragraphs.Count
                                 ? ResolveCellRunFmt(cellModel.Paragraphs[pIdx].Runs[item.RunIndex], cellModel.Paragraphs[pIdx],
@@ -16100,7 +16203,8 @@ public sealed partial class DocumentView : Control
                                 FormatRevisionAuthor: sourceRun?.FormatRevision?.Author,
                                 FootnoteId: sourceRun?.FootnoteId, EndnoteId: sourceRun?.EndnoteId,
                                 PageFieldRun: sourceRun is not null && (IsLivePageField(sourceRun) || IsLivePageReference(sourceRun)) ? sourceRun : null,
-                                SourceRun: sourceRun, RubyLeading: item.RubyLeading, RubyTrailing: item.RubyTrailing));
+                                SourceRun: sourceRun, RubyLeading: item.RubyLeading, RubyTrailing: item.RubyTrailing,
+                                JustifiedSpace: ch == ' ' && itemIndexInLine < lastVisibleItem && wordGap > 0));
                             glyphOffset += item.SourceLength;
                             paraCharOffset += item.SourceLength;
                             tx += w;
@@ -16258,7 +16362,6 @@ public sealed partial class DocumentView : Control
 
         if (floatingVisualYOffsetDip is > 0)
             _layoutContentY += floatingVisualYOffsetDip.Value;
-        _layoutContentY += 8;
     }
 
     private static InlineImage? InlineDisplayImage(Run run) =>
@@ -18197,7 +18300,13 @@ public sealed partial class DocumentView : Control
 
         // Find Next landed in a table nested in a cell (a table this surface does not lay out): shade the
         // top-level cell that holds it until the caret moves or the document is edited.
-        if (FindNestedCueRect() is { } nestedFindCue)
+        var nestedFindRects = FindNestedMatchRects();
+        if (nestedFindRects.Count > 0)
+        {
+            foreach (var rect in nestedFindRects)
+                context.FillRectangle(CellBlockSelectionBrush, rect);
+        }
+        else if (FindNestedCueRect() is { } nestedFindCue)
             context.FillRectangle(CellBlockSelectionBrush, nestedFindCue);
 
         foreach (var (x, y, lineHeight) in _tabBarSpans)
@@ -30614,13 +30723,19 @@ public sealed partial class DocumentView : Control
     // ── AV-INSERT: Insert-tab inserts (page break / picture / shape / text box / symbol) ──────────
 
     /// <summary>
-    /// Insert an inline page break at the body caret, replacing the selection as one undoable edit.
+    /// Insert an inline page break at the body caret, or a page break after the containing
+    /// top-level table when the caret is in a cell.
     /// </summary>
     public void InsertPageBreak()
     {
-        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
-            || _cellCaret is not null || _nestedCaret is not null)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null)
             return;
+
+        if (_cellCaret is not null || _nestedCaret is not null)
+        {
+            InsertPageBreakAfterCaretTable();
+            return;
+        }
 
         InsertRunAtActiveCaret(Run.PageBreak(), "Insert Page Break");
     }
@@ -31026,7 +31141,9 @@ public sealed partial class DocumentView : Control
 
     public void InsertCaption(string labelText, string text = "")
     {
-        if (_hfCaret is not null) return;
+        if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit)
+            || _hfCaret is not null)
+            return;
         var result = MutationReferences.InsertCaption(_caret.Block, labelText, text);
         var index = result.InsertedBlockIndex;
         _caret = new DocPosition(index, BlockLength(index));
@@ -32616,7 +32733,14 @@ public sealed partial class DocumentView : Control
 
             var current = ComplexFieldRunAtCaret() ?? SimpleFieldRunAtCaret(includeCrossReference: true);
             if (current is null)
+            {
+                // Word updates document fields when F9 is pressed at an ordinary body caret.
+                // Keep selection and story-specific commands confined to their active ranges.
+                if (_shapeCaret is null && _hfCaret is null && _cellCaret is null && _nestedCaret is null
+                    && !IsEditingLocked)
+                    UpdateFields();
                 return;
+            }
             selectedFields = [current];
         }
 
@@ -34673,7 +34797,8 @@ public sealed partial class DocumentView : Control
         if (_nestedCaret is not null && plan.Lines.Count > 1)
             return PasteNestedLines(plan.Lines, undoLabel ?? plan.UndoLabel);
 
-        MutationBus.BeginUndoGroup();
+        var ownsGroup = !MutationBus.IsUndoGroupOpen;
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             InsertText(plan.Lines[0]);
@@ -34684,11 +34809,11 @@ public sealed partial class DocumentView : Control
                     InsertText(plan.Lines[i]);
             }
 
-            MutationBus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
+            if (ownsGroup) MutationBus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
         }
         catch
         {
-            MutationBus.AbortUndoGroup();
+            if (ownsGroup && MutationBus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
             throw;
         }
 
@@ -34703,7 +34828,7 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
-        var (run, paragraph) = GetCaretFormatting();
+        var (run, paragraph) = CellPainterSourceFormatting() ?? GetCaretFormatting();
         _editingSession.Interaction.ToggleFormatPainter(
             run,
             paragraph,
@@ -34715,7 +34840,14 @@ public sealed partial class DocumentView : Control
 
     public bool ApplyFormatPainterToSelection()
     {
-        if (IsEditingLocked || NormalizedSelection() is null)
+        if (IsEditingLocked)
+            return false;
+
+        if (_nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null)
+            return false;
+        if (_cellCaret is not null || SelectedCellRange is not null)
+            return _editingSession.Interaction.TryApplyFormatPainter(TryApplyCellFormatPainter);
+        if (NormalizedSelection() is null)
             return false;
 
         if (!_editingSession.Interaction.TryApplyFormatPainter(CurrentBodyTextRange()))
@@ -37691,7 +37823,8 @@ public sealed partial class DocumentView : Control
         Rect? CellTextClip = null,
         bool ManualBreak = false,
         double RubyLeading = 0,
-        double RubyTrailing = 0)
+        double RubyTrailing = 0,
+        bool JustifiedSpace = false)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;

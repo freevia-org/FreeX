@@ -20901,6 +20901,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Súbory {0} nepodporujú funkcie zošita, ako sú viaceré pracovné hárky alebo grafy. Ak budete pokračovať, uložia sa iba údaje aktuálneho pracovného hárka a ostatné pracovné hárky, grafy a formátovanie sa stratia. Ponechať tento formát?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Kontrola kompatibility</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Nasledujúce funkcie v tomto zošite nie sú vo formáte Excel 97-2003 podporované a pri uložení v tomto formáte sa stratia alebo zmenia:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Pokračovať v ukladaní v tomto formáte?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Upozornenie na zoradenie</value>
   </data>

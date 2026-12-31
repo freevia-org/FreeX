@@ -1,4 +1,5 @@
 using FreeW.App.Presentation.Ribbon;
+using FreeW.App.Presentation.DocumentView;
 
 namespace FreeW.App.Avalonia.Editing;
 
@@ -43,7 +44,7 @@ public sealed partial class DocumentView
             return;
 
         ExitHeaderFooterCaret();
-        if (HeaderFooterSectionLinkPlanner.ToggleLinkToPrevious(_doc.Sections, view.SectionIndex, view.Slot))
-            InvalidateLayoutAndVisual();
+        MutationBus.Execute(new SetHeaderFooterLinkCommand(
+            _doc.Sections, view.SectionIndex, view.Slot, !view.IsLinkedToPrevious));
     }
 }
