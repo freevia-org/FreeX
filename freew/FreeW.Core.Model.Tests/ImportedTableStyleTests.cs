@@ -9,6 +9,44 @@ public class ImportedTableStyleTests
     private const string Ns = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
 
     [Fact]
+    public void ConditionalCellBorders_CascadeByEdgeAndRespectDirectRemovals()
+    {
+        var styles = new Dictionary<string, DocumentStyle>
+        {
+            ["Base"] = new()
+            {
+                Id = "Base", Name = "Base", Type = StyleType.Table,
+                PreservedTableStyleXml = $"<w:style {Ns}><w:tcPr><w:tcBorders><w:left w:val=\"single\" w:color=\"112233\"/></w:tcBorders></w:tcPr>"
+                    + "<w:tblStylePr w:type=\"firstRow\"><w:tcPr><w:tcBorders><w:bottom w:val=\"double\" w:sz=\"16\" w:color=\"ABCDEF\"/></w:tcBorders></w:tcPr></w:tblStylePr></w:style>"
+            },
+            ["Child"] = new()
+            {
+                Id = "Child", Name = "Child", Type = StyleType.Table, BasedOnStyleId = "Base",
+                PreservedTableStyleXml = $"<w:style {Ns}><w:tblStylePr w:type=\"firstRow\"><w:tcPr><w:tcBorders><w:top w:val=\"single\"/><w:left w:val=\"nil\"/></w:tcBorders></w:tcPr></w:tblStylePr>"
+                    + "<w:tblStylePr w:type=\"lastRow\"><w:tcPr><w:tcBorders><w:bottom w:val=\"none\"/></w:tcBorders></w:tcPr></w:tblStylePr></w:style>"
+            }
+        };
+        var style = ImportedTableStyle.TryResolve(styles, "Child")!;
+        var look = new TableFormatting { HeaderRow = true, LastRow = true };
+        var first = style.ResolveCell(look, 0, 3, 0, 1, 2);
+        first.Borders!.Bottom.Should().Be(new CellBorderEdge(BorderLineStyle.Double, "#ABCDEF", 2));
+        first.Borders.Top.Should().NotBeNull();
+        first.Borders.NoLeft.Should().BeTrue();
+        first.Borders.Left.Should().BeNull();
+        var direct = first.ApplyCellBorders(new CellBorders { NoTop = true, Left = new CellBorderEdge() })!;
+        direct.NoTop.Should().BeTrue();
+        direct.Top.Should().BeNull();
+        direct.NoLeft.Should().BeFalse();
+        direct.Left.Should().NotBeNull();
+        direct.Bottom.Should().Be(first.Borders.Bottom);
+        style.ResolveCell(look, 1, 3, 0, 1, 2).Borders!.Bottom.Should().BeNull();
+        var last = style.ResolveCell(look, 2, 3, 0, 1, 2).Borders!;
+        last.NoBottom.Should().BeTrue();
+        last.Left.Should().NotBeNull();
+        style.ResolveCell(new TableFormatting(), 0, 3, 0, 1, 2).Borders!.NoLeft.Should().BeFalse();
+    }
+
+    [Fact]
     public void ConditionalRunProperties_CascadeByPropertyAndRetainExplicitResets()
     {
         var styles = new Dictionary<string, DocumentStyle>

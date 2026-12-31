@@ -354,6 +354,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly List<string> _bookmarkNames;
         private readonly ParagraphFormatting _formatting;
         private readonly string? _styleId;
+        private readonly PreservedNumbering? _preservedNumbering;
         private readonly ParagraphFormatRevision? _formatRevision;
         private readonly RevisionKind _markRevision;
         private readonly string? _markAuthor;
@@ -378,6 +379,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _bookmarkNames = [.. paragraph.BookmarkNames];
             _formatting = formatting;
             _styleId = paragraph.StyleId;
+            _preservedNumbering = paragraph.PreservedNumbering;
             _formatRevision = formatRevision;
             _markRevision = markRevision;
             _markAuthor = markAuthor;
@@ -439,6 +441,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _paragraph.BookmarkNames.AddRange(_bookmarkNames);
             _paragraph.Formatting = _formatting;
             _paragraph.StyleId = _styleId;
+            _paragraph.PreservedNumbering = _preservedNumbering;
             _paragraph.ParagraphFormatRevision = _formatRevision;
             _paragraph.MarkRevision = _markRevision;
             _paragraph.MarkRevisionAuthor = _markAuthor;
