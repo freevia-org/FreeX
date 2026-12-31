@@ -56,6 +56,41 @@ public sealed class XlsbDataTableTests
         Tables(Load(bytes).Sheets[0]).Should().Contain("E3:G5 E3 A1 B1 two");
     }
 
+    [Fact]
+    public void ATableWhoseInputWasDeleted_IsSavedAndRead_WithTheFlagsExcelWrites()
+    {
+        var workbook = CreateTables();
+        var sheet = workbook.Sheets[0];
+        // Row 1 holds every input cell (A1 and B1).
+        new DeleteRowsCommand(sheet.Id, 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        var bytes = Save(workbook);
+
+        // As Excel 365 wrote the same tables: fDeleted1 0x04 and fDeleted2 0x08 with the old addresses.
+        TableFlags(bytes).Should().Equal(0x04, 0x0F, 0x05);
+        var saved = Load(bytes).Sheets[0];
+        Tables(saved).Should().BeEquivalentTo(
+            "B2:C4 C2 A1 - column del1", "E2:G4 E2 A1 B1 two del1 del2", "I2:K3 I3 B1 - row del1");
+        saved.GetValue(4, 3).Should().Be(ErrorValue.Ref);
+        saved.GetValue(4, 7).Should().Be(ErrorValue.Ref);
+    }
+
+    [Fact]
+    public void ACut_LeavesTheOldAddressOfADeletedInput_AsExcelDoes()
+    {
+        var workbook = CreateTables();
+        var sheet = workbook.Sheets[0];
+        var ctx = new TestCommandContext(workbook);
+        new DeleteRowsCommand(sheet.Id, 1).Apply(ctx).Success.Should().BeTrue();
+        sheet.SetCell(CellAddress.Parse("A1", sheet.Id), new NumberValue(5));
+
+        new MoveRangeCommand(sheet.Id, new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("B1", sheet.Id)),
+            CellAddress.Parse("P1", sheet.Id)).Apply(ctx).Success.Should().BeTrue();
+
+        Tables(sheet).Should().BeEquivalentTo(
+            "B2:C4 C2 A1 - column del1", "E2:G4 E2 A1 B1 two del1 del2", "I2:K3 I3 B1 - row del1");
+    }
+
     // The last byte of each BrtTable (0x01AC) in the first sheet, in file order.
     private static List<byte> TableFlags(byte[] file)
     {
@@ -94,7 +129,8 @@ public sealed class XlsbDataTableTests
     private static IEnumerable<string> Tables(Sheet sheet) =>
         sheet.DataTableRegistrations.Select(table =>
             $"{Name(table.TableRange.Start)}:{Name(table.TableRange.End)} {Name(table.FormulaCell)} {Name(table.InputCell)} " +
-            $"{(table.SecondInputCell is { } second ? Name(second) : "-")} {(table.SecondInputCell is not null ? "two" : table.IsRowOriented ? "row" : "column")}");
+            $"{(table.SecondInputCell is { } second ? Name(second) : "-")} {(table.SecondInputCell is not null ? "two" : table.IsRowOriented ? "row" : "column")}" +
+            $"{(table.InputCellDeleted ? " del1" : "")}{(table.SecondInputCellDeleted ? " del2" : "")}");
 
     private static string Name(CellAddress address) => CellAddress.NumberToColumnName(address.Col) + address.Row;
 
