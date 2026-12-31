@@ -312,8 +312,8 @@ public sealed class PageSetupDialog : FreeWDialogWindow, IPageSetupDialogControl
         _height.IsEnabled = state.HeightEnabled;
     }
 
-    public static void ApplyResult(DocumentView editor, PageSetupDialogResult result) =>
-        editor.ApplyPageSettings(page => PageLayoutCommandPlanner.ApplyPageSetupResult(page, result));
+    public static void ApplyResult(DocumentView editor, PageSetupDialogResult result, bool wholeDocument = false) =>
+        editor.ApplyPageSetup(result, wholeDocument);
 
     public static async Task ShowAndApplyAsync(
         Window owner,
@@ -322,12 +322,14 @@ public sealed class PageSetupDialog : FreeWDialogWindow, IPageSetupDialogControl
         Func<Task>? openLineNumbers = null,
         Func<Task>? openBorders = null)
     {
-        var outcome = await new PageSetupDialog(editor.Document.Page, initialTab)
-            .ShowDialog<PageSetupDialogAcceptance?>(owner);
+        var settings = editor.CurrentSectionPageSettings().Clone();
+        settings.DifferentOddEvenPages = editor.Document.Page.DifferentOddEvenPages;
+        var dialog = new PageSetupDialog(settings, initialTab, editor.CurrentSectionStart());
+        var outcome = await dialog.ShowDialog<PageSetupDialogAcceptance?>(owner);
         if (outcome is null)
             return;
 
-        ApplyResult(editor, outcome.Result!);
+        ApplyResult(editor, outcome.Result!, wholeDocument: dialog._applyTo.SelectedIndex == 0);
         if (outcome.FollowUp == PageSetupDialogFollowUp.LineNumbers && openLineNumbers is not null)
             await openLineNumbers();
         else if (outcome.FollowUp == PageSetupDialogFollowUp.Borders && openBorders is not null)

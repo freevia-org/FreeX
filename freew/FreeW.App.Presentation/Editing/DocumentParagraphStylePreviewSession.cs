@@ -21,10 +21,53 @@ public sealed class DocumentParagraphStylePreviewSession
     private readonly DocumentEditingSession _session;
     private IReadOnlyDictionary<int, string?>? _styleIdBaseline;
     private NamedStyleApplicationTarget? _target;
+    private IReadOnlyList<ExternalParagraphBaseline>? _externalBaseline;
+    private readonly HashSet<string> _externalSeededStyles = new();
+
+    private sealed record ExternalParagraphBaseline(
+        Paragraph Paragraph, string? StyleId, Run[] Runs, BookmarkBoundary[] Bookmarks);
 
     internal DocumentParagraphStylePreviewSession(DocumentEditingSession session) => _session = session;
 
-    public bool HasActivePreview => _styleIdBaseline is not null;
+    public bool HasActivePreview => _styleIdBaseline is not null || _externalBaseline is not null;
+
+    /// <summary>Whether the preview addresses a renderer-owned story rather than body block indices.</summary>
+    public bool HasExternalPreview => _externalBaseline is not null;
+
+    /// <summary>Preview a paragraph style on explicit story paragraphs without entering command history.</summary>
+    public bool PreviewExternal(string styleId, IReadOnlyList<Paragraph> paragraphs, Action? apply = null)
+    {
+        if (!_session.Document.Styles.TryGetValue(styleId, out var style)
+            || (apply is null && style.Type != StyleType.Paragraph)
+            || (_externalBaseline is null && paragraphs.Count == 0))
+            return false;
+
+        if (_externalBaseline is null)
+        {
+            if (_styleIdBaseline is not null) return false;
+            _externalBaseline = paragraphs.Select(p => new ExternalParagraphBaseline(
+                p, p.StyleId, [.. p.Runs], [.. p.BookmarkBoundaries])).ToArray();
+            _target = new NamedStyleApplicationTarget([], [], false);
+        }
+        else
+        {
+            RestoreBaseline();
+        }
+
+        if (apply is not null)
+            apply();
+        else
+            foreach (var baseline in _externalBaseline)
+                baseline.Paragraph.StyleId = styleId;
+        return true;
+    }
+
+    /// <summary>Removes catalog entries introduced solely to render a transient preview on cancellation.</summary>
+    public void RegisterExternalSeededStyles(IEnumerable<string> styleIds)
+    {
+        if (_externalBaseline is null) return;
+        _externalSeededStyles.UnionWith(styleIds);
+    }
 
     public NamedStyleApplicationTarget? ActiveTarget => _target;
 
@@ -32,6 +75,7 @@ public sealed class DocumentParagraphStylePreviewSession
     public bool Preview(string? styleId, NamedStyleApplicationTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
+        if (_externalBaseline is not null) return false;
         if (styleId is { Length: > 0 } && !_session.Document.Styles.ContainsKey(styleId))
             return false;
 
@@ -63,7 +107,7 @@ public sealed class DocumentParagraphStylePreviewSession
     /// <summary>Restores the pre-hover paragraph styles and returns the captured renderer target.</summary>
     public NamedStyleApplicationTarget? Cancel()
     {
-        if (_styleIdBaseline is null)
+        if (!HasActivePreview)
             return null;
 
         var target = _target;
@@ -80,6 +124,7 @@ public sealed class DocumentParagraphStylePreviewSession
     {
         if (string.IsNullOrWhiteSpace(styleId)
             || !_session.Document.Styles.ContainsKey(styleId)
+            || _externalBaseline is not null
             || _styleIdBaseline is null
             || _target is not { } target)
         {
@@ -115,6 +160,19 @@ public sealed class DocumentParagraphStylePreviewSession
 
     private void RestoreBaseline()
     {
+        if (_externalBaseline is not null)
+        {
+            foreach (var baseline in _externalBaseline)
+            {
+                var paragraph = baseline.Paragraph;
+                paragraph.StyleId = baseline.StyleId;
+                paragraph.Runs.Clear();
+                paragraph.Runs.AddRange(baseline.Runs);
+                paragraph.BookmarkBoundaries.Clear();
+                paragraph.BookmarkBoundaries.AddRange(baseline.Bookmarks);
+            }
+            return;
+        }
         if (_styleIdBaseline is null)
             return;
 
@@ -128,6 +186,10 @@ public sealed class DocumentParagraphStylePreviewSession
     private void Clear()
     {
         _styleIdBaseline = null;
+        _externalBaseline = null;
+        foreach (var styleId in _externalSeededStyles)
+            _session.Document.Styles.Remove(styleId);
+        _externalSeededStyles.Clear();
         _target = null;
     }
 

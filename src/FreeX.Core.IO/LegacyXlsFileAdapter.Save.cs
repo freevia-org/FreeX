@@ -389,6 +389,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _validationsOnOtherSheets;
         private int _validationsNotSaved;
         private int _validationTextsShortened;
+        private int _cachedLinkValuesNotSaved;
         private IReadOnlyDictionary<SheetId, string>? _currentFeatureFingerprint;
         private readonly HashSet<uint> _tableIds = [];
         private int _tableFiltersDropped;
@@ -1940,7 +1941,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
                 records.Remove(index);
                 records.Add(index, NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(path, sheetNames));
-                foreach (var cached in CachedValueRecords(link, sheetNames.Length))
+                foreach (var cached in CachedValueRecords(link, sheetNames.Length, ref _cachedLinkValuesNotSaved))
                     records.Add(++index, cached);
             }
         }
@@ -2039,8 +2040,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return path.ToString();
         }
 
-        private static IEnumerable<NPOI.HSSF.Record.Record> CachedValueRecords(ExternalLinkModel link, int sheetCount)
+        // The cached values of each sheet of a linked workbook: an XCT record with the number of
+        // CRN records, then one CRN for each run of neighbouring cells in a row, as Excel writes
+        // them. One CRN for each cell (as before) overflowed the XCT's 16-bit count past 65,535
+        // cells, which left the count wrong and the rest of the file unreadable. The count is read as
+        // a signed number when the file is opened again (NPOI), so a sheet that still needs more
+        // than 32,767 runs keeps the first ones; the rest are counted for the warning.
+        private const int MaxCachedRuns = short.MaxValue;
+
+        private static List<NPOI.HSSF.Record.Record> CachedValueRecords(ExternalLinkModel link, int sheetCount, ref int notSaved)
         {
+            var records = new List<NPOI.HSSF.Record.Record>();
             foreach (var sheet in link.CachedSheetData.Where(data => data.SheetId >= 0 && data.SheetId < sheetCount))
             {
                 var cells = sheet.Values
@@ -2052,21 +2062,58 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (cells.Count == 0)
                     continue;
 
-                var count = new byte[4];
-                BitConverter.TryWriteBytes(count.AsSpan(0, 2), (ushort)cells.Count);
-                BitConverter.TryWriteBytes(count.AsSpan(2, 2), (ushort)sheet.SheetId);
-                yield return ReadRecord(NPOI.HSSF.Record.CRNCountRecord.sid, count);
-
-                foreach (var (key, data) in cells)
+                var runs = CachedValueRuns(cells!);
+                if (runs.Count > MaxCachedRuns)
                 {
-                    var crn = new byte[4 + data!.Length];
-                    crn[0] = (byte)(key.Col - 1);
-                    crn[1] = (byte)(key.Col - 1);
-                    BitConverter.TryWriteBytes(crn.AsSpan(2, 2), (ushort)(key.Row - 1));
-                    data.CopyTo(crn, 4);
-                    yield return ReadRecord(NPOI.HSSF.Record.CRNRecord.sid, crn);
+                    notSaved += runs.Skip(MaxCachedRuns).Sum(run => run.Count);
+                    runs.RemoveRange(MaxCachedRuns, runs.Count - MaxCachedRuns);
+                }
+
+                var count = new byte[4];
+                BitConverter.TryWriteBytes(count.AsSpan(0, 2), (ushort)runs.Count);
+                BitConverter.TryWriteBytes(count.AsSpan(2, 2), (ushort)sheet.SheetId);
+                records.Add(ReadRecord(NPOI.HSSF.Record.CRNCountRecord.sid, count));
+
+                foreach (var run in runs)
+                {
+                    var crn = new byte[4 + run.Sum(cell => cell.Data.Length)];
+                    crn[0] = (byte)(run[^1].Key.Col - 1);
+                    crn[1] = (byte)(run[0].Key.Col - 1);
+                    BitConverter.TryWriteBytes(crn.AsSpan(2, 2), (ushort)(run[0].Key.Row - 1));
+                    var position = 4;
+                    foreach (var cell in run)
+                    {
+                        cell.Data.CopyTo(crn, position);
+                        position += cell.Data.Length;
+                    }
+                    records.Add(ReadRecord(NPOI.HSSF.Record.CRNRecord.sid, crn));
                 }
             }
+            return records;
+        }
+
+        // Cells in row order split into runs of neighbouring cells of one row, each small enough
+        // for one record (8,224 bytes of data).
+        private static List<List<((uint Row, uint Col) Key, byte[] Data)>> CachedValueRuns(
+            List<((uint Row, uint Col) Key, byte[] Data)> cells)
+        {
+            const int MaxRecordData = 8224;
+            var runs = new List<List<((uint Row, uint Col) Key, byte[] Data)>>();
+            List<((uint Row, uint Col) Key, byte[] Data)>? current = null;
+            var size = 0;
+            foreach (var cell in cells)
+            {
+                if (current is null || current[^1].Key.Row != cell.Key.Row ||
+                    current[^1].Key.Col + 1 != cell.Key.Col || size + cell.Data.Length > MaxRecordData)
+                {
+                    current = [];
+                    runs.Add(current);
+                    size = 4;
+                }
+                current.Add(cell);
+                size += cell.Data.Length;
+            }
+            return runs;
         }
 
         // One cached value as a SerAr: a type byte, then 8 bytes, or a short string.
@@ -2646,6 +2693,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
                     $"[xls-limits]: {what} beyond row 65,536 or column IV could not be saved in the Excel 97-2003 format."));
+            }
+
+            if (_cachedLinkValuesNotSaved > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_cachedLinkValuesNotSaved:N0} value{(_cachedLinkValuesNotSaved == 1 ? "" : "s")} kept from a linked workbook could not be saved in the Excel 97-2003 format; the formulas that use {(_cachedLinkValuesNotSaved == 1 ? "it" : "them")} show the values again once the links are updated."));
             }
 
             if (_breaksOverLimit > 0)

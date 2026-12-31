@@ -58,6 +58,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             {
                 RevisionEntryKind.Insertion => entry.Paragraph.MarkRevision == RevisionKind.Inserted,
                 RevisionEntryKind.Deletion => entry.Paragraph.MarkRevision == RevisionKind.Deleted,
+                RevisionEntryKind.Formatting => entry.Paragraph.ParagraphFormatRevision is not null,
                 _ => false
             };
         if (!entry.Paragraph.Runs.Contains(run))
@@ -352,6 +353,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly List<BookmarkBoundary> _bookmarks;
         private readonly List<string> _bookmarkNames;
         private readonly ParagraphFormatting _formatting;
+        private readonly string? _styleId;
         private readonly ParagraphFormatRevision? _formatRevision;
         private readonly RevisionKind _markRevision;
         private readonly string? _markAuthor;
@@ -375,6 +377,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _bookmarks = [.. paragraph.BookmarkBoundaries];
             _bookmarkNames = [.. paragraph.BookmarkNames];
             _formatting = formatting;
+            _styleId = paragraph.StyleId;
             _formatRevision = formatRevision;
             _markRevision = markRevision;
             _markAuthor = markAuthor;
@@ -435,6 +438,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _paragraph.BookmarkNames.Clear();
             _paragraph.BookmarkNames.AddRange(_bookmarkNames);
             _paragraph.Formatting = _formatting;
+            _paragraph.StyleId = _styleId;
             _paragraph.ParagraphFormatRevision = _formatRevision;
             _paragraph.MarkRevision = _markRevision;
             _paragraph.MarkRevisionAuthor = _markAuthor;
@@ -450,6 +454,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         int? MoveId,
         FormatRevision? FormatRevision,
         RunFormatting Formatting,
+        string? StyleId,
         int EstimatedBytes)
     {
         public static RunSnapshot Capture(Run run) => new(
@@ -460,6 +465,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             run.MoveRevisionId,
             run.FormatRevision,
             run.Formatting,
+            run.StyleId,
             128 + run.Text.Length * sizeof(char));
 
         public void Restore()
@@ -470,6 +476,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             Run.MoveRevisionId = MoveId;
             Run.FormatRevision = FormatRevision;
             Run.Formatting = Formatting;
+            Run.StyleId = StyleId;
         }
     }
 }

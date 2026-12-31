@@ -201,6 +201,7 @@ public sealed partial class DocumentView : Control
     private readonly List<FloatingWordArtData>  _inlineWordArts  = new();
     private readonly List<FloatingSmartArtData> _inlineSmartArts = new();
     private readonly List<InlineEmbeddedObjectData> _inlineEmbeddedObjects = new();
+    private readonly List<InlineCellPictureData> _inlineCellPictures = new();
     private readonly List<(string Text, EquationVisualSegmentRole Role, EquationVisualBaselineRole BaselineRole,
         double FontSizeScale, string FontFamily, bool Italic)> _equationVisualSegments = new();
     private readonly List<(EquationVisualElementKind Kind, string LinearText, string Numerator, string Denominator,
@@ -802,14 +803,15 @@ public sealed partial class DocumentView : Control
     public bool CanRedo => _bus.CanRedo && _bus.CanRedoAuthorized(AuthorizeHistoryRedo);
 
     private bool AuthorizeHistoryUndo(IDocumentCommand command, IDocumentCommandContext context) =>
-        command is PermissionRangeTextCommand edit
+        InsertCrossReferenceCommand.AllowsHistory(command, context) && (command is PermissionRangeTextCommand edit
             ? !TrackChangesEnabled && edit.CanUndo(context.Document)
-            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryUndo, command.MutationKind);
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryUndo, command.MutationKind));
 
     private bool AuthorizeHistoryRedo(IDocumentCommand command, IDocumentCommandContext context) =>
-        command is PermissionRangeTextCommand edit
+        InsertCrossReferenceCommand.AllowsHistory(command, context, allowReference: !TrackChangesEnabled)
+        && (command is PermissionRangeTextCommand edit
             ? !TrackChangesEnabled && edit.CanRedo(context.Document)
-            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryRedo, command.MutationKind);
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryRedo, command.MutationKind));
 
     public RestrictEditingEnforcementDecision GetRestrictEditingHistoryDecision(
         RestrictEditingOperationKind historyOperation,
@@ -2826,7 +2828,7 @@ public sealed partial class DocumentView : Control
         }
     }
 
-    private void FormatHfRuns(Func<RunFormatting, RunFormatting> transform)
+    private void FormatHfRuns(Func<RunFormatting, RunFormatting> transform, string? styleId = null)
     {
         if (IsEditingLocked || _hfCaret is not { } caret)
             return;
@@ -2857,7 +2859,10 @@ public sealed partial class DocumentView : Control
             var story = store is null ? null : HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot);
             if (story is not null) index = story.Paragraphs.IndexOf(paragraph);
             if (ranges.TryGetValue(index, out var range))
-                RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform);
+            {
+                RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform,
+                    styleId is null ? null : _doc, RevisionAuthor, _editingSession.RevisionDateXmlForEdit(), styleId);
+            }
         });
     }
 
@@ -4387,7 +4392,7 @@ public sealed partial class DocumentView : Control
 
         // Group consecutive same-line, same-format glyphs (excluding the page-left offset) into runs.
         var glyphs = _placed
-            .Where(p => !p.Sentinel && !p.IsBidiGlyph && p.Ch != '\0' && !p.Fmt.Hidden
+            .Where(p => !p.Sentinel && !p.IsBidiGlyph && !p.IsTextElementContinuation && p.Ch != '\0' && !p.Fmt.Hidden
                 && reviewPolicy.RevisionDecision(p.Revision).IsTextVisible)
             .Concat(_automaticHyphenGlyphs
                 .Where(glyph => !glyph.Fmt.Hidden
@@ -4411,7 +4416,7 @@ public sealed partial class DocumentView : Control
                     PaintClip: glyph.PaintClip,
                     CellTextDirection: glyph.CellTextDirection,
                     CellTextRotationCenter: glyph.CellTextRotationCenter,
-                    CellTextClip: glyph.CellTextClip)))
+                    CellTextClip: glyph.CellTextClip, CharacterScale: glyph.CharacterScale)))
             .OrderBy(p => p.Y)
             .ThenBy(p => p.X)
             .ToList();
@@ -4427,6 +4432,7 @@ public sealed partial class DocumentView : Control
         var runLineHeight = 0.0;
         var runText = new StringBuilder();
         RunFormatting? runFmt = null;
+        var runHorizontalScale = 1.0;
         LinkInfo? runLink = null;
         var runPageIndex = -1;
         var runCellTextDirection = CellTextDirection.Horizontal;
@@ -4505,7 +4511,7 @@ public sealed partial class DocumentView : Control
                 face,
                 color,
                 runText.ToString(),
-                runFmt.FontFamily) { Glyphs = runGlyphs }, runFmt, (runEndX - runStartX) / PxPerPoint, runLineHeight / PxPerPoint);
+                runFmt.FontFamily) { Glyphs = runGlyphs, HorizontalScale = runHorizontalScale }, runFmt, (runEndX - runStartX) / PxPerPoint, runLineHeight / PxPerPoint);
 
             if (decorationPlan.HasBorder && decorationPlan.Border is { } border)
             {
@@ -4665,6 +4671,7 @@ public sealed partial class DocumentView : Control
             runLink = null;
             runGlyphs = null;
             runBaselineDip = null;
+            runHorizontalScale = 1;
             runCellTextDirection = CellTextDirection.Horizontal;
             runCellTextRotationCenter = null;
             runCellTextClip = null;
@@ -4705,6 +4712,7 @@ public sealed partial class DocumentView : Control
                 && runPageIndex == pageIndex
                 && Math.Abs(g.Y - runY) < 0.5
                 && FormatKey(pdfFmt) == FormatKey(runFmt)
+                && g.CharacterScale == runHorizontalScale
                 && Nullable.Equals(g.Link, runLink)
                 && g.CellTextDirection == runCellTextDirection
                 && Nullable.Equals(g.CellTextRotationCenter, runCellTextRotationCenter)
@@ -4720,6 +4728,7 @@ public sealed partial class DocumentView : Control
                 runY = g.Y;
                 runLineHeight = 0;
                 runFmt = pdfFmt;
+                runHorizontalScale = g.CharacterScale;
                 runLink = g.Link;
                 runClip = g.PaintClip;
                 runPageIndex = pageIndex;
@@ -4728,7 +4737,7 @@ public sealed partial class DocumentView : Control
                 runCellTextClip = g.CellTextClip;
             }
 
-            runText.Append(g.Ch);
+            runText.Append(g.TextElement ?? g.Ch.ToString());
             runEndX = Math.Max(runEndX, g.X + Math.Max(1, g.W));
             runLineHeight = Math.Max(runLineHeight, g.LineHeight);
             // Plain PDF text uses natural space widths. Start the next run at its
@@ -4766,7 +4775,8 @@ public sealed partial class DocumentView : Control
 
         void EmitBidi(int page, double x, double y, double width, double height, double baseline,
             RunFormatting format, string text, IReadOnlyList<PdfGlyphPlacement>? glyphs,
-            (double Top, double Bottom)? clip, LinkInfo? link, CellTextDirection direction, Point? center, Rect? cellClip)
+            (double Top, double Bottom)? clip, LinkInfo? link, CellTextDirection direction, Point? center, Rect? cellClip,
+            double horizontalScale)
         {
             runPageIndex = page;
             runStartX = x;
@@ -4775,6 +4785,7 @@ public sealed partial class DocumentView : Control
             runLineHeight = height;
             runBaselineDip = baseline;
             runFmt = format;
+            runHorizontalScale = horizontalScale;
             runText.Append(text);
             runGlyphs = glyphs;
             runClip = clip;
@@ -5381,6 +5392,28 @@ public sealed partial class DocumentView : Control
                     smartArtData.Rect,
                     _surfacePlan.PageTopDip(pageIndex),
                     pageHeightPt));
+        }
+
+        foreach (var picture in _inlineCellPictures)
+        {
+            var sourceRect = picture.Rect;
+            var visualRect = RotateCellTextRect(sourceRect, picture.CellTextDirection, picture.CellTextRotationCenter);
+            var pageIndex = PageIndexFromPageSpaceY(visualRect.Top + 0.01);
+            if (pageIndex < 0)
+                continue;
+            var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
+            if (BuildPdfImage(sourceRect, picture.Model, picture.Bitmap, pageTopDip, pageHeightPt) is not { } imageOp)
+                continue;
+            IReadOnlyList<Free.Shared.Pdf.PdfDrawOp> ops = [imageOp];
+            if (picture.CellTextRotationCenter is { } center)
+                ops = [new Free.Shared.Pdf.PdfRotationGroup(PdfPageX(center.X),
+                    pageHeightPt - (center.Y - pageTopDip) / PxPerPoint,
+                    picture.CellTextDirection == CellTextDirection.Rotate90 ? 270 : 90, ops)];
+            if (picture.CellTextClip is { } clip)
+                ops = [new Free.Shared.Pdf.PdfClipGroup(PdfPageX(clip.Left),
+                    pageHeightPt - (clip.Bottom - pageTopDip) / PxPerPoint,
+                    clip.Width / PxPerPoint, clip.Height / PxPerPoint, ops)];
+            AddInlineDrawingOps(visualRect, ops);
         }
 
         foreach (var embeddedObject in _inlineEmbeddedObjects)
@@ -8618,6 +8651,7 @@ public sealed partial class DocumentView : Control
         _inlineWordArts.Clear();
         _inlineSmartArts.Clear();
         _inlineEmbeddedObjects.Clear();
+        _inlineCellPictures.Clear();
         _equationVisualSegments.Clear();
         _equationVisualElements.Clear();
         _cellHits.Clear();
@@ -9423,6 +9457,12 @@ public sealed partial class DocumentView : Control
         foreach (var chart in _inlineCharts) MoveChart(chart);
         foreach (var wordArt in _inlineWordArts) MoveWordArt(wordArt);
         foreach (var smartArt in _inlineSmartArts) MoveSmartArt(smartArt);
+        foreach (var picture in _inlineCellPictures)
+        {
+            var anchor = picture.CellTextRotationCenter ?? picture.Rect.TopLeft;
+            var point = moveForBlock?.Invoke(anchor.X, anchor.Y, picture.BlockIndex) ?? Move(anchor.X, anchor.Y);
+            picture.Rect = TranslateCellTextRect(picture.Rect, point.X - anchor.X, point.Y - anchor.Y);
+        }
         foreach (var embeddedObject in _inlineEmbeddedObjects)
         {
             var anchor = embeddedObject.CellTextRotationCenter ?? embeddedObject.Rect.TopLeft;
@@ -9648,6 +9688,11 @@ public sealed partial class DocumentView : Control
             ShiftWordArt(wordArt, offsetForOwnedObject(wordArt.BlockIndex, wordArt.Rect.X, wordArt.Rect.Y));
         foreach (var smartArt in _inlineSmartArts)
             ShiftSmartArt(smartArt, offsetForOwnedObject(smartArt.BlockIndex, smartArt.Rect.X, smartArt.Rect.Y));
+        foreach (var picture in _inlineCellPictures)
+        {
+            var anchor = picture.CellTextRotationCenter ?? picture.Rect.TopLeft;
+            picture.Rect = ShiftRectBy(picture.Rect, offsetForOwnedObject(picture.BlockIndex, anchor.X, anchor.Y));
+        }
         foreach (var embeddedObject in _inlineEmbeddedObjects)
         {
             var anchor = embeddedObject.CellTextRotationCenter ?? embeddedObject.Rect.TopLeft;
@@ -10376,6 +10421,7 @@ public sealed partial class DocumentView : Control
         _inlineWordArts.Clear();
         _inlineSmartArts.Clear();
         _inlineEmbeddedObjects.Clear();
+        _inlineCellPictures.Clear();
         _equationVisualSegments.Clear();
         _equationVisualElements.Clear();
         _cellHits.Clear();
@@ -13520,7 +13566,8 @@ public sealed partial class DocumentView : Control
                 .Distinct()
                 .ToDictionary(
                     offset => offset,
-                    offset => BuildForLayout("-", nextCells[offset - 1].Fmt).WidthIncludingTrailingWhitespace);
+                    offset => BuildForLayout("-", nextCells[offset - 1].Fmt).WidthIncludingTrailingWhitespace
+                        * nextCells[offset - 1].CharacterScale);
 
             var nextLineHeights = MeasurePlainParagraphLineHeights(
                 nextCells, nextMeasured, nextHeights, nextAvailableWidth, nextPf, _doc.Page,
@@ -13969,6 +14016,29 @@ public sealed partial class DocumentView : Control
             !cell.IsTextElementContinuation && (cell.TextElement ?? cell.Ch.ToString()) == capText);
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ImportedWordLineSpacingPlanner.ApplyHeadingClearance(_doc, paragraph, ResolveParagraphFmt(paragraph));
+        // Shape plain body text before scaling its visual grapheme intervals.
+        var plainScaleParagraph = paragraph.DropCap is null && !HasLockedContentControl(paragraph)
+            && paragraph.Runs.All(run => IsFloatingDrawingRun(run)
+                || (run.Image is null && run.Equation is null && run.FieldKind == RunFieldKind.None
+                    && !run.FieldCodeVisible && run.ComplexField is null
+                    && run.TableFormula is null && run.CrossReference is null
+                    && run.FootnoteId is null && run.EndnoteId is null))
+            && cells.All(cell => !cell.Fmt.Hidden && cell.Fmt.TextEffects is null && cell.Control is null
+                && cell.Revision == RevisionKind.None && !char.IsControl(cell.Ch)
+                && System.Globalization.CharUnicodeInfo.GetUnicodeCategory(cell.Ch) != System.Globalization.UnicodeCategory.Format)
+            && paragraph.Runs.All(run => run.Ruby is null
+                && run.Text.All(ch => !char.IsControl(ch)));
+        // Mixed LTR paragraphs can still scale their ordinary literal spans. Keep fields,
+        // tabs, revisions, equations and other structured items on their existing paths.
+        var scaleLiteralSpans = paragraph.DropCap is null && !HasLockedContentControl(paragraph)
+            && !pf.Rtl && !cells.Any(cell => IsRubyBidiText(cell.Ch));
+        if (plainScaleParagraph || scaleLiteralSpans)
+            for (var index = 0; index < cells.Count; index++)
+                if (IsScalableShapeCell(cells[index]))
+                    cells[index] = cells[index] with { CharacterScale = BodyCharacterScale(cells[index].Fmt) };
+        if (cells.Any(cell => cell.CharacterScale != 1)
+            && !HasScaledShape(cells) && !CanShapeBidi(cells, 0, cells.Count, pf.Rtl))
+            PrepareScaledLiteralGraphemes(cells);
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
         var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
@@ -14172,7 +14242,7 @@ public sealed partial class DocumentView : Control
                 if (decision.IsTextVisible)
                 {
                     var ft = BuildForLayout(cells[c].TextElement ?? cells[c].Ch.ToString(), cells[c].Fmt);
-                    measured[c] = ft.WidthIncludingTrailingWhitespace;
+                    measured[c] = ft.WidthIncludingTrailingWhitespace * cells[c].CharacterScale;
                     heights[c] = ft.Height;
                 }
             }
@@ -14181,6 +14251,8 @@ public sealed partial class DocumentView : Control
         var shapeBidi = CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
         if (shapeBidi)
             MeasureBidiElements(ShapeBidiLine(cells, 0, cells.Count, pf.Rtl), measured, 0);
+        else if (HasScaledShape(cells))
+            MeasureBidiElements(ShapeBidiLine(cells, 0, cells.Count, false), measured, 0);
         else if (!pf.Rtl && !cells.Any(cell => IsRubyBidiText(cell.Ch)))
         {
             for (var start = 0; start < cells.Count;)
@@ -14220,7 +14292,8 @@ public sealed partial class DocumentView : Control
             .Distinct()
             .ToDictionary(
                 offset => offset,
-                offset => BuildForLayout("-", cells[offset - 1].Fmt).WidthIncludingTrailingWhitespace);
+                offset => BuildForLayout("-", cells[offset - 1].Fmt).WidthIncludingTrailingWhitespace
+                    * cells[offset - 1].CharacterScale);
 
         // Keep the full paragraph together for the ordinary text path when keep-lines-together applies,
         // without changing tabs, equations, drop caps, or wrapped float layout.
@@ -14245,7 +14318,8 @@ public sealed partial class DocumentView : Control
         var continuationPlanningInset = Math.Max(0, -indentFirst);
         var supportsThroughFragments = cells.All(cell => cell.EquationElement is null)
             && (alignment == TextAlignment.Left || cells.All(cell => cell.Ch != '\t'));
-        var bidiThrough = alignment != TextAlignment.Justify && CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
+        var bidiThrough = alignment != TextAlignment.Justify
+            && (CanShapeBidi(cells, 0, cells.Count, pf.Rtl) || HasScaledShape(cells));
         var supportsCompleteParagraphPlanning = dropCapPlan is null
             && _wrapExclusions.All(zone => zone.Wrapping is
                 ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through)
@@ -14781,7 +14855,15 @@ public sealed partial class DocumentView : Control
             : inlineFlowPlan.SourceOffsetAtBoundary(boundaryIndex);
 
         BidiLine? bidiLine = null;
-        if ((dropCapPlan is null || dropCapStart < from || dropCapStart >= to)
+        if (HasScaledShape(cells) && from < to
+            && automaticHyphenWidth == 0 && (dropCapPlan is null || dropCapStart < from || dropCapStart >= to)
+            && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks))
+        {
+            bidiLine = ShapeBidiLine(cells, from, to, pf.Rtl,
+                alignment == TextAlignment.Justify && !isLast ? availableWidth : 0);
+            MeasureBidiElements(bidiLine, measured, from);
+        }
+        else if ((dropCapPlan is null || dropCapStart < from || dropCapStart >= to)
             && automaticHyphenWidth == 0 && _wrapExclusions.Count == 0
             && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks)
             && CanShapeBidi(cells, from, to, pf.Rtl))
@@ -14914,7 +14996,7 @@ public sealed partial class DocumentView : Control
             wordGap = 0;
         var bidiThrough = throughFragments is not null && alignment != TextAlignment.Justify
             && automaticHyphenWidth == 0 && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks)
-            && CanShapeBidi(cells, from, to, pf.Rtl);
+            && (CanShapeBidi(cells, from, to, pf.Rtl) || HasScaledShape(cells));
         var throughFit = throughFragments is null ? null : bidiThrough
             ? FitBidiFloatingTextFragments(cells, measured, from, to, throughFragments, pf, colLeft, Math.Max(1, _doc.Page.DefaultTabStopPt))
             : FitFloatingTextFragments(cells, measured, from, to, throughFragments, pf, colLeft, Math.Max(1, _doc.Page.DefaultTabStopPt));
@@ -15114,7 +15196,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x + cells[c].RubyLeading, pageSpaceY, Math.Max(0, measured[c] - cells[c].RubyLeading - cells[c].RubyTrailing), lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun, SourceRun: cells[c].SourceRun, RubyLeading: cells[c].RubyLeading, RubyTrailing: cells[c].RubyTrailing));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x + cells[c].RubyLeading, pageSpaceY, Math.Max(0, measured[c] - cells[c].RubyLeading - cells[c].RubyTrailing), lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun, SourceRun: cells[c].SourceRun, RubyLeading: cells[c].RubyLeading, RubyTrailing: cells[c].RubyTrailing, CharacterScale: cells[c].CharacterScale));
             x += measured[c];
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
@@ -15167,7 +15249,7 @@ public sealed partial class DocumentView : Control
                 sourceCell.Revision,
                 sourceCell.RevisionAuthor,
                 sourceCell.Link,
-                sourceCell.FormatRevision));
+                sourceCell.FormatRevision, CharacterScale: sourceCell.CharacterScale));
             x += automaticHyphenWidth;
         }
 
@@ -15411,7 +15493,7 @@ public sealed partial class DocumentView : Control
                 var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
                 var after = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
                 return WrapCellLines(blockIndex, paragraph, format, innerWidth, useRunFormatting: true,
-                    forceBold: bold, tableStyle: cellStyle).Sum(line => line.Height) + before + after;
+                    forceBold: bold, tableStyle: cellStyle, scaleCell: cell).Sum(line => line.Height) + before + after;
                 }) + NestedTablesHeight(cell, blockIndex, innerWidth)
                     + (margins.TopPt + margins.BottomPt) * PxPerPoint;
             height = Math.Max(height, cellHeight);
@@ -15713,7 +15795,7 @@ public sealed partial class DocumentView : Control
                 var paragraphSpacings = cellParagraphs.Select(CellParagraphSpacing).ToList();
                 var cellParas = cellParagraphs.Select((paragraph, paragraphIndex) =>
                     WrapCellLines(blockIndex, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
-                        useRunFormatting: true, forceBold: forceBold, tableStyle: cellStyle)).ToList();
+                        useRunFormatting: true, forceBold: forceBold, tableStyle: cellStyle, scaleCell: cell)).ToList();
                 var lines = cellParas.SelectMany(pl => pl).ToList(); // flattened for height calc
                 var cellHeight = rotatedCell
                     ? innerW + verticalPad
@@ -16023,6 +16105,7 @@ public sealed partial class DocumentView : Control
 
                 var ty = contentTopY;
                 var firstCellGlyph = _placed.Count;
+                var firstCellPicture = _inlineCellPictures.Count;
                 var firstCellHyphen = _automaticHyphenGlyphs.Count;
                 (double Top, double Bottom)? nestedClip = row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0
                     ? (rect.Top + topPad, Math.Max(rect.Top + topPad, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint))
@@ -16105,7 +16188,8 @@ public sealed partial class DocumentView : Control
                         var lineHeight = Math.Max(1, line.Height - line.RubyInset);
                         var tx = (rotatedCell ? rotatedOrigin.X : rect.Left + leftPad)
                             + markerInset + position.XShift;
-                        var bidi = line.AutomaticHyphenWidth == 0 && pIdx < cellModel.Paragraphs.Count
+                        var bidi = line.AutomaticHyphenWidth == 0 && !line.Items.Any(item => item.Image is not null)
+                            && pIdx < cellModel.Paragraphs.Count
                             ? ShapeCellBidiLine(line.Items, cellModel.Paragraphs[pIdx], cellParagraphFormat.Rtl,
                                 cellEffectiveBold, cellStyle) : null;
                         if (bidi is not null && !rotatedCell)
@@ -16149,6 +16233,24 @@ public sealed partial class DocumentView : Control
                         for (var itemIndexInLine = 0; itemIndexInLine < line.Items.Count; itemIndexInLine++)
                         {
                             var item = line.Items[itemIndexInLine];
+                            if (item.Image is { } image)
+                            {
+                                var imageY = paintY + Math.Max(0, lineHeight - item.Height);
+                                var imageRect = new Rect(tx, imageY, item.Width, item.Height);
+                                _inlineCellPictures.Add(new InlineCellPictureData(imageRect, image,
+                                    DecodeRenderedImage(image), blockIndex, cellModel.TextDirection,
+                                    rotatedCell ? rect.Center : null,
+                                    rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null));
+                                _placed.Add(new PlacedChar(blockIndex, glyphOffset++, tx, imageY, item.Width, item.Height,
+                                    fmt, '\0', Sentinel: false, CellRow: r, CellCol: startCol,
+                                    CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
+                                    CellTextDirection: cellModel.TextDirection,
+                                    CellTextRotationCenter: rotatedCell ? rect.Center : null,
+                                    CellTextClip: rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null));
+                                paraCharOffset += item.SourceLength;
+                                tx += item.Width;
+                                continue;
+                            }
                             if (item.EmbeddedObject is { } embeddedObject)
                             {
                                 var objectY = paintY + Math.Max(0, lineHeight - item.Height);
@@ -16204,7 +16306,8 @@ public sealed partial class DocumentView : Control
                                 FootnoteId: sourceRun?.FootnoteId, EndnoteId: sourceRun?.EndnoteId,
                                 PageFieldRun: sourceRun is not null && (IsLivePageField(sourceRun) || IsLivePageReference(sourceRun)) ? sourceRun : null,
                                 SourceRun: sourceRun, RubyLeading: item.RubyLeading, RubyTrailing: item.RubyTrailing,
-                                JustifiedSpace: ch == ' ' && itemIndexInLine < lastVisibleItem && wordGap > 0));
+                                JustifiedSpace: ch == ' ' && itemIndexInLine < lastVisibleItem && wordGap > 0,
+                                CharacterScale: item.CharacterScale));
                             glyphOffset += item.SourceLength;
                             paraCharOffset += item.SourceLength;
                             tx += w;
@@ -16238,6 +16341,10 @@ public sealed partial class DocumentView : Control
 
                         if (line.AutomaticHyphenWidth > 0)
                         {
+                            var lastItem = line.Items[^1];
+                            var hyphenFormat = lastItem.CharacterScale != 1
+                                ? ResolveCellRunFmt(cellModel.Paragraphs[pIdx].Runs[lastItem.RunIndex],
+                                    cellModel.Paragraphs[pIdx], cellEffectiveBold, cellStyle) : fmt;
                             _automaticHyphenGlyphs.Add(new AutomaticHyphenGlyph(
                                 blockIndex,
                                 glyphOffset,
@@ -16245,7 +16352,7 @@ public sealed partial class DocumentView : Control
                                 paintY,
                                 line.AutomaticHyphenWidth,
                                 lineHeight,
-                                fmt,
+                                hyphenFormat,
                                 CommentId: null,
                                 Revision: RevisionKind.None,
                                 RevisionAuthor: null,
@@ -16253,7 +16360,8 @@ public sealed partial class DocumentView : Control
                                 FormatRevision: null,
                                 CellTextDirection: cellModel.TextDirection,
                                 CellTextRotationCenter: rotatedCell ? rect.Center : null,
-                                CellTextClip: rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null));
+                                CellTextClip: rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null,
+                                CharacterScale: lastItem.CharacterScale));
                         }
 
                         ty += line.Height;
@@ -16299,6 +16407,15 @@ public sealed partial class DocumentView : Control
                         }
                         var clipTop = rect.Top + topPad;
                         return (clipTop, Math.Max(clipTop, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint));
+                    }
+                    if (!rotatedCell)
+                    {
+                        for (var i = firstCellPicture; i < _inlineCellPictures.Count; i++)
+                        {
+                            var picture = _inlineCellPictures[i];
+                            var (top, bottom) = ClipBounds(picture.Rect.Top);
+                            picture.IntersectClip(new Rect(rect.Left, top, rect.Width, Math.Max(0, bottom - top)));
+                        }
                     }
                     for (var i = firstCellGlyph; i < _placed.Count; i++)
                     {
@@ -17174,6 +17291,23 @@ public sealed partial class DocumentView : Control
         VerticalAlign = VerticalAlign.Superscript
     };
 
+    // Restrict the ordinary per-grapheme cell path to horizontal, unmerged Latin literal text.
+    // Structured runs and complex scripts require their own shaping/placement path.
+    private static bool CanScaleLiteralCell(TableCell cell) =>
+        cell.GridSpan == 1 && cell.VerticalMerge == VerticalMergeState.None
+        && cell.TextDirection == CellTextDirection.Horizontal && cell.NestedTables.Count == 0
+        && cell.Paragraphs.All(paragraph => !paragraph.Formatting.Rtl && paragraph.Runs.All(run =>
+            run.Image is null && run.Equation is null && run.Shape is null && run.WordArt is null
+            && run.Ruby is null && run.Chart is null && run.EmbeddedObject is null && run.SmartArt is null
+            && run.PreservedDrawing is null && run.DrawingGroup is null && run.SubDocument is null
+            && run.FieldKind == RunFieldKind.None && run.ComplexField is null && run.TableFormula is null
+            && run.Citation is null && run.CrossReference is null && run.FootnoteId is null && run.EndnoteId is null
+            && run.Control is null && run.PositionalTab is null && !run.IsPageBreak && !run.IsColumnBreak
+            && !run.IsCommentReference && run.BidiScope is null && run.BidiOriginalRtl != true
+            && run.Revision == RevisionKind.None && run.FormatRevision is null && run.NestedRevision is null
+            && run.Text.All(ch => ch is >= ' ' and <= '~' or >= '\u00C0' and <= '\u024F' or >= '\u0300' and <= '\u036F')
+            && (run.Text.Length == 0 || run.Text[0] is not (>= '\u0300' and <= '\u036F'))));
+
     private List<CellWrappedLine> WrapCellLines(
         int blockIndex,
         Paragraph paragraph,
@@ -17181,11 +17315,15 @@ public sealed partial class DocumentView : Control
         double maxInner,
         bool useRunFormatting = false,
         bool forceBold = false,
-        ImportedTableStyleCellFormat? tableStyle = null)
+        ImportedTableStyleCellFormat? tableStyle = null,
+        TableCell? scaleCell = null)
     {
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
         var items = new List<CellWrappedItem>();
+        var scaleLiteralCell = scaleCell is not null && CanScaleLiteralCell(scaleCell)
+            && !ResolveParagraphFmt(paragraph).Rtl
+            && paragraph.Runs.All(run => ResolveCellRunFmt(run, paragraph, forceBold, tableStyle).TextEffects is null);
         double RubyInset(IEnumerable<CellWrappedItem> lineItems)
         {
             var inset = 0.0;
@@ -17210,6 +17348,24 @@ public sealed partial class DocumentView : Control
             var runFmt = useRunFormatting || run.FootnoteId is not null || run.EndnoteId is not null
                 ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
+            if (InlineDisplayImage(run) is { IsFloating: false } image)
+            {
+                if (IsTextHiddenInCurrentView(runFmt) || !CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
+                    continue;
+
+                var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+                var height = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+                if (width > maxInner)
+                {
+                    var scale = maxInner / width;
+                    width = maxInner;
+                    height *= scale;
+                }
+                items.Add(new CellWrappedItem('\0', width, height, Hidden: false, null, runIndex,
+                    SourceLength: run.Text.Length, SourceStart: sourceStarts[runIndex],
+                    SourceEnd: sourceStarts[runIndex] + run.Text.Length, Image: image));
+                continue;
+            }
             if (run.Equation is { } equation)
             {
                 var plan = EquationVisualPlanner.Build(equation);
@@ -17276,8 +17432,9 @@ public sealed partial class DocumentView : Control
                     && !char.IsControl(text[elementStart]);
                 var continuation = shaped && textIndex != elementStart;
                 var element = shaped && !continuation ? text[elementStart..elementEnd] : null;
+                var characterScale = scaleLiteralCell ? BodyCharacterScale(runFmt) : 1;
                 var width = hidden || !revisionVisible || isHardBreak || continuation ? 0
-                    : BuildForLayout(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
+                    : BuildForLayout(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace * characterScale;
                 var boundary = isNote
                     ? (Start: sourceStarts[runIndex], End: sourceStarts[runIndex] + run.Text.Length)
                     : CellTextSourceBoundary.Map(sourceStarts[runIndex], run.Text.Length, text.Length,
@@ -17295,7 +17452,7 @@ public sealed partial class DocumentView : Control
                     runIndex,
                     run.Control,
                     IsHardBreak: isHardBreak, TextElement: element, IsTextElementContinuation: continuation,
-                    SourceStart: boundary.Start, SourceEnd: boundary.End));
+                    SourceStart: boundary.Start, SourceEnd: boundary.End, CharacterScale: characterScale));
             }
         }
 
@@ -17334,7 +17491,7 @@ public sealed partial class DocumentView : Control
             return result;
         }
 
-        if (items.Any(item => item.EmbeddedObject is not null))
+        if (items.Any(item => item.EmbeddedObject is not null || item.Image is not null))
         {
             var lineItems = new List<CellWrappedItem>();
             var objectLineWidth = 0.0;
@@ -17385,7 +17542,10 @@ public sealed partial class DocumentView : Control
             .Distinct()
             .ToDictionary(
                 offset => offset,
-                _ => Build("-", fmt).WidthIncludingTrailingWhitespace);
+                offset => scaleLiteralCell
+                    ? Build("-", ResolveCellRunFmt(paragraph.Runs[items[offset - 1].RunIndex], paragraph,
+                        forceBold, tableStyle)).WidthIncludingTrailingWhitespace * items[offset - 1].CharacterScale
+                    : Build("-", fmt).WidthIncludingTrailingWhitespace);
 
         var lineStart = 0;
         var currentWidth = 0.0;
@@ -18273,6 +18433,12 @@ public sealed partial class DocumentView : Control
             DrawFloatingWordArt(context, wd);
         foreach (var sd in _inlineSmartArts)
             DrawFloatingSmartArt(context, sd);
+        foreach (var picture in _inlineCellPictures)
+        {
+            using var clip = picture.CellTextClip is { } bounds ? context.PushClip(bounds) : (IDisposable?)null;
+            using var transform = PushCellTextTransform(context, picture.CellTextDirection, picture.CellTextRotationCenter);
+            DrawFloatingImage(context, picture.Rect, picture.Bitmap, picture.Model, picture.Model.ReflectionPreset);
+        }
         foreach (var embeddedObject in _inlineEmbeddedObjects)
             DrawInlineEmbeddedObject(context, embeddedObject);
 
@@ -18498,12 +18664,12 @@ public sealed partial class DocumentView : Control
                         currentEffectRun.Right = pc.X + pc.W;
                     }
                     else
-                        context.DrawText(Build(text, drawFmt), new Point(pc.X, drawY));
+                        DrawCharacterScaledText(context, text, drawFmt, pc.X, drawY, pc.CharacterScale);
                 }
                 else
                 {
                     currentEffectRun = null;
-                    context.DrawText(Build(text, drawFmt), new Point(pc.X, drawY));
+                    DrawCharacterScaledText(context, text, drawFmt, pc.X, drawY, pc.CharacterScale);
                 }
             }
 
@@ -18611,7 +18777,7 @@ public sealed partial class DocumentView : Control
             }
 
             drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
-            context.DrawText(Build("-", drawFmt), new Point(glyph.X, drawY));
+            DrawCharacterScaledText(context, "-", drawFmt, glyph.X, drawY, glyph.CharacterScale);
 
             var placedGlyph = new PlacedChar(
                 glyph.Block,
@@ -26260,6 +26426,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (TryEditCellTextAroundPicture(text))
+            return;
+
         // AV-TBL: route into table cell when the caret is inside a cell.
         if (SelectedCellRange is not null || HasCellTextSelection())
         {
@@ -27788,6 +27957,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (TryEditCellTextAroundPicture(null, backward: true))
+            return;
+
         // AV-TBL: route into table cell.
         if (SelectedCellRange is not null)
         {
@@ -27957,6 +28129,9 @@ public sealed partial class DocumentView : Control
             HfDeleteForward();
             return;
         }
+
+        if (TryEditCellTextAroundPicture(null, backward: false))
+            return;
 
         // AV-TBL: route into table cell.
         if (SelectedCellRange is not null)
@@ -28457,6 +28632,9 @@ public sealed partial class DocumentView : Control
     {
         if (SelectedCellRange is not null)
             return DeleteSelectedCellBlock(beginUndoGroup);
+
+        if (HasCellTextSelection() && TryEditCellTextAroundPicture(null, backward: false))
+            return true;
 
         if (_cellAnchor is not { } anchor
             || anchor.TableBlock != cc.TableBlock
@@ -29975,7 +30153,28 @@ public sealed partial class DocumentView : Control
     /// Remove all character-level formatting from the selection (resets to <see cref="RunFormatting.Default"/>).
     /// Paragraph-level properties (alignment, list kind, style) are untouched.
     /// </summary>
-    public void ClearFormatting() => ApplyRunFormatting(_ => RunFormatting.Default);
+    public void ClearFormatting()
+    {
+        if (IsEditingLocked) return;
+
+        // Clear All Formatting with a collapsed body caret resets the current paragraph's
+        // character formatting, as in the WPF editor. Ordinary typing-format commands still
+        // use the pending format at a collapsed caret.
+        if (_cellCaret is null && SelectedCellRange is null && _nestedCaret is null
+            && _hfCaret is null && _shapeCaret is null && NormalizedSelection() is null)
+        {
+            var indices = SelectedParagraphIndices()
+                .Where(index => _doc.Blocks[index] is Paragraph p
+                    && p.Runs.Any(run => run.Formatting != RunFormatting.Default))
+                .ToArray();
+            if (indices.Length > 0)
+                MutationSession.FormatParagraphRuns(indices, _ => RunFormatting.Default, "Clear Formatting");
+            _pendingRunFmt = null;
+            return;
+        }
+
+        ApplyRunFormatting(_ => RunFormatting.Default);
+    }
 
     /// <summary>
     /// Set the text (foreground) colour of the selection or current paragraph to the given RRGGBB
@@ -29998,6 +30197,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ChangeSelectionCase(CaseKind kind)
     {
+        if (HasTableParagraphTarget)
+        {
+            ChangeTableSelectionCase(kind);
+            return;
+        }
         if (_hfCaret is not null || NormalizedSelection() is not { } selection || IsEditingLocked)
             return;
 
@@ -30128,6 +30332,12 @@ public sealed partial class DocumentView : Control
     public void ApplyMultiLevelListDefinition(MultilevelListDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        if (IsEditingLocked) return;
+        if (_hfCaret is not null)
+        {
+            ApplyHeaderFooterMultilevelListDefinition(definition);
+            return;
+        }
         if (_shapeCaret is not null)
         {
             var ownsGroup = !_bus.IsUndoGroupOpen;
@@ -30265,7 +30475,10 @@ public sealed partial class DocumentView : Control
         var last = selection?.End.ParagraphIndex ?? first;
         var formats = new List<ParagraphFormatting>();
         for (var i = first; i <= last; i++)
-            if (GetHfParagraph(caret.Target with { ParaIdx = i }) is { } p) formats.Add(p.Formatting);
+            if (GetHfParagraph(caret.Target with { ParaIdx = i }) is { } p
+                && !ContentControlInteractionPlanner.IsBlockContentControlLocked(p.BlockContentControl)
+                && !HasLockedContentControl(p))
+                formats.Add(p.Formatting);
         var value = !(formats.Count > 0 && formats.All(get));
         FormatSelectedParagraphs(f => set(f, value));
     }
@@ -30307,6 +30520,12 @@ public sealed partial class DocumentView : Control
     {
         if (TryToggleCellParagraphFlag(f => f.Border is not null,
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null })) return;
+        if (_hfCaret is not null)
+        {
+            ToggleHfParagraphFlag(f => f.Border is not null,
+                (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null });
+            return;
+        }
         if (!TryToggleShapeParagraphFlag(f => f.Border is not null,
                 (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null }))
             ApplySelectedParagraphFormatting(indices => MutationParagraphs.ToggleBorder(indices, colorHex, widthPt));
@@ -30335,6 +30554,13 @@ public sealed partial class DocumentView : Control
         var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
         if (TryToggleCellParagraphFlag(f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
                 (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear })) return;
+        if (_hfCaret is not null)
+        {
+            ToggleHfParagraphFlag(
+                f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
+                (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear });
+            return;
+        }
         if (!TryToggleShapeParagraphFlag(
                 f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
                 (f, v) => f with
@@ -31160,9 +31386,43 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertCrossReference(CrossRefType type, CrossRefTarget target, CrossRefInsertAs insertAs, bool hyperlink)
     {
-        var hostIndex = ResolveReferenceHostBlock();
-        if (hostIndex < 0)
+        var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
+        // The cross-reference command appends a field and may create a bookmark. It does
+        // not yet record either operation as a tracked insertion.
+        if (!permission.IsAllowed || permission.RequiresTrackedChanges || TrackChangesEnabled
+            || _hfCaret is not null || _shapeCaret is not null || _cellCaret is not null
+            || _nestedCaret is not null || SelectedCellRange is not null)
             return;
+
+        // The caret can outlive a protection or content-control change. Resolve and
+        // validate both mutation owners before creating any command or fallback block.
+        var hostIndex = _caret.Block;
+        if (hostIndex < 0 || hostIndex >= _doc.Blocks.Count
+            || _doc.Blocks[hostIndex] is not Paragraph host
+            || ContentControlInteractionPlanner.IsBlockContentControlLocked(host.BlockContentControl)
+            || HasLockedContentControl(host)
+            || NormalizedSelection() is { } selection
+                && (selection.Start.Block != hostIndex || selection.End.Block != hostIndex))
+            return;
+
+        var plan = CrossReferences.PlanInsertion(_doc, type, target, insertAs, hyperlink, _caret.Block);
+        if (plan.BookmarkNameToAdd is not null)
+        {
+            Paragraph? bookmarkOwner;
+            if (plan.TargetNoteId is { } noteId && plan.TargetIsFootnote is { } footnote)
+                bookmarkOwner = TextDocumentStoryTraversal.EnumerateBlockParagraphs(_doc.Blocks,
+                        TextDocumentStoryTraversalOptions.IncludeNestedTables
+                        | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
+                    .FirstOrDefault(p => p.Runs.Any(r => (footnote ? r.FootnoteId : r.EndnoteId) == noteId));
+            else
+                bookmarkOwner = plan.Target.BlockIndex is { } index && index >= 0 && index < _doc.Blocks.Count
+                    ? _doc.Blocks[index] as Paragraph : null;
+
+            if (bookmarkOwner is null
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
+                || HasLockedContentControl(bookmarkOwner))
+                return;
+        }
 
         var result = MutationReferences.InsertCrossReference(
             _caret.Block,
@@ -31290,7 +31550,7 @@ public sealed partial class DocumentView : Control
         var paragraph = GetCellParagraph(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx);
         // The character-cell projection cannot preserve textless drawings. Reject this
         // operation before creating an undo entry rather than flattening the drawing.
-        if (paragraph is null || !IsEditableCellParagraph(paragraph)
+        if (!IsCellHyperlinkTableEditable(caret.TableBlock) || paragraph is null || !IsEditableCellParagraph(paragraph)
             || paragraph.Runs.Any(run => run.Shape is not null || run.Chart is not null
                 || run.WordArt is not null || run.SmartArt is not null || run.DrawingGroup is not null
                 || run.EmbeddedObject is not null || run.Equation is not null))
@@ -31520,11 +31780,17 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>The complete visible text of the hyperlink span under the caret.</summary>
-    public string? HyperlinkDisplayTextAtCaret() =>
-        TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _)
-        && _doc.Blocks[block] is Paragraph paragraph
-            ? SpanText(paragraph, start, end)
-            : null;
+    public string? HyperlinkDisplayTextAtCaret()
+    {
+        if (_cellCaret is not null)
+            return TryFindCellHyperlinkSpan(out var span)
+                ? string.Concat(span.Cells.Skip(span.Start).Take(span.End - span.Start).Select(cell => cell.Ch))
+                : null;
+        return TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _)
+            && _doc.Blocks[block] is Paragraph paragraph
+                ? SpanText(paragraph, start, end)
+                : null;
+    }
 
     /// <summary>The current ScreenTip under the caret, or null when no linked ScreenTip exists.</summary>
     public string? HyperlinkTooltipAtCaret()
@@ -31550,6 +31816,14 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void EditHyperlink(string newTarget, string? newDisplayText)
     {
+        if (_cellCaret is not null)
+        {
+            if (HyperlinkTarget.TryParse(newTarget, out var cellTarget) && TryFindCellHyperlinkSpan(out var cellSpan))
+                ApplyCellHyperlinkSpan(cellSpan,
+                    link => new LinkInfo(cellTarget.Url, cellTarget.Anchor, link.Tooltip), newDisplayText);
+            return;
+        }
+
         if (!HyperlinkTarget.TryParse(newTarget, out var parsedTarget)
             || !TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out var current))
         {
@@ -31598,6 +31872,13 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void RemoveHyperlink()
     {
+        if (_cellCaret is not null)
+        {
+            if (TryFindCellHyperlinkSpan(out var span))
+                ApplyCellHyperlinkSpan(span, _ => null);
+            return;
+        }
+
         if (TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _))
             ApplyLinkSpan(block, start, end, _ => null);
     }
@@ -31607,6 +31888,16 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetHyperlinkTooltip(string? tip)
     {
+        if (_cellCaret is not null)
+        {
+            if (TryFindCellHyperlinkSpan(out var span))
+            {
+                var cellTip = string.IsNullOrWhiteSpace(tip) ? null : tip.Trim();
+                ApplyCellHyperlinkSpan(span, link => link with { Tooltip = cellTip });
+            }
+            return;
+        }
+
         if (!TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out var current))
             return;
 
@@ -31642,6 +31933,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public IReadOnlyList<(string? Url, string? Anchor, string? Tooltip)> HyperlinksAtCaret()
     {
+        if (_cellCaret is not null)
+            return CellHyperlinksAtCaret();
         if (CurrentParagraph() is not { } paragraph)
             return [];
 
@@ -33444,6 +33737,13 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked || _hfCaret is not null)
             return;
 
+        if (_cellCaret is not null)
+        {
+            if (run.Image is not null)
+                InsertCellPicture(run);
+            return;
+        }
+
         // Resolve a body paragraph to host the object. Prefer the caret's block; otherwise the first
         // editable body paragraph; otherwise append a fresh empty paragraph and target that.
         var index = _caret.Block;
@@ -33468,6 +33768,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Toggle bullet/number formatting over every paragraph spanned by the selection.</summary>
     public void ToggleList(ListKind kind)
     {
+        if (TryToggleTableList(kind)) return;
         if (_hfCaret is not null)
         {
             FormatSelectedParagraphs(f => f with { ListKind = f.ListKind == kind ? ListKind.None : kind });
@@ -33582,8 +33883,10 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public string? ApplyNamedStyle(string styleId)
     {
-        if (string.IsNullOrEmpty(styleId) || _hfCaret is not null)
+        if (string.IsNullOrEmpty(styleId))
             return null;
+        if (_hfCaret is not null)
+            return ApplyHeaderFooterNamedStyle(styleId);
 
         var selection = NormalizedSelection();
         var result = MutationSession.ApplyNamedStyle(
@@ -33605,7 +33908,13 @@ public sealed partial class DocumentView : Control
     public void PreviewParagraphStyle(string styleId)
     {
         _editingSession.PreparePreview(this);
-        if (_hfCaret is not null) return;
+        if (_hfCaret is not null)
+        {
+            PreviewHeaderFooterStyle(styleId);
+            return;
+        }
+        if (ParagraphStylePreviews.HasExternalPreview)
+            ParagraphStylePreviews.Cancel();
         var target = ParagraphStylePreviews.ActiveTarget ?? CurrentNamedStyleApplicationTarget();
         if (!ParagraphStylePreviews.Preview(styleId, target))
             return;
@@ -33620,6 +33929,7 @@ public sealed partial class DocumentView : Control
         if (!_session.OwnsPreview(this)) return;
         if (ParagraphStylePreviews.Cancel() is null)
             return;
+        _hfStylePreviewSelection = null;
 
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
@@ -33629,7 +33939,27 @@ public sealed partial class DocumentView : Control
     public void CommitParagraphStylePreview(string styleId)
     {
         _session.PreparePreview(this);
-        if (_hfCaret is not null) { CancelParagraphStylePreview(); return; }
+        if (ParagraphStylePreviews.HasExternalPreview)
+        {
+            var captured = _hfStylePreviewSelection;
+            ParagraphStylePreviews.Cancel();
+            _hfStylePreviewSelection = null;
+            ClearBitmapCache();
+            InvalidateLayoutAndVisual();
+            if (captured is { } selection)
+            {
+                PlaceCaretInHeaderFooter(selection.Caret.Target, selection.Caret.Offset);
+                _hfSelectionAnchor = selection.Anchor;
+                ApplyHeaderFooterNamedStyle(styleId);
+            }
+            return;
+        }
+        if (_hfCaret is not null)
+        {
+            CancelParagraphStylePreview();
+            ApplyHeaderFooterNamedStyle(styleId);
+            return;
+        }
         var hadActivePreview = ParagraphStylePreviews.HasActivePreview;
         var committed = ParagraphStylePreviews.Commit(styleId);
         if (committed is null)
@@ -33869,6 +34199,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ClearParagraphStyle()
     {
+        if (_hfCaret is not null)
+        {
+            ApplyHeaderFooterParagraphStyle(HeaderFooterStyleTargets(), null);
+            return;
+        }
         var indices = SelectedParagraphIndices();
         if (indices.Count == 0)
             return;
@@ -34797,7 +35132,8 @@ public sealed partial class DocumentView : Control
         if (_nestedCaret is not null && plan.Lines.Count > 1)
             return PasteNestedLines(plan.Lines, undoLabel ?? plan.UndoLabel);
 
-        MutationBus.BeginUndoGroup();
+        var ownsGroup = !MutationBus.IsUndoGroupOpen;
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             InsertText(plan.Lines[0]);
@@ -34808,11 +35144,11 @@ public sealed partial class DocumentView : Control
                     InsertText(plan.Lines[i]);
             }
 
-            MutationBus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
+            if (ownsGroup) MutationBus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
         }
         catch
         {
-            MutationBus.AbortUndoGroup();
+            if (ownsGroup && MutationBus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
             throw;
         }
 
@@ -36833,6 +37169,7 @@ public sealed partial class DocumentView : Control
             // w:sdt keeps its exact character extent across an edit to the text around it instead of
             // being flattened away (or swallowing its neighbours).
             var control = cells[i].Control;
+            var styleId = cells[i].StyleId;
             var customXml = cells[i].InlineCustomXml;
             var smartTag = cells[i].SmartTag;
             var bidiScope = cells[i].BidiScope;
@@ -36850,6 +37187,7 @@ public sealed partial class DocumentView : Control
                    && cells[i].FootnoteId == footnoteId
                    && cells[i].EndnoteId == endnoteId
                    && cells[i].CustomNoteMarkFollows == customNoteMarkFollows
+                   && cells[i].StyleId == styleId
                    && SameContentControl(cells[i].Control, control)
                    && ReferenceEquals(cells[i].InlineCustomXml, customXml)
                    && ReferenceEquals(cells[i].SmartTag, smartTag)
@@ -36870,6 +37208,7 @@ public sealed partial class DocumentView : Control
                 FootnoteId = footnoteId,
                 EndnoteId = endnoteId,
                 CustomNoteMarkFollows = customNoteMarkFollows,
+                StyleId = styleId,
                 Control = control,
                 InlineCustomXml = customXml,
                 SmartTag = smartTag,
@@ -37366,6 +37705,23 @@ public sealed partial class DocumentView : Control
     private static EquationVisualStyle EquationDelimiterStyle { get; } = new(EquationVisualPlanner.DefaultMathFontFamily, false, EquationVisualPlanner.DelimiterFontSizeScale, EquationVisualBaselineRole.Normal, 0);
     private static EquationVisualStyle EquationFunctionNameStyle { get; } = new(EquationVisualPlanner.DefaultMathFontFamily, false, EquationVisualPlanner.StructureFontSizeScale, EquationVisualBaselineRole.Normal, 0);
 
+    private static double BodyCharacterScale(RunFormatting formatting) =>
+        formatting.CharacterScalePercent > 0 ? Math.Clamp(formatting.CharacterScalePercent, 1, 600) / 100.0 : 1;
+
+    private void DrawCharacterScaledText(DrawingContext context, string text, RunFormatting formatting,
+        double x, double y, double scale)
+    {
+        if (scale == 1)
+        {
+            context.DrawText(Build(text, formatting), new Point(x, y));
+            return;
+        }
+
+        using var transform = context.PushTransform(Matrix.CreateTranslation(-x, 0)
+            * Matrix.CreateScale(scale, 1) * Matrix.CreateTranslation(x, 0));
+        context.DrawText(Build(text, formatting), new Point(x, y));
+    }
+
     internal FormattedText Build(string text, RunFormatting fmt)
     {
         var typeface = new Typeface(
@@ -37639,6 +37995,31 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    // The fallback layout still owns a whole grapheme at its leading source cell. A scale
+    // change within that grapheme must not turn its combining marks into separate glyphs.
+    private static void PrepareScaledLiteralGraphemes(List<Cell> cells)
+    {
+        var text = new string(cells.Select(cell => cell.Ch).ToArray());
+        var starts = StringInfo.ParseCombiningCharacters(text);
+        for (var n = 0; n < starts.Length; n++)
+        {
+            var start = starts[n];
+            var end = n + 1 < starts.Length ? starts[n + 1] : text.Length;
+            if (end - start <= 1) continue;
+            var first = cells[start];
+            if (!Enumerable.Range(start, end - start).All(i => IsScalableShapeCell(cells[i]))
+                || !Enumerable.Range(start + 1, end - start - 1)
+                    .Any(i => cells[i].CharacterScale != first.CharacterScale)) continue;
+            cells[start] = first with { TextElement = text[start..end], IsTextElementContinuation = false };
+            for (var i = start + 1; i < end; i++)
+                cells[i] = cells[i] with
+                {
+                    Fmt = first.Fmt, CharacterScale = first.CharacterScale,
+                    TextElement = null, IsTextElementContinuation = true
+                };
+        }
+    }
+
     private readonly record struct Cell(
         char Ch,
         RunFormatting Fmt,
@@ -37687,7 +38068,8 @@ public sealed partial class DocumentView : Control
         BlockCustomXml? InlineCustomXml = null,
         InlineSmartTag? SmartTag = null,
         InlineBidiScope? BidiScope = null,
-        bool? BidiOriginalRtl = null);
+        bool? BidiOriginalRtl = null,
+        double CharacterScale = 1);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
@@ -37712,7 +38094,8 @@ public sealed partial class DocumentView : Control
         (double Top, double Bottom)? PaintClip = null,
         CellTextDirection CellTextDirection = CellTextDirection.Horizontal,
         Point? CellTextRotationCenter = null,
-        Rect? CellTextClip = null);
+        Rect? CellTextClip = null,
+        double CharacterScale = 1);
 
     private readonly record struct CellWrappedItem(
         char Ch,
@@ -37733,7 +38116,9 @@ public sealed partial class DocumentView : Control
         int SourceStart = -1,
         int SourceEnd = -1,
         double RubyLeading = 0,
-        double RubyTrailing = 0);
+        double RubyTrailing = 0,
+        double CharacterScale = 1,
+        InlineImage? Image = null);
 
     private readonly record struct CellWrappedLine(
         double Height,
@@ -37823,7 +38208,8 @@ public sealed partial class DocumentView : Control
         bool ManualBreak = false,
         double RubyLeading = 0,
         double RubyTrailing = 0,
-        bool JustifiedSpace = false)
+        bool JustifiedSpace = false,
+        double CharacterScale = 1)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
@@ -38146,6 +38532,35 @@ public sealed partial class DocumentView : Control
         public bool UsesImportedDrawing;
         public List<Color>      NodeFills = [];
         public Color            NodeTextColor = Colors.White;
+    }
+
+    private sealed class InlineCellPictureData(
+        Rect rect, InlineImage model, AvaloniaRenderedImage? bitmap, int blockIndex,
+        CellTextDirection cellTextDirection, Point? cellTextRotationCenter, Rect? cellTextClip)
+    {
+        private Rect _rect = rect;
+        public Rect Rect
+        {
+            get => _rect;
+            set
+            {
+                var dx = value.X - _rect.X;
+                var dy = value.Y - _rect.Y;
+                if (CellTextRotationCenter is { } center)
+                    CellTextRotationCenter = TranslateCellTextPoint(center, dx, dy);
+                if (CellTextClip is { } clip)
+                    CellTextClip = TranslateCellTextRect(clip, dx, dy);
+                _rect = value;
+            }
+        }
+        public InlineImage Model { get; } = model;
+        public AvaloniaRenderedImage? Bitmap { get; } = bitmap;
+        public int BlockIndex { get; } = blockIndex;
+        public CellTextDirection CellTextDirection { get; } = cellTextDirection;
+        public Point? CellTextRotationCenter { get; private set; } = cellTextRotationCenter;
+        public Rect? CellTextClip { get; private set; } = cellTextClip;
+        public void IntersectClip(Rect clip) =>
+            CellTextClip = CellTextClip is { } existing ? existing.Intersect(clip) : clip;
     }
 
     private sealed class InlineEmbeddedObjectData(
@@ -39282,17 +39697,16 @@ public sealed partial class DocumentView : Control
         var borderPen = SmartArtNodeBorderPen(plan);
         var radius = plan?.CornerRadius ?? 0;
 
-        if (plan is { ShadowOpacity: > 0 })
-        {
-            var blur = Math.Clamp(plan.ShadowBlur, 0, 12);
-            var depth = Math.Clamp(plan.ShadowDepth, 0, 5);
-            var softRect = OffsetAndInflate(nodeRect, depth, depth, blur * 0.12);
-            context.DrawRectangle(EffectBrush(Colors.Black, plan.ShadowOpacity * 0.24), null, new RoundedRect(softRect, radius + blur * 0.12));
-            var hardRect = OffsetAndInflate(nodeRect, depth * 0.6, depth * 0.6, 0);
-            context.DrawRectangle(EffectBrush(Colors.Black, plan.ShadowOpacity * 0.18), null, new RoundedRect(hardRect, radius));
-        }
+        var shape = new RoundedRect(nodeRect, radius);
+        var fillOpacity = plan is null || plan.NoFill ? 0 : plan.FillOpacity;
+        var shadows = plan is { ShadowOpacity: > 0 } && fillOpacity > 0
+            ? SmartArtNodeShadowRenderer.BoxShadow(plan.ShadowOpacity * fillOpacity, plan.ShadowBlur, plan.ShadowDepth)
+            : default;
+        if (plan is { ShadowOpacity: > 0, BorderThickness: > 0, BorderOpacity: > 0 } && fillOpacity <= 0)
+            SmartArtNodeShadowRenderer.DrawOutline(context, new RectangleGeometry(nodeRect, radius, radius),
+                plan.ShadowOpacity * plan.BorderOpacity, plan.ShadowBlur, plan.ShadowDepth, plan.BorderThickness);
 
-        context.DrawRectangle(fill, borderPen, new RoundedRect(nodeRect, radius));
+        context.DrawRectangle(fill, borderPen, shape, shadows);
     }
 
     private static void DrawSmartArtNodePolygon(
@@ -39308,19 +39722,18 @@ public sealed partial class DocumentView : Control
         var fill = SmartArtNodeFill(smartArt, nodeIndex, plan);
         var borderPen = SmartArtNodeBorderPen(plan);
 
+        var geometry = BuildSmartArtPolygonGeometry(points);
         if (plan is { ShadowOpacity: > 0 })
         {
-            var depth = Math.Clamp(plan.ShadowDepth, 0, 5);
-            var shadowPoints = points
-                .Select(point => new Point(point.X + depth, point.Y + depth))
-                .ToList();
-            context.DrawGeometry(
-                EffectBrush(Colors.Black, plan.ShadowOpacity * 0.18),
-                null,
-                BuildSmartArtPolygonGeometry(shadowPoints));
+            var fillOpacity = plan.NoFill ? 0 : plan.FillOpacity;
+            if (fillOpacity > 0)
+                SmartArtNodeShadowRenderer.DrawPolygon(context, geometry, plan.ShadowOpacity * fillOpacity, plan.ShadowBlur, plan.ShadowDepth);
+            else if (plan.BorderThickness > 0 && plan.BorderOpacity > 0)
+                SmartArtNodeShadowRenderer.DrawOutline(context, geometry, plan.ShadowOpacity * plan.BorderOpacity,
+                    plan.ShadowBlur, plan.ShadowDepth, plan.BorderThickness);
         }
 
-        context.DrawGeometry(fill, borderPen, BuildSmartArtPolygonGeometry(points));
+        context.DrawGeometry(fill, borderPen, geometry);
     }
 
     private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>

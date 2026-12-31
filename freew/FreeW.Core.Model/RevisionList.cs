@@ -70,6 +70,10 @@ public static class RevisionList
                     entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Formatting, format.Author, format.DateXml, run.Text, paragraph, run));
             }
 
+            if (paragraph.ParagraphFormatRevision is { } paragraphFormat)
+                entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Formatting, paragraphFormat.Author,
+                    paragraphFormat.DateXml, FormattingMarks.Pilcrow.ToString(), paragraph, null));
+
             var markText = FormattingMarks.Pilcrow.ToString();
             if (paragraph.MarkRevision == RevisionKind.Inserted)
                 entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Insertion, paragraph.MarkRevisionAuthor, paragraph.MarkRevisionDateXml, markText, paragraph, null));
@@ -132,6 +136,17 @@ public static class RevisionList
         if (!EnumerateParagraphs(document).Any(candidate => ReferenceEquals(candidate, paragraph)))
             return false;
         var run = entry.Run;
+        if (run is null && entry.Kind == RevisionEntryKind.Formatting)
+        {
+            if (paragraph.ParagraphFormatRevision is not { } revision) return false;
+            if (!accept)
+            {
+                paragraph.Formatting = revision.PreviousParagraphFormatting;
+                if (revision.HasPreviousStyleId) paragraph.StyleId = revision.PreviousStyleId;
+            }
+            paragraph.ParagraphFormatRevision = null;
+            return true;
+        }
         if (run is null)
             return (entry.Kind == RevisionEntryKind.Insertion && paragraph.MarkRevision == RevisionKind.Inserted
                 || entry.Kind == RevisionEntryKind.Deletion && paragraph.MarkRevision == RevisionKind.Deleted)
@@ -146,7 +161,10 @@ public static class RevisionList
             if (run.FormatRevision is not { } format)
                 return false;
             if (!accept)
+            {
                 run.Formatting = format.PreviousFormatting;
+                if (format.HasPreviousStyleId) run.StyleId = format.PreviousStyleId;
+            }
             run.FormatRevision = null;
             return true;
         }

@@ -16,6 +16,38 @@ public sealed class InsertCrossReferenceCommand(
     private Run[]? _previousTargetRuns;
     private string[]? _previousTargetBookmarks;
     private BookmarkBoundary[]? _previousTargetBookmarkBoundaries;
+    private Paragraph? _hostOwner;
+    private Paragraph? _targetOwner;
+
+    /// <summary>Checks cross-reference owners in an undo/redo entry before changing them.</summary>
+    public static bool AllowsHistory(IDocumentCommand command, IDocumentCommandContext context, bool allowReference = true)
+    {
+        if (command is CompositeDocumentCommand composite)
+            return composite.Commands.All(child => AllowsHistory(child, context, allowReference));
+        if (command is not InsertCrossReferenceCommand reference)
+            return true;
+        if (!allowReference)
+            return false;
+
+        var host = ParagraphAt(context, reference.HostBlockIndex);
+        if (host is null || !ReferenceEquals(host, reference._hostOwner) || IsLocked(host))
+            return false;
+        if (reference._targetOwner is null)
+            return true;
+        var target = reference.TargetParagraph(context);
+        return ReferenceEquals(target, reference._targetOwner) && target is not null && !IsLocked(target);
+    }
+
+    private int HostBlockIndex => hostBlockIndex;
+
+    private static bool IsLocked(Paragraph paragraph)
+    {
+        for (var control = paragraph.BlockContentControl; control is not null; control = control.Parent)
+            if (control.LockMode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked)
+                return true;
+        return paragraph.Runs.Any(run => run.Control?.LockMode is
+            ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked);
+    }
 
     public string Label => "Insert Cross-reference";
 
@@ -24,10 +56,13 @@ public sealed class InsertCrossReferenceCommand(
         if (ParagraphAt(context, hostBlockIndex) is not { } host)
             return;
 
+        _hostOwner = host;
+        _targetOwner = null;
         _previousHostRuns = [.. host.Runs];
         if (!string.IsNullOrWhiteSpace(bookmarkName)
             && TargetParagraph(context) is { } target)
         {
+            _targetOwner = target;
             _previousTargetBookmarks = [.. target.BookmarkNames];
             _previousTargetBookmarkBoundaries = [.. target.BookmarkBoundaries];
             _previousTargetRuns = [.. target.Runs];
