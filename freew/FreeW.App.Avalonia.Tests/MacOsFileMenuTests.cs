@@ -29,4 +29,27 @@ public sealed class MacOsFileMenuTests
         });
         Assert.True(ran);
     }
+    [Fact]
+    public async Task Export_pdf_menu_item_invokes_the_export_workflow_once()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var calls = 0;
+            var item = MainWindow.CreateMacOsExportPdfItem(() => calls++);
+            Assert.False(string.IsNullOrWhiteSpace(item.Header?.ToString()));
+            Assert.True(item.Command!.CanExecute(null));
+            item.Command.Execute(null);
+            Assert.Equal(1, calls);
+
+            var window = new MainWindow([]);
+            try
+            {
+                var file = Assert.IsType<NativeMenuItem>(window.CreateMacOsFileMenu().Items[0]);
+                Assert.Single(file.Menu!.Items.OfType<NativeMenuItem>(), entry =>
+                    entry.Command is not null && Equals(entry.Header, item.Header));
+            }
+            finally { window.Close(); }
+        });
+        Assert.True(ran);
+    }
 }

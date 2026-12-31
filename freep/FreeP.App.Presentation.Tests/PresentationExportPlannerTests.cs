@@ -1858,7 +1858,7 @@ public sealed class PresentationExportPlannerTests : IDisposable
             PresentationPrintLayoutKind.NotesPages,
             new PresentationSlideRangeRequest(
                 PresentationSlideRangeKind.SelectedSlides,
-                SelectedSlideNumbers: [3, 1, 3]));
+                SelectedSlideNumbers: [3, 1, 3]), FrameSlides: true);
 
         var deck = BuildNotesDeck();
         var plan = PresentationNotesPagePdfExporter.BuildRenderPlan(
@@ -2450,7 +2450,8 @@ public sealed class PresentationExportPlannerTests : IDisposable
             .ToArray();
         presentation.Slides[0].Notes = MakeTextBody(paragraphs);
 
-        var renderPlan = PresentationNotesPagePdfExporter.BuildRenderPlan(presentation);
+        var renderPlan = PresentationNotesPagePdfExporter.BuildRenderPlan(presentation,
+            new(new(PresentationPrintLayoutKind.NotesPages, FrameSlides: true)));
 
         renderPlan.PreviewPlans.Should().ContainSingle();
         var noteLines = renderPlan.PreviewPlans[0].NoteLines;

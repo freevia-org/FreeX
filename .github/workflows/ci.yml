@@ -135,10 +135,17 @@ jobs:
             -Full:$full `
             -GitHubOutputPath $env:GITHUB_OUTPUT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Release-only gates (WPF shell and host) normally run only in Release Readiness. A branch that
+      # changes what they guard runs them here too, so caption, source-signature and ribbon-manifest
+      # drift is caught before a release. On main the branch diff is empty and nothing is added.
+      - name: Select release-only gates this branch touches
+        id: releasegates
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/Select-PullRequestReleaseGates.ps1 -BaseRef origin/main -HeadRef $env:GITHUB_SHA -GitHubOutputPath $env:GITHUB_OUTPUT
       - name: Build test matrix from the repository contract
         id: matrix
         shell: pwsh
-        run: pwsh -NoProfile -File tools/Get-TestGateMatrix.ps1 -Gate commit -Coverage ${{ steps.coverage.outputs.mode || 'full' }} -GitHubOutputPath $env:GITHUB_OUTPUT
+        run: pwsh -NoProfile -File tools/Get-TestGateMatrix.ps1 -Gate commit -Coverage ${{ steps.coverage.outputs.mode || 'full' }} -AddGateIds "${{ steps.releasegates.outputs.gates }}" -GitHubOutputPath $env:GITHUB_OUTPUT
 
   tests:
     name: ${{ matrix.app }} ${{ matrix.platform }} ${{ matrix.displayGateId }}

@@ -159,7 +159,7 @@ internal static class XlsxClosedXmlCellMapper
 
     // OOXML prefixes belong to formula identifiers. Quoted strings, sheet names and
     // structured references can contain the same text as ordinary user data.
-    private static string RemoveFormulaPrefixes(string formula)
+    internal static string RemoveFormulaPrefixes(string formula)
     {
         if (formula.IndexOf("_xl", StringComparison.OrdinalIgnoreCase) < 0)
             return formula;

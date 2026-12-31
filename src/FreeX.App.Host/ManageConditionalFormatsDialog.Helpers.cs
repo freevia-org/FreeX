@@ -140,18 +140,12 @@ internal sealed class PreviewTextDecorationsConverter : System.Windows.Data.IVal
         => Binding.DoNothing;
 }
 
-internal sealed class AppliesToRangeConverter(SheetId sheetId) : System.Windows.Data.IValueConverter
+internal sealed class AppliesToRangeConverter : System.Windows.Data.IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
-        => value is GridRange range ? ManageConditionalFormatsDialog.AppliesToString(range) : "";
+        => value is ConditionalFormat rule ? ManageConditionalFormatsPlanner.FormatAppliesToRanges(rule) : "";
 
+    // The entire range list is committed together by the dialog on focus loss.
     public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
-    {
-        if (value is not string text)
-            return Binding.DoNothing;
-
-        return ManageConditionalFormatsDialog.TryParseAppliesToText(text, sheetId, out var range)
-            ? range
-            : Binding.DoNothing;
-    }
+        => Binding.DoNothing;
 }

@@ -19,7 +19,7 @@ public sealed class PrintPageReferenceRefreshTests
         var view = new DocumentView();
         view.LoadModel(document);
 
-        var changed = DocumentView.RefreshPrintPageReferences(view.Document.Blocks.ToList(), (_, _) => "3");
+        var changed = DocumentView.RefreshPrintPageReferences(view.Document.Blocks.ToList(), (_, _, _) => "3");
 
         changed.Should().ContainSingle().Which.Previous.Should().Be("40");
         changed[0].Run.Text.Should().Be("3");

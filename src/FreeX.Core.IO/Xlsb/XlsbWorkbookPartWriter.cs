@@ -108,14 +108,19 @@ internal static class XlsbWorkbookPartWriter
         }
         writer.Write(XlsbRecordType.EndBundleShs);
 
-        // References to sheets (EXTERNALS): every 3-D reference goes through an XTI of the workbook itself.
-        if (formulas.ExternSheets.Count > 0)
+        // References to sheets (EXTERNALS): the linked workbooks first, by the relationship to each
+        // one's part, then this workbook; every 3-D reference and every name of a linked workbook
+        // goes through an XTI of one of them.
+        if (formulas.ExternSheets.Count > 0 || formulas.WrittenLinkedBooks.Any())
         {
             writer.Write(XlsbRecordType.BeginSupBooks);
-            writer.Write(XlsbRecordType.SupSelf);
+            foreach (var book in formulas.WrittenLinkedBooks)
+                writer.Write(XlsbRecordType.SupBookSrc, b.Clear().WideString(book.RelId ?? string.Empty));
+            if (formulas.RefersToOwnSheets || !formulas.WrittenLinkedBooks.Any())
+                writer.Write(XlsbRecordType.SupSelf);
             b.Clear().I32(formulas.ExternSheets.Count);
-            foreach (var (first, last) in formulas.ExternSheets)
-                b.I32(0).I32(first).I32(last);
+            foreach (var (supBook, first, last) in formulas.ExternSheetEntries)
+                b.I32(supBook).I32(first).I32(last);
             writer.Write(XlsbRecordType.ExternSheet, b);
             writer.Write(XlsbRecordType.EndSupBooks);
         }

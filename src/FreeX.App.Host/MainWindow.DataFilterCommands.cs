@@ -249,15 +249,7 @@ public partial class MainWindow
         }
 
         var sheet = _workbook.GetSheet(_currentSheetId);
-        DataValidation? existingRule = null;
-        if (sheet is not null)
-        {
-            foreach (var rule in DataValidationService.GetApplicable(sheet, range.Start))
-            {
-                existingRule = rule;
-                break;
-            }
-        }
+        var existingRule = ResolveDataValidationDialogRule(sheet, range);
 
         // A range picker can navigate to another sheet. Keep the validation target
         // separate from the sheet currently supplying the picked reference.
@@ -340,7 +332,20 @@ public partial class MainWindow
         UpdateViewport();
     }
 
-    private IWorkbookCommand CreateClearMatchingDataValidationCommand(
+    // The selection rectangle is normalized. Its top-left cell can differ from
+    // the active cell when the selection was extended upward or leftward.
+    internal DataValidation? ResolveDataValidationDialogRule(Sheet? sheet, GridRange range)
+    {
+        if (sheet is null)
+            return null;
+
+        var address = SheetGrid.ActiveCell is { } active && range.Contains(active)
+            ? active
+            : range.Start;
+        return DataValidationService.GetApplicable(sheet, address).FirstOrDefault();
+    }
+
+    internal IWorkbookCommand CreateClearMatchingDataValidationCommand(
         SheetId sheetId, GridRange range, DataValidation existingRule)
     {
         var commands = new List<IWorkbookCommand>

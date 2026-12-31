@@ -8,24 +8,14 @@ namespace FreeX.Core.IO;
 /// <c>_xlfn.</c> before a "future function" name and <c>_xleta.</c> before a built-in function passed by
 /// name as a LAMBDA argument (GROUPBY(A2:A9,B2:B9,SUM) is stored as
 /// <c>_xlfn.GROUPBY(A2:A9,B2:B9,_xleta.SUM)</c>). Without them Excel shows #NAME? for the cell.
-/// ClosedXML already prefixes most future functions on a full save; this covers the ones it does not know
-/// and the source-package patch path, which writes formula text directly. Existing prefixes are kept, so
-/// running it twice changes nothing.
+/// Every function in <see cref="ExcelFunctionPrefixes"/> gets its prefix here, for a full save (ClosedXML
+/// knows only some of them) and for the source-package patch path, which writes formula text directly.
+/// Existing prefixes are kept, so running it twice changes nothing.
 /// </summary>
 internal static class XlsxFutureFunctionPrefixer
 {
     private const string FuturePrefix = "_xlfn.";
     private const string EtaPrefix = "_xleta.";
-
-    private static readonly HashSet<string> FutureFunctions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "GROUPBY", "PIVOTBY", "PERCENTOF",
-        "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT",
-        // Excel stores the implicit-intersection @ of a dynamic-array workbook as _xlfn.SINGLE(...)
-        // and a spill reference A1# as _xlfn.ANCHORARRAY(A1). ClosedXML does not prefix either, so a
-        // re-saved =@TaxRate*A10 came back as =@SINGLE(TaxRate)*A10, an unknown function (#NAME?).
-        "SINGLE", "ANCHORARRAY",
-    };
 
     // Functions whose arguments may be eta-reduced lambdas.
     private static readonly HashSet<string> LambdaTakingFunctions = new(StringComparer.OrdinalIgnoreCase)
@@ -39,37 +29,10 @@ internal static class XlsxFutureFunctionPrefixer
         "HSTACK", "VSTACK",
     };
 
-    // Newer functions ClosedXML prefixes itself when it writes a formula. A formula ClosedXML
-    // cannot parse is written directly instead, so these need their prefixes added here.
-    private static readonly Dictionary<string, string> DirectWriteFunctionPrefixes = BuildDirectWritePrefixes();
+    /// <summary>The prefixes for a formula written straight into the file; the same as <see cref="AddPrefixes(string)"/>.</summary>
+    public static string AddPrefixesForDirectWrite(string formula) => AddPrefixes(formula);
 
-    private static Dictionary<string, string> BuildDirectWritePrefixes()
-    {
-        var prefixes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in new[]
-        {
-            "LAMBDA", "LET", "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY", "ISOMITTED",
-            "SEQUENCE", "RANDARRAY", "UNIQUE", "XLOOKUP", "XMATCH", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER",
-            "VSTACK", "HSTACK", "TOCOL", "TOROW", "WRAPROWS", "WRAPCOLS", "TAKE", "DROP", "CHOOSEROWS",
-            "CHOOSECOLS", "EXPAND", "ARRAYTOTEXT", "VALUETOTEXT", "IFS", "SWITCH", "MAXIFS", "MINIFS",
-            "CONCAT", "TEXTJOIN", "XOR", "IFNA", "ANCHORARRAY", "SINGLE", "REGEXTEST", "REGEXEXTRACT",
-            "REGEXREPLACE", "TRIMRANGE",
-        })
-            prefixes[name] = FuturePrefix;
-        foreach (var name in new[] { "FILTER", "SORT", "SORTBY" })
-            prefixes[name] = FuturePrefix + "_xlws.";
-        return prefixes;
-    }
-
-    /// <summary>
-    /// <see cref="AddPrefixes(string)"/> plus the prefixes ClosedXML would otherwise add, for a formula
-    /// written straight into the file.
-    /// </summary>
-    public static string AddPrefixesForDirectWrite(string formula) => AddPrefixes(formula, directWrite: true);
-
-    public static string AddPrefixes(string formula) => AddPrefixes(formula, directWrite: false);
-
-    private static string AddPrefixes(string formula, bool directWrite)
+    public static string AddPrefixes(string formula)
     {
         if (string.IsNullOrEmpty(formula)) return formula;
         formula = WrapSpillReferences(formula);
@@ -130,10 +93,10 @@ internal static class XlsxFutureFunctionPrefixer
 
             if (isCall)
             {
-                output.Append(hadFuturePrefix ? name
-                    : FutureFunctions.Contains(bareName) ? FuturePrefix + name
-                    : directWrite && DirectWriteFunctionPrefixes.TryGetValue(bareName, out var prefix) ? prefix + name
-                    : name);
+                // Every function Excel stores with a prefix gets it here, whether or not ClosedXML
+                // would add it: ClosedXML leaves a prefixed name alone, and misses some (IMAGE,
+                // XMATCH, the REGEX functions...).
+                output.Append(hadFuturePrefix ? name : ExcelFunctionPrefixes.For(bareName) + name);
                 output.Append(formula, i, next - i);
                 output.Append('(');
                 // Only the call's own arguments, and function vectors built with HSTACK/VSTACK in
@@ -227,8 +190,10 @@ internal static class XlsxFutureFunctionPrefixer
             if (token.Kind != 'n' || token.Text.StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase))
                 continue;
             bool isCall = t + 1 < tokens.Count && tokens[t + 1].Kind == '(';
+            // A parameter can hold a LAMBDA and be called: LET(f,LAMBDA(n,n+1),f(5)). A call of a
+            // built-in function's name stays the function.
             bool isParameter = declarations.Contains(t) ||
-                (!isCall && scopes.Any(scope => t > scope.From && t < scope.To &&
+                ((!isCall || !BuiltInFunctions.Exists(token.Text)) && scopes.Any(scope => t > scope.From && t < scope.To &&
                     scope.Name.Equals(token.Text, StringComparison.OrdinalIgnoreCase)));
             if (!isParameter)
                 continue;

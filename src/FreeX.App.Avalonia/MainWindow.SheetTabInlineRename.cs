@@ -58,7 +58,7 @@ public sealed partial class MainWindow
         }
     }
 
-    internal bool CommitInlineSheetTabRename()
+    internal bool CommitInlineSheetTabRename(bool restoreTabFocus = true)
     {
         if (_inlineSheetTabRenameId is not { } sheetId)
             return false;
@@ -82,11 +82,11 @@ public sealed partial class MainWindow
 
             FinishInlineSheetTabRename(
                 sheetId,
-                $"Renamed {oldName} to {_session.ActiveSheet.Name}");
+                $"Renamed {oldName} to {_session.ActiveSheet.Name}", restoreTabFocus);
             return true;
         }
 
-        FinishInlineSheetTabRename(sheetId, status: null);
+        FinishInlineSheetTabRename(sheetId, status: null, restoreTabFocus);
         return true;
     }
 
@@ -99,7 +99,7 @@ public sealed partial class MainWindow
         return true;
     }
 
-    private void FinishInlineSheetTabRename(SheetId sheetId, string? status)
+    private void FinishInlineSheetTabRename(SheetId sheetId, string? status, bool restoreTabFocus = true)
     {
         _inlineSheetTabRenameId = null;
         _inlineSheetTabRenameText = string.Empty;
@@ -109,7 +109,8 @@ public sealed partial class MainWindow
         else
             RebuildSheetTabsForInlineRename();
 
-        Dispatcher.UIThread.Post(() => FocusSheetTab(sheetId), DispatcherPriority.Input);
+        if (restoreTabFocus)
+            Dispatcher.UIThread.Post(() => FocusSheetTab(sheetId), DispatcherPriority.Input);
     }
 
     private void RebuildSheetTabsForInlineRename()
@@ -166,6 +167,13 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(editor, UiText.Get("MainWindow_AutomationName_RenameSheetTab"));
         AutomationProperties.SetAutomationId(editor, "SheetTabRenameEditor");
         editor.TextChanged += (_, _) => _inlineSheetTabRenameText = editor.Text ?? string.Empty;
+        editor.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            // A rebuild can detach the old editor while a new one is being created.
+            if (ReferenceEquals(_inlineSheetTabRenameEditor, editor) && !editor.IsFocused &&
+                _inlineSheetTabRenameId == renamingId)
+                CommitInlineSheetTabRename(restoreTabFocus: false);
+        }, DispatcherPriority.Background);
         editor.AddHandler(
             InputElement.KeyDownEvent,
             (_, args) => HandleInlineSheetTabRenameKeyDown(args),

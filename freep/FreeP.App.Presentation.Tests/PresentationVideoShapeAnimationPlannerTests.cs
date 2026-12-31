@@ -7,6 +7,33 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class PresentationVideoShapeAnimationPlannerTests
 {
     [Fact]
+    public void StandalonePulseUsesSharedScaleTimingAndRejectsComposition()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Pulse,
+            DelayMs = 100, DurationMs = 400, RepeatCount = 2, AutoReverse = true
+        });
+        var plan = Plan(slide);
+        Assert.True(plan.CanRender, string.Join("; ", plan.Diagnostics));
+        var playback = SlideShowPlaybackPlanner.PlanShapeAnimation(slide.Animations[0], 100);
+        foreach (int time in new[] { 0, 100, 200, 300, 500, 700, 900 })
+        {
+            var expected = SlideShowPlaybackFramePlanner.PlanFrame(playback, time, 800, 600);
+            var actual = State(plan, time, 1);
+            Assert.Equal(expected.ScaleX, actual.ScaleX, 6);
+            Assert.Equal(expected.ScaleY, actual.ScaleY, 6);
+            Assert.Equal(1, actual.Opacity);
+        }
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 200
+        });
+        Assert.False(Plan(slide).CanRender);
+    }
+
+    [Fact]
     public void IndefiniteZeroDurationSamplesAsAnInstantAndAllowsFollowingStep()
     {
         var slide = SlideWithShapes(1, 2);
@@ -590,7 +617,38 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
         Assert.False(Plan(slide).CanRender);
         slide.Animations[0].Preset = AnimationPreset.Spin;
         slide.Animations[1] = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Zoom };
-        Assert.False(Plan(slide).CanRender);
+        Assert.True(Plan(slide).CanRender);
+    }
+
+    [Fact]
+    public void DelayedSpinComposesWithZoomAcrossItsOwnTiming()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Zoom, DurationMs = 400
+        });
+        var zoom = Plan(slide);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", Trigger = AnimationTrigger.WithPrevious, DelayMs = 100, DurationMs = 400
+        });
+        var mixed = Plan(slide);
+        Assert.True(mixed.CanRender, string.Join("; ", mixed.Diagnostics));
+        foreach (int time in new[] { 0, 100, 300, 400, 500 })
+        {
+            var expected = State(zoom, time, 1);
+            var actual = State(mixed, time, 1);
+            Assert.Equal(expected.Opacity, actual.Opacity, 3);
+            Assert.Equal(expected.ScaleX, actual.ScaleX, 3);
+            Assert.Equal(expected.ScaleY, actual.ScaleY, 3);
+        }
+        Assert.Equal(0, State(mixed, 100, 1).RotationDegrees, 3);
+        Assert.Equal(90, State(mixed, 300, 1).RotationDegrees, 3);
+        Assert.Equal(180, State(mixed, 500, 1).RotationDegrees, 3);
+        Assert.Contains(100, mixed.SampleOffsetsMs);
+        Assert.Contains(300, mixed.SampleOffsetsMs);
     }
 
     [Fact]
