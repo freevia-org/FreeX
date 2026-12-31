@@ -5,6 +5,32 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class TableCellBorderVisualPlannerTests
 {
     [Fact]
+    public void TableBorders_ResolveOuterInnerAndCellOverrides()
+    {
+        var borders = new TableBorders
+        {
+            Top = new(ColorToken: "auto", WidthPt: 1),
+            Left = new(ColorToken: "FF0000"),
+            Right = new(ColorToken: "0000FF"),
+            InsideHorizontal = new(BorderLineStyle.Dashed, "00FF00", 1.5),
+            InsideVertical = new(BorderLineStyle.Double, "123456", 1)
+        };
+        var plan = TableCellBorderVisualPlanner.BuildForTableCell(borders,
+            new CellBorders { NoBottom = true, Left = new(ColorHex: "ABCDEF") },
+            0, 0, 0, 0, 2, 2, false, 2);
+        plan.Edge(TableCellBorderVisualEdge.Top).ColorHex.Should().Be("#000000");
+        plan.Edge(TableCellBorderVisualEdge.Top).WidthDip.Should().Be(2);
+        plan.Edge(TableCellBorderVisualEdge.Bottom).IsVisible.Should().BeFalse();
+        plan.Edge(TableCellBorderVisualEdge.Left).ColorHex.Should().Be("#ABCDEF");
+        plan.Edge(TableCellBorderVisualEdge.Right).Style.Should().Be(BorderLineStyle.Double);
+        var rtl = TableCellBorderVisualPlanner.BuildForTableCell(borders, null, 1, 1, 0, 1, 2, 2, true, 2);
+        rtl.Edge(TableCellBorderVisualEdge.Left).ColorHex.Should().Be("#FF0000");
+        rtl.Edge(TableCellBorderVisualEdge.Right).ColorHex.Should().Be("#0000FF");
+        rtl.Edge(TableCellBorderVisualEdge.Top).Style.Should().Be(BorderLineStyle.Dashed);
+        rtl.Edge(TableCellBorderVisualEdge.Bottom).IsVisible.Should().BeFalse();
+    }
+
+    [Fact]
     public void Diagonals_UseFullCellBoundsWithoutChangingCardinalExtents()
     {
         var plan = TableCellBorderVisualPlanner.Build(new CellBorders

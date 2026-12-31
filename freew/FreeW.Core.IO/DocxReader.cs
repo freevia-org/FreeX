@@ -1702,6 +1702,39 @@ public static partial class DocxReader
 
         var result = new HeaderFooter();
 
+        // Preserve only simple mixed stories here. Wrappers, legacy text boxes and watermark
+        // drawings still need the existing story-paragraph handling below.
+        var directChildren = root.Elements()
+            .Where(e => e.Name != W + "sectPr" && !IsWatermarkOnlyParagraph(e)).ToList();
+        var directTables = directChildren.Where(e => e.Name == W + "tbl").ToList();
+        if (directTables.Count == 1 && directChildren.Any(e => e.Name == W + "p" && e.Descendants(W + "r").Any())
+            && directChildren.All(e => e.Name == W + "p" || e.Name == W + "tbl")
+            && !directChildren.Any(e => e.Descendants(W + "sdt").Any()
+                || e.Descendants(W + "txbxContent").Any()
+                || e.Name == W + "p" && e.Descendants(W + "tbl").Any()
+                || e.Descendants(V + "shape").Any()
+                || e.Descendants(A + "blip").Any(b => b.Attribute(R + "embed")?.Value == "rIdWatermarkImage")))
+        {
+            foreach (var child in directChildren)
+            {
+                if (child.Name == W + "tbl")
+                {
+                    result.Table = ReadTable(child, archive, partRelationships, partHyperlinks, numbering,
+                        new NumberingRestartState(EmptyStartOverrides, EmptyDefaultStarts), document,
+                        inheritedControl: null, subDocumentRelationships: null);
+                    foreach (var paragraph in HeaderFooterTableParagraphMap.EnumerateParagraphs(result.Table))
+                        result.Paragraphs.Add(paragraph);
+                }
+                else
+                {
+                    result.Paragraphs.Add(ReadParagraph(child, archive, partRelationships, partHyperlinks, numbering,
+                        capturePreservedNumbering: true, preservedDrawingTarget: document,
+                        preservedDrawingRelationshipTargets: partRelationships));
+                }
+            }
+            return result;
+        }
+
         // Word's classic Left/Center/Right header/footer building block wraps its ENTIRE content in a
         // single-row, three-cell w:tbl (borders off) so the three pieces of text sit side-by-side instead of
         // stacking. When that pattern is present (the table is the only real content — optionally followed
@@ -1748,22 +1781,7 @@ public static partial class DocxReader
             // represented by custom document properties. Remove only the known watermark run: Word
             // commonly appends it to a real header paragraph, so dropping the whole paragraph loses
             // visible header text.
-            var preservedParagraph = new XElement(p);
-            foreach (var run in preservedParagraph.Descendants(W + "r").ToList())
-            {
-                var watermarkDrawings = run.Elements()
-                    .Where(child => child.DescendantsAndSelf(V + "shape").Any(shape =>
-                            shape.Attribute("id")?.Value is { } id
-                            && (id.StartsWith("PowerPlusWaterMarkObject", StringComparison.Ordinal)
-                                || id.StartsWith("PowerPlusPictureWaterMarkObject", StringComparison.Ordinal)))
-                        || child.DescendantsAndSelf(A + "blip")
-                            .Any(blip => blip.Attribute(R + "embed")?.Value == "rIdWatermarkImage"))
-                    .ToList();
-                foreach (var drawing in watermarkDrawings)
-                    drawing.Remove();
-                if (watermarkDrawings.Count > 0 && run.Elements().All(child => child.Name == W + "rPr"))
-                    run.Remove();
-            }
+            var preservedParagraph = RemoveWatermarkDrawings(p, out _);
             var authoredEmpty = !p.Descendants(W + "r").Any();
             if (!preservedParagraph.Descendants(W + "r").Any() && !authoredEmpty)
                 continue;
@@ -1795,6 +1813,44 @@ public static partial class DocxReader
         // place: a chapter-opening first-page header of three empty paragraphs pushes the body down by
         // three lines, and layout needs those paragraphs to measure it.
         return result;
+    }
+
+    private static XElement RemoveWatermarkDrawings(XElement paragraph, out bool removed)
+    {
+        var copy = new XElement(paragraph);
+        removed = false;
+        foreach (var run in copy.Descendants(W + "r").ToList())
+        {
+            var drawings = run.Elements()
+                .Where(child => child.DescendantsAndSelf(V + "shape").Any(shape =>
+                        shape.Attribute("id")?.Value is { } id
+                        && (id.StartsWith("PowerPlusWaterMarkObject", StringComparison.Ordinal)
+                            || id.StartsWith("PowerPlusPictureWaterMarkObject", StringComparison.Ordinal)))
+                    || child.DescendantsAndSelf(A + "blip")
+                        .Any(blip => blip.Attribute(R + "embed")?.Value == "rIdWatermarkImage"))
+                .ToList();
+            foreach (var drawing in drawings)
+                drawing.Remove();
+            removed |= drawings.Count > 0;
+            if (drawings.Count > 0 && run.Elements().All(child => child.Name == W + "rPr"))
+                run.Remove();
+        }
+        return copy;
+    }
+
+    private static bool IsWatermarkOnlyParagraph(XElement element)
+    {
+        if (element.Name != W + "p")
+            return false;
+        var remaining = RemoveWatermarkDrawings(element, out var removed);
+        if (!removed)
+            return false;
+
+        // Only permit the native watermark's wrapper metadata to remain. A watermark sharing
+        // a paragraph with real text, fields or other content must use the legacy removal path.
+        static bool IsWrapper(XElement child) => child.Name == W + "pPr" || child.Name == W + "sdtPr"
+            || (child.Name == W + "sdt" || child.Name == W + "sdtContent") && child.Elements().All(IsWrapper);
+        return remaining.Elements().All(IsWrapper);
     }
 
     /// <summary>
@@ -5358,7 +5414,7 @@ public static partial class DocxReader
 
         table.Formatting = TableFormatting.Default with
         {
-            Borders = ReadBorders(borders) || styleBorders || catalogBorders,
+            Borders = !HasExplicitlyRemovedTableBorders(borders) && (ReadBorders(borders) || styleBorders || catalogBorders),
             HeaderRow = headerRow,
             LastRow = lastRow,
             FirstColumn = firstColumn,
@@ -5767,6 +5823,10 @@ public static partial class DocxReader
         return edges.Any(e => (e.Attribute(W + "val")?.Value ?? "single") is not ("none" or "nil"));
     }
 
+    private static bool HasExplicitlyRemovedTableBorders(XElement? borders) =>
+        borders is not null && new[] { "top", "left", "bottom", "right", "insideH", "insideV" }
+            .All(name => borders.Element(W + name)?.Attribute(W + "val")?.Value is "none" or "nil");
+
     private static TableBorders? ReadTableBorders(XElement? tblBorders)
     {
         if (tblBorders is null) return null;
@@ -5783,9 +5843,13 @@ public static partial class DocxReader
         var result = new TableBorders
         {
             Top = ReadEdge("top"), Left = ReadEdge("left"), Bottom = ReadEdge("bottom"), Right = ReadEdge("right"),
-            InsideHorizontal = ReadEdge("insideH"), InsideVertical = ReadEdge("insideV")
+            InsideHorizontal = ReadEdge("insideH"), InsideVertical = ReadEdge("insideV"),
+            NoTop = Removed("top"), NoLeft = Removed("left"), NoBottom = Removed("bottom"), NoRight = Removed("right"),
+            NoInsideHorizontal = Removed("insideH"), NoInsideVertical = Removed("insideV")
         };
         return result.IsEmpty ? null : result;
+
+        bool Removed(string name) => tblBorders.Element(W + name)?.Attribute(W + "val")?.Value is "none" or "nil";
     }
 
     /// <summary>

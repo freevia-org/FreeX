@@ -7,6 +7,33 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class PresentationVideoShapeAnimationPlannerTests
 {
     [Fact]
+    public void StandalonePulseUsesSharedScaleTimingAndRejectsComposition()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Pulse,
+            DelayMs = 100, DurationMs = 400, RepeatCount = 2, AutoReverse = true
+        });
+        var plan = Plan(slide);
+        Assert.True(plan.CanRender, string.Join("; ", plan.Diagnostics));
+        var playback = SlideShowPlaybackPlanner.PlanShapeAnimation(slide.Animations[0], 100);
+        foreach (int time in new[] { 0, 100, 200, 300, 500, 700, 900 })
+        {
+            var expected = SlideShowPlaybackFramePlanner.PlanFrame(playback, time, 800, 600);
+            var actual = State(plan, time, 1);
+            Assert.Equal(expected.ScaleX, actual.ScaleX, 6);
+            Assert.Equal(expected.ScaleY, actual.ScaleY, 6);
+            Assert.Equal(1, actual.Opacity);
+        }
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 200
+        });
+        Assert.False(Plan(slide).CanRender);
+    }
+
+    [Fact]
     public void IndefiniteZeroDurationSamplesAsAnInstantAndAllowsFollowingStep()
     {
         var slide = SlideWithShapes(1, 2);

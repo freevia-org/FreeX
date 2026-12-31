@@ -37,10 +37,6 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         "This workbook was opened as values only, so saving it back to the Excel 97-2003 format " +
         "would overwrite the original file's formulas and formatting. Use Save As to save a copy.";
 
-    private const string UnmodeledFeatureEditsWarning =
-        "[xls-save]: Conditional formatting, data validation, pictures, shapes " +
-        "or charts were changed in FreeX. Saving to the Excel 97-2003 format does not write those " +
-        "changes yet, so the file keeps the versions it was opened with. Save as .xlsx or .xlsm to keep them.";
 
     // The password Excel encrypts a file with when only its workbook structure has a password.
     private const string ExcelDefaultPassword = "VelvetSweatshop";
@@ -91,6 +87,30 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     public void Save(Workbook workbook, Stream stream) => SaveWithWarnings(workbook, stream);
 
+    // The calculation engine of Excel 2003, as it writes RECALCID. Older than every Excel that
+    // reads the file, so Excel still recalculates a FreeX file when it opens it, while FreeX, which
+    // reads a non-zero id as "the saved values are current", shows the values it saved.
+    internal const int FreeXRecalculationEngineId = 114210;
+
+    // RECALCID: 0 asks for a full calculation on open. It is asked for only when the saved values
+    // may not be current: a formula had to be written as its value, a manual-mode edit is still
+    // waiting for a recalculation, or the file itself asked for one. Otherwise the file keeps its
+    // own engine id, and a new file gets FreeXRecalculationEngineId.
+    private static void WriteRecalculationId(HSSFWorkbook hssf, Workbook workbook, bool storedFormulasAsValues)
+    {
+        var valuesAreCurrent = !storedFormulasAsValues &&
+                               !workbook.HasPendingManualRecalculation &&
+                               !workbook.FullCalculationOnLoad &&
+                               !workbook.ForceFullCalculation;
+        var source = hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.RecalcIdRecord.sid) as NPOI.HSSF.Record.RecalcIdRecord;
+        var record = hssf.Workbook.RecalcId;
+        record.EngineId = !valuesAreCurrent
+            ? 0
+            : source is { EngineId: > 0 and var engine }
+                ? engine
+                : FreeXRecalculationEngineId;
+    }
+
     /// <summary>
     /// Saves <paramref name="workbook"/> as an Excel 97-2003 (BIFF8) workbook. Returns warnings for
     /// content the format or this writer could not keep.
@@ -109,15 +129,24 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         // Nothing changed since the file was opened (or last saved): write it back byte-for-byte,
         // like the .xlsx adapter does, so an open-and-save leaves the file untouched.
+        // Objects the writer does not write (a sparkline added, a validation changed) are named,
+        // even when the save writes the file back as it was.
+        var changedObjects = source is null
+            ? []
+            : ChangedUnmodeledFeatures(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook));
         var currentModelFingerprint = source is null ? null : TryCreateModelFingerprint(workbook);
-        if (source?.ModelFingerprint is not null &&
+        // A save to another folder rewrites the paths of linked workbooks, so it is not a copy.
+        var rebaseLinks = workbook.ExternalLinks.Count > 0 && ExternalLinkPathRebase.Folders(workbook) is not null;
+        if (!rebaseLinks && source?.ModelFingerprint is not null &&
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
-            return XlsxSaveResult.Clean;
+            return changedObjects.Count == 0
+                ? XlsxSaveResult.Clean
+                : new XlsxSaveResult([UnmodeledFeatureEditsWarning(changedObjects)]);
         }
 
-        var sourceFileSystem = source is null ? null : new POIFSFileSystem(new MemoryStream(source.Bytes, writable: false));
+        var sourceFileSystem = source is null ? null : OpenHssfFileSystem(source.Bytes);
         using var hssf = sourceFileSystem is null
             ? new HSSFWorkbook()
             : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
@@ -126,20 +155,20 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         writer.Write();
         warnings.AddRange(writer.Warnings);
 
-        if (source is not null &&
-            UnmodeledFeaturesChanged(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook)))
+        if (changedObjects.Count > 0)
+            warnings.Add(UnmodeledFeatureEditsWarning(changedObjects));
+        else if (source is null && UnwrittenObjectsWarning(workbook) is { } unwritten)
         {
-            warnings.Add(UnmodeledFeatureEditsWarning);
+            warnings.Add(unwritten);
         }
 
         if (source is null && workbook.HasVbaProjectPackage)
             warnings.Add(MacrosNotCarriedWarning);
 
-        // The writer cannot recompute every cached formula result the way Excel would (for example
-        // for formulas it had to store as values), so ask Excel to recalculate on open.
-        hssf.ForceFormulaRecalculation = true;
+        WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues);
 
         byte[] written;
+        byte[] sourceBytes;
         using (var buffer = new MemoryStream())
         {
             // Excel encrypts a file whose workbook structure is protected with a password, using
@@ -163,13 +192,23 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 hssf.Write(buffer, leaveOpen: true);
+                written = buffer.ToArray();
+
+                // The file a later save starts from keeps the linked workbooks' paths as the opened
+                // file has them (see RestoreExternalBookPaths).
+                sourceBytes = written;
+                if (writer.RebasedExternalBookPaths)
+                {
+                    writer.RestoreExternalBookPaths();
+                    using var unrebased = new MemoryStream();
+                    hssf.Write(unrebased, leaveOpen: true);
+                    sourceBytes = unrebased.ToArray();
+                }
             }
             finally
             {
                 NPOI.HSSF.Record.Crypto.Biff8EncryptionKey.CurrentUserPassword = previousPassword;
             }
-
-            written = buffer.ToArray();
         }
 
         stream.Write(written);
@@ -182,7 +221,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             Sources.AddOrUpdate(
                 workbook,
                 new LegacyXlsSource(
-                    written,
+                    sourceBytes,
                     workbook.Sheets.Select(sheet => sheet.Id).ToList(),
                     MergeStyleMaps(source.SourceXfIndexByStyleId, writer.XfIndexByStyleId),
                     source.UnmodeledFeatureFingerprint,
@@ -248,13 +287,78 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     // Compared sheet by sheet: a deleted sheet takes its conditional formats, charts and pictures
     // with it, as in Excel, so only a sheet that is still there (or a new sheet that has any) can
-    // have changes the file does not hold.
-    private static bool UnmodeledFeaturesChanged(
+    // have changes the file does not hold. Returns the kinds that changed, in a fixed order.
+    private static List<string> ChangedUnmodeledFeatures(
         IReadOnlyDictionary<SheetId, string> loaded,
-        IReadOnlyDictionary<SheetId, string> current) =>
-        current.Any(pair => loaded.TryGetValue(pair.Key, out var before)
-            ? !string.Equals(before, pair.Value, StringComparison.Ordinal)
-            : !string.Equals(pair.Value, NativeJsonAdapter.EmptyLegacyUnmodeledFeatureFingerprint, StringComparison.Ordinal));
+        IReadOnlyDictionary<SheetId, string> current)
+    {
+        var empty = KindHashes(NativeJsonAdapter.EmptyLegacyUnmodeledFeatureFingerprint);
+        var changed = new List<string>();
+        foreach (var (sheetId, fingerprint) in current)
+        {
+            var before = loaded.TryGetValue(sheetId, out var loadedFingerprint) ? KindHashes(loadedFingerprint) : empty;
+            foreach (var (kind, hash) in KindHashes(fingerprint))
+            {
+                if (!changed.Contains(kind) && (!before.TryGetValue(kind, out var previous) || previous != hash))
+                    changed.Add(kind);
+            }
+        }
+        return KindOrder.Where(changed.Contains).ToList();
+    }
+
+    private static readonly string[] KindOrder =
+    [
+        "conditional formats", "data validations", "pictures", "shapes", "text boxes", "charts",
+        "form controls", "pivot tables", "sparklines", "embedded objects"
+    ];
+
+    private static Dictionary<string, string> KindHashes(string fingerprint) =>
+        fingerprint.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => part.Split('=', 2))
+            .Where(part => part.Length == 2)
+            .ToDictionary(part => part[0], part => part[1]);
+
+    private static string UnmodeledFeatureEditsWarning(IReadOnlyList<string> kinds) =>
+        $"[xls-save]: The {JoinKinds(kinds)} were changed in FreeX. Saving to the Excel 97-2003 format " +
+        "does not write those changes yet, so the file keeps the versions it was opened with. " +
+        "Save as .xlsx or .xlsm to keep them.";
+
+    // A workbook that did not come from an .xls is written from the model, and the writer does not
+    // write these kinds of objects yet: name each one with its count, so the loss is not silent.
+    private static string? UnwrittenObjectsWarning(Workbook workbook)
+    {
+        var counts = new (int Count, string One, string Many)[]
+        {
+            (workbook.Sheets.Sum(sheet => sheet.ConditionalFormats.Count), "conditional format", "conditional formats"),
+            (workbook.Sheets.Sum(sheet => sheet.DataValidations.Count), "data validation rule", "data validation rules"),
+            (workbook.Sheets.Sum(sheet => sheet.Charts.Count), "chart", "charts"),
+            (workbook.Sheets.Sum(sheet => sheet.Pictures.Count), "picture", "pictures"),
+            (workbook.Sheets.Sum(sheet => sheet.DrawingShapes.Count), "shape", "shapes"),
+            (workbook.Sheets.Sum(sheet => sheet.TextBoxes.Count), "text box", "text boxes"),
+            (workbook.Sheets.Sum(sheet => sheet.FormControls.Count), "form control", "form controls"),
+            (workbook.Sheets.Sum(sheet => sheet.PivotTables.Count), "pivot table", "pivot tables"),
+            (workbook.Sheets.Sum(sheet => sheet.Sparklines.Count), "sparkline", "sparklines"),
+            (workbook.Sheets.Sum(sheet => sheet.OleObjects.Count), "embedded object", "embedded objects"),
+        };
+        var parts = counts.Where(kind => kind.Count > 0)
+            .Select(kind => kind.Count.ToString(CultureInfo.InvariantCulture) + " " + (kind.Count == 1 ? kind.One : kind.Many))
+            .ToList();
+        if (parts.Count == 0)
+            return null;
+        var those = counts.Sum(kind => kind.Count) == 1 ? "it was" : "they were";
+        // Excel drops sparklines from an .xls too; the others it keeps.
+        var sparklines = workbook.Sheets.Any(sheet => sheet.Sparklines.Count > 0) ? " The format has no sparklines." : "";
+        return $"[xls-save]: Saving to the Excel 97-2003 format does not write this workbook's {JoinKinds(parts)} yet, " +
+            $"so {those} left out.{sparklines} Save as .xlsx or .xlsm to keep them.";
+    }
+
+    private static string JoinKinds(IReadOnlyList<string> kinds) =>
+        kinds.Count switch
+        {
+            1 => kinds[0],
+            2 => kinds[0] + " and " + kinds[1],
+            _ => string.Join(", ", kinds.Take(kinds.Count - 1)) + " and " + kinds[^1]
+        };
 
     private sealed partial class BiffWorkbookWriter
     {
@@ -268,6 +372,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _breaksOutsideGrid;
         private int _breaksOverLimit;
         private int _formulasStoredAsValues;
+
+        /// <summary>True when a formula .xls cannot hold was written as its value.</summary>
+        public bool StoredFormulasAsValues => _formulasStoredAsValues > 0;
         private int _textTruncated;
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
@@ -318,13 +425,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
             RemoveDeletedNames();
             WriteExternalBookPaths();
+            RebaseExternalBookPaths();
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
             {
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteTabColor(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteAllowEditRanges(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteProtectionOptions(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
             }
 
+            WriteWorkbookWindow();
             WriteCalculationOptions();
             WriteWorkbookView();
             WriteFileSharing();
@@ -630,6 +741,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (IsExcelReservedDefinedName(name) || scope < -1)
                 return null;
 
+            // Function names made for a formula that cannot be written are removed with it.
+            var namesBeforeFormula = _hssf.NumberOfNames;
             string refersTo;
             if (range is { } target)
             {
@@ -650,10 +763,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (definedName.IsFunctionName || IsUnchanged(definedName, range, refersTo))
                     return null;
                 var previous = definedName.RefersToFormula;
-                var namesBefore = _hssf.NumberOfNames;
+                var namesBefore = namesBeforeFormula;
                 try
                 {
                     definedName.RefersToFormula = refersTo;
+                    ExcelNamedCallArguments.UseReferenceClass(NameRecordField.GetValue(definedName) as NPOI.HSSF.Record.NameRecord);
                     // A name deleted in an earlier FreeX save and defined again is shown again.
                     if (FindNameRecord(definedName) is { IsHiddenName: true } record &&
                         string.Equals(NormalizeFormula(previous ?? "").Trim(), "#NAME?", StringComparison.Ordinal))
@@ -670,7 +784,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 return null;
             }
 
-            var countBefore = _hssf.NumberOfNames;
+            var countBefore = namesBeforeFormula;
             try
             {
                 var created = _hssf.CreateName();
@@ -678,6 +792,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     created.SheetIndex = scope;
                 created.NameName = name;
                 created.RefersToFormula = refersTo;
+                ExcelNamedCallArguments.UseReferenceClass(NameRecordField.GetValue(created) as NPOI.HSSF.Record.NameRecord);
             }
             catch (Exception exception) when (IsNameWriteFailure(exception))
             {
@@ -849,7 +964,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 : string.Equals(NormalizeFormula(definedName.RefersToFormula ?? "").Trim(), refersTo, StringComparison.Ordinal);
 
         private static bool IsNameWriteFailure(Exception exception) =>
-            exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException;
+            exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException
+                // NPOI's link table throws this for a name in a linked workbook ([1]!Total), which a
+                // workbook name cannot be written with.
+                or NPOI.Util.RuntimeException
+            || IsNpoiNullReference(exception);
 
         private int SheetIndexOf(SheetId sheetId)
         {
@@ -890,6 +1009,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             _sourceRichText = CaptureRichText(target);
             var annotations = CaptureLegacyAnnotations(target);
+            _sourceRowHeights = CaptureRowHeights(target);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
             var (outsideGrid, overLimit) = ReplacePageBreaks(modelSheet, target);
@@ -926,6 +1046,21 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             return richText;
+        }
+
+        // The file's own row heights, in points, before the rows are cleared: a height the model
+        // still has, to the pixel, is written back as the file had it.
+        private Dictionary<uint, float> _sourceRowHeights = [];
+
+        private static Dictionary<uint, float> CaptureRowHeights(HSSFSheet target)
+        {
+            var heights = new Dictionary<uint, float>();
+            for (var rowIndex = target.FirstRowNum; rowIndex <= target.LastRowNum; rowIndex++)
+            {
+                if (target.GetRow(rowIndex) is { } row)
+                    heights[(uint)rowIndex + 1] = row.HeightInPoints;
+            }
+            return heights;
         }
 
         private static void ClearCellsAndRows(HSSFSheet target)
@@ -1088,8 +1223,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             if (modelSheet.DefaultColumnWidth > 0)
                 WriteDefaultColumnWidth(target, modelSheet.DefaultColumnWidth);
-            if (modelSheet.DefaultRowHeight > 0)
+            // FreeX keeps row heights in whole pixels: a height from the file that rounds to the same
+            // pixels is kept as the file has it (14.5 pt, not 14.25), so rows and the drawings
+            // anchored on them do not move.
+            if (modelSheet.DefaultRowHeight > 0 &&
+                PointsToPixels(target.DefaultRowHeightInPoints) != modelSheet.DefaultRowHeight)
+            {
                 target.DefaultRowHeightInPoints = (float)PixelsToPoints(modelSheet.DefaultRowHeight);
+            }
 
             // A column with no width of its own is drawn at the sheet's default; one that had a
             // width and lost it in FreeX is set back to it.
@@ -1182,7 +1323,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private void ApplyRowProperties(Sheet modelSheet, IRow row, uint rowNumber)
         {
             if (modelSheet.RowHeights.TryGetValue(rowNumber, out var heightPixels) && heightPixels > 0)
-                row.HeightInPoints = (float)PixelsToPoints(heightPixels);
+            {
+                row.HeightInPoints =
+                    _sourceRowHeights.TryGetValue(rowNumber, out var filePoints) && PointsToPixels(filePoints) == heightPixels
+                        ? filePoints
+                        : (float)PixelsToPoints(heightPixels);
+            }
             // A row hidden by a filter or by a collapsed outline group is a hidden row in the file, as
             // the .xlsx and .xlsb writers save it and as Excel writes it.
             row.ZeroHeight = modelSheet.HiddenRows.Contains(rowNumber) ||
@@ -1239,7 +1385,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     continue;
 
                 if (modelCell.HasFormula && modelCell.LegacyArrayRows > 0 && modelCell.LegacyArrayCols > 0 &&
-                    TryWriteArrayFormula(modelSheet, target, address, modelCell, arrayMembers))
+                    TryWriteArrayFormula(modelSheet, target, address, modelCell, modelCell.LegacyArrayRows, modelCell.LegacyArrayCols, arrayMembers))
+                {
+                    continue;
+                }
+
+                // A formula that spills is stored as Excel stores it in an .xls: an array formula over
+                // the cells it fills. As a one-cell formula Excel takes only its first value, and
+                // evaluates a range inside it, as in FILTER(B1:B3,B1:B3>1), for its own row only.
+                if (modelCell.HasFormula && modelSheet.TryGetSpillExtent(address, out var spillRows, out var spillCols) &&
+                    spillRows * (ulong)spillCols > 1 &&
+                    TryWriteArrayFormula(modelSheet, target, address, modelCell, spillRows, spillCols, arrayMembers))
                 {
                     continue;
                 }
@@ -1277,10 +1433,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             HSSFSheet target,
             CellAddress anchor,
             Cell modelCell,
+            uint rows,
+            uint cols,
             HashSet<(uint Row, uint Col)> arrayMembers)
         {
-            var lastRow = anchor.Row + modelCell.LegacyArrayRows - 1;
-            var lastCol = anchor.Col + modelCell.LegacyArrayCols - 1;
+            var lastRow = anchor.Row + rows - 1;
+            var lastCol = anchor.Col + cols - 1;
             if (lastRow > BiffMaxRows || lastCol > BiffMaxColumns)
                 return false;
 
@@ -1295,12 +1453,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             var range = new CellRangeAddress((int)anchor.Row - 1, (int)lastRow - 1, (int)anchor.Col - 1, (int)lastCol - 1);
+            var namesBefore = _hssf.NumberOfNames;
             try
             {
                 target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
+                ExcelArrayFormulaClasses.Apply((HSSFCell)target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1), _hssf);
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
+                RemoveNamesFrom(namesBefore);
                 return false;
             }
 
@@ -1326,12 +1487,24 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         private void WriteFormula(ICell cell, string formulaText, ScalarValue cachedValue)
         {
+            var namesBefore = _hssf.NumberOfNames;
             try
             {
-                cell.SetCellFormula(ToBiffFormula(formulaText));
+                if (!TryWriteLinkedNameFormula(cell, formulaText))
+                {
+                    cell.SetCellFormula(ToBiffFormula(formulaText));
+                    if (((HSSFCell)cell).CellValueRecord is NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
+                    {
+                        var tokens = formula.FormulaTokens;
+                        if (ExcelNamedCallArguments.UseReferenceClass(tokens))
+                            formula.SetParsedExpression(tokens);
+                    }
+                }
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
+                // The function names made for it are not needed.
+                RemoveNamesFrom(namesBefore);
                 // The formula uses something BIFF8 cannot store (a newer function, a structured
                 // reference, a too-long formula...). Keep the value the user sees instead.
                 _formulasStoredAsValues++;
@@ -1347,7 +1520,167 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 or NotImplementedException or NotSupportedException or IndexOutOfRangeException
                 or NPOI.SS.Formula.FormulaParseException
                 // NPOI's link table throws this for a reference to a workbook it has no link for.
-                or NPOI.Util.RuntimeException;
+                or NPOI.Util.RuntimeException
+            || IsNpoiNullReference(exception);
+
+        // NPOI's parser throws this for a name in a linked workbook ([1]!Total), whose sheet it
+        // looks up without checking there is one. Only a null reference raised inside NPOI counts:
+        // one in FreeX's own code is a bug and must still fail the save.
+        private static bool IsNpoiNullReference(Exception exception) =>
+            exception is NullReferenceException &&
+            exception.TargetSite?.DeclaringType?.Namespace is { } ns &&
+            (ns == "NPOI" || ns.StartsWith("NPOI.", StringComparison.Ordinal));
+
+        // A span of a linked workbook's sheets, '[Book.xlsx]Jan:Mar'!A1, in the form NPOI's parser
+        // reads: '[Book.xlsx]Jan':Mar!A1.
+        private static readonly System.Text.RegularExpressions.Regex LinkedSheetSpanReference = new(
+            @"'(\[(?:[^'\]]|'')+\](?:[^':]|'')*):((?:[^']|'')+)'!",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private static string ToNpoiSheetSpans(string formula) =>
+            LinkedSheetSpanReference.Replace(formula, match =>
+            {
+                var last = match.Groups[2].Value;
+                var plain = last.All(ch => char.IsLetterOrDigit(ch) || ch is '_' or '.') && !char.IsDigit(last[0]);
+                return "'" + match.Groups[1].Value + "':" + (plain ? last : "'" + last + "'") + "!";
+            });
+
+        // A name in a linked workbook ([1]!Total, '[1]Data2'!Local), as the model shows it.
+        private static readonly System.Text.RegularExpressions.Regex LinkedNameReference = new(
+            @"(?:'\[(\d+)\]((?:[^']|'')*)'|\[(\d+)\]([^!'\[\]()\s,:]*))!([A-Za-z_\\][\w.\\]*)",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private const int PlaceholderColumn = 255;
+        private const int PlaceholderLastRow = 65535;
+
+        // A formula that already uses the last column could have a cell mistaken for a placeholder.
+        private static readonly System.Text.RegularExpressions.Regex PlaceholderColumnReference = new(
+            @"(?<![A-Za-z_\\.])\$?IV\$?\d",
+            System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        // NPOI's parser cannot write a name in a linked workbook. When the file already has that
+        // name (an EXTERNNAME, as in an .xls from Excel), the formula is parsed with a cell reference
+        // in its place, and that reference is swapped for the NameX token that names it. False when the formula
+        // has no such name or the file lacks one it uses.
+        private bool TryWriteLinkedNameFormula(ICell cell, string formulaText)
+        {
+            if (!formulaText.Contains('[') || _workbook.ExternalLinks.Count == 0 ||
+                PlaceholderColumnReference.IsMatch(formulaText))
+            {
+                return false;
+            }
+
+            var swaps = new List<(int Row, int ExternSheet, int Name)>();
+            var missing = false;
+            var text = LinkedNameReference.Replace(formulaText, match =>
+            {
+                if (formulaText.AsSpan(0, match.Index).Count('"') % 2 != 0)
+                    return match.Value;
+
+                var number = int.Parse(match.Groups[match.Groups[1].Success ? 1 : 3].Value, CultureInfo.InvariantCulture);
+                var name = match.Groups[5].Value;
+                if (number < 1 || number > _workbook.ExternalLinks.Count ||
+                    !_workbook.ExternalLinks[number - 1].DefinedNames.Any(candidate => string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return match.Value;
+                }
+
+                if (FindLinkedName(number, name) is not { } found)
+                {
+                    missing = true;
+                    return match.Value;
+                }
+
+                // A reference to a cell at the foot of the last column stands in for the name, so
+                // the parser gives the token the class its place calls for: value at the top of the
+                // formula, reference as a range argument (SUM, VLOOKUP, INDEX), array where one is wanted.
+                var row = PlaceholderLastRow - swaps.Count;
+                swaps.Add((row, found.ExternSheet, found.Name));
+                return "$IV$" + (row + 1).ToString(CultureInfo.InvariantCulture);
+            });
+            if (missing || swaps.Count == 0)
+                return false;
+
+            cell.SetCellFormula(ToBiffFormula(text));
+            if (cell is not HSSFCell { CellValueRecord: NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula })
+                return false;
+
+            var tokens = formula.FormulaTokens;
+            for (var index = 0; index < tokens.Length; index++)
+            {
+                if (tokens[index] is NPOI.SS.Formula.PTG.RefPtg { Column: PlaceholderColumn, IsRowRelative: false, IsColRelative: false } placeholder &&
+                    swaps.FindIndex(item => item.Row == placeholder.Row) is >= 0 and var found)
+                {
+                    // The class the parser chose: value (0x59, as Excel writes a name on its own; a
+                    // reference-class token there gives #VALUE! in Excel for a name that belongs to
+                    // one of the linked sheets), reference (0x39) for a range argument.
+                    var nameX = new NPOI.SS.Formula.PTG.NameXPtg(swaps[found].ExternSheet, swaps[found].Name);
+                    nameX.PtgClass = placeholder.PtgClass;
+                    tokens[index] = nameX;
+                }
+            }
+
+            // Ranges and linked names passed to a function called by name (_xlfn.SUMIFS) are
+            // references, as in any other formula.
+            ExcelNamedCallArguments.UseReferenceClass(tokens);
+            formula.SetParsedExpression(tokens);
+            return true;
+        }
+
+        // The EXTERNSHEET entry and EXTERNNAME index of a name in the model's linked workbook
+        // number <paramref name="number"/>, from the file's link table.
+        private (int ExternSheet, int Name)? FindLinkedName(int number, string name)
+        {
+            var link = _workbook.ExternalLinks[number - 1];
+            _fileBookNames ??= BuildFileBookNames();
+            if (!_externalBookNames.TryGetValue(number, out var book) &&
+                (link.TargetUri is null || !_fileBookNames.TryGetValue(link.TargetUri, out book)))
+            {
+                return null;
+            }
+
+            // Excel names a linked workbook's name through the EXTERNSHEET entry for the whole
+            // workbook (first sheet -2); through an entry for one of its sheets, a name that belongs
+            // to a sheet gives #VALUE!. A file without that entry uses the workbook's first one.
+            var links = _hssf.Workbook;
+            int? chosen = null;
+            for (var externSheet = 0; externSheet < 4096; externSheet++)
+            {
+                NPOI.SS.Formula.ExternalSheet? sheet;
+                int first;
+                try
+                {
+                    sheet = links.GetExternalSheet(externSheet);
+                    first = links.GetFirstSheetIndexFromExternSheetIndex(externSheet);
+                }
+                catch (Exception exception) when (exception is ArgumentException or IndexOutOfRangeException or NPOI.Util.RuntimeException)
+                {
+                    // Past the last EXTERNSHEET entry.
+                    break;
+                }
+
+                if (sheet is null || !string.Equals(sheet.WorkbookName, book, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                chosen ??= externSheet;
+                if (first == -2)
+                {
+                    chosen = externSheet;
+                    break;
+                }
+            }
+
+            if (chosen is not { } entry)
+                return null;
+
+            for (var index = 0; links.GetExternalName(entry, index) is { } externalName; index++)
+            {
+                if (string.Equals(externalName.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return (entry, index);
+            }
+
+            return null;
+        }
 
         // External workbook links, by the 1-based index the model's formulas use ([1]Sheet1!A1).
         private readonly Dictionary<int, string> _externalBookNames = [];
@@ -1363,6 +1696,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = 0; index < _workbook.ExternalLinks.Count; index++)
             {
                 var link = _workbook.ExternalLinks[index];
+                if (link.PackagePart == XlsExternalBookPart)
+                    continue;
+
                 if (EncodedBookPath(link.TargetUri) is not { } encodedPath)
                     continue;
 
@@ -1392,6 +1728,79 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         }
 
         // The name formulas use for the external workbook whose SUPBOOK record holds this path.
+        // A linked workbook's path as the model shows it, by the name NPOI's parser knows its
+        // SUPBOOK record by. Built on first use.
+        private Dictionary<string, string>? _fileBookNames;
+
+        private static readonly System.Text.RegularExpressions.Regex QuotedExternalReference = new(
+            @"'\[((?:[^\[\]']|'')+)\]((?:[^']|'')*)'!",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        // NPOI's parser does not undo the doubled apostrophes of a quoted workbook name, and the
+        // loader shows some paths differently from NPOI ("C:\\Data" for "C:Data", a web address
+        // without its length). References to linked workbooks the file already has are written
+        // with the name NPOI knows.
+        private string WithFileBookNames(string formula)
+        {
+            _fileBookNames ??= BuildFileBookNames();
+            if (_fileBookNames.Count == 0)
+                return formula;
+
+            var strings = new List<(int Start, int End)>();
+            for (int index = 0, start = -1; index < formula.Length; index++)
+            {
+                if (formula[index] != '"')
+                    continue;
+
+                if (start < 0)
+                {
+                    start = index;
+                }
+                else
+                {
+                    strings.Add((start, index));
+                    start = -1;
+                }
+            }
+
+            return QuotedExternalReference.Replace(formula, match =>
+            {
+                if (strings.Any(span => match.Index > span.Start && match.Index < span.End))
+                    return match.Value;
+
+                var book = match.Groups[1].Value.Replace("''", "'");
+                var sheet = match.Groups[2].Value.Replace("''", "'");
+                if (!_fileBookNames.TryGetValue(book, out var name))
+                    return match.Value;
+
+                if (!name.Contains('\'') && !sheet.Contains('\''))
+                    return $"'[{name}]{sheet}'!";
+
+                // NPOI reads the book name in a quoted reference up to its closing bracket, so an
+                // apostrophe in it stays single there.
+                return sheet.All(ch => char.IsLetterOrDigit(ch) || ch is '_' or '.')
+                    ? $"[{name}]{sheet}!"
+                    : $"'[{name}]{sheet.Replace("'", "''")}'!";
+            });
+        }
+
+        private Dictionary<string, string> BuildFileBookNames()
+        {
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var record in _hssf.Workbook.Records)
+            {
+                if (record is not NPOI.HSSF.Record.SupBookRecord { IsExternalReferences: true } supBook || supBook.URL is not { Length: > 0 } url)
+                    continue;
+
+                names.TryAdd(url, url);
+                var shown = NormalizeFormula("'[" + url + "]S'!A1");
+                if (shown.StartsWith("'[", StringComparison.Ordinal) && shown.EndsWith("]S'!A1", StringComparison.Ordinal))
+                    names.TryAdd(shown[2..^6], url);
+            }
+
+            return names;
+        }
+
         private string? FindExternalBook(string encodedPath) => FindExternalBookRecord(encodedPath)?.URL;
 
         private NPOI.HSSF.Record.SupBookRecord? FindExternalBookRecord(string encodedPath)
@@ -1430,6 +1839,100 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 foreach (var cached in CachedValueRecords(link, sheetNames.Length))
                     records.Add(++index, cached);
             }
+        }
+
+        // A linked workbook kept by a path relative to this workbook's folder is given the path
+        // that names the same file from the folder the workbook is saved to, as Excel's Save As
+        // does (see ExternalLinkPathRebase). The cached values that follow the record stay.
+        // The SUPBOOK records a save to another folder replaced, with the records they replaced.
+        private readonly List<(NPOI.HSSF.Record.SupBookRecord Rebased, NPOI.HSSF.Record.SupBookRecord Original)> _rebasedBooks = [];
+
+        /// <summary>True when this save wrote linked workbooks' paths for another folder.</summary>
+        public bool RebasedExternalBookPaths => _rebasedBooks.Count > 0;
+
+        /// <summary>
+        /// Puts back the paths as the opened file keeps them. The workbook's formulas name its linked
+        /// workbooks by those paths, relative to the opened file, so the file a later save starts
+        /// from keeps them too; each save writes them for its own folder.
+        /// </summary>
+        public void RestoreExternalBookPaths()
+        {
+            var records = _hssf.Workbook.GetWorkbookRecordList();
+            foreach (var (rebased, original) in _rebasedBooks)
+            {
+                var index = records.Records.IndexOf(rebased);
+                if (index < 0)
+                    continue;
+                records.Remove(index);
+                records.Add(index, original);
+            }
+
+            _rebasedBooks.Clear();
+        }
+
+        private void RebaseExternalBookPaths()
+        {
+            if (ExternalLinkPathRebase.Folders(_workbook) is not { } folders)
+                return;
+
+            var records = _hssf.Workbook.GetWorkbookRecordList();
+            for (var index = 0; index < records.Records.Count; index++)
+            {
+                if (records.Records[index] is not NPOI.HSSF.Record.SupBookRecord { IsExternalReferences: true } book ||
+                    DecodedBookPath(book.URL) is not { } stored ||
+                    ExternalLinkPathRebase.ResolveRelative(stored, folders.From) is not { } fullPath ||
+                    EncodedBookPath(ExternalLinkPathRebase.XlsPath(fullPath, folders.To)) is not { } encoded)
+                {
+                    continue;
+                }
+
+                var rebased = NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(encoded, book.SheetNames);
+                records.Remove(index);
+                records.Add(index, rebased);
+                _rebasedBooks.Add((rebased, book));
+            }
+        }
+
+        // A SUPBOOK path as a file path: NPOI gives a path it read decoded, and one it was given
+        // (this save's added links) encoded, as MS-XLS VirtualPath: 0x01 then 0x01 and a drive
+        // letter, 0x01 '@' for a UNC share or 0x02 for the drive's root; 0x03 between folders and
+        // 0x04 for a parent folder.
+        private static string? DecodedBookPath(string? url)
+        {
+            if (string.IsNullOrEmpty(url))
+                return null;
+            if (url[0] != '\u0001')
+                return url;
+
+            var path = new StringBuilder();
+            var index = 1;
+            if (index < url.Length && url[index] == '\u0005')
+                return null; // a web address
+            if (index + 1 < url.Length && url[index] == '\u0001')
+            {
+                if (url[index + 1] == '@')
+                    path.Append(@"\\");
+                else
+                    path.Append(url[index + 1]).Append(@":\");
+                index += 2;
+            }
+            else if (index < url.Length && url[index] == '\u0002')
+            {
+                path.Append('\\');
+                index++;
+            }
+
+            for (; index < url.Length; index++)
+            {
+                path.Append(url[index] switch
+                {
+                    '\u0003' => @"\",
+                    '\u0004' => @"..\",
+                    var ch => ch.ToString(),
+                });
+            }
+
+            return path.ToString();
         }
 
         private static IEnumerable<NPOI.HSSF.Record.Record> CachedValueRecords(ExternalLinkModel link, int sheetCount)
@@ -1556,6 +2059,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 encoded.Append('\u0001').Append(path[0]);
                 path = path[2..].TrimStart('\\');
             }
+            else if (path.StartsWith('\\'))
+            {
+                // From the root of the workbook's own drive (MS-XLS VirtualPath 0x02).
+                encoded.Append('\u0002');
+            }
 
             foreach (var part in path.Split('\\'))
             {
@@ -1572,9 +2080,35 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         // The formula as NPOI parses it: no leading "=", and [n] external workbook indexes as the
         // workbook names the SUPBOOK records hold.
+        // Excel calls a prefixed function through a hidden NAME of the workbook (flags: hidden,
+        // function, macro, procedure, as Excel writes them). Without one NPOI stores the call as an
+        // add-in function, which Excel shows as @@_xlfn.DAYS(...) and #NAME?.
+        private static readonly System.Reflection.FieldInfo NameRecordField =
+            typeof(HSSFName).GetField("_definedNameRec", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+        private void AddFunctionNames(string formula)
+        {
+            foreach (var name in ExcelFunctionPrefixes.PrefixedCalls(formula))
+            {
+                if (_hssf.GetName(name) is not null)
+                    continue;
+                var created = (HSSFName)_hssf.CreateName();
+                created.NameName = name;
+                if (NameRecordField.GetValue(created) is NPOI.HSSF.Record.NameRecord record)
+                    record.OptionFlag = 0x000B;
+                else
+                    created.SetFunction(true);
+            }
+        }
+
         private string ToBiffFormula(string formula)
         {
-            formula = NormalizeFormula(formula);
+            // Functions newer than the format are stored as names with Excel's prefix
+            // (_xlfn.CONCAT); a bare name is an unknown function to Excel, which shows #NAME?.
+            formula = ExcelFunctionPrefixes.AddToBiff8Calls(NormalizeFormula(formula));
+            AddFunctionNames(formula);
+            if (formula.Contains("'[", StringComparison.Ordinal))
+                formula = ToNpoiSheetSpans(WithFileBookNames(formula));
             if (_externalBookNames.Count == 0 || !formula.Contains('['))
                 return formula;
 
@@ -2129,23 +2663,33 @@ public sealed partial class NativeJsonAdapter
     internal static string EmptyLegacyUnmodeledFeatureFingerprint { get; } =
         CreateLegacyUnmodeledFeatureFingerprint(new Workbook("empty"), new Workbook("empty").AddSheet("Sheet1"));
 
-    private static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook, Sheet sheet)
+    // One hash for each kind of object, "kind=hash;...", so a save can name the kinds that changed.
+    private static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook, Sheet sheet) =>
+        string.Join(";", LegacyUnmodeledFeatureContents(workbook, sheet)
+            .Select(kind => kind.Name + "=" + HashOf(kind.Content)));
+
+    internal static IEnumerable<(string Name, object Content)> LegacyUnmodeledFeatureContents(Workbook workbook, Sheet sheet)
+    {
+        yield return ("conditional formats", sheet.ConditionalFormats.Select(FromConditionalFormat));
+        yield return ("data validations", sheet.DataValidations.Select(validation => ToDataValidationDto(validation, sheet.Id)));
+        yield return ("pictures", sheet.Pictures.Select(NativeJsonVisualDtoMapper.FromPicture));
+        yield return ("shapes", sheet.DrawingShapes.Select(NativeJsonVisualDtoMapper.FromDrawingShape));
+        yield return ("text boxes", sheet.TextBoxes.Select(NativeJsonVisualDtoMapper.FromTextBox));
+        yield return ("charts", sheet.Charts.Select(chart => ToChartDto(workbook, sheet.Id, chart)));
+        yield return ("form controls", sheet.FormControls.Select(ToFormControlDto));
+        yield return ("pivot tables", sheet.PivotTables.Count);
+        yield return ("sparklines", sheet.Sparklines.Count);
+        yield return ("embedded objects", sheet.OleObjects.Count);
+    }
+
+    private static string HashOf(object content)
     {
         using var sha = SHA256.Create();
-        using var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);
+        using (var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
         {
-            JsonSerializer.Serialize(stream, new
-            {
-                ConditionalFormats = sheet.ConditionalFormats.Select(FromConditionalFormat),
-                DataValidations = sheet.DataValidations.Select(validation => ToDataValidationDto(validation, sheet.Id)),
-                Pictures = sheet.Pictures.Select(NativeJsonVisualDtoMapper.FromPicture),
-                Shapes = sheet.DrawingShapes.Select(NativeJsonVisualDtoMapper.FromDrawingShape),
-                TextBoxes = sheet.TextBoxes.Select(NativeJsonVisualDtoMapper.FromTextBox),
-                Charts = sheet.Charts.Select(chart => ToChartDto(workbook, sheet.Id, chart)),
-                FormControls = sheet.FormControls.Select(ToFormControlDto)
-            }, SaveOptions);
+            JsonSerializer.Serialize(stream, content, SaveOptions);
+            stream.FlushFinalBlock();
         }
-        stream.FlushFinalBlock();
-        return Convert.ToHexString(sha.Hash!);
+        return Convert.ToHexString(sha.Hash!)[..16];
     }
 }
