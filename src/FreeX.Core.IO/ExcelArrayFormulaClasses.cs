@@ -111,7 +111,8 @@ internal static partial class ExcelArrayFormulaClasses
     }
 
     // The formula itself: a call is value class with its arguments worked out as in an array; the
-    // operands of an operator at the top are values ({=B1:B3*2} keeps B1:B3 a value).
+    // operands of an operator at the top are values ({=B1:B3*2} keeps B1:B3 a value), and a call
+    // under such an operator is worked out as the formula itself would be ({=1+SUM(IFERROR(...))}).
     private static void AssignRoot(Node node, Dictionary<Ptg, byte> classes, Func<int, string?> nameAt)
     {
         switch (node.Token)
@@ -122,6 +123,10 @@ internal static partial class ExcelArrayFormulaClasses
                 return;
             case AttrPtg:
                 AssignArguments(null, node, inArray: true, classes, nameAt);
+                return;
+            case OperationPtg and not (RangePtg or UnionPtg or IntersectionPtg):
+                foreach (var operand in node.Arguments)
+                    AssignRoot(operand, classes, nameAt);
                 return;
             default:
                 Assign(node, 'V', inArray: false, classes, nameAt);
@@ -145,6 +150,10 @@ internal static partial class ExcelArrayFormulaClasses
             case AbstractFunctionPtg function:
                 var observed = ClassesOf(function, node, nameAt);
                 var call = inArray ? observed.ArrayCall : observed.CellCall;
+                // A function that returns a reference gives one only where a reference is taken:
+                // under an operator, {=SUM(1+IF(...))}, it gives an array.
+                if (call == 'R' && argumentClass != 'R')
+                    call = inArray ? 'A' : 'V';
                 classes[function] = call switch { 'R' => Ptg.CLASS_REF, 'V' => Ptg.CLASS_VALUE, _ => Ptg.CLASS_ARRAY };
                 AssignArguments(function, node, inArray, classes, nameAt);
                 return;
@@ -223,7 +232,8 @@ internal static partial class ExcelArrayFormulaClasses
             var returnsReference = metadata.ReturnClassCode == Ptg.CLASS_REF;
             return (cell.Replace('V', 'A'), returnsReference ? 'R' : 'A', cell, returnsReference ? 'R' : 'V');
         }
-        return ("A", 'A', "V", 'V');
+        // A user-defined function: Excel passes it references and takes a reference back.
+        return ("R", 'R', "R", 'R');
     }
 
     // Arguments past the ones Excel was asked about repeat the last one, or the last two when the

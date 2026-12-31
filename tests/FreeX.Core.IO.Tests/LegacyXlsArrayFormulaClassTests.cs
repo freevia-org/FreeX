@@ -30,6 +30,17 @@ public sealed class LegacyXlsArrayFormulaClassTests
     [InlineData("_xlfn.TEXTJOIN(\",\",TRUE,IF(B1:B3>1,B1:B3,\"\"))", "Name:R Area:A Area:R IF:R Call:V")]
     [InlineData("SUMPRODUCT(B1:B3*2)", "Area:A SUMPRODUCT:V")]
     [InlineData("B1:B3", "Area:V")]
+    // A call under an operator at the top is worked out as the formula itself is; under an
+    // operator in an argument, a function that returns a reference gives an array.
+    [InlineData("SUM(IF(B1:B3>1,B1:B3))*2", "Area:A Area:R IF:R")]
+    [InlineData("1+SUM(IFERROR(B1:B4,0))", "Name:R Area:A Call:A")]
+    [InlineData("-SUM(IF(B1:B3>1,B1:B3))", "Area:A Area:R IF:R")]
+    [InlineData("SUM(IF(B1:B3>1,B1:B3))&\"x\"", "Area:A Area:R IF:R")]
+    [InlineData("1+MAX(LEN(B1:B3))", "Area:A LEN:A MAX:V")]
+    [InlineData("1+INDEX(B1:B3,MATCH(MAX(B1:B3),B1:B3,0))", "Area:R Area:R MAX:V Area:R MATCH:V INDEX:V")]
+    [InlineData("SUM(1+IF(B1:B3>1,B1:B3))", "Area:A Area:R IF:A")]
+    [InlineData("SUM(IF(B1:B3>1,B1:B3)*2)", "Area:A Area:R IF:A")]
+    [InlineData("1+SUM(MYUDF(B1:B3))", "Name:R Area:R Call:R")] // a user-defined function
     public void AOneCellArrayFormula_HasExcelsTokenClasses(string formula, string expected)
     {
         Classes(SaveArray(formula, rows: 1, cols: 1)).Should().Be(expected);
@@ -40,6 +51,8 @@ public sealed class LegacyXlsArrayFormulaClassTests
     [InlineData("IF(B1:B3>1,B1:B3,0)", "Area:A Area:R IF:V")]
     [InlineData("_xlfn._xlws.SORT(B1:B3)", "Name:R Area:A Call:V")]
     [InlineData("ROW(B1:B3)", "Area:R ROW:V")]
+    [InlineData("1+IF(B1:B3>1,B1:B3,0)", "Area:A Area:R IF:V")]
+    [InlineData("-ROW(B1:B3)", "Area:R ROW:V")]
     public void AnArrayOverSeveralCells_HasExcelsTokenClasses(string formula, string expected)
     {
         Classes(SaveArray(formula, rows: 3, cols: 1)).Should().Be(expected);
