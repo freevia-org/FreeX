@@ -15971,7 +15971,7 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     internal static List<(WpfRun Run, string Previous)> RefreshPrintPageReferences(
         IEnumerable<System.Windows.Documents.Block> blocks,
-        Func<string, string, string> resolve)
+        PrintPageReferencePlanner.Resolver resolve)
     {
         var runs = new List<WpfRun>();
         foreach (var block in blocks)
@@ -15980,11 +15980,11 @@ public sealed partial class DocumentView : RichTextBox
         var changed = new List<(WpfRun, string)>();
         foreach (var run in runs)
         {
-            var instruction = PrintPageReferencePlanner.InstructionOf(
-                System.Windows.Automation.AutomationProperties.GetAutomationId(run));
+            var marker = System.Windows.Automation.AutomationProperties.GetAutomationId(run);
+            var instruction = PrintPageReferencePlanner.InstructionOf(marker);
             if (instruction is null)
                 continue;
-            var text = resolve(instruction, run.Text);
+            var text = resolve(instruction, run.Text, PrintPageReferencePlanner.SourceOf(marker));
             if (string.Equals(text, run.Text, StringComparison.Ordinal))
                 continue;
             changed.Add((run, run.Text));
@@ -16057,7 +16057,7 @@ public sealed partial class DocumentView : RichTextBox
         wpf.ToolTip = (field.Keyword.Length > 0 ? field.Keyword : "Field") + " field: " + field.Instruction.Trim();
         // A print clone loses the Tag; this id survives the XAML round trip so the page-known-late PAGEREF
         // refresh can find the run (see RefreshPrintPageReferences).
-        if (PrintPageReferencePlanner.MarkerFor(field) is { } pageRefMarker && !displayPlan.IsFieldCode)
+        if (PrintPageReferencePlanner.MarkerFor(field, document, run, sourceBlockIndex) is { } pageRefMarker && !displayPlan.IsFieldCode)
             System.Windows.Automation.AutomationProperties.SetAutomationId(wpf, pageRefMarker);
         if (field.FormField is not null && !displayPlan.IsFieldCode)
             ApplyLegacyFormFieldChrome(wpf, field);
