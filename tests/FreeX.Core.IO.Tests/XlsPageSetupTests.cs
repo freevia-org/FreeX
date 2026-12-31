@@ -123,6 +123,46 @@ public sealed class XlsPageSetupTests
         Load(Save(NewWorkbook(_ => { }))).Sheets[0].HeaderFooterAlignWithMargins.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PrinterSettings_AreDroppedOnlyWhenPaperOrOrientationChange(bool changeOrientation)
+    {
+        // A PLS record holds the printer driver's own copy of the orientation and paper size.
+        using var hssf = new HSSFWorkbook();
+        var source = (HSSFSheet)hssf.CreateSheet("Sheet1");
+        source.CreateRow(0).CreateCell(0).SetCellValue(1);
+        var printerSettings = new NPOI.HSSF.Record.UnknownRecord(0x004D, new byte[200]);
+        var settings = source.Sheet.Records.OfType<NPOI.HSSF.Record.Aggregates.PageSettingsBlock>().Single();
+        var list = (System.Collections.IList)typeof(NPOI.HSSF.Record.Aggregates.PageSettingsBlock)
+            .GetField("_plsRecords", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(settings)!;
+        var aggregateType = typeof(NPOI.HSSF.Record.Aggregates.PageSettingsBlock).Assembly.GetType("NPOI.HSSF.Record.Aggregates.PLSAggregate")!;
+        var stream = new NPOI.HSSF.Model.RecordStream(new List<NPOI.HSSF.Record.Record> { printerSettings }, 0);
+        list.Add(Activator.CreateInstance(aggregateType, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public, null, [stream], null));
+        var workbook = Load(Write(hssf));
+        if (changeOrientation)
+            workbook.Sheets[0].PageOrientation = WorksheetPageOrientation.Landscape;
+        else
+            workbook.Sheets[0].PageMargins = WorksheetPageMargins.Wide;
+
+        using var saved = new HSSFWorkbook(new MemoryStream(Save(workbook)));
+
+        var printerRecords = 0;
+        ((HSSFSheet)saved.GetSheetAt(0)).Sheet.Records.OfType<NPOI.HSSF.Record.Aggregates.PageSettingsBlock>().Single()
+            .VisitContainedRecords(new CountPrinterSettings(() => printerRecords++));
+        printerRecords.Should().Be(changeOrientation ? 0 : 1);
+    }
+
+    private sealed class CountPrinterSettings(Action found) : NPOI.HSSF.Record.Aggregates.RecordVisitor
+    {
+        public void VisitRecord(NPOI.HSSF.Record.Record record)
+        {
+            if (record.Sid == 0x004D)
+                found();
+        }
+    }
+
     private static void SetEverything(Sheet sheet)
     {
         sheet.PageMargins = new WorksheetPageMargins(1.1, 1.2, 1.3, 1.4);

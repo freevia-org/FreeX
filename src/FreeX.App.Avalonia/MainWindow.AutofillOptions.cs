@@ -35,7 +35,8 @@ public partial class MainWindow
             var menuItem = new MenuItem
             {
                 Header = item.Header,
-                Icon = item.IsChecked ? new TextBlock { Text = "✓" } : null,
+                ToggleType = MenuItemToggleType.Radio,
+                IsChecked = item.IsChecked,
             };
             var mode = item.Mode;
             menuItem.Click += (_, _) => ApplyAutofillOption(mode);

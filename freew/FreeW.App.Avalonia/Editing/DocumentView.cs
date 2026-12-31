@@ -10832,9 +10832,14 @@ public sealed partial class DocumentView : Control
 
                 if (isField)
                 {
-                    // Atomic field run: append its resolved text whole (no tab-splitting inside a field).
-                    sb.Append(text);
+                    FlushText();
+                    segments.Add(new HfSegment
+                    {
+                        StopIndex = stopIndex, Text = text, Fmt = effectiveFormatting, ModelStart = modelOffset,
+                        Atomic = true, Control = segControl, Link = segLink
+                    });
                     modelOffset += run.Text.Length;
+                    segModelStart = modelOffset;
                     continue;
                 }
 
@@ -10873,27 +10878,97 @@ public sealed partial class DocumentView : Control
             FlushText(includeEmpty: segments.Count == 0);
             lines.Add((segments, tabFormats));
 
-            // Wrap ordinary text at the story width without losing run formatting or model offsets.
-            // Fields and inline objects retain their atomic placement until their own layout path handles them.
-            if (lines.All(line => line.TabFormats.Count == 0 && line.Segments.All(segment => !segment.IsVisual))
-                && para.Runs.All(run => run.FieldKind == RunFieldKind.None && run.ComplexField is null
-                    && HeaderFooterVisualPlanner.ResolveFieldText(run, fieldResolutionContext) is null))
+            // Fields and inline objects move as units; ordinary text can split at grapheme boundaries.
+            if (lines.Count > 0)
             {
                 var wrapped = new List<(List<HfSegment> Segments, Dictionary<int, (RunFormatting Format, PositionalTab? Tab)> TabFormats)>();
-                foreach (var (sourceSegments, _) in lines)
+                foreach (var (sourceSegments, sourceTabs) in lines)
                 {
                     var current = new List<HfSegment>();
+                    var currentTabs = new Dictionary<int, (RunFormatting Format, PositionalTab? Tab)>();
+                    var currentStop = 0;
+                    var sourceStart = wrapped.Count;
                     var used = 0.0;
+                    double LineOrigin() => (pf.IndentLeftPt + (wrapped.Count == 0 ? pf.FirstLineIndentPt : 0)) * PxPerPoint;
                     double WidthAvailable() => Math.Max(1, availWidth - (pf.IndentLeftPt + pf.IndentRightPt
                         + (wrapped.Count == 0 ? pf.FirstLineIndentPt : 0)) * PxPerPoint);
                     void FinishLine()
                     {
-                        wrapped.Add((current, new()));
+                        var display = new List<HfSegment>();
+                        foreach (var piece in current)
+                        {
+                            var last = display.LastOrDefault();
+                            if (last is not null && !last.IsVisual && !piece.IsVisual
+                                && last.LegacyField is null && piece.LegacyField is null
+                                && last.StopIndex == piece.StopIndex && last.Fmt == piece.Fmt
+                                && last.Control == piece.Control && last.Link == piece.Link)
+                            {
+                                last.Text += piece.Text;
+                            }
+                            else
+                            {
+                                display.Add(piece.Slice(0, piece.Text.Length));
+                            }
+                        }
+                        wrapped.Add((display, currentTabs));
                         current = new List<HfSegment>();
+                        currentTabs = new();
+                        currentStop = 0;
                         used = 0;
                     }
-                    foreach (var segment in sourceSegments)
+                    var lastStop = Math.Max(sourceTabs.Keys.DefaultIfEmpty(0).Max(),
+                        sourceSegments.Select(segment => segment.StopIndex).DefaultIfEmpty(0).Max());
+                    for (var stop = 0; stop <= lastStop; stop++)
                     {
+                        var group = sourceSegments.Where(segment => segment.StopIndex == stop).ToArray();
+                        if (stop > 0 && sourceTabs.TryGetValue(stop, out var tab))
+                        {
+                            var groupWidth = group.Sum(segment => segment.IsVisual ? segment.Width
+                                : BuildForLayout(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace);
+                            var separator = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(
+                                string.Concat(group.Where(segment => !segment.IsVisual).Select(segment => segment.Text)));
+                            var decimalWidth = groupWidth;
+                            if (separator >= 0)
+                            {
+                                decimalWidth = 0;
+                                var remainingChars = separator;
+                                foreach (var segment in group)
+                                {
+                                    if (segment.IsVisual) { decimalWidth += segment.Width; continue; }
+                                    var take = Math.Min(remainingChars, segment.Text.Length);
+                                    if (take > 0) decimalWidth += BuildForLayout(segment.Text[..take], segment.Fmt).WidthIncludingTrailingWhitespace;
+                                    remainingChars -= take;
+                                    if (remainingChars == 0) break;
+                                }
+                            }
+                            var rightEdge = Math.Max(1, availWidth - pf.IndentRightPt * PxPerPoint);
+                            var pen = LineOrigin() + used;
+                            var placement = BuildTabPlacement(tab.Tab, pen, groupWidth, rightEdge, pf,
+                                _doc.Page.DefaultTabStopPt, decimalWidth);
+                            if (PositionalPlacement(tab.Tab, pen, groupWidth, rightEdge, pf) is { RequiresNextLine: true }
+                                || placement.SegmentStartDip >= rightEdge || (current.Count == 0 && wrapped.Count > sourceStart))
+                            {
+                                if (current.Count > 0 || currentTabs.Count > 0) FinishLine();
+                            }
+                            else
+                            {
+                                currentTabs[++currentStop] = tab;
+                                used = Math.Max(0, placement.SegmentStartDip - LineOrigin());
+                            }
+                        }
+                        foreach (var segment in group)
+                        {
+                        if (segment.IsVisual || segment.Atomic || segment.LegacyField is not null)
+                        {
+                            var width = segment.IsVisual ? segment.Width
+                                : BuildForLayout(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
+                            if (current.Count > 0 && used + width > WidthAvailable()) FinishLine();
+                            var atomic = segment.Slice(0, segment.Text.Length);
+                            atomic.StopIndex = currentStop;
+                            current.Add(atomic);
+                            used += width;
+                            continue;
+                        }
                         var offset = 0;
                         while (offset < segment.Text.Length)
                         {
@@ -10926,13 +11001,16 @@ public sealed partial class DocumentView : Control
                                 }
                             }
                             var piece = segment.Slice(offset, length);
+                            piece.StopIndex = currentStop;
                             current.Add(piece);
                             used += BuildForLayout(piece.Text, piece.Fmt).WidthIncludingTrailingWhitespace;
                             offset += length;
                             if (offset < segment.Text.Length) FinishLine();
                         }
+                        }
                     }
-                    if (current.Count == 0 && sourceSegments.Count > 0) current.Add(sourceSegments[0]);
+                    if (current.Count == 0 && currentTabs.Count == 0 && wrapped.Count == sourceStart && sourceSegments.Count > 0)
+                        current.Add(sourceSegments[0]);
                     FinishLine();
                 }
                 lines = wrapped;
@@ -37598,6 +37676,7 @@ public sealed partial class DocumentView : Control
     {
         public ComplexField? LegacyField;
         public int StopIndex;
+        public bool Atomic;
         public string Text = string.Empty;
         public RunFormatting Fmt = RunFormatting.Default;
         public int ModelStart;
