@@ -107,6 +107,63 @@ public sealed class CellListToggleTests
         }));
     }
 
+    [Theory]
+    [InlineData(0, ContentControlLockMode.ContentLocked)]
+    [InlineData(0, ContentControlLockMode.ControlAndContentLocked)]
+    [InlineData(1, ContentControlLockMode.ContentLocked)]
+    [InlineData(2, ContentControlLockMode.ContentLocked)]
+    [InlineData(-1, ContentControlLockMode.Unlocked)]
+    public async Task Nested_cell_list_respects_every_enclosing_table_lock(int lockedDepth, ContentControlLockMode mode)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var root = Table.Create(1, 1);
+            var middle = Table.Create(1, 1);
+            var leaf = Table.Create(1, 1);
+            leaf.Rows[0].Cells[0] = new TableCell("Nested target");
+            middle.Rows[0].Cells[0].NestedTables.Add(leaf);
+            root.Rows[0].Cells[0].NestedTables.Add(middle);
+            var tables = new[] { root, middle, leaf };
+            if (lockedDepth >= 0)
+                tables[lockedDepth].BlockContentControl = BlockContentControl.GroupRegion() with { LockMode = mode };
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(root);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new global::Avalonia.Size(900, 4000));
+            var stop = view.NestedCaretStopsForTest.First(s => s.Text == "Nested target" && s.Offset == 2);
+            Assert.True(view.PlaceNestedCaretForTest(stop.Point));
+            var paragraph = leaf.Rows[0].Cells[0].Paragraphs[0];
+            view.ToggleList(ListKind.Bullet);
+            Assert.Equal(lockedDepth < 0 ? ListKind.Bullet : ListKind.None, paragraph.Formatting.ListKind);
+            Assert.Equal(lockedDepth < 0, view.CanUndo);
+            if (lockedDepth < 0)
+            {
+                view.Undo();
+                Assert.Equal(ListKind.None, paragraph.Formatting.ListKind);
+            }
+        }));
+    }
+
+    [Fact]
+    public async Task Root_table_block_lock_rejects_entire_rectangle()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, table) = CreateView();
+            table.BlockContentControl = BlockContentControl.GroupRegion() with
+            {
+                LockMode = ContentControlLockMode.ContentLocked
+            };
+            view.SetCellBlockSelection(1, 0, 0, 0, 2);
+            view.ToggleList(ListKind.Number);
+            Assert.All(table.Rows[0].Cells.SelectMany(c => c.Paragraphs),
+                p => Assert.Equal(ListKind.None, p.Formatting.ListKind));
+            Assert.False(view.CanUndo);
+        }));
+    }
+
     private static (DocumentView View, Table Table) CreateView()
     {
         var table = Table.Create(1, 3);

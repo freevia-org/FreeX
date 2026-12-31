@@ -1,3 +1,4 @@
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -21,6 +22,14 @@ public sealed partial class DocumentView
             ? nested.Select(t => t.Paragraph).ToList()
             : cells.Select(t => t.Paragraph).ToList();
         if (paragraphs.Count == 0 || paragraphs.Any(p => !IsEditableCellParagraph(p)))
+            return true;
+
+        // A cell paragraph can be inside several table-level content controls. The paragraph
+        // does not inherit those controls in the model, so validate the entire table path.
+        if (nested is not null && _nestedCaret is { } caret
+            && nested.Any(t => !IsTableListPathUnlocked(caret.Block, t.Address)))
+            return true;
+        if (cells.Any(t => !IsTableListPathUnlocked(t.Block, null)))
             return true;
 
         var enable = paragraphs.Any(p => p.Formatting.ListKind != kind);
@@ -80,6 +89,30 @@ public sealed partial class DocumentView
         }
         InvalidateLayoutAndVisual();
         return true;
+    }
+
+    private bool IsTableListPathUnlocked(int block, TableParagraphAddress? address)
+    {
+        if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Table table)
+            return false;
+
+        while (true)
+        {
+            if (ContentControlInteractionPlanner.IsBlockContentControlLocked(table.BlockContentControl))
+                return false;
+            if (address is null)
+                return true;
+            if (address.RowIndex < 0 || address.RowIndex >= table.Rows.Count
+                || address.CellIndex < 0 || address.CellIndex >= table.Rows[address.RowIndex].Cells.Count)
+                return false;
+            if (address.NestedTableIndex is not { } nested)
+                return address.NestedParagraph is null;
+            var cell = table.Rows[address.RowIndex].Cells[address.CellIndex];
+            if (nested < 0 || nested >= cell.NestedTables.Count || address.NestedParagraph is null)
+                return false;
+            table = cell.NestedTables[nested];
+            address = address.NestedParagraph;
+        }
     }
 
     private List<CellParagraphTarget> CellListParagraphTargets()
