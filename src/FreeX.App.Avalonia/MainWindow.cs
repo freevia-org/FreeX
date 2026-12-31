@@ -8800,6 +8800,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void DetachCellSelectionDragHandlers()
     {
+        StopCellDragAutoScroll();
         _sheetGridHost.PointerMoved -= CellSelectionCapturePointerMoved;
         _sheetGridHost.PointerReleased -= CellSelectionCapturePointerReleased;
         _sheetGridHost.PointerCaptureLost -= CellSelectionCapturePointerCaptureLost;
@@ -8853,9 +8854,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // are rebuilt after each scroll step.
     private void RequestCellDragAutoScroll(PointerEventArgs args)
     {
+        UpdateCellDragAutoScroll(args.GetPosition(_sheetGridHost));
+    }
+
+    private GridAutoScrollRequest GetCellDragAutoScrollRequest(Point pointer)
+    {
         var bounds = _sheetGridHost.Bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0)
-            return;
+            return new GridAutoScrollRequest(0, 0);
 
         var zoomFactor = GetActiveZoomFactor();
         var rowHeaderWidth = _session.IsShowingHeadings
@@ -8864,16 +8870,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var columnHeaderHeight = _session.IsShowingHeadings
             ? GetColumnHeaderHeight(_session.Viewport, zoomFactor)
             : 0;
-        var pointer = args.GetPosition(_sheetGridHost);
-        var request = GridAutofillPlanner.CalculateEdgeScrollIntent(
+        return GridAutofillPlanner.CalculateEdgeScrollIntent(
             pointer.X,
             pointer.Y,
             bounds.Width,
             bounds.Height,
             rowHeaderWidth,
             columnHeaderHeight);
-        if (request.HasAnyDirection)
-            ApplyCellDragAutoScroll(request);
     }
 
     private void ApplyCellDragAutoScroll(GridAutoScrollRequest request)
@@ -9025,8 +9028,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         args.Pointer.Capture(_sheetGridHost);
     }
 
-    private void HeaderSelectionCapturePointerMoved(object? sender, PointerEventArgs args) =>
-        ContinueHeaderSelectionDrag(args, _headerSelectionDragKind, _headerSelectionDragAnchorIndex);
+    private void HeaderSelectionCapturePointerMoved(object? sender, PointerEventArgs args)
+    {
+        if (_cellDragSelectionCapture is null ||
+            !args.GetCurrentPoint(_sheetGridHost).Properties.IsLeftButtonPressed)
+            return;
+
+        var point = args.GetPosition(_sheetGridHost);
+        UpdateCellDragAutoScroll(point, _headerSelectionDragKind);
+        SelectHeaderDragAt(point, _headerSelectionDragKind);
+        args.Handled = true;
+    }
 
     private void HeaderSelectionCapturePointerReleased(object? sender, PointerReleasedEventArgs args) =>
         EndHeaderSelectionDrag(args);
@@ -9048,6 +9060,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void DetachHeaderSelectionDragHandlers()
     {
+        StopCellDragAutoScroll();
         _sheetGridHost.PointerMoved -= HeaderSelectionCapturePointerMoved;
         _sheetGridHost.PointerReleased -= HeaderSelectionCapturePointerReleased;
         _sheetGridHost.PointerCaptureLost -= HeaderSelectionCapturePointerCaptureLost;
@@ -9603,11 +9616,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void ContinueAutofillDrag(PointerEventArgs args)
     {
         args.Handled = true;
+        ContinueAutofillDragAt(args.GetPosition(_sheetGridHost));
+    }
+
+    private void ContinueAutofillDragAt(Point pointer)
+    {
         if (_autofillSourceRange is not { } source)
             return;
 
         var viewport = _session.Viewport;
-        var pointer = args.GetPosition(_sheetGridHost);
         var geometry = CreateAvaloniaViewportGeometrySettings(viewport, _session.IsShowingHeadings, GetActiveZoomFactor());
         if (GridAutofillPlanner.CalculateDragTarget(viewport, source, new GridPoint(pointer.X, pointer.Y), geometry)
             is not { } target)
