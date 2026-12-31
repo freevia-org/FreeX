@@ -74,6 +74,31 @@ internal static class XlsbPackageWriter
 
         var formulas = new XlsbFormulaWorkbook(sheets.Select(s => s.Name));
 
+        // Linked workbooks, numbered as formulas give them ([1], [2]...), each written as a BIFF12
+        // externalLink part. A link that is not to a workbook (DDE, OLE) is left out with a warning.
+        foreach (var reference in workbookXml.Root?.Element(M("externalReferences"))?.Elements(M("externalReference")) ?? [])
+        {
+            var relId = reference.Attribute(Rel + "id")?.Value;
+            var rel = workbookRels.FirstOrDefault(r => r.Id == relId && !r.IsExternal);
+            if (rel is null)
+                continue;
+            var book = package.LoadXml(rel.TargetPath) is { } xml ? XlsbExternalLinkPart.Describe(xml) : null;
+            if (book is null)
+            {
+                // Keep the numbering of the links after it.
+                formulas.AddLinkedBook(new XlsbExternalBook { Xml = new XDocument() });
+                warnings.Add("[xlsb]: A DDE or OLE link is not written to .xlsb files yet, so it was left out.");
+                dropped.Add(rel.TargetPath);
+                continue;
+            }
+
+            book.RelId = rel.Id;
+            formulas.AddLinkedBook(book);
+            var path = ChangeExtension(rel.TargetPath);
+            renamed[rel.TargetPath] = path;
+            converted[path] = (XlsbExternalLinkPart.Write(book), XlsbExternalLinkPart.ContentType);
+        }
+
         // Defined names first, so their indexes are fixed before any formula refers to them.
         var definedNames = new List<(XlsbDefinedName Name, string? Formula)>();
         foreach (var definedName in workbookXml.Root?.Element(M("definedNames"))?.Elements(M("definedName")) ?? [])
