@@ -39697,17 +39697,16 @@ public sealed partial class DocumentView : Control
         var borderPen = SmartArtNodeBorderPen(plan);
         var radius = plan?.CornerRadius ?? 0;
 
-        if (plan is { ShadowOpacity: > 0 })
-        {
-            var blur = Math.Clamp(plan.ShadowBlur, 0, 12);
-            var depth = Math.Clamp(plan.ShadowDepth, 0, 5);
-            var softRect = OffsetAndInflate(nodeRect, depth, depth, blur * 0.12);
-            context.DrawRectangle(EffectBrush(Colors.Black, plan.ShadowOpacity * 0.24), null, new RoundedRect(softRect, radius + blur * 0.12));
-            var hardRect = OffsetAndInflate(nodeRect, depth * 0.6, depth * 0.6, 0);
-            context.DrawRectangle(EffectBrush(Colors.Black, plan.ShadowOpacity * 0.18), null, new RoundedRect(hardRect, radius));
-        }
+        var shape = new RoundedRect(nodeRect, radius);
+        var fillOpacity = plan is null || plan.NoFill ? 0 : plan.FillOpacity;
+        var shadows = plan is { ShadowOpacity: > 0 } && fillOpacity > 0
+            ? SmartArtNodeShadowRenderer.BoxShadow(plan.ShadowOpacity * fillOpacity, plan.ShadowBlur, plan.ShadowDepth)
+            : default;
+        if (plan is { ShadowOpacity: > 0, BorderThickness: > 0, BorderOpacity: > 0 } && fillOpacity <= 0)
+            SmartArtNodeShadowRenderer.DrawOutline(context, new RectangleGeometry(nodeRect, radius, radius),
+                plan.ShadowOpacity * plan.BorderOpacity, plan.ShadowBlur, plan.ShadowDepth, plan.BorderThickness);
 
-        context.DrawRectangle(fill, borderPen, new RoundedRect(nodeRect, radius));
+        context.DrawRectangle(fill, borderPen, shape, shadows);
     }
 
     private static void DrawSmartArtNodePolygon(
@@ -39723,19 +39722,18 @@ public sealed partial class DocumentView : Control
         var fill = SmartArtNodeFill(smartArt, nodeIndex, plan);
         var borderPen = SmartArtNodeBorderPen(plan);
 
+        var geometry = BuildSmartArtPolygonGeometry(points);
         if (plan is { ShadowOpacity: > 0 })
         {
-            var depth = Math.Clamp(plan.ShadowDepth, 0, 5);
-            var shadowPoints = points
-                .Select(point => new Point(point.X + depth, point.Y + depth))
-                .ToList();
-            context.DrawGeometry(
-                EffectBrush(Colors.Black, plan.ShadowOpacity * 0.18),
-                null,
-                BuildSmartArtPolygonGeometry(shadowPoints));
+            var fillOpacity = plan.NoFill ? 0 : plan.FillOpacity;
+            if (fillOpacity > 0)
+                SmartArtNodeShadowRenderer.DrawPolygon(context, geometry, plan.ShadowOpacity * fillOpacity, plan.ShadowBlur, plan.ShadowDepth);
+            else if (plan.BorderThickness > 0 && plan.BorderOpacity > 0)
+                SmartArtNodeShadowRenderer.DrawOutline(context, geometry, plan.ShadowOpacity * plan.BorderOpacity,
+                    plan.ShadowBlur, plan.ShadowDepth, plan.BorderThickness);
         }
 
-        context.DrawGeometry(fill, borderPen, BuildSmartArtPolygonGeometry(points));
+        context.DrawGeometry(fill, borderPen, geometry);
     }
 
     private static IBrush SmartArtNodeFill(FloatingSmartArtData smartArt, int nodeIndex, SmartArtNodeVisualPlan? plan) =>
