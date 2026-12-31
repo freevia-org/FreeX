@@ -11964,7 +11964,13 @@ public sealed partial class DocumentView : RichTextBox
                     ? Math.Max(0, cellTextWidthDip.Value - wpfCell.Padding.Left - wpfCell.Padding.Right - 2)
                     : null;
 
-                var cellBorderPlan = TableCellBorderVisualPlanner.Build(modelCell.Borders, PxPerPoint);
+                var resolvedCellBorders = TableCellBorderVisualPlanner.ResolveCellBorders(
+                    importedTableStyle, table, rowIndex, gridColumn, span, TableGridProjection.TableWidth(table), modelCell.Borders);
+                var cellBorderPlan = resolvedCellBorders is { IsEmpty: false }
+                    ? TableCellBorderVisualPlanner.BuildForStyledTableCell(
+                        table, importedTableStyle, modelCell.Borders, rowIndex, rowIndex + mergedRowSpan - 1,
+                        gridColumn, gridColumn + span - 1, TableGridProjection.TableWidth(table), PxPerPoint)
+                    : TableCellBorderVisualPlanner.Build(modelCell.Borders, PxPerPoint);
                 if (cellBorderPlan.HasVisibleEdges)
                 {
                     wpfCell.BorderBrush = null;
@@ -12031,7 +12037,7 @@ public sealed partial class DocumentView : RichTextBox
                 }
                 // w:tcBorders edges set to nil/none remove the inherited table border on that side.
                 if (!hasPlannedCellBorders
-                    && modelCell.Borders is { } removedEdges
+                    && resolvedCellBorders is { } removedEdges
                     && (removedEdges.NoTop || removedEdges.NoLeft || removedEdges.NoBottom || removedEdges.NoRight))
                 {
                     var inherited = wpfCell.BorderThickness;

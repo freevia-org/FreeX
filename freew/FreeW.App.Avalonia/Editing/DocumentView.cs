@@ -4545,14 +4545,22 @@ public sealed partial class DocumentView : Control
                         [Free.Shared.Pdf.PdfPathSegment.LineTo(new Free.Shared.Pdf.PdfPathPoint(x2, y2))],
                         Closed: false);
 
-                if (decorationPlan.DrawTopBorder)
-                    contours.Add(Edge(left, top, right, top));
-                if (decorationPlan.DrawLeftBorder)
-                    contours.Add(Edge(left, top, left, bottom));
-                if (decorationPlan.DrawBottomBorder)
-                    contours.Add(Edge(left, bottom, right, bottom));
-                if (decorationPlan.DrawRightBorder)
-                    contours.Add(Edge(right, top, right, bottom));
+                if (border.LineStyle == BorderLineStyle.Double)
+                {
+                    foreach (var stroke in RunDecorationVisualPlanner.DoubleBorderStrokes(
+                                 0, 0, (right - left) * PxPerPoint, (top - bottom) * PxPerPoint,
+                                 decorationPlan.BorderWidthDip, decorationPlan.DrawTopBorder,
+                                 decorationPlan.DrawLeftBorder, decorationPlan.DrawBottomBorder, decorationPlan.DrawRightBorder))
+                        contours.Add(Edge(left + stroke.X1 / PxPerPoint, top - stroke.Y1 / PxPerPoint,
+                            left + stroke.X2 / PxPerPoint, top - stroke.Y2 / PxPerPoint));
+                }
+                else
+                {
+                    if (decorationPlan.DrawTopBorder) contours.Add(Edge(left, top, right, top));
+                    if (decorationPlan.DrawLeftBorder) contours.Add(Edge(left, top, left, bottom));
+                    if (decorationPlan.DrawBottomBorder) contours.Add(Edge(left, bottom, right, bottom));
+                    if (decorationPlan.DrawRightBorder) contours.Add(Edge(right, top, right, bottom));
+                }
 
                 Free.Shared.Pdf.PdfDashPattern? dash = border.LineStyle switch
                 {
@@ -11790,22 +11798,20 @@ public sealed partial class DocumentView : Control
                     var pad = NoteTableLayoutPlanner.ResolvePadding(table, box.Cell);
                     if (emit)
                     {
-                        var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
-                        var tableBorders = table.Formatting.Borders ? table.Borders ?? new TableBorders
-                        {
-                            Top = defaultEdge, Bottom = defaultEdge, Left = defaultEdge, Right = defaultEdge,
-                            InsideHorizontal = defaultEdge, InsideVertical = defaultEdge
-                        } : null;
                         var startColumn = TableGridProjection.ProjectRow(table.Rows[box.Row])
                             .First(projected => ReferenceEquals(projected.Cell, box.Cell)).StartColumn;
                         var columns = TableColumnLayoutPlanner.ResolveGridColumnCount(table);
-                        var plan = tableBorders is not null
-                            ? TableCellBorderVisualPlanner.BuildForTableCell(tableBorders, box.Cell.Borders,
-                                box.Row, box.Row + box.RowSpan - 1, startColumn,
-                                Math.Min(columns - 1, startColumn + TableGridProjection.NormalizeSpan(box.Cell.GridSpan) - 1),
-                                table.Rows.Count, columns, table.RightToLeft, PxPerPoint)
-                            : TableCellBorderVisualPlanner.Build(box.Cell.Borders, PxPerPoint);
-                        if (plan.HasVisibleEdges || plan.HasVisibleDiagonals)
+                        var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
+                        var fallbackBorders = new TableBorders
+                        {
+                            Top = defaultEdge, Bottom = defaultEdge, Left = defaultEdge, Right = defaultEdge,
+                            InsideHorizontal = defaultEdge, InsideVertical = defaultEdge
+                        };
+                        var plan = TableCellBorderVisualPlanner.BuildForStyledTableCell(table, ResolveImportedTableStyle(table),
+                            box.Cell.Borders, box.Row, box.Row + box.RowSpan - 1, startColumn,
+                            Math.Min(columns - 1, startColumn + TableGridProjection.NormalizeSpan(box.Cell.GridSpan) - 1),
+                            columns, PxPerPoint, fallbackBorders);
+                        if (plan.HasVisibleEdges || plan.HasVisibleDiagonals || plan.HasExplicitBorders)
                             _noteTableEdges.Add((new Rect(bx, by, box.Width, box.Height), plan));
                         LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad.Left,
                             by + pad.Top + NoteTableLayoutPlanner.ResolveContentOffset(table, box),
@@ -15998,10 +16004,9 @@ public sealed partial class DocumentView : Control
                     r,
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
-                var cellBorderPlan = hasTableBorders
-                    ? TableCellBorderVisualPlanner.BuildForTableCell(table.Borders!, cellModel.Borders,
-                        r, mergedEndRow, startCol, startCol + span - 1, table.Rows.Count, cols, table.RightToLeft, PxPerPoint)
-                    : TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
+                var cellBorderPlan = TableCellBorderVisualPlanner.BuildForStyledTableCell(
+                    table, importedStyle, cellModel.Borders, r, mergedEndRow, startCol, startCol + span - 1, cols, PxPerPoint);
+                var cellBordersFallback = borders && !cellBorderPlan.HasExplicitBorders;
                 var mergedSegments = new List<(double Start, double Height)>();
                 if (mergedRowStarts is not null && mergedEndRow > r)
                 {
@@ -16023,15 +16028,15 @@ public sealed partial class DocumentView : Control
                     {
                         var segmentRect = new Rect(cellX + ColumnLeftFor(segment.Start) - ColumnLeftFor(rowContentY),
                             ContentYToPageSpaceY(segment.Start), cellWidth, segment.Height);
-                        _rects.Add((segmentRect, fill, borders,
-                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                        _rects.Add((segmentRect, fill, cellBordersFallback,
+                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals || cellBorderPlan.HasExplicitBorders ? cellBorderPlan : null));
                         _cellHits.Add((segmentRect, blockIndex, r, startCol));
                     }
                 }
                 else if (fragments is null)
                 {
-                    _rects.Add((rect, fill, borders,
-                        cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                    _rects.Add((rect, fill, cellBordersFallback,
+                        cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals || cellBorderPlan.HasExplicitBorders ? cellBorderPlan : null));
                     _cellHits.Add((rect, blockIndex, r, startCol));
                 }
                 else
@@ -16043,8 +16048,8 @@ public sealed partial class DocumentView : Control
                         var fragmentRect = new Rect(
                             cellX + ColumnLeftFor(fragmentStarts[index]) - ColumnLeftFor(rowContentY),
                             ContentYToPageSpaceY(fragmentStarts[index]), cellWidth, fragments.FragmentHeights[index]);
-                        _rects.Add((fragmentRect, fill, borders,
-                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                        _rects.Add((fragmentRect, fill, cellBordersFallback,
+                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals || cellBorderPlan.HasExplicitBorders ? cellBorderPlan : null));
                         _cellHits.Add((fragmentRect, blockIndex, r, startCol));
                     }
                 }
@@ -17712,6 +17717,15 @@ public sealed partial class DocumentView : Control
         var pen = RunBorderPen(plan);
         var drawLeft = plan.DrawLeftBorder && !AdjacentGlyphSharesBorder(placedIndex - 1, pc, plan);
         var drawRight = plan.DrawRightBorder && !AdjacentGlyphSharesBorder(placedIndex + 1, pc, plan);
+
+        if (plan.Border.LineStyle == BorderLineStyle.Double)
+        {
+            foreach (var stroke in RunDecorationVisualPlanner.DoubleBorderStrokes(
+                         rect.Left, rect.Top, rect.Right, rect.Bottom, plan.BorderWidthDip,
+                         plan.DrawTopBorder, drawLeft, plan.DrawBottomBorder, drawRight))
+                context.DrawLine(pen, new Point(stroke.X1, stroke.Y1), new Point(stroke.X2, stroke.Y2));
+            return;
+        }
 
         if (plan.DrawTopBorder)
             context.DrawLine(pen, new Point(rect.Left, rect.Top), new Point(rect.Right, rect.Top));
