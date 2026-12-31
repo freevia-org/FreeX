@@ -53,7 +53,7 @@ public sealed class ClipboardPasteUndoTests
             view.Redo();
             Assert.Equal(("path.png", true), Contents(view));
         });
-        if (!ran) return;
+        Assert.True(ran);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class ClipboardPasteUndoTests
             view.Undo();
             Assert.Equal((string.Empty, false), Contents(view));
         });
-        if (!ran) return;
+        Assert.True(ran);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class ClipboardPasteUndoTests
             view.Redo();
             Assert.Equal(("path.png", true), Contents(view));
         });
-        if (!ran) return;
+        Assert.True(ran);
     }
 
     [Fact]
@@ -117,6 +117,6 @@ public sealed class ClipboardPasteUndoTests
             view.Redo();
             Assert.Equal(("path.png", false), Contents(view));
         });
-        if (!ran) return;
+        Assert.True(ran);
     }
 }
