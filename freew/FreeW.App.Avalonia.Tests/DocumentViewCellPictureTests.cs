@@ -56,6 +56,64 @@ public sealed class DocumentViewCellPictureTests
         }));
     }
 
+    [Fact]
+    public async Task Typing_and_deleting_around_picture_preserves_payload_and_undo()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, table) = Create();
+            view.PlaceCaretInCell(1, 0, 0, 0, 2);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            view.InsertText("X");
+            Assert.Equal("abXcdef", paragraph.PlainText);
+            var pictureIndex = paragraph.Runs.FindIndex(run => ReferenceEquals(run.Image, image));
+            Assert.True(pictureIndex >= 0);
+            Assert.Equal("ab", string.Concat(paragraph.Runs.Take(pictureIndex).Select(run => run.Text)));
+            view.BackspaceForTest();
+            Assert.Equal("abcdef", paragraph.PlainText);
+            Assert.Contains(paragraph.Runs, run => ReferenceEquals(run.Image, image));
+            view.Undo();
+            Assert.Equal("abXcdef", paragraph.PlainText);
+            view.PlaceCaretInCell(1, 0, 0, 0, 2);
+            view.DeleteForwardForTest();
+            Assert.Equal("abcdef", paragraph.PlainText);
+            Assert.Contains(paragraph.Runs, run => ReferenceEquals(run.Image, image));
+            view.Undo();
+            view.Undo();
+            Assert.Equal("abcdef", paragraph.PlainText);
+            Assert.Contains(paragraph.Runs, run => ReferenceEquals(run.Image, image));
+            view.Undo();
+            Assert.DoesNotContain(paragraph.Runs, run => run.Image is not null);
+            Assert.Equal("body", ((Paragraph)document.Blocks[0]).PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Selection_replacement_keeps_picture_and_crossing_its_anchor_is_refused()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, _, table) = Create();
+            view.PlaceCaretInCell(1, 0, 0, 0, 2);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            view.SetCellTextSelectionForTest(1, 0, 0, 0, 0, 0, 0, 0, 1);
+            view.InsertText("Z");
+            Assert.Equal("Zbcdef", paragraph.PlainText);
+            Assert.Contains(paragraph.Runs, run => ReferenceEquals(run.Image, image));
+            view.SetCellTextSelectionForTest(1, 0, 0, 0, 1, 0, 0, 0, 3);
+            view.InsertText("bad");
+            Assert.Equal("Zbcdef", paragraph.PlainText);
+            Assert.Contains(paragraph.Runs, run => ReferenceEquals(run.Image, image));
+            view.Undo();
+            Assert.Equal("abcdef", paragraph.PlainText);
+            Assert.Contains(paragraph.Runs, run => ReferenceEquals(run.Image, image));
+        }));
+    }
+
     private static InlineImage Picture() => new(
         Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="), 24, 24);
 

@@ -25916,6 +25916,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (TryEditCellTextAroundPicture(text))
+            return;
+
         // AV-TBL: route into table cell when the caret is inside a cell.
         if (SelectedCellRange is not null || HasCellTextSelection())
         {
@@ -27444,6 +27447,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (TryEditCellTextAroundPicture(null, backward: true))
+            return;
+
         // AV-TBL: route into table cell.
         if (SelectedCellRange is not null)
         {
@@ -27613,6 +27619,9 @@ public sealed partial class DocumentView : Control
             HfDeleteForward();
             return;
         }
+
+        if (TryEditCellTextAroundPicture(null, backward: false))
+            return;
 
         // AV-TBL: route into table cell.
         if (SelectedCellRange is not null)
@@ -28113,6 +28122,9 @@ public sealed partial class DocumentView : Control
     {
         if (SelectedCellRange is not null)
             return DeleteSelectedCellBlock(beginUndoGroup);
+
+        if (HasCellTextSelection() && TryEditCellTextAroundPicture(null, backward: false))
+            return true;
 
         if (_cellAnchor is not { } anchor
             || anchor.TableBlock != cc.TableBlock
