@@ -171,6 +171,57 @@ public static class ManageConditionalFormatsPlanner
         return $"${startColumn}${range.Start.Row}:${endColumn}${range.End.Row}";
     }
 
+    public static string FormatAppliesToRanges(ConditionalFormat rule) =>
+        string.Join(",", rule.AllRanges.Select(FormatAppliesToRange));
+
+    // Conditional-format rules belong to one worksheet. Reject the entire edit if any
+    // area is malformed or refers to another sheet.
+    public static bool TryParseAppliesToRanges(
+        string? text, SheetId sheetId, string sheetName, out IReadOnlyList<GridRange> ranges)
+    {
+        ranges = [];
+        var input = NormalizeAppliesToText(text);
+        if (input.StartsWith("=", StringComparison.Ordinal))
+            input = input[1..].Trim();
+        if (input.Length == 0)
+            return false;
+
+        var parsed = new List<GridRange>();
+        var start = 0;
+        var quoted = false;
+        for (var index = 0; index <= input.Length; index++)
+        {
+            if (index < input.Length && input[index] == '\'')
+            {
+                if (quoted && index + 1 < input.Length && input[index + 1] == '\'')
+                    index++;
+                else
+                    quoted = !quoted;
+                continue;
+            }
+
+            if (index < input.Length && (input[index] != ',' || quoted))
+                continue;
+            if (quoted)
+                return false;
+
+            var area = input[start..index].Trim();
+            var address = area[(area.LastIndexOf('!') + 1)..];
+            var endpoints = address.Split(':', StringSplitOptions.TrimEntries);
+            if (area.Length == 0 || endpoints.Length > 2 || endpoints.Any(string.IsNullOrEmpty)
+                || !WorkbookRangeTextCodec.TryParse(sheetId, area,
+                    name => string.Equals(name, sheetName, StringComparison.OrdinalIgnoreCase) ? sheetId : null,
+                    out var range))
+                return false;
+
+            parsed.Add(range);
+            start = index + 1;
+        }
+
+        ranges = parsed;
+        return parsed.Count > 0;
+    }
+
     public static string NormalizeAppliesToText(string? text) =>
         (text ?? string.Empty).Trim();
 
