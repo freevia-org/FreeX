@@ -209,4 +209,59 @@ public sealed class InlinePictureSelectionTests
         });
         ran.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData(ImageWrapping.Inline)]
+    [InlineData(ImageWrapping.Square)]
+    public async Task Picture_alignment_formats_the_containing_paragraph_and_undoes(ImageWrapping wrapping)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            using var bitmap = new SKBitmap(4, 4);
+            bitmap.Erase(SKColors.Coral);
+            using var imageData = SKImage.FromBitmap(bitmap);
+            using var png = imageData.Encode(SKEncodedImageFormat.Png, 90);
+            var image = new InlineImage(png.ToArray(), 160, 40) { Wrapping = wrapping };
+            var paragraph = new Paragraph { Runs = { new Run("Before"), Run.FromImage(image) } };
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+
+            if (wrapping == ImageWrapping.Inline)
+            {
+                var node = view.AutomationSemanticTree().ById.Values.Single(item => item.Kind.ToString() == "Image");
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                object?[] hit = [view.AutomationNodeBounds(node).Center, null];
+                ((bool)typeof(DocumentView).GetMethod("TryHitTestInlineDrawingObject", flags)!.Invoke(view, hit)!).Should().BeTrue();
+                typeof(DocumentView).GetMethod("SelectInlineDrawingObjectCore", flags)!.Invoke(view, [hit[1]]);
+                view.SelectedFloatingInfo.Should().BeNull();
+            }
+            else
+            {
+                view.SelectFloating(0, 1);
+            }
+
+            view.SelectedFloatingImage().Should().BeSameAs(image);
+            paragraph.Formatting.Alignment.Should().Be(TextAlignment.Left);
+            view.SetSelectedImageAlignment(TextAlignment.Center);
+            paragraph.Formatting.Alignment.Should().Be(TextAlignment.Center);
+            view.SetSelectedImageAlignment(TextAlignment.Right);
+            paragraph.Formatting.Alignment.Should().Be(TextAlignment.Right);
+            view.Undo();
+            paragraph.Formatting.Alignment.Should().Be(TextAlignment.Center);
+            view.Undo();
+            paragraph.Formatting.Alignment.Should().Be(TextAlignment.Left);
+            view.Redo();
+            paragraph.Formatting.Alignment.Should().Be(TextAlignment.Center);
+            view.SetSelectedImageAlignment(TextAlignment.Left);
+            paragraph.Formatting.Alignment.Should().Be(TextAlignment.Left);
+            image.Wrapping.Should().Be(wrapping);
+        });
+        ran.Should().BeTrue();
+    }
+
 }
