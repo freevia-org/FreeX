@@ -168,14 +168,14 @@ public sealed partial class LegacyXlsFileAdapter
     private static DrawingShapeKind? MapHssfShapeKind(int shapeType) =>
         EscherShapeTypes.FirstOrDefault(entry => entry.ShapeType == shapeType) is { ShapeType: > 0 } entry ? entry.Kind : null;
 
-    // The image formats an .xls holds, from the bytes themselves.
+    // The image formats an .xls holds, from the bytes themselves (the shared ImageHeader reader).
     private static PictureType? XlsPictureType(byte[] bytes) =>
-        bytes switch
+        ImageHeader.Detect(bytes) switch
         {
-            [0x89, 0x50, 0x4E, 0x47, ..] => PictureType.PNG,
-            [0xFF, 0xD8, ..] => PictureType.JPEG,
-            { Length: > 44 } when bytes[40] == 0x20 && bytes[41] == 0x45 && bytes[42] == 0x4D && bytes[43] == 0x46 => PictureType.EMF,
-            [0xD7, 0xCD, 0xC6, 0x9A, ..] or [0x01, 0x00, 0x09, 0x00, ..] or [0x02, 0x00, 0x09, 0x00, ..] => PictureType.WMF,
+            ImageHeaderFormat.Png => PictureType.PNG,
+            ImageHeaderFormat.Jpeg => PictureType.JPEG,
+            ImageHeaderFormat.Emf => PictureType.EMF,
+            ImageHeaderFormat.Wmf => PictureType.WMF,
             _ => null
         };
 
