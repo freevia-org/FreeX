@@ -72,6 +72,27 @@ public sealed class XlsLinkedWorkbookNameTests
         reloaded.GetValue(5, 1).Should().Be(new NumberValue(100));
     }
 
+    // A workbook name using a linked workbook's name can't be written by NPOI's parser. The name is
+    // left out with a warning instead of failing the whole save, and formulas using it keep their values.
+    [Fact]
+    public void AWorkbookNameUsingALinkedName_IsLeftOutWithAWarning()
+    {
+        var loaded = Load(WithLinkedNames());
+        var sheet = loaded.Sheets[0];
+        loaded.NamedFormulas["Total"] = "Data!$A$3*10";
+        loaded.NamedFormulas["UsesLinked"] = "[1]!Total";
+        sheet.SetCell(new CellAddress(sheet.Id, 5, 1), new Cell { FormulaText = "UsesLinked+Total", Value = new NumberValue(470) });
+
+        using var stream = new MemoryStream();
+        var result = new LegacyXlsFileAdapter().SaveWithWarnings(loaded, stream);
+        var reloaded = Load(stream.ToArray());
+
+        result.Warnings.Should().Contain(warning => warning.Contains("\"UsesLinked\"", StringComparison.Ordinal));
+        reloaded.NamedFormulas.Should().Contain("Total", "Data!$A$3*10").And.NotContainKey("UsesLinked");
+        reloaded.Sheets[0].GetCell(new CellAddress(reloaded.Sheets[0].Id, 1, 1))!.FormulaText.Should().Be("[1]!Total");
+        reloaded.Sheets[0].GetValue(5, 1).Should().Be(new NumberValue(470));
+    }
+
     // Excel reads a name standing alone as a value (0x59) and one a function takes as a range,
     // SUM's or VLOOKUP's, as a reference (0x39); a value there would be cut to one cell.
     [Theory]

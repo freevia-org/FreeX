@@ -850,6 +850,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         private static bool IsNameWriteFailure(Exception exception) =>
             exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException
+                // NPOI's link table throws this for a name in a linked workbook ([1]!Total), which a
+                // workbook name cannot be written with.
+                or NPOI.Util.RuntimeException
             || IsNpoiNullReference(exception);
 
         private int SheetIndexOf(SheetId sheetId)
