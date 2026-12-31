@@ -11694,7 +11694,8 @@ public sealed partial class DocumentView : Control
                             : TableCellBorderVisualPlanner.Build(box.Cell.Borders, PxPerPoint);
                         if (plan.HasVisibleEdges || plan.HasVisibleDiagonals)
                             _noteTableEdges.Add((new Rect(bx, by, box.Width, box.Height), plan));
-                        LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad.Left, by + pad.Top,
+                        LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad.Left,
+                            by + pad.Top + NoteTableLayoutPlanner.ResolveContentOffset(table, box),
                             Math.Max(1, box.Width - pad.Left - pad.Right), true);
                     }
                 }
