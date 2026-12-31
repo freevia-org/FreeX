@@ -74,6 +74,31 @@ internal static class XlsbPackageWriter
 
         var formulas = new XlsbFormulaWorkbook(sheets.Select(s => s.Name));
 
+        // Linked workbooks, numbered as formulas give them ([1], [2]...), each written as a BIFF12
+        // externalLink part. A link that is not to a workbook (DDE, OLE) is left out with a warning.
+        foreach (var reference in workbookXml.Root?.Element(M("externalReferences"))?.Elements(M("externalReference")) ?? [])
+        {
+            var relId = reference.Attribute(Rel + "id")?.Value;
+            var rel = workbookRels.FirstOrDefault(r => r.Id == relId && !r.IsExternal);
+            if (rel is null)
+                continue;
+            var book = package.LoadXml(rel.TargetPath) is { } xml ? XlsbExternalLinkPart.Describe(xml) : null;
+            if (book is null)
+            {
+                // Keep the numbering of the links after it.
+                formulas.AddLinkedBook(new XlsbExternalBook { Xml = new XDocument() });
+                warnings.Add("[xlsb]: A DDE or OLE link is not written to .xlsb files yet, so it was left out.");
+                dropped.Add(rel.TargetPath);
+                continue;
+            }
+
+            book.RelId = rel.Id;
+            formulas.AddLinkedBook(book);
+            var path = ChangeExtension(rel.TargetPath);
+            renamed[rel.TargetPath] = path;
+            converted[path] = (XlsbExternalLinkPart.Write(book), XlsbExternalLinkPart.ContentType);
+        }
+
         // Defined names first, so their indexes are fixed before any formula refers to them.
         var definedNames = new List<(XlsbDefinedName Name, string? Formula)>();
         foreach (var definedName in workbookXml.Root?.Element(M("definedNames"))?.Elements(M("definedName")) ?? [])
@@ -210,6 +235,22 @@ internal static class XlsbPackageWriter
         var sstRel = workbookRels.FirstOrDefault(r => r.Type == RelTypeBase + "sharedStrings");
         var sharedStrings = XlsbSharedStringTable.FromXml(sstRel is null ? null : package.LoadXml(sstRel.TargetPath), styles);
 
+        // Dynamic-array formulas: their cell metadata becomes the .xlsb metadata part.
+        IReadOnlySet<int> dynamicArrayCellMetadata = new HashSet<int>();
+        foreach (var entry in package.PartPaths)
+        {
+            if (renamed.ContainsKey(entry) || dropped.Contains(entry) ||
+                package.GetContentType(entry)?.Contains(".sheetmetadata+xml", StringComparison.OrdinalIgnoreCase) != true)
+                continue;
+            dynamicArrayCellMetadata = XlsbCellMetadata.DynamicArrayIndexes(package.LoadXml(entry));
+            if (dynamicArrayCellMetadata.Count == 0)
+                continue;
+            var metadataPath = ChangeExtension(entry, ".bin");
+            renamed[entry] = metadataPath;
+            converted[metadataPath] = (XlsbCellMetadata.WriteDynamicArray(), XlsbCellMetadata.BinaryContentType);
+            break;
+        }
+
         // Decide which other parts survive, before converting sheets (sheets need the dropped relationship ids).
         foreach (var entry in package.PartPaths)
         {
@@ -244,7 +285,10 @@ internal static class XlsbPackageWriter
             }
 
             var sheetXml = package.LoadXml(sheetPath) ?? new XDocument(new XElement(M("worksheet")));
-            var bytes = new XlsbWorksheetWriter(sheetXml, i, sheet.Name, formulas, sharedStrings, styles, warnings, droppedIds).Write();
+            var bytes = new XlsbWorksheetWriter(sheetXml, i, sheet.Name, formulas, sharedStrings, styles, warnings, droppedIds)
+            {
+                DynamicArrayCellMetadata = dynamicArrayCellMetadata,
+            }.Write();
             converted[newPath] = (bytes, WorksheetContentType);
 
             foreach (var tableRel in sheetRels.Where(r => tableParts.ContainsKey(r.TargetPath)))

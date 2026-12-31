@@ -19,6 +19,9 @@ public readonly record struct ConditionalFormatStylePlan(
     CellBorder BorderBottom,
     CellBorder BorderLeft)
 {
+    public CellBorder BorderDiagonalDown { get; init; }
+    public CellBorder BorderDiagonalUp { get; init; }
+
     /// <summary>Explicit CF bold decision; null leaves the base cell's bold state unchanged.</summary>
     public bool? BoldOverride { get; init; }
 
@@ -206,7 +209,11 @@ public sealed class ConditionalFormatRenderEvaluator
             style.BorderTop,
             style.BorderRight,
             style.BorderBottom,
-            style.BorderLeft);
+            style.BorderLeft)
+        {
+            BorderDiagonalDown = style.BorderDiagonalDown,
+            BorderDiagonalUp = style.BorderDiagonalUp,
+        };
     }
 
     /// <summary>
@@ -238,6 +245,10 @@ public sealed class ConditionalFormatRenderEvaluator
             accumulated.BorderTop.Style != BorderStyle.None ? accumulated.BorderTop : next.BorderTop,
             accumulated.BorderRight.Style != BorderStyle.None ? accumulated.BorderRight : next.BorderRight,
             accumulated.BorderBottom.Style != BorderStyle.None ? accumulated.BorderBottom : next.BorderBottom,
-            accumulated.BorderLeft.Style != BorderStyle.None ? accumulated.BorderLeft : next.BorderLeft);
+            accumulated.BorderLeft.Style != BorderStyle.None ? accumulated.BorderLeft : next.BorderLeft)
+        {
+            BorderDiagonalDown = accumulated.BorderDiagonalDown.Style != BorderStyle.None ? accumulated.BorderDiagonalDown : next.BorderDiagonalDown,
+            BorderDiagonalUp = accumulated.BorderDiagonalUp.Style != BorderStyle.None ? accumulated.BorderDiagonalUp : next.BorderDiagonalUp,
+        };
 
 }

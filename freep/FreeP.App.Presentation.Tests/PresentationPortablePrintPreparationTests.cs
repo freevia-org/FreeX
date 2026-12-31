@@ -7,6 +7,49 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class PresentationPortablePrintPreparationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Full_slide_output_ranges_apply_with_and_without_paper(bool usePaper)
+    {
+        PrintPageRange.TryParseList("1,3-4", out var range).Should().BeTrue();
+        var request = new PresentationPrintRequest(PresentationPrintLayoutKind.FullPageSlides)
+        {
+            OutputPageRange = range,
+            Paper = usePaper ? new(612, 792) : null
+        };
+        var pages = new List<byte>();
+        PresentationPrintOutputPackageExecutor.BuildPackage(Deck(), request,
+            (_, index, _, _) => [(byte)(index + 1)],
+            raster => { pages.AddRange(raster.Pages.Select(p => p.ImageBytes[0])); return []; },
+            document =>
+            {
+                pages.AddRange(document.Pages.Select(p => p.Ops.OfType<PdfClipGroup>().Single()
+                    .Ops.OfType<PdfImage>().Single().ImageBytes[0]));
+                return [];
+            });
+        pages.Should().Equal(1, 3, 4);
+    }
+
+    [Fact]
+    public void Output_ranges_reject_pages_outside_the_document()
+    {
+        var act = () => PresentationPrintOutputPages.Resolve(PrintPageRange.Between(2, 5), 4);
+        act.Should().Throw<ArgumentOutOfRangeException>();
+        PrintPageRange.TryParseList("1,5", out var range).Should().BeTrue();
+        var list = () => PresentationPrintOutputPages.Resolve(range!, 4);
+        list.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Explicit_fit_overrides_previous_actual_size_setting()
+    {
+        var request = new PresentationPrintRequest(PresentationPrintLayoutKind.FullPageSlides)
+            { Scaling = PresentationPrintScaling.ActualSize };
+        PresentationPortablePrintPreparation.Prepare(Deck(), request, new()).Scaling
+            .Should().Be(PresentationPrintScaling.Fit);
+    }
+
     private static Presentation Deck()
     {
         var deck = Presentation.CreateEmpty();
@@ -14,6 +57,51 @@ public sealed class PresentationPortablePrintPreparationTests
         for (var i = 0; i < 4; i++)
             deck.Slides.Add(new Slide());
         return deck;
+    }
+
+    [Theory]
+    [InlineData(PresentationPrintLayoutKind.FullPageSlides)]
+    [InlineData(PresentationPrintLayoutKind.NotesPages)]
+    [InlineData(PresentationPrintLayoutKind.Handouts)]
+    public void Frames_survive_preparation_and_render_without_changing_pagination(PresentationPrintLayoutKind layout)
+    {
+        var deck = Deck();
+        var request = new PresentationPrintRequest(layout, HandoutSlidesPerPage: 2);
+        PdfContentDocument Render(bool frame)
+        {
+            var prepared = PresentationPortablePrintPreparation.Prepare(deck,
+                request with { FrameSlides = frame }, new(PageRange: PrintPageRange.Single(2)));
+            prepared.FrameSlides.Should().Be(frame);
+            PdfContentDocument? result = null;
+            PresentationPrintOutputPackageExecutor.BuildPackage(deck, prepared,
+                (_, _, _, _) => [1],
+                raster => { result = new(raster.Pages.Select(p => new PdfContentPage(p.WidthPoints, p.HeightPoints, [])).ToArray()); return []; },
+                document => { result = document; return []; });
+            return result!;
+        }
+
+        var plain = Render(false);
+        var framed = Render(true);
+        framed.Pages.Should().HaveCount(1);
+        plain.Pages.Should().HaveCount(1);
+        framed.Pages[0].WidthPoints.Should().Be(plain.Pages[0].WidthPoints);
+        framed.Pages[0].HeightPoints.Should().Be(plain.Pages[0].HeightPoints);
+        framed.Pages[0].Ops.OfType<PdfStrokeRect>().Count()
+            .Should().Be(plain.Pages[0].Ops.OfType<PdfStrokeRect>().Count() +
+                (layout == PresentationPrintLayoutKind.Handouts ? 2 : 1),
+                "each slide on the selected page gets one frame");
+    }
+
+    [Fact]
+    public void Full_page_frame_stays_inside_slide_bounds()
+    {
+        var document = PresentationPrintSlideFrames.Compose(
+            new PdfRasterDocument([new PdfRasterPage(720, 405, [1])]));
+        var frame = document.Pages.Single().Ops.OfType<PdfStrokeRect>().Single();
+        frame.X.Should().Be(0.25);
+        frame.Y.Should().Be(0.25);
+        frame.Width.Should().Be(719.5);
+        frame.Height.Should().Be(404.5);
     }
 
     [Fact]

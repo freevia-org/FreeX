@@ -60,6 +60,13 @@ public sealed class PresentationVideoShapeAnimationPlan
         var result = new List<PresentationVideoShapeAnimationState>();
         foreach (var group in _tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
+            var pulse = group.FirstOrDefault(track => track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Pulse);
+            if (pulse is not null)
+            {
+                var frame = Sample(pulse, elapsedMs);
+                result.Add(new(group.Key, 1, 0, 0, frame.ScaleX, frame.ScaleY));
+                continue;
+            }
             var spin = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
             double rotation = spin is null ? 0 : Sample(spin, elapsedMs).RotationDegrees;
             var paragraphs = group.Where(track => track.Playback.Animation.ParagraphRangeStart.HasValue)
@@ -127,7 +134,8 @@ public static class PresentationVideoShapeAnimationPlanner
     /// <summary>
     /// Supports whole top-level shapes and nonoverlapping paragraph/character-range Appear/Fade
     /// entrances and exits. Whole shapes also support FlyIn, Zoom and one motion path.
-    /// One whole-shape Spin can compose with visibility, translation or character fades.
+    /// One whole-shape Spin can compose with visibility (including Zoom), translation or text fades.
+    /// A standalone whole-shape Pulse uses the shared slideshow scale trajectory.
     /// Unsupported or ambiguous tracks invalidate the entire plan rather than silently
     /// exporting a static or partially animated slide.
     /// </summary>
@@ -189,6 +197,9 @@ public static class PresentationVideoShapeAnimationPlanner
                     ? !IsValidPath(animation.Motion) ? "Motion path is missing or unsupported." : null
                 : animation.Kind == AnimationKind.Emphasis && animation.Preset == AnimationPreset.Spin
                     ? !IsRepresentableSpin(animation) ? "Native Spin rotation or timing cannot be represented by its preset option." : null
+                : animation.Kind == AnimationKind.Emphasis && animation.Preset == AnimationPreset.Pulse
+                    ? animation.ParagraphRangeStart.HasValue || animation.HasCharacterRange
+                        ? "Text-range Pulse is not supported." : null
                 : animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit)
                     ? "Only entrance, exit, motion and standalone Spin are supported."
                 : animation.Preset is not (AnimationPreset.Appear or AnimationPreset.Fade or AnimationPreset.FlyIn or AnimationPreset.Zoom)
@@ -230,10 +241,16 @@ public static class PresentationVideoShapeAnimationPlanner
 
         foreach (var group in tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
-            int spins = group.Count(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
-            if (spins > 1 || (spins > 0 && group.Any(track => track.Playback.Animation.Preset == AnimationPreset.Zoom)))
+            if (group.Any(track => track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Pulse))
             {
-                diagnostics.Add(new(group.Key, "Multiple Spins or Spin with Zoom cannot be composed by the video sampler."));
+                if (group.Count() != 1)
+                    diagnostics.Add(new(group.Key, "Pulse cannot be composed with other shape tracks by the video sampler."));
+                continue;
+            }
+            int spins = group.Count(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
+            if (spins > 1)
+            {
+                diagnostics.Add(new(group.Key, "Multiple Spins cannot be composed by the video sampler."));
                 continue;
             }
             var paragraphs = group.Where(track => track.Playback.Animation.ParagraphRangeStart.HasValue)

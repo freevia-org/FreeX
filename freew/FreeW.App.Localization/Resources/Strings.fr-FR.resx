@@ -437,6 +437,7 @@
   <data name="HeaderFooter_Header_Label" xml:space="preserve"><value>En-tête</value></data>
   <data name="HeaderFooter_Footer_Label" xml:space="preserve"><value>Pied de page</value></data>
   <data name="HeaderFooter_Editing_Status_Format" xml:space="preserve"><value>Modification : {0}</value></data>
+  <data name="HeaderFooter_Pane_UnsupportedEdit_Warning" xml:space="preserve"><value>Ces modifications d’en-tête ou de pied de page ne peuvent pas être enregistrées dans cette disposition. Elles restent dans le volet. Simplifiez la disposition avant de continuer.</value></data>
   <data name="HeaderFooter_SectionLabel_Format" xml:space="preserve"><value>{0} -Section {1}-</value></data>
   <data name="HeaderFooter_SameAsPrevious_Format" xml:space="preserve"><value>{0} (Identique au pr&#233;c&#233;dent)</value></data>
   <data name="HeaderFooter_Edit_Title_Format" xml:space="preserve"><value>Modifier {0}</value></data>

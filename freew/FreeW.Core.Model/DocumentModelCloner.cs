@@ -550,10 +550,19 @@ public static class DocumentModelCloner
 
         var clone = new HeaderFooter
         {
-            WatermarkOptions = PageSettings.CloneWatermarkOptions(source.WatermarkOptions)
+            WatermarkOptions = PageSettings.CloneWatermarkOptions(source.WatermarkOptions),
+            Table = source.Table is null ? null : CloneTable(source.Table, preserveRevisions)
         };
+        var tableParagraphs = new Dictionary<Paragraph, Paragraph>(ReferenceEqualityComparer.Instance);
+        if (source.Table is { } sourceTable && clone.Table is { } clonedTable)
+        {
+            foreach (var (original, copied) in HeaderFooterTableParagraphMap.EnumerateParagraphs(sourceTable)
+                .Zip(HeaderFooterTableParagraphMap.EnumerateParagraphs(clonedTable)))
+                tableParagraphs[original] = copied;
+        }
         foreach (var paragraph in source.Paragraphs)
-            clone.Paragraphs.Add(CloneParagraphCore(paragraph, preserveRevisions));
+            clone.Paragraphs.Add(tableParagraphs.TryGetValue(paragraph, out var copied)
+                ? copied : CloneParagraphCore(paragraph, preserveRevisions));
         return clone;
     }
 }

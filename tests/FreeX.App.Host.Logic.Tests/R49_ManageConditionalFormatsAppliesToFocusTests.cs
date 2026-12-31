@@ -83,6 +83,33 @@ public sealed class R49_ManageConditionalFormatsAppliesToFocusTests
         });
     }
 
+    [Fact]
+    public void AppliesToTextBox_LostFocus_CommitsUnionOrLeavesAllAreasUnchanged()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var sheet = new Workbook("Book1").AddSheet("O'Brien, Data");
+            var dialog = new ManageConditionalFormatsDialog(sheet, selection: null);
+            var first = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 1));
+            var second = new GridRange(new CellAddress(sheet.Id, 1, 3), new CellAddress(sheet.Id, 5, 3));
+            var rule = new ConditionalFormat { AppliesTo = first, AdditionalRanges = [second] };
+            var textBox = new TextBox { DataContext = rule, Text = "$A$1:$A$5,$C$1:$C$5" };
+
+            InvokeGotFocus(textBox);
+            textBox.Text = "'O''Brien, Data'!$B$1:$B$5,$D$1:$D$5";
+            InvokeLostFocus(dialog, textBox);
+            rule.AppliesTo.Start.Col.Should().Be(2);
+            rule.AdditionalRanges.Should().ContainSingle().Which.Start.Col.Should().Be(4);
+
+            InvokeGotFocus(textBox);
+            textBox.Text = "$E$1:$E$5,invalid";
+            InvokeLostFocus(dialog, textBox);
+            rule.AppliesTo.Start.Col.Should().Be(2);
+            rule.AdditionalRanges.Should().ContainSingle().Which.Start.Col.Should().Be(4);
+            textBox.Text.Should().Be("$B$1:$B$5,$D$1:$D$5");
+        });
+    }
+
     private static void InvokeGotFocus(TextBox textBox)
     {
         ManageConditionalFormatsDialog.AppliesToTextBox_GotFocus(textBox, new RoutedEventArgs());
