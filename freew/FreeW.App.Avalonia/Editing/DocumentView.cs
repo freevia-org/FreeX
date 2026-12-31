@@ -11713,22 +11713,20 @@ public sealed partial class DocumentView : Control
                     var pad = NoteTableLayoutPlanner.ResolvePadding(table, box.Cell);
                     if (emit)
                     {
-                        var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
-                        var tableBorders = table.Formatting.Borders ? table.Borders ?? new TableBorders
-                        {
-                            Top = defaultEdge, Bottom = defaultEdge, Left = defaultEdge, Right = defaultEdge,
-                            InsideHorizontal = defaultEdge, InsideVertical = defaultEdge
-                        } : null;
                         var startColumn = TableGridProjection.ProjectRow(table.Rows[box.Row])
                             .First(projected => ReferenceEquals(projected.Cell, box.Cell)).StartColumn;
                         var columns = TableColumnLayoutPlanner.ResolveGridColumnCount(table);
-                        var plan = tableBorders is not null
-                            ? TableCellBorderVisualPlanner.BuildForTableCell(tableBorders, box.Cell.Borders,
-                                box.Row, box.Row + box.RowSpan - 1, startColumn,
-                                Math.Min(columns - 1, startColumn + TableGridProjection.NormalizeSpan(box.Cell.GridSpan) - 1),
-                                table.Rows.Count, columns, table.RightToLeft, PxPerPoint)
-                            : TableCellBorderVisualPlanner.Build(box.Cell.Borders, PxPerPoint);
-                        if (plan.HasVisibleEdges || plan.HasVisibleDiagonals)
+                        var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
+                        var fallbackBorders = new TableBorders
+                        {
+                            Top = defaultEdge, Bottom = defaultEdge, Left = defaultEdge, Right = defaultEdge,
+                            InsideHorizontal = defaultEdge, InsideVertical = defaultEdge
+                        };
+                        var plan = TableCellBorderVisualPlanner.BuildForStyledTableCell(table, ResolveImportedTableStyle(table),
+                            box.Cell.Borders, box.Row, box.Row + box.RowSpan - 1, startColumn,
+                            Math.Min(columns - 1, startColumn + TableGridProjection.NormalizeSpan(box.Cell.GridSpan) - 1),
+                            columns, PxPerPoint, fallbackBorders);
+                        if (plan.HasVisibleEdges || plan.HasVisibleDiagonals || plan.HasExplicitBorders)
                             _noteTableEdges.Add((new Rect(bx, by, box.Width, box.Height), plan));
                         LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad.Left,
                             by + pad.Top + NoteTableLayoutPlanner.ResolveContentOffset(table, box),
@@ -15885,10 +15883,9 @@ public sealed partial class DocumentView : Control
                     r,
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
-                var cellBorderPlan = hasTableBorders
-                    ? TableCellBorderVisualPlanner.BuildForTableCell(table.Borders!, cellModel.Borders,
-                        r, mergedEndRow, startCol, startCol + span - 1, table.Rows.Count, cols, table.RightToLeft, PxPerPoint)
-                    : TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
+                var cellBorderPlan = TableCellBorderVisualPlanner.BuildForStyledTableCell(
+                    table, importedStyle, cellModel.Borders, r, mergedEndRow, startCol, startCol + span - 1, cols, PxPerPoint);
+                var cellBordersFallback = borders && !cellBorderPlan.HasExplicitBorders;
                 var mergedSegments = new List<(double Start, double Height)>();
                 if (mergedRowStarts is not null && mergedEndRow > r)
                 {
@@ -15910,15 +15907,15 @@ public sealed partial class DocumentView : Control
                     {
                         var segmentRect = new Rect(cellX + ColumnLeftFor(segment.Start) - ColumnLeftFor(rowContentY),
                             ContentYToPageSpaceY(segment.Start), cellWidth, segment.Height);
-                        _rects.Add((segmentRect, fill, borders,
-                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                        _rects.Add((segmentRect, fill, cellBordersFallback,
+                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals || cellBorderPlan.HasExplicitBorders ? cellBorderPlan : null));
                         _cellHits.Add((segmentRect, blockIndex, r, startCol));
                     }
                 }
                 else if (fragments is null)
                 {
-                    _rects.Add((rect, fill, borders,
-                        cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                    _rects.Add((rect, fill, cellBordersFallback,
+                        cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals || cellBorderPlan.HasExplicitBorders ? cellBorderPlan : null));
                     _cellHits.Add((rect, blockIndex, r, startCol));
                 }
                 else
@@ -15930,8 +15927,8 @@ public sealed partial class DocumentView : Control
                         var fragmentRect = new Rect(
                             cellX + ColumnLeftFor(fragmentStarts[index]) - ColumnLeftFor(rowContentY),
                             ContentYToPageSpaceY(fragmentStarts[index]), cellWidth, fragments.FragmentHeights[index]);
-                        _rects.Add((fragmentRect, fill, borders,
-                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                        _rects.Add((fragmentRect, fill, cellBordersFallback,
+                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals || cellBorderPlan.HasExplicitBorders ? cellBorderPlan : null));
                         _cellHits.Add((fragmentRect, blockIndex, r, startCol));
                     }
                 }
