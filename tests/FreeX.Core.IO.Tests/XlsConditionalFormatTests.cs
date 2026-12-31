@@ -316,6 +316,96 @@ public sealed class XlsConditionalFormatTests
         Load(bytes).ConditionalFormats.Should().ContainSingle().Which.FormulaText.Should().Be("AGGREGATE(9,6,A1:A5)>0");
     }
 
+    [Fact]
+    public void RulesForTheSameCells_ShareABlock_UpToThree_AsExcelWritesThem()
+    {
+        var workbook = new Workbook("Cf");
+        var sheet = workbook.AddSheet("Sheet1");
+        void Add(string range, string formula) => sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = GridRange.ParseCellOrRange(range, sheet.Id),
+            RuleType = CfRuleType.Formula,
+            FormulaText = formula,
+            Priority = sheet.ConditionalFormats.Count + 1,
+            FormatIfTrue = new FreeX.Core.Model.CellStyle { Bold = true },
+        });
+        Add("A1:A5", "A1>1");
+        Add("B1:B5", "B1>2");
+        Add("A1:A5", "A1>3");
+        Add("A1:A5", "A1>4");
+        Add("A1:A5", "A1>5");
+
+        var bytes = Save(workbook);
+
+        using var book = new HSSFWorkbook(new MemoryStream(bytes));
+        var hssf = (HSSFSheet)book.GetSheetAt(0);
+        var formats = hssf.SheetConditionalFormatting;
+        Enumerable.Range(0, formats.NumConditionalFormattings)
+            .Select(index => formats.GetConditionalFormattingAt(index))
+            .Select(block => $"{block.GetFormattingRanges()[0].FormatAsString()} {block.NumberOfRules}")
+            .Should().Equal("A1:A5 3", "B1:B5 1", "A1:A5 1");
+        Enumerable.Range(0, hssf.Sheet.NumConditionalFormattings)
+            .Select(index => (int)hssf.Sheet.ConditionalFormattingTable.Get(index).Header.ID)
+            .Should().Equal(1, 2, 3);
+        // Each CFEx names its block and its place there, with the rule's place in the order.
+        ExtensionRecords(hssf)
+            .Select(record => (BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(20)),
+                BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(22)),
+                BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(26))))
+            .Should().Equal(((ushort)1, (ushort)0, (ushort)1), ((ushort)2, (ushort)0, (ushort)2),
+                ((ushort)1, (ushort)1, (ushort)3), ((ushort)1, (ushort)2, (ushort)4), ((ushort)3, (ushort)0, (ushort)5));
+        Load(bytes).ConditionalFormats.Select(Describe).Should().Equal(
+            "1 A1:A5 Formula A1>1 stop=False",
+            "2 B1:B5 Formula B1>2 stop=False",
+            "3 A1:A5 Formula A1>3 stop=False",
+            "4 A1:A5 Formula A1>4 stop=False",
+            "5 A1:A5 Formula A1>5 stop=False");
+    }
+
+    [Fact]
+    public void ARuleAfterTheThirdForTheSameCells_IsRead_AndSavedOnce_WhenTheRulesChange()
+    {
+        // Excel writes a fourth rule for A1:A5 as a CF12 record after a CFEx record that names
+        // the block (fIsCF12): here a top 10 rule, as Excel wrote it.
+        var bytes = Xls((book, sheet) =>
+        {
+            var formats = sheet.SheetConditionalFormatting;
+            var rules = new[] { "A1>1", "A1>2", "A1>3" }
+                .Select(formula =>
+                {
+                    var rule = formats.CreateConditionalFormattingRule(formula);
+                    rule.CreatePatternFormatting().FillBackgroundColor = 10;
+                    return rule;
+                })
+                .ToArray();
+            formats.AddConditionalFormatting([CellRangeAddress.ValueOf("A1:A5")], rules);
+            Number(sheet);
+            AddAfterTable(sheet,
+                CfEx("A1:A5", id: 1, rule: 0, template: 0x01, priority: 1, stopIfTrue: true),
+                CfEx("A1:A5", id: 1, rule: 1, template: 0x01, priority: 2, stopIfTrue: true),
+                CfEx("A1:A5", id: 1, rule: 2, template: 0x01, priority: 3, stopIfTrue: true),
+                new UnknownRecord(0x087B, Convert.FromHexString("7B0801000000040000000000010000000100")),
+                new UnknownRecord(0x087A, Convert.FromHexString(
+                    "7A080000000000000000000005000000000026000000FFFF3BA002800000C0060000FFFF000001000500140002000000FFFF00FF0000000000000000000001060005001000000000000000000000000000000000040000010A00")));
+        });
+
+        var workbook = new LegacyXlsFileAdapter().LoadWithWarnings(new MemoryStream(bytes)).Workbook;
+        var sheet = workbook.Sheets[0];
+
+        sheet.ConditionalFormats.Select(Describe).Should().Equal(
+            "1 A1:A5 Formula A1>1 stop=True",
+            "2 A1:A5 Formula A1>2 stop=True",
+            "3 A1:A5 Formula A1>3 stop=True",
+            "4 A1:A5 Top10 top 10 stop=False");
+
+        sheet.ConditionalFormats.RemoveAt(0);
+        var saved = Save(workbook);
+        Load(saved).ConditionalFormats.Select(Describe).Should().Equal(
+            "1 A1:A5 Formula A1>2 stop=True",
+            "2 A1:A5 Formula A1>3 stop=True",
+            "3 A1:A5 Top10 top 10 stop=False");
+    }
+
     private static string Kind(ConditionalFormat format) =>
         $"{format.Priority} {string.Join(",", format.AllRanges.Select(range => range.ToString()))} {format.RuleType} " +
         $"{format.Operator} {format.Value1} {format.Value2} {format.AboveAverage} {format.EqualAverage} {format.StdDevCount} " +

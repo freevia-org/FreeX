@@ -92,12 +92,24 @@ public sealed partial class LegacyXlsFileAdapter
 
         var extensions = new Dictionary<(int Id, int Rule), CfExtension>();
         var blocks = new List<CFRecordsAggregate>();
+        // A block holds at most three rules; Excel writes the rest for the same cells as CF12
+        // records of their own, each after a CFEx record that names the block (fIsCF12).
+        var extraRules = new List<(int? Id, CFRule12Record Rule)>();
+        int? cf12Block = null;
         foreach (var record in records)
         {
             if (record is ConditionalFormattingTable table && CfHeadersField.GetValue(table) is System.Collections.IList headers)
                 blocks.AddRange(headers.OfType<CFRecordsAggregate>());
-            else if (record is UnknownRecord { Sid: CfExSid } unknown && ReadCfExtension(unknown) is { } extension)
-                extensions.TryAdd((extension.Id, extension.Rule), extension.Value);
+            else if (record is UnknownRecord { Sid: CfExSid } unknown)
+            {
+                cf12Block = Cf12BlockId(unknown);
+                if (ReadCfExtension(unknown) is { } extension)
+                    extensions.TryAdd((extension.Id, extension.Rule), extension.Value);
+                continue;
+            }
+            else if (record is CFRule12Record extra)
+                extraRules.Add((cf12Block, extra));
+            cf12Block = null;
         }
 
         var loaded = new List<(int? Priority, int Order, ConditionalFormat Format)>();
@@ -135,6 +147,30 @@ public sealed partial class LegacyXlsFileAdapter
                     // A rule NPOI cannot show is left out of the model; an unedited sheet keeps
                     // its record in the file.
                 }
+            }
+        }
+
+        foreach (var (id, rule) in extraRules)
+        {
+            // Excel always names the block; a rule that names none is left as the other unread ones.
+            var ranges = blocks.FirstOrDefault(candidate => candidate.Header.ID == id)?.Header.CellRanges;
+            if (ranges is null || ranges.Length == 0)
+                continue;
+            try
+            {
+                if (FromCf12(book, rule, (ranges[0].FirstRow, ranges[0].FirstColumn)) is not { } format)
+                    continue;
+                format.AppliesTo = ToGridRange(ranges[0], sheet.Id);
+                format.AdditionalRanges = ranges.Length > 1
+                    ? ranges.Skip(1).Select(range => ToGridRange(range, sheet.Id)).ToList()
+                    : null;
+                loaded.Add((rule.Priority is > 0 ? rule.Priority : null, loaded.Count, format));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException
+                                                  or IndexOutOfRangeException or InvalidCastException
+                                                  or NotImplementedException or NPOI.SS.Formula.FormulaParseException)
+            {
+                // As for a rule in a block: left out of the model, kept in the file of an unedited sheet.
             }
         }
 
@@ -493,6 +529,15 @@ public sealed partial class LegacyXlsFileAdapter
     // CFEx: FrtRefHeaderU (12 bytes), fIsCF12 (4), nID (2), then for a CF rule: icf (2), cp (1),
     // icfTemplate (1), ipriority (2), flags (1: fActive, fStopIfTrue), fHasDXF (1), DXFN12 when
     // fHasDXF, cbTemplateParm (1) and the template's parameters.
+    // The block a CFEx record with fIsCF12 set names, for the CF12 record after it.
+    private static int? Cf12BlockId(UnknownRecord record)
+    {
+        var span = record.Serialize().AsSpan(4);
+        return span.Length >= 18 && BinaryPrimitives.ReadUInt32LittleEndian(span[12..]) != 0
+            ? BinaryPrimitives.ReadUInt16LittleEndian(span[16..])
+            : null;
+    }
+
     private static (int Id, int Rule, CfExtension Value)? ReadCfExtension(UnknownRecord record)
     {
         var data = record.Serialize();
