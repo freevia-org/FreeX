@@ -688,16 +688,26 @@ internal sealed class XlsbWorksheetReader
 
     // BrtRangeProtection (MS-XLSB 2.4.765): a range of Allow Users to Edit Ranges, with its
     // password's 16-bit verifier, its cells, its title and the users who may edit it without the
-    // password (a Windows security descriptor, which FreeX does not keep).
+    // password (a Windows security descriptor, which FreeX does not keep). Without its users, a
+    // range only they could edit would be open to everyone; one with no password of its own is
+    // left out, so its cells stay locked by the sheet's protection.
     private XElement? ReadRangeProtection(XlsbPayloadReader r, XAttribute[]? strongPassword)
     {
         var password = r.U16();
         var cells = r.RangeList();
         var title = r.WideString();
-        if (r.Remaining >= 4 && r.I32() > 0)
-            _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password are not kept; the range still asks for its password.");
+        var hasUsers = r.Remaining >= 4 && r.I32() > 0;
         if (cells.Count == 0)
             return null;
+        if (hasUsers)
+        {
+            if (password == 0 && strongPassword is null)
+            {
+                _warnings.Add($"[xlsb]: Range \"{title}\" on sheet \"{_sheetName}\" can be edited only by the users listed for it, which FreeX cannot keep; it was left out, so its cells stay locked while the sheet is protected.");
+                return null;
+            }
+            _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password are not kept; everyone now needs the range's password.");
+        }
         var range = new XElement(M("protectedRange"),
             new XAttribute("sqref", XlsbCellRange.ToSqref(cells)),
             new XAttribute("name", title));

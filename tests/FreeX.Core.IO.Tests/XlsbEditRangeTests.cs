@@ -57,6 +57,55 @@ public sealed class XlsbEditRangeTests
         twice.AllowEditRanges.Should().Equal(Range(twice, 2, 2, 4, 3));
     }
 
+    [Fact]
+    public void ARangeOnlyListedUsersMayEdit_IsLeftOut_AndStaysLocked()
+    {
+        // An .xlsx from Excel: B2:C3 only listed users may edit, E2 has a password and listed
+        // users, G2 has a password hash that is not base64. The users cannot be written, so B2:C3
+        // and G2 would be open to everyone; they are left out instead.
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.AllowEditRanges.AddRange([Range(sheet, 2, 2, 3, 3), Range(sheet, 2, 5, 2, 5), Range(sheet, 2, 7, 2, 7)]);
+        sheet.IsProtected = true;
+        var xlsx = WithProtectedRanges(SaveXlsx(workbook),
+            """<protectedRange sqref="B2:C3" name="Users only" securityDescriptor="O:WDG:WDD:(A;;CC;;;WD)"/>""" +
+            """<protectedRange sqref="E2" name="Users and pw" password="83AF" securityDescriptor="O:WDG:WDD:(A;;CC;;;BA)"/>""" +
+            """<protectedRange sqref="G2" name="Bad hash" algorithmName="SHA-512" hashValue="not base64!" saltValue="" spinCount="100000"/>""");
+        var fromExcel = new XlsxFileAdapter().Load(new MemoryStream(xlsx));
+
+        using var stream = new MemoryStream();
+        var warnings = new XlsbFileAdapter().SaveWithWarnings(fromExcel, stream).Warnings;
+
+        var loaded = Load(stream.ToArray()).Sheets[0];
+        loaded.AllowEditRanges.Should().Equal(Range(loaded, 2, 5, 2, 5));
+        // The password the .xlsx gave it (verifier 83AF).
+        loaded.AllowEditRangePasswords[Range(loaded, 2, 5, 2, 5)].Should().Be("83AF");
+        warnings.Should().Contain(warning => warning.Contains("\"Users only\"") && warning.Contains("left out"));
+        warnings.Should().Contain(warning => warning.Contains("\"Users and pw\"") && warning.Contains("everyone will need the range's password"));
+        warnings.Should().Contain(warning => warning.Contains("\"Bad hash\"") && warning.Contains("left out"));
+    }
+
+    [Fact]
+    public void ARangeWithListedUsersInAnXlsb_IsReadWithoutThem_AndOnlyWithItsPassword()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.IsProtected = true;
+        // Excel's records for B2:C3 that only listed users may edit, and E2 with a password and
+        // listed users, each with its security descriptor (here 4 bytes standing in for one).
+        var bytes = WithSheetRecords(Save(workbook), 0x0217,
+            (0x0218, RangeRecord(0, 1, 2, 1, 2, "Users only", [1, 0, 4, 0x80])),
+            (0x0218, RangeRecord(0x83AF, 1, 1, 4, 4, "Users and pw", [1, 0, 4, 0x80])));
+
+        var result = new XlsbFileAdapter().LoadWithWarnings(new MemoryStream(bytes));
+
+        var loaded = result.Workbook.Sheets[0];
+        loaded.AllowEditRanges.Should().Equal(Range(loaded, 2, 5, 2, 5));
+        loaded.AllowEditRangePasswords.Should().ContainKey(Range(loaded, 2, 5, 2, 5));
+        result.Warnings.Should().Contain(warning => warning.Contains("\"Users only\"") && warning.Contains("left out"));
+        result.Warnings.Should().Contain(warning => warning.Contains("\"Users and pw\"") && warning.Contains("everyone now needs the range's password"));
+    }
+
     private static GridRange Range(Sheet sheet, uint firstRow, uint firstColumn, uint lastRow, uint lastColumn) =>
         new(new CellAddress(sheet.Id, firstRow, firstColumn), new CellAddress(sheet.Id, lastRow, lastColumn));
 
@@ -91,6 +140,89 @@ public sealed class XlsbEditRangeTests
             position += size;
         }
         return records;
+    }
+
+    private static byte[] RangeRecord(int password, int firstRow, int lastRow, int firstColumn, int lastColumn, string title, byte[] securityDescriptor)
+    {
+        var data = new List<byte>();
+        data.AddRange(BitConverter.GetBytes((ushort)password));
+        data.AddRange(BitConverter.GetBytes(1));
+        foreach (var value in new[] { firstRow, lastRow, firstColumn, lastColumn })
+            data.AddRange(BitConverter.GetBytes(value));
+        data.AddRange(BitConverter.GetBytes(title.Length));
+        data.AddRange(System.Text.Encoding.Unicode.GetBytes(title));
+        data.AddRange(BitConverter.GetBytes(securityDescriptor.Length));
+        data.AddRange(securityDescriptor);
+        return data.ToArray();
+    }
+
+    // The file with the records added to the first sheet's part right after the first record of
+    // type after.
+    private static byte[] WithSheetRecords(byte[] file, int after, params (int Type, byte[] Payload)[] added)
+    {
+        var records = Records(file);
+        var at = records.FindIndex(record => record.Type == after) + 1;
+        records.InsertRange(at, added);
+        using var part = new MemoryStream();
+        foreach (var (type, payload) in records)
+        {
+            if (type >= 0x80)
+            {
+                part.WriteByte((byte)((type & 0x7F) | 0x80));
+                part.WriteByte((byte)(type >> 7));
+            }
+            else
+            {
+                part.WriteByte((byte)type);
+            }
+            var size = payload.Length;
+            do
+            {
+                var b = size & 0x7F;
+                size >>= 7;
+                part.WriteByte((byte)(size > 0 ? b | 0x80 : b));
+            }
+            while (size > 0);
+            part.Write(payload);
+        }
+        return ReplaceEntry(file, "xl/worksheets/sheet1.bin", part.ToArray());
+    }
+
+    private static byte[] WithProtectedRanges(byte[] xlsx, string protectedRanges)
+    {
+        using var input = new System.IO.Compression.ZipArchive(new MemoryStream(xlsx));
+        var document = System.Xml.Linq.XDocument.Load(input.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        var ns = document.Root!.Name.Namespace;
+        var element = document.Root.Element(ns + "protectedRanges")!;
+        element.ReplaceNodes(System.Xml.Linq.XElement.Parse($"<x xmlns=\"{ns.NamespaceName}\">{protectedRanges}</x>").Elements());
+        using var output = new MemoryStream();
+        document.Save(output);
+        return ReplaceEntry(xlsx, "xl/worksheets/sheet1.xml", output.ToArray());
+    }
+
+    private static byte[] ReplaceEntry(byte[] file, string name, byte[] content)
+    {
+        using var output = new MemoryStream();
+        using (var source = new System.IO.Compression.ZipArchive(new MemoryStream(file)))
+        using (var target = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                using var to = target.CreateEntry(entry.FullName).Open();
+                if (entry.FullName == name)
+                    to.Write(content);
+                else
+                    entry.Open().CopyTo(to);
+            }
+        }
+        return output.ToArray();
+    }
+
+    private static byte[] SaveXlsx(Workbook workbook)
+    {
+        using var stream = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, stream);
+        return stream.ToArray();
     }
 
     private static byte[] Save(Workbook workbook)

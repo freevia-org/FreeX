@@ -832,7 +832,9 @@ internal sealed class XlsbWorksheetWriter
     // Allow Users to Edit Ranges as Excel writes them: BrtRangeProtection for each range, after a
     // BrtRangeProtectionIso with the password's hash when the range has a modern one (MS-XLSB
     // 2.4.765, 2.4.767). The users allowed to edit without the password, an SDDL string in the
-    // .xlsx and a binary security descriptor in the .xlsb, are not written.
+    // .xlsx and a binary security descriptor in the .xlsb, are not written: a range that has them
+    // and no password, or a password hash that cannot be written, is left out, so its cells stay
+    // locked while the sheet is protected rather than open to everyone.
     private void WriteProtectedRanges(XElement protectedRanges)
     {
         var index = 0;
@@ -843,11 +845,11 @@ internal sealed class XlsbWorksheetWriter
             if (cells.Count == 0)
                 continue;
             var title = protectedRange.Attr("name") is { Length: > 0 } name ? name : $"Range{index}";
-            if (protectedRange.Attr("securityDescriptor") is { Length: > 0 })
-                _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password are not saved in .xlsb; the range still asks for its password.");
 
             byte[]? hash = null, salt = null;
-            if (protectedRange.Attr("hashValue") is { } hashText && protectedRange.Attr("algorithmName") is { Length: > 0 } algorithm)
+            var algorithm = protectedRange.Attr("algorithmName");
+            var hashText = protectedRange.Attr("hashValue");
+            if (!string.IsNullOrEmpty(hashText))
             {
                 try
                 {
@@ -856,25 +858,41 @@ internal sealed class XlsbWorksheetWriter
                 }
                 catch (FormatException)
                 {
-                    // A hash that is not base64 cannot be checked by Excel either: the range is
-                    // written without it, as one Excel would open with no password.
                     hash = null;
                 }
-                if (hash is { Length: > 0 })
+                if (hash is not { Length: > 0 } || string.IsNullOrEmpty(algorithm))
                 {
-                    var spinCount = uint.TryParse(protectedRange.Attr("spinCount"), NumberStyles.None, CultureInfo.InvariantCulture, out var spins) ? spins : 0;
-                    _writer.Write(XlsbRecordType.RangeProtectionIso, B
-                        .U32(spinCount).RangeList(cells).WideString(title).I32(0)
-                        .I32(hash.Length).Bytes(hash).I32(salt!.Length).Bytes(salt).NullableWideString(algorithm));
+                    _warnings.Add($"[xlsb]: The password of range \"{title}\" on sheet \"{_sheetName}\" could not be saved; the range was left out, so its cells stay locked while the sheet is protected.");
+                    continue;
                 }
             }
 
-            var password = hash is { Length: > 0 } ||
-                           protectedRange.Attr("password") is not { } hex ||
-                           !ushort.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var verifier)
-                ? (ushort)0
-                : verifier;
-            _writer.Write(XlsbRecordType.RangeProtection, B.U16(password).RangeList(cells).WideString(title).I32(0));
+            ushort verifier = 0;
+            if (hash is null && protectedRange.Attr("password") is { Length: > 0 } hex &&
+                !ushort.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out verifier))
+            {
+                _warnings.Add($"[xlsb]: The password of range \"{title}\" on sheet \"{_sheetName}\" could not be saved; the range was left out, so its cells stay locked while the sheet is protected.");
+                continue;
+            }
+
+            if (protectedRange.Attr("securityDescriptor") is { Length: > 0 })
+            {
+                if (hash is null && verifier == 0)
+                {
+                    _warnings.Add($"[xlsb]: Range \"{title}\" on sheet \"{_sheetName}\" can be edited only by the users listed for it, which .xlsb files from FreeX cannot hold; it was left out, so its cells stay locked while the sheet is protected.");
+                    continue;
+                }
+                _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password are not saved in .xlsb; everyone will need the range's password.");
+            }
+
+            if (hash is not null)
+            {
+                var spinCount = uint.TryParse(protectedRange.Attr("spinCount"), NumberStyles.None, CultureInfo.InvariantCulture, out var spins) ? spins : 0;
+                _writer.Write(XlsbRecordType.RangeProtectionIso, B
+                    .U32(spinCount).RangeList(cells).WideString(title).I32(0)
+                    .I32(hash.Length).Bytes(hash).I32(salt!.Length).Bytes(salt).NullableWideString(algorithm));
+            }
+            _writer.Write(XlsbRecordType.RangeProtection, B.U16(verifier).RangeList(cells).WideString(title).I32(0));
         }
     }
 
