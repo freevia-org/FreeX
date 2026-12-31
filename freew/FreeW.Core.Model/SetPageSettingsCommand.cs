@@ -37,6 +37,7 @@ public sealed class SetPageSettingsCommand : IDocumentCommand
     }
 
     public string Label => _label;
+    public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
 
     public void Apply(IDocumentCommandContext context)
     {
@@ -60,6 +61,7 @@ public sealed class SetPageSettingsCommand : IDocumentCommand
     /// </summary>
     public static void CopyTo(PageSettings src, PageSettings dst)
     {
+        dst.SuppressEndnotes = src.SuppressEndnotes;
         dst.FootnoteNumbering = src.FootnoteNumbering;
         dst.EndnoteNumbering = src.EndnoteNumbering;
         dst.WidthPt = src.WidthPt;
@@ -100,5 +102,37 @@ public sealed class SetPageSettingsCommand : IDocumentCommand
         dst.DifferentFirstPage = src.DifferentFirstPage;
         dst.DifferentOddEvenPages = src.DifferentOddEvenPages;
         dst.BackgroundColorHex = src.BackgroundColorHex;
+    }
+}
+
+/// <summary>Changes how the section after an existing section marker begins.</summary>
+public sealed class SetSectionBreakKindCommand(int precedingSectionIndex, SectionBreakKind kind) : IDocumentCommand
+{
+    private SectionBreakKind? _previous;
+    public string Label => "Section Start";
+    public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
+
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        var sections = context.Document.Sections;
+        return precedingSectionIndex >= 0 && precedingSectionIndex < sections.Count - 1
+            && sections[precedingSectionIndex].BreakKind != kind;
+    }
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        var sections = context.Document.Sections;
+        if (precedingSectionIndex < 0 || precedingSectionIndex >= sections.Count - 1) return;
+        var section = sections[precedingSectionIndex];
+        _previous = section.BreakKind;
+        section.BreakKind = kind;
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        var sections = context.Document.Sections;
+        if (_previous is not { } previous || precedingSectionIndex < 0 || precedingSectionIndex >= sections.Count - 1) return;
+        sections[precedingSectionIndex].BreakKind = previous;
+        _previous = null;
     }
 }
