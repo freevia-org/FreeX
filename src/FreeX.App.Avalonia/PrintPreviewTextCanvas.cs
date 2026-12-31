@@ -234,6 +234,21 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         if (key is Key.Home or Key.End || command && key is Key.Left or Key.Right)
         {
             var end = key is Key.End or Key.Right;
+            var lines = _runs[run].Block.TextLayout.TextLines;
+            if (!control && lines.Count > 1)
+            {
+                var lineIndex = 0;
+                for (var i = 1; i < lines.Count && lines[i].FirstTextSourceIndex <= offset; i++)
+                    lineIndex = i;
+                // At the outer edges, continue through adjacent formatted runs in the same group.
+                if (end ? lineIndex < lines.Count - 1 : lineIndex > 0)
+                {
+                    var line = lines[lineIndex];
+                    return new TextPosition(run, Math.Clamp(
+                        end ? line.FirstTextSourceIndex + line.Length - line.NewLineLength : line.FirstTextSourceIndex,
+                        0, text.Length));
+                }
+            }
             if (control && key is Key.Home or Key.End)
                 run = end ? _runs.Count - 1 : 0;
             else if (_sources.TryGetValue(_runs[run].InstructionIndex, out var source))

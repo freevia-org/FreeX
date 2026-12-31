@@ -543,6 +543,11 @@ public sealed class PrintPreviewTextInteractionTests
                 run.SelectionEnd.Should().BeGreaterThan(firstEnd);
                 Press(Key.Up, PhysicalKey.ArrowUp);
                 run.SelectionEnd.Should().Be(firstEnd);
+                var secondLine = run.TextLayout.TextLines[1];
+                Press(Key.Home, PhysicalKey.Home);
+                run.SelectionEnd.Should().Be(secondLine.FirstTextSourceIndex);
+                Press(Key.End, PhysicalKey.End);
+                run.SelectionEnd.Should().Be(secondLine.FirstTextSourceIndex + secondLine.Length - secondLine.NewLineLength);
             }
             finally
             {
