@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using FreeX.Core.Model;
 
 namespace FreeX.Core.IO;
@@ -48,6 +49,13 @@ public sealed partial class NativeJsonAdapter
         public bool ShowDataLabelsOverMaximum { get; set; }
         public bool AutoTitleDeleted { get; set; }
         public bool AutoTitleKept { get; set; }
+
+        /// <summary>
+        /// Written with <see cref="AutoTitleKept"/> since the flag means "the chart has a title element
+        /// with no text", as Excel reads it. 0.9.x set the flag on every Excel chart without this field.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? AutoTitleKeptFromTitleElement { get; set; }
         public bool ShowDataInHiddenRowsAndColumns { get; set; }
         public ChartProtectionModel? Protection { get; set; }
         public ChartPrintSettingsModel? PrintSettings { get; set; }
