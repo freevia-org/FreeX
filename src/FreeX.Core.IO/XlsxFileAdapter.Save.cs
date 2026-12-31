@@ -1037,6 +1037,10 @@ public sealed partial class XlsxFileAdapter
             if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, worksheetPath, worksheetXml);
         }
+
+        // A formula ClosedXML could not parse comes back with its linked workbooks spelled out
+        // ('[Book.xlsx]Sheet1'!A1); they are written as the externalReference numbers Excel expects.
+        XlsxExternalLinkAuthoringWriter.RewriteBookReferences(archive);
     }
 
     private static void ApplyDynamicArrayCollapsedMetadataMarkers(

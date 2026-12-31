@@ -43,7 +43,7 @@ public static class PresentationPortablePrintPreparation
         var prepared = request with { Copies = selection.Copies, Collate = selection.Collate,
             Orientation = selection.Orientation == PrintOrientation.Document ? request.Orientation : selection.Orientation,
             Paper = selection.Paper is { } paper ? new(paper.WidthPoints, paper.HeightPoints) : request.Paper,
-            Scaling = selection.Scaling == PrintPageScaling.ActualSize ? PresentationPrintScaling.ActualSize : request.Scaling };
+            Scaling = selection.Scaling == PrintPageScaling.ActualSize ? PresentationPrintScaling.ActualSize : PresentationPrintScaling.Fit };
         if (selection.EffectivePageRange.Kind == PrintPageRangeKind.All)
             return prepared;
 
