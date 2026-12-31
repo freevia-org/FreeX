@@ -3282,13 +3282,61 @@ public static partial class DocxReader
         switch (block)
         {
             case Paragraph paragraph:
-                paragraph.StyleId = RemapStyleId(paragraph.StyleId, styleMap) ?? defaultStyleId;
+                RemapParagraphStyleIds(paragraph, styleMap, defaultStyleId);
                 break;
             case Table table:
                 table.TableStyleId = RemapStyleId(table.TableStyleId, styleMap);
-                foreach (var paragraph in table.Rows.SelectMany(row => row.Cells).SelectMany(cell => cell.Paragraphs))
-                    paragraph.StyleId = RemapStyleId(paragraph.StyleId, styleMap) ?? defaultStyleId;
+                foreach (var cell in table.Rows.SelectMany(row => row.Cells))
+                {
+                    foreach (var child in cell.Paragraphs)
+                        RemapParagraphStyleIds(child, styleMap, defaultStyleId);
+                    foreach (var nested in cell.NestedTables)
+                        RemapStyleIds(nested, styleMap, defaultStyleId);
+                }
                 break;
+        }
+    }
+
+    private static void RemapParagraphStyleIds(
+        Paragraph paragraph,
+        IReadOnlyDictionary<string, string> styleMap,
+        string defaultStyleId)
+    {
+        paragraph.StyleId = RemapStyleId(paragraph.StyleId, styleMap) ?? defaultStyleId;
+        if (paragraph.ParagraphFormatRevision is { HasPreviousStyleId: true } paragraphRevision)
+            paragraph.ParagraphFormatRevision = paragraphRevision with
+            {
+                PreviousStyleId = RemapStyleId(paragraphRevision.PreviousStyleId, styleMap)
+            };
+
+        foreach (var run in paragraph.Runs)
+        {
+            run.StyleId = RemapStyleId(run.StyleId, styleMap);
+            if (run.FormatRevision is { HasPreviousStyleId: true } runRevision)
+                run.FormatRevision = runRevision with
+                {
+                    PreviousStyleId = RemapStyleId(runRevision.PreviousStyleId, styleMap)
+                };
+            if (run.Shape is { } shape)
+                foreach (var child in shape.TextParagraphs)
+                    RemapParagraphStyleIds(child, styleMap, defaultStyleId);
+            if (run.DrawingGroup is { } group)
+                RemapGroupStyleIds(group, styleMap, defaultStyleId);
+        }
+    }
+
+    private static void RemapGroupStyleIds(
+        DrawingGroup group,
+        IReadOnlyDictionary<string, string> styleMap,
+        string defaultStyleId)
+    {
+        foreach (var child in group.Children)
+        {
+            if (child is Shape shape)
+                foreach (var paragraph in shape.TextParagraphs)
+                    RemapParagraphStyleIds(paragraph, styleMap, defaultStyleId);
+            else if (child is DrawingGroup nested)
+                RemapGroupStyleIds(nested, styleMap, defaultStyleId);
         }
     }
 

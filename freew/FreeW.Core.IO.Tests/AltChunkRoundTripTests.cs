@@ -228,6 +228,82 @@ public class AltChunkRoundTripTests
         reopened.Styles[reopenedHeading.StyleId!].Run.WebHidden.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NestedWordPackageAltChunk_RemapsCurrentAndPreviousStylesInNestedTable(bool accept)
+    {
+        var nested = new TextDocument();
+        foreach (var (id, type) in new[]
+        {
+            ("OldP", StyleType.Paragraph), ("NewP", StyleType.Paragraph),
+            ("OldC", StyleType.Character), ("NewC", StyleType.Character)
+        })
+            nested.Styles[id] = new DocumentStyle { Id = id, Name = "Nested " + id, Type = type };
+
+        var paragraph = new Paragraph
+        {
+            StyleId = "NewP",
+            ParagraphFormatRevision = new ParagraphFormatRevision(ParagraphFormatting.Default, "Editor", null)
+            {
+                HasPreviousStyleId = true, PreviousStyleId = "OldP"
+            }
+        };
+        paragraph.Runs.Add(new Run("tracked")
+        {
+            StyleId = "NewC",
+            FormatRevision = new FormatRevision(RunFormatting.Default, "Editor", null)
+            {
+                HasPreviousStyleId = true, PreviousStyleId = "OldC"
+            }
+        });
+        var inner = new Table();
+        var innerRow = new TableRow();
+        var innerCell = new TableCell();
+        innerCell.Paragraphs.Add(paragraph);
+        innerRow.Cells.Add(innerCell);
+        inner.Rows.Add(innerRow);
+        var outer = new Table();
+        var outerRow = new TableRow();
+        var outerCell = new TableCell("outer");
+        outerCell.NestedTables.Add(inner);
+        outerRow.Cells.Add(outerCell);
+        outer.Rows.Add(outerRow);
+        nested.Blocks.Add(outer);
+
+        var source = AuthorPackageWithAltChunk(
+            chunkPartName: "afchunk.docx",
+            chunkContentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+            includeChunkLocalImage: false,
+            chunkBytes: WriteDocument(nested),
+            documentStyles: """
+                <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                  <w:style w:type="paragraph" w:styleId="OldP"><w:name w:val="Host OldP"/></w:style>
+                  <w:style w:type="paragraph" w:styleId="NewP"><w:name w:val="Host NewP"/></w:style>
+                  <w:style w:type="character" w:styleId="OldC"><w:name w:val="Host OldC"/></w:style>
+                  <w:style w:type="character" w:styleId="NewC"><w:name w:val="Host NewC"/></w:style>
+                </w:styles>
+                """);
+        var imported = ReadDocument(source);
+        var table = imported.Blocks[1].Should().BeOfType<Table>().Which;
+        var target = table.Rows.Single().Cells.Single().NestedTables.Single().Rows.Single().Cells.Single().Paragraphs
+            .Single(p => p.PlainText == "tracked");
+        var run = target.Runs.Single();
+        target.StyleId.Should().NotBe("NewP");
+        run.StyleId.Should().NotBe("NewC");
+        imported.Styles[target.StyleId!].Name.Should().Be("Nested NewP");
+        imported.Styles[run.StyleId!].Name.Should().Be("Nested NewC");
+        imported.Styles[target.ParagraphFormatRevision!.PreviousStyleId!].Name.Should().Be("Nested OldP");
+        imported.Styles[run.FormatRevision!.PreviousStyleId!].Name.Should().Be("Nested OldC");
+
+        var entries = RevisionList.Enumerate(imported).Where(e => ReferenceEquals(e.Paragraph, target)).ToArray();
+        entries.Should().HaveCount(2);
+        foreach (var entry in entries)
+            (accept ? RevisionList.Accept(imported, entry) : RevisionList.Reject(imported, entry)).Should().BeTrue();
+        imported.Styles[target.StyleId!].Name.Should().Be(accept ? "Nested NewP" : "Nested OldP");
+        imported.Styles[run.StyleId!].Name.Should().Be(accept ? "Nested NewC" : "Nested OldC");
+    }
+
     [Fact]
     public void NestedWordPackageAltChunk_WithInvalidPayload_RetainsItsPayloadAndBodyMarker()
     {
