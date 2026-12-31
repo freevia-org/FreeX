@@ -2648,7 +2648,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var shown = unreadFormulas.Count <= 10 ? string.Join(", ", unreadFormulas)
                 : string.Join(", ", unreadFormulas.Take(10)) + $" and {unreadFormulas.Count - 10} more";
             warnings.Add($"[formulas]: On sheet '{sheet.Name}', FreeX cannot read the formula in {shown}. " +
-                         "Each cell keeps the value it last showed.");
+                         "Each cell keeps the value it last showed, and saving the workbook writes that value in place of the formula.");
         }
     }
 
