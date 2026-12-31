@@ -188,7 +188,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (hasVbaProjectPackage)
             warnings.Add(MacroProjectNotPreservedWarning);
 
-        using var hssf = new HSSFWorkbook(stream);
+        using var hssf = new HSSFWorkbook(OpenHssfFileSystem(sourceBytes), preserveNodes: true);
         var workbook = new Workbook("Untitled")
         {
             Uses1904DateSystem = hssf.IsDate1904(),
@@ -202,6 +202,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadWorkbookProperties(hssf, workbook);
         LoadWorkbookProtection(hssf, workbook);
         LoadFileSharing(hssf, workbook);
+        var linkTable = LoadExternalLinks(sourceBytes, workbook);
         LoadCalculationOptions(hssf, workbook);
         if (hssf.ActiveSheetIndex >= 0 && hssf.ActiveSheetIndex < hssf.NumberOfSheets)
             workbook.ActiveSheetIndex = hssf.ActiveSheetIndex;
@@ -255,6 +256,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 " dropped and will not appear after loading.");
         }
 
+        LoadLinkedWorkbookNameFormulas(hssf, workbook, linkTable);
+
         var sourceSheetIds = workbook.Sheets
             .Take(hssf.NumberOfSheets)
             .Select(sheet => sheet.Id)
@@ -279,6 +282,46 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         return count;
     }
+
+    /// <summary>
+    /// The file's compound document, as NPOI should read it. NPOI 2.8.1 reads an encrypted
+    /// Workbook stream as if it never ended: after the last EOF it takes the next four bytes from
+    /// what is left of the previous 1,024-byte block as another record header. When those bytes
+    /// happen to read as a BOF (about one encrypted file in 65,536, Excel's or FreeX's own), NPOI
+    /// fails on the file and it opens as values only. Four zero bytes after the stream give NPOI a
+    /// real header that ends the read. Only the copy NPOI reads is changed, never the file.
+    /// </summary>
+    internal static POIFSFileSystem OpenHssfFileSystem(byte[] bytes)
+    {
+        var fileSystem = new POIFSFileSystem(new MemoryStream(bytes, writable: false));
+        if (!fileSystem.Root.HasEntry(WorkbookStreamName))
+            return fileSystem;
+
+        byte[] workbookStream;
+        using (var input = fileSystem.CreateDocumentInputStream(WorkbookStreamName))
+        {
+            using var copy = new MemoryStream();
+            input.CopyTo(copy);
+            workbookStream = copy.ToArray();
+        }
+
+        // FILEPASS (0x002F) follows the first BOF of an encrypted workbook.
+        if (workbookStream.Length < 8)
+            return fileSystem;
+        var bofLength = BitConverter.ToUInt16(workbookStream, 2);
+        var next = 4 + bofLength;
+        if (BitConverter.ToUInt16(workbookStream, 0) != BOFRecord.sid ||
+            next + 2 > workbookStream.Length ||
+            BitConverter.ToUInt16(workbookStream, next) != FilePassRecord.sid)
+            return fileSystem;
+
+        var padded = new byte[workbookStream.Length + 4];
+        workbookStream.CopyTo(padded, 0);
+        fileSystem.Root.CreateOrUpdateDocument(WorkbookStreamName, new MemoryStream(padded, writable: false));
+        return fileSystem;
+    }
+
+    private const string WorkbookStreamName = "Workbook";
 
     private static bool TryHasVbaProjectPackage(Stream stream)
     {
@@ -527,9 +570,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         if (FindCalculationRecord<CalcModeRecord>(sourceWorkbook, CalcModeRecord.sid) is { } calcMode)
         {
-            workbook.CalculationMode = calcMode.GetCalcMode() == CalcModeRecord.MANUAL
-                ? WorkbookCalculationMode.Manual
-                : WorkbookCalculationMode.Automatic;
+            workbook.CalculationMode = ReadCalculationMode(calcMode);
         }
 
         if (FindCalculationRecord<IterationRecord>(sourceWorkbook, IterationRecord.sid) is { } iteration)
@@ -723,6 +764,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadPageLayout(sourceSheet, sheet);
         LoadSheetView(sourceSheet, sheet, palette);
         LoadSheetProtection(sourceSheet, sheet);
+        if (sourceSheet is HSSFSheet protectedSource)
+            LoadProtectionOptions(protectedSource, sheet);
         LoadAllowEditRanges(sourceSheet, sheet);
         if (sourceSheet is HSSFSheet tableSheet)
             LegacyXlsStructuredTables.Load(tableSheet, sheet);
@@ -853,9 +896,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         // "allowed") when the source sheet did NOT protect it. Without this, a .xls whose Protect
         // Sheet dialog left Objects/Scenarios editable would always re-save as .xlsx with them
         // denied (Sheet.ProtectionPermissions defaults to just the two Select* entries).
-        if (!isObjectProtected)
+        // An unprotected sheet keeps the model's defaults, the options Excel's Protect Sheet dialog
+        // starts with, as XlsxSheetProtectionPermissionMapper.Read does for a sheet with no
+        // sheetProtection.
+        if (sheet.IsProtected && !isObjectProtected)
             sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditObjects);
-        if (!isScenarioProtected)
+        if (sheet.IsProtected && !isScenarioProtected)
             sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditScenarios);
 
         var nativeAttributes = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1244,6 +1290,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.AutoPageBreaks = sourceSheet.Autobreaks;
         sheet.PageHeader = ToWorksheetHeaderFooter(sourceSheet.Header);
         sheet.PageFooter = ToWorksheetHeaderFooter(sourceSheet.Footer);
+        LoadHeaderFooterOptions(sourceSheet, sheet);
 
         LoadManualPageBreaks(sourceSheet, sheet);
         LoadPrintSetup(sourceSheet.PrintSetup, sheet);
@@ -1320,8 +1367,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (sourceSheet is HSSFSheet hssfSheet)
             LoadPageLayoutView(hssfSheet, sheet);
 
-        if (TryGetTabColor(sourceSheet, palette, out var tabColor))
-            sheet.TabColor = tabColor;
+        LoadTabColor(sourceSheet, sheet, palette);
     }
 
     private static int? GetValidWindowZoom(WindowTwoRecord window)
@@ -1458,6 +1504,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             ? hssfSheet.Sheet.Records.OfType<SelectionRecord>().ToList()
             : [];
 
+    private static void LoadTabColor(ISheet sourceSheet, Sheet sheet, HSSFPalette palette)
+    {
+        if (TryGetTabColor(sourceSheet, palette, out var tabColor))
+            sheet.TabColor = sourceSheet is HSSFSheet hssfSheet && ReadExactTabColor(hssfSheet) is { } exact ? exact : tabColor;
+    }
+
     private static bool TryGetTabColor(ISheet sourceSheet, HSSFPalette palette, out CellColor tabColor)
     {
         tabColor = default;
@@ -1544,7 +1596,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.PageOrientation = printSetup.Landscape
             ? WorksheetPageOrientation.Landscape
             : WorksheetPageOrientation.Portrait;
-        sheet.PaperSize = MapPaperSize(printSetup.PaperSize);
+        // An exotic paper size keeps its code, as on opening an .xlsx.
+        sheet.PaperSizeCode = printSetup.PaperSize > 0 ? printSetup.PaperSize : PaperSizeCodes.DefaultCode;
+        sheet.PaperSize = PaperSizeCodes.TryGetEnum(sheet.PaperSizeCode, out var paperSize) ? paperSize : MapPaperSize(printSetup.PaperSize);
         sheet.HeaderMargin = ValidMarginOrDefault(printSetup.HeaderMargin, sheet.HeaderMargin);
         sheet.FooterMargin = ValidMarginOrDefault(printSetup.FooterMargin, sheet.FooterMargin);
         sheet.PageOrder = printSetup.LeftToRight
@@ -1560,9 +1614,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.PrintQualityVerticalDpi = printSetup.VResolution > 0 && printSetup.VResolution != printSetup.HResolution
             ? printSetup.VResolution
             : null;
-        sheet.PrintComments = printSetup.Notes
-            ? WorksheetPrintComments.AtEnd
-            : WorksheetPrintComments.None;
+        sheet.PrintComments = ReadPrintComments(printSetup);
 
         // The fit sizes count only when the sheet is set to fit to pages: Excel keeps 1 by 1 in
         // every sheet's setup, and a sheet that doesn't fit prints at its scale.
@@ -1609,6 +1661,14 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         for (var index = 0; index < rawText.Length; index++)
         {
+            if (rawText[index] == '&' && index + 1 < rawText.Length && rawText[index + 1] == '&')
+            {
+                // A literal ampersand, written twice.
+                current.Append("&&");
+                index++;
+                continue;
+            }
+
             if (rawText[index] == '&' && index + 1 < rawText.Length)
             {
                 current = rawText[index + 1] switch
@@ -1629,7 +1689,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             current.Append(rawText[index]);
         }
 
-        return new WorksheetHeaderFooter(left.ToString(), center.ToString(), right.ToString());
+        // The model writes the codes as Excel shows them in its dialog (&[Page] for &P), as on
+        // opening an .xlsx.
+        return new WorksheetHeaderFooter(
+            XlsxWorksheetPageSetupMapper.FromHeaderFooterText(left.ToString()),
+            XlsxWorksheetPageSetupMapper.FromHeaderFooterText(center.ToString()),
+            XlsxWorksheetPageSetupMapper.FromHeaderFooterText(right.ToString()));
     }
 
     private static void LoadMergedRegions(ISheet sourceSheet, Sheet sheet)
@@ -2959,8 +3024,117 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var code => new ErrorValue(code)
         };
 
-    private static string NormalizeFormula(string formula) =>
-        formula.StartsWith('=') ? formula[1..] : formula;
+    private static string NormalizeFormula(string formula)
+    {
+        formula = formula.StartsWith('=') ? formula[1..] : formula;
+        if (formula.Contains("://", StringComparison.Ordinal))
+            formula = WithoutWebAddressLength(formula);
+
+        if (formula.Contains('/') && formula.Contains("'[", StringComparison.Ordinal))
+            formula = WithBackslashBookPaths(formula);
+
+        formula = formula.Contains(":", StringComparison.Ordinal) ? WithDriveRoot(formula) : formula;
+        return formula.Contains("':", StringComparison.Ordinal) ? WithLinkedSheetSpans(formula) : formula;
+    }
+
+    // NPOI shows a 3-D reference to a linked workbook's sheets as '[Book.xlsx]Jan':Mar!A1 (or
+    // ...:'Mar 2'!A1); Excel's form, which the formula engine reads, is '[Book.xlsx]Jan:Mar'!A1.
+    private static readonly System.Text.RegularExpressions.Regex LinkedSheetSpan = new(
+        @"'(\[(?:[^'\]]|'')+\](?:[^']|'')*)':(?:'((?:[^']|'')+)'|([^'!:()\s,]+))!",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    internal static string WithLinkedSheetSpans(string formula) =>
+        LinkedSheetSpan.Replace(formula, match =>
+            "'" + match.Groups[1].Value + ":" + (match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value.Replace("'", "''")) + "'!");
+
+    // NPOI joins a linked workbook's folders with the platform's separator, so the same .xls shows
+    // "[C:Data/Book.xlsx]" on Linux and macOS. The path is shown with backslashes everywhere, as
+    // Excel does; a web address keeps its slashes.
+    private static string WithBackslashBookPaths(string formula)
+    {
+        var result = new StringBuilder(formula);
+        var inString = false;
+        for (var index = 0; index < formula.Length; index++)
+        {
+            if (formula[index] == '"')
+                inString = !inString;
+            if (inString || formula[index] != '[' || index == 0 || formula[index - 1] != '\'')
+                continue;
+
+            var end = formula.IndexOf(']', index + 1);
+            if (end < 0)
+                break;
+
+            if (formula.AsSpan(index + 1, end - index - 1).Contains("://", StringComparison.Ordinal))
+            {
+                index = end;
+                continue;
+            }
+
+            for (var position = index + 1; position < end; position++)
+            {
+                if (result[position] == '/')
+                    result[position] = '\\';
+            }
+
+            index = end;
+        }
+
+        return result.ToString();
+    }
+
+    // NPOI shows a linked workbook on a drive without the root folder's backslash
+    // ("[C:Data\Book.xlsx]"); Excel's path is C:\Data\Book.xlsx.
+    private static string WithDriveRoot(string formula)
+    {
+        var result = new StringBuilder(formula.Length + 2);
+        var inString = false;
+        for (var index = 0; index < formula.Length; index++)
+        {
+            var ch = formula[index];
+            if (ch == '"')
+                inString = !inString;
+
+            result.Append(ch);
+            if (!inString && ch == '[' && index + 3 < formula.Length &&
+                char.IsAsciiLetter(formula[index + 1]) && formula[index + 2] == ':' &&
+                formula[index + 3] is not ('\\' or '/' or ']'))
+            {
+                result.Append(formula[index + 1]).Append(":\\");
+                index += 2;
+            }
+        }
+
+        return result.ToString();
+    }
+
+    // An .xls keeps a linked workbook's web address as 0x05, the address's length and the address.
+    // NPOI shows the length as a character in front of the address ("[&https://...]"); it is dropped.
+    private static string WithoutWebAddressLength(string formula)
+    {
+        var result = new StringBuilder(formula.Length);
+        for (var index = 0; index < formula.Length; index++)
+        {
+            result.Append(formula[index]);
+            if (formula[index] != '[' || index + 2 >= formula.Length)
+                continue;
+
+            var end = formula.IndexOf(']', index + 2);
+            if (end < 0)
+                continue;
+
+            var address = formula.AsSpan(index + 2, end - index - 2);
+            if (formula[index + 1] == address.ToString().Replace("''", "'").Length &&
+                (address.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                 address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                 address.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)))
+            {
+                index++;
+            }
+        }
+
+        return result.ToString();
+    }
 
     private static uint ToModelIndex(int zeroBasedIndex) => (uint)zeroBasedIndex + 1;
 

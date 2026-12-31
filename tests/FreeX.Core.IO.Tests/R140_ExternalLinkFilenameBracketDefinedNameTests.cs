@@ -124,9 +124,9 @@ public sealed class R140_ExternalLinkFilenameBracketDefinedNameTests
         XlsxFileAdapter.TryPrepareLoadedPackageSnapshotForEdit(loaded, out var blockReason)
             .Should().BeTrue(blockReason);
 
-        // Confirm the premise: FreeX never actually models a bare external-workbook reference.
+        // A name referring to a linked workbook is loaded as a formula, not as a range.
         loaded.NamedRanges.Should().NotContainKey("TaxRate");
-        loaded.NamedFormulas.Should().NotContainKey("TaxRate");
+        loaded.NamedFormulas.Should().ContainKey("TaxRate");
 
         // Force a full (non-patch) save via an unrelated sheet rename, exactly as
         // R27_WorkbookPartsDefinedNameResurrectionTests does for the constant-literal case.

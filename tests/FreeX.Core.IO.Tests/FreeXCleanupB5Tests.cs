@@ -279,7 +279,9 @@ public sealed class FreeXCleanupB5Tests
         // A broken (#REF!) name is now loaded as an opaque named formula so references to it
         // evaluate to #REF! as in Excel; it must still survive the save.
         workbook.NamedRanges.Should().NotContainKey(name);
-        if (refersToBody.Contains("#REF!", StringComparison.Ordinal))
+        // A name referring to a linked workbook is now loaded too, so a cell using it takes the
+        // link's cached value.
+        if (refersToBody.Contains("#REF!", StringComparison.Ordinal) || refersToBody.StartsWith('['))
             workbook.NamedFormulas.Should().ContainKey(name);
         else
             workbook.NamedFormulas.Should().NotContainKey(name);

@@ -77,6 +77,17 @@ internal sealed class XlsbFormulaWorkbook : IXlsbFormulaWorkbook
     /// <summary>Extern-sheet entries read from a file, in file order.</summary>
     public void AddExternSheet(int first, int last) => _externSheets.Add((first, last));
 
+    private readonly HashSet<int> _otherWorkbookSheets = [];
+
+    /// <summary>An extern-sheet entry for another workbook or an add-in, read from a file.</summary>
+    public void AddOtherWorkbookSheet()
+    {
+        _otherWorkbookSheets.Add(_externSheets.Count);
+        _externSheets.Add((-2, -2));
+    }
+
+    public bool IsOtherWorkbook(int externSheetIndex) => _otherWorkbookSheets.Contains(externSheetIndex);
+
     public int GetSheetIndex(string sheetName)
     {
         for (var i = 0; i < _sheets.Count; i++)

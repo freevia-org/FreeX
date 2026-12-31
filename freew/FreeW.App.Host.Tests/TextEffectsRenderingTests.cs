@@ -214,7 +214,7 @@ public sealed class TextEffectsRenderingTests
         // Page setup / view changes re-lay the text out without any scroll, size or text change.
         view.Document.PagePadding = new Thickness(view.Document.PagePadding.Left + 120, 48, 48, 48);
         host.UpdateLayout();
-        Pump();
+        PumpUntil(() => adorner.RefreshCount > before);
 
         adorner.RefreshCount.Should().BeGreaterThan(before, "a re-layout that moves the effect text repaints the overlay");
         TopLayerBounds(adorner).Left.Should().BeGreaterThan(beforeBounds.Left + 60, "the effects follow the moved text");
@@ -231,12 +231,39 @@ public sealed class TextEffectsRenderingTests
 
         view.ZoomLevel = 1.5;
         host.UpdateLayout();
-        Pump();
+        PumpUntil(() => adorner.RefreshCount > settled);
         adorner.RefreshCount.Should().BeGreaterThan(settled, "zoom repaints the overlay");
     }
 
     private static Rect TopLayerBounds(DocumentView.TextEffectsAdorner adorner) =>
         ((DrawingVisual)VisualTreeHelper.GetChild(adorner, VisualTreeHelper.GetChildrenCount(adorner) - 1)).ContentBounds;
+
+    // Let Loaded and Render work run before polling; stop even when no repaint occurs.
+    private static void PumpUntil(Func<bool> condition)
+    {
+        var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var timer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background, dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(10)
+        };
+        timer.Tick += (_, _) =>
+        {
+            if (condition() || elapsed.Elapsed >= TimeSpan.FromSeconds(5))
+                frame.Continue = false;
+        };
+        timer.Start();
+        try
+        {
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        finally
+        {
+            timer.Stop();
+        }
+    }
 
     // Runs the dispatcher for a fixed slice: a refresh loop would show up as a runaway RefreshCount
     // instead of hanging the test.

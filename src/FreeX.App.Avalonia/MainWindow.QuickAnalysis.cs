@@ -107,6 +107,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(tabs, "QuickAnalysisTabs");
         tabs.SelectionChanged += (_, _) => previewInteraction.Reset();
         Button? firstEnabledOption = null;
+        TabItem? firstEnabledTab = null;
         foreach (var group in shellPlan.Groups)
         {
             var buttonRow = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -123,7 +124,10 @@ public sealed partial class MainWindow
             {
                 var button = CreateQuickAnalysisItemButton(popup, tab, item, previewInteraction);
                 if (item.IsEnabled && firstEnabledOption is null)
+                {
                     firstEnabledOption = button;
+                    firstEnabledTab = tab;
+                }
                 buttonRow.Children.Add(button);
             }
             // Let keyboard users enter the selected category after switching tabs.
@@ -187,10 +191,16 @@ public sealed partial class MainWindow
             popup.IsOpen = false;
             _sheetGridHost.Focus();
         }, RoutingStrategies.Tunnel);
+        if (firstEnabledTab is not null)
+            tabs.SelectedItem = firstEnabledTab;
         popup.Child = content;
+        var hasUserInput = false;
+        content.AddHandler(InputElement.KeyDownEvent, (_, _) => hasUserInput = true, RoutingStrategies.Tunnel);
+        content.AddHandler(InputElement.PointerPressedEvent, (_, _) => hasUserInput = true, RoutingStrategies.Tunnel);
         void FocusFirstEnabledOption()
         {
-            if (!popup.IsOpen || firstEnabledOption is not { IsVisible: true, IsEffectivelyEnabled: true } option)
+            if (!popup.IsOpen || hasUserInput || tabs.SelectedItem != firstEnabledTab ||
+                firstEnabledOption is not { IsVisible: true, IsEffectivelyEnabled: true } option)
                 return;
 
             option.Focus(NavigationMethod.Tab);
