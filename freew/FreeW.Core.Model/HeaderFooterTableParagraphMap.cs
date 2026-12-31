@@ -13,6 +13,21 @@ public readonly record struct HeaderFooterTableParagraphAddress(
 /// </summary>
 public static class HeaderFooterTableParagraphMap
 {
+    /// <summary>Enumerates the flat story projection in table order, including nested tables.</summary>
+    public static IEnumerable<Paragraph> EnumerateParagraphs(Table table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        foreach (var row in table.Rows)
+        foreach (var cell in row.Cells)
+        {
+            foreach (var paragraph in cell.Paragraphs)
+                yield return paragraph;
+            foreach (var nested in cell.NestedTables)
+            foreach (var paragraph in EnumerateParagraphs(nested))
+                yield return paragraph;
+        }
+    }
+
     public static bool TryResolveAddress(
         HeaderFooter story,
         int paragraphIndex,

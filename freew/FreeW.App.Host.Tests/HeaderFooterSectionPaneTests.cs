@@ -12,6 +12,99 @@ namespace FreeW.App.Host.Tests;
 public sealed class HeaderFooterSectionPaneTests
 {
     [StaFact]
+    public void UnsupportedPaneLayout_BlocksNavigationCloseAndSaveWithoutDiscardingEdits()
+    {
+        Run(window =>
+        {
+            var body = window.BodyEditorForTests;
+            body.LoadModel(ThreeSections(firstHeader: "one", finalHeader: "three"));
+            body.MoveCaretToBlockForTest(0, 0);
+            window.OpenHeaderFooterPaneForTests("header");
+            var pane = window.HeaderFooterSubEditorForTests;
+            TypeInPane(window, " edited");
+            var tables = Enumerable.Range(0, 2).Select(_ =>
+            {
+                var table = new System.Windows.Documents.Table();
+                var group = new System.Windows.Documents.TableRowGroup();
+                var row = new System.Windows.Documents.TableRow();
+                var cell = new System.Windows.Documents.TableCell(new System.Windows.Documents.Paragraph(
+                    new System.Windows.Documents.Run("cell")));
+                row.Cells.Add(cell);
+                group.Rows.Add(row);
+                table.RowGroups.Add(group);
+                pane.Document.Blocks.Add(table);
+                return table;
+            }).ToArray();
+            try
+            {
+                var commit = typeof(MainWindow).GetMethod("CommitPendingPaneEdits",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                ((bool)commit.Invoke(window, new object[] { false })!).Should().BeFalse("autosave cannot snapshot this layout");
+                window.MoveHeaderFooterSectionForTests(1);
+                window.HeaderFooterSectionSlotForTests!.SectionIndex.Should().Be(0);
+                window.OpenHeaderFooterPaneForTests("footer");
+                window.HeaderFooterSectionSlotForTests!.Slot.Should().Be(HeaderFooterSlotKind.Header);
+                window.CloseHeaderFooterPaneForTests();
+                window.IsHeaderFooterPaneOpenForTests.Should().BeTrue();
+                var file = typeof(MainWindow).GetField("_file", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic)!.GetValue(window)!;
+                ((bool)file.GetType().GetMethod("Save")!.Invoke(file, null)!).Should().BeFalse();
+                pane.Document.Blocks.OfType<System.Windows.Documents.Table>().Should().HaveCount(2);
+                body.Model.Sections[0].HeadersFooters.Header!.PlainText.Should().Be("one");
+            }
+            finally
+            {
+                foreach (var table in tables)
+                    pane.Document.Blocks.Remove(table);
+            }
+        });
+    }
+
+    [StaFact]
+    public void LinkedPaneEdit_PreservesLayoutTableWatermarkAndUndo()
+    {
+        Run(window =>
+        {
+            var body = window.BodyEditorForTests;
+            var document = ThreeSections(firstHeader: null, finalHeader: null);
+            var paragraph = new Paragraph("cell");
+            var cell = new TableCell { WidthPt = 120, ShadingColorHex = "#123456" };
+            cell.Paragraphs.Add(paragraph);
+            var row = new TableRow();
+            row.Cells.Add(cell);
+            var table = new Table { PreferredWidthPt = 120, Formatting = new TableFormatting { Borders = false } };
+            table.ColumnWidthsPt.Add(120);
+            table.Rows.Add(row);
+            var original = new HeaderFooter { Table = table, WatermarkOptions = new WatermarkOptions("draft") };
+            original.Paragraphs.Add(paragraph);
+            original.Paragraphs.Add(new Paragraph("after"));
+            document.Sections[0].HeadersFooters.Header = original;
+            body.LoadModel(document);
+            body.MoveCaretToBlockForTest(1, 0);
+            window.OpenHeaderFooterPaneForTests("header");
+            window.HeaderFooterSubEditorForTests.Model.Blocks.OfType<Table>().Should().ContainSingle();
+            var pane = window.HeaderFooterSubEditorForTests;
+            var flowTable = pane.Document.Blocks.OfType<System.Windows.Documents.Table>().Single();
+            var flowCell = flowTable.RowGroups[0].Rows[0].Cells[0];
+            flowCell.Blocks.OfType<System.Windows.Documents.Paragraph>().Single().ContentEnd.InsertTextInRun("!");
+            window.CloseHeaderFooterPaneForTests();
+
+            var edited = body.Model.Sections[0].HeadersFooters.Header!;
+            edited.Table.Should().NotBeNull();
+            edited.Table!.ColumnWidthsPt.Should().Equal(120);
+            edited.Table.Rows[0].Cells[0].ShadingColorHex.Should().Be("#123456");
+            edited.Table.Rows[0].Cells[0].PlainText.Should().Be("cell!");
+            edited.Table.Rows[0].Cells[0].Paragraphs[0].Should().BeSameAs(edited.Paragraphs[0]);
+            edited.WatermarkOptions!.Text.Should().Be("draft");
+            body.Model.Sections[1].HeadersFooters.Header.Should().BeNull();
+            body.Commands.Undo().Should().BeTrue();
+            body.Model.Sections[0].HeadersFooters.Header.Should().BeSameAs(original);
+            body.Commands.Redo().Should().BeTrue();
+            body.Model.Sections[0].HeadersFooters.Header.Should().BeSameAs(edited);
+        });
+    }
+
+    [StaFact]
     public void Pane_TargetsTheSectionContainingTheCaret_NotTheFinalSection()
     {
         Run(window =>

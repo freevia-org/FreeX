@@ -51,20 +51,20 @@ public sealed partial class App
         return window;
     }
 
-    internal async Task OpenNativeFilesAsync(IReadOnlyList<IStorageItem> files, MainWindow? dialogOwner = null)
+    internal async Task<bool> OpenNativeFilesAsync(IReadOnlyList<IStorageItem> files, MainWindow? dialogOwner = null)
     {
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
         {
             foreach (var file in files) file.Dispose();
-            return;
+            return false;
         }
 
         if (dialogOwner is not null)
         {
-            await dialogOwner.OpenDialogFilesAsync(files, () => desktop.Windows.OfType<MainWindow>());
-            return;
+            return await dialogOwner.OpenDialogFilesAsync(files, () => desktop.Windows.OfType<MainWindow>());
         }
 
+        var openedAny = false;
         foreach (var item in files)
         {
             if (item is IStorageFile && item.TryGetLocalPath() is { } path
@@ -72,6 +72,7 @@ public sealed partial class App
             {
                 existing.Activate();
                 item.Dispose();
+                openedAny = true;
                 continue;
             }
 
@@ -81,7 +82,7 @@ public sealed partial class App
             if (owner is null) target.Show();
             try
             {
-                await target.OpenNativeFileAsync(item);
+                openedAny |= await target.OpenNativeFileAsync(item);
             }
             catch (Exception exception)
             {
@@ -89,5 +90,6 @@ public sealed partial class App
                 System.Diagnostics.Trace.TraceError("FreeW file activation failed: {0}", exception);
             }
         }
+        return openedAny;
     }
 }

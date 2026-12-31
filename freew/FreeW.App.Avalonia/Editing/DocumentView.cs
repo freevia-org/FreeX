@@ -125,7 +125,7 @@ public sealed partial class DocumentView : Control
     private readonly OutlineCollapseState _outlineCollapse = new();
     private readonly List<TextMarker> _markers = new();
     private readonly record struct TextMarker(double X, double Y, string Text, RunFormatting Fmt,
-        (double Top, double Bottom)? Clip = null)
+        (double Top, double Bottom)? Clip = null, double LineHeight = 0)
     {
         public static implicit operator TextMarker((double X, double Y, string Text, RunFormatting Fmt) value) =>
             new(value.X, value.Y, value.Text, value.Fmt);
@@ -177,7 +177,7 @@ public sealed partial class DocumentView : Control
     private readonly List<NoteRenderItem> _noteItems = new();
     private readonly Dictionary<Run, Run> _noteProjectedRunSources = new(ReferenceEqualityComparer.Instance);
     private readonly List<(double X1, double X2, double Y)> _noteSeparators = new();
-    private readonly List<(double X1, double Y1, double X2, double Y2)> _noteTableEdges = new();
+    private readonly List<(Rect Bounds, TableCellBorderVisualPlan Plan)> _noteTableEdges = new();
     // DB1/DB2: per-page true footnote band height (0-based page index → band height in DIP).
     // Populated by BuildFootnoteItems after a first-pass body layout; ReserveContentY uses it to shrink
     // the effective text area on that page so body text reflows above the footnote band.
@@ -2586,7 +2586,9 @@ public sealed partial class DocumentView : Control
 
     private static LinkInfo? HfRunLink(Run run) =>
         !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
-            ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
+            ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip)
+            : run.CrossReference is { Hyperlink: true, Target.Length: > 0 } reference
+                ? new LinkInfo(null, reference.Target, null) : null;
 
     /// <summary>
     /// Maps a model-text offset to an atom-list index and reports whether that index lands inside a field
@@ -4876,7 +4878,8 @@ public sealed partial class DocumentView : Control
             Rect sourceRect,
             IBrush? fill,
             bool hasTableBorder,
-            TableCellBorderVisualPlan? cellBorderPlan)
+            TableCellBorderVisualPlan? cellBorderPlan,
+            List<Free.Shared.Pdf.PdfDrawOp>? target = null)
         {
             var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
             // The editor can enforce a minimum display paper size. PDF surfaces must
@@ -4897,7 +4900,7 @@ public sealed partial class DocumentView : Control
                 clippedTop,
                 clippedRight - clippedLeft,
                 clippedBottom - clippedTop);
-            var ops = tableOpsByPage[pageIndex];
+            var ops = target ?? tableOpsByPage[pageIndex];
             var xPt = PdfPageX(clippedRect.Left);
             var yPt = pageHeightPt - ((clippedRect.Bottom - pageTopDip) / PxPerPoint);
             var widthPt = clippedRect.Width / PxPerPoint;
@@ -5601,18 +5604,19 @@ public sealed partial class DocumentView : Control
         {
             var marker = _markers[index++];
             var text = new StringBuilder(marker.Text);
-            var right = marker.X + Build(marker.Text, marker.Fmt).WidthIncludingTrailingWhitespace;
+            var right = marker.X + BuildForLayout(marker.Text, marker.Fmt).WidthIncludingTrailingWhitespace;
             while (index < _markers.Count)
             {
                 var next = _markers[index];
-                if (next.Y != marker.Y || next.Fmt != marker.Fmt || next.Clip != marker.Clip || Math.Abs(next.X - right) > 0.75) break;
+                if (next.Y != marker.Y || next.Fmt != marker.Fmt || next.Clip != marker.Clip
+                    || next.LineHeight != marker.LineHeight || Math.Abs(next.X - right) > 0.75) break;
                 text.Append(next.Text);
-                right = next.X + Build(next.Text, next.Fmt).WidthIncludingTrailingWhitespace;
+                right = next.X + BuildForLayout(next.Text, next.Fmt).WidthIncludingTrailingWhitespace;
                 index++;
             }
             var pageIndex = PageIndexFromPageSpaceY(marker.Y);
             var firstOp = pageIndex >= 0 && pageIndex < pagesOps.Count ? pagesOps[pageIndex].Count : 0;
-            AddTextRegion(text.ToString(), marker.Fmt, marker.X, marker.Y);
+            AddTextRegion(text.ToString(), marker.Fmt, marker.X, marker.Y, marker.LineHeight);
             if (marker.Clip is { } clip && pageIndex >= 0 && pageIndex < pagesOps.Count && pagesOps[pageIndex].Count > firstOp)
             {
                 var children = pagesOps[pageIndex].GetRange(firstOp, pagesOps[pageIndex].Count - firstOp);
@@ -5740,16 +5744,12 @@ public sealed partial class DocumentView : Control
                 Math.Max(0, x1Pt), yPt, Math.Max(0, x2Pt), yPt,
                 new Free.Shared.Pdf.PdfColor(0x70, 0x70, 0x70), 0.5));
         }
-        foreach (var (x1, y1, x2, y2) in _noteTableEdges)
+        foreach (var (bounds, plan) in _noteTableEdges)
         {
-            var pageIndex = PageIndexFromPageSpaceY(y1);
+            var pageIndex = PageIndexFromPageSpaceY(bounds.Top);
             if (pageIndex < 0) continue;
             EnsurePage(pageIndex);
-            var top = _surfacePlan.PageTopDip(pageIndex);
-            pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfLine(
-                PdfPageX(x1), pageHeightPt - (y1 - top) / PxPerPoint,
-                PdfPageX(x2), pageHeightPt - (y2 - top) / PxPerPoint,
-                new Free.Shared.Pdf.PdfColor(0x70, 0x70, 0x70), 0.5));
+            AddTableOpsForPage(pageIndex, bounds, null, false, plan, pagesOps[pageIndex]);
         }
 
         var columnRuleCountsByPage = new List<int>();
@@ -9986,7 +9986,8 @@ public sealed partial class DocumentView : Control
                 .SelectMany(cell => cell.Paragraphs)
                 .Any(HasVisibleSectionPagesField),
             _ => false,
-        });
+        }) || _doc.Footnotes.Values.Any(note => note.Content.Any(HasVisibleSectionPagesField))
+           || _doc.Endnotes.Values.Any(note => note.Content.Any(HasVisibleSectionPagesField));
 
     private bool HasVisibleBodyNumPagesFields() =>
         _doc.Blocks.Any(block => block switch
@@ -10013,7 +10014,12 @@ public sealed partial class DocumentView : Control
         : run.FieldKind == RunFieldKind.PageNumber && !run.FieldCodeVisible && !run.FieldLocked;
 
     private static bool IsLivePageReference(Run run) =>
-        run.ComplexField is { Keyword: "PAGEREF", ShowCode: false, IsLocked: false };
+        run.ComplexField is { Keyword: "PAGEREF", ShowCode: false, IsLocked: false }
+        || (run.ComplexField is null && run.CrossReference is { Kind: CrossRefFieldKind.PageRef }
+            && !run.FieldCodeVisible && !run.FieldLocked);
+
+    private static string PageReferenceInstruction(Run run) =>
+        run.ComplexField?.Instruction ?? run.CrossReference!.Instruction;
 
     private bool UpdateBodyPageFieldValues()
     {
@@ -10077,18 +10083,18 @@ public sealed partial class DocumentView : Control
         {
             foreach (var run in story.Paragraph.Runs.Where(IsLivePageReference))
             {
-                var field = run.ComplexField!;
+                var instruction = PageReferenceInstruction(run);
                 values[run] = ComplexFieldEngine.ResolvePageRefDisplayForTarget(
-                    _doc, field.Instruction, run.Text, target =>
+                    _doc, instruction, run.Text, target =>
                     {
-                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(field.Instruction), out var targetPoint))
+                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(instruction), out var targetPoint))
                             return null;
                         var physicalPage = PhysicalPageAt(targetPoint);
                         var plan = labels[Math.Clamp(physicalPage, 0, labels.Count - 1)];
-                        var label = HasNumericPagePicture(field.Instruction)
-                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, field.Instruction)
+                        var label = HasNumericPagePicture(instruction)
+                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, instruction)
                             : plan.Text;
-                        if (!ComplexFieldEngine.HasSwitch(field.Instruction, 'p'))
+                        if (!ComplexFieldEngine.HasSwitch(instruction, 'p'))
                             return label;
                         if (!fieldPlacements.TryGetValue(run, out var sourcePoint))
                             return null;
@@ -10098,7 +10104,7 @@ public sealed partial class DocumentView : Control
                         var sourceOrder = paragraphOrder[story.Paragraph];
                         var above = targetOrder != sourceOrder
                             ? targetOrder < sourceOrder
-                            : BookmarkRunIndex(target.Paragraph, ComplexFieldEngine.Argument(field.Instruction))
+                            : BookmarkRunIndex(target.Paragraph, ComplexFieldEngine.Argument(instruction))
                                 <= story.Paragraph.Runs.IndexOf(run);
                         return above ? "above" : "below";
                     });
@@ -11513,6 +11519,11 @@ public sealed partial class DocumentView : Control
     {
         if (run.Image is not null)
             return "\uFFFC";
+        if (run.ComplexField is { ShowCode: false, IsLocked: false } sectionField
+            && ComplexFieldDisplayPlanner.IsPageSectionField(sectionField.Keyword))
+            return _notePageFieldValues.GetValueOrDefault(run, run.Text);
+        if (IsLivePageReference(run))
+            return _notePageFieldValues.GetValueOrDefault(run, run.Text);
         if (IsLivePageField(run))
             return _notePageFieldValues.GetValueOrDefault(run, DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc));
         if (run.ComplexField is { } field)
@@ -11531,7 +11542,8 @@ public sealed partial class DocumentView : Control
 
     private bool UpdateNotePageFieldValues()
     {
-        var fields = _noteItems.Where(item => item.SourceRun is { } run && IsLivePageField(run)).ToArray();
+        var fields = _noteItems.Where(item => item.SourceRun is { } run
+            && (IsLivePageField(run) || IsLivePageReference(run) || IsLiveNoteSectionField(run))).ToArray();
         if (fields.Length == 0)
         {
             var hadValues = _notePageFieldValues.Count != 0;
@@ -11546,7 +11558,39 @@ public sealed partial class DocumentView : Control
         foreach (var item in fields)
         {
             var run = item.SourceRun!;
-            var page = Math.Clamp(RenderedPageIndexForPoint(item.X, item.Y), 0, labels.Count - 1);
+            var sourcePage = PhysicalPageAt(new Point(item.X, item.Y));
+            if (IsLiveNoteSectionField(run))
+            {
+                var sectionPage = Math.Clamp(sourcePage, 0, sections.Count - 1);
+                var section = sections[sectionPage].SectionIndex;
+                var count = section >= 0 && section < _bodySectionPageCounts.Length
+                    ? _bodySectionPageCounts[section] : 0;
+                values.TryAdd(run, ComplexFieldDisplayPlanner.ResolvePageSectionField(
+                    run.ComplexField!, run.Text, section + 1, count));
+                continue;
+            }
+            if (IsLivePageReference(run))
+            {
+                var instruction = PageReferenceInstruction(run);
+                values.TryAdd(run, ComplexFieldEngine.ResolvePageRefDisplayForTarget(
+                    _doc, instruction, run.Text, target =>
+                    {
+                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(instruction), out var point))
+                            return null;
+                        var targetPage = PhysicalPageAt(point);
+                        var plan = labels[Math.Clamp(targetPage, 0, labels.Count - 1)];
+                        var label = HasNumericPagePicture(instruction)
+                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, instruction)
+                            : plan.Text;
+                        if (!ComplexFieldEngine.HasSwitch(instruction, 'p'))
+                            return label;
+                        if (targetPage != sourcePage)
+                            return $"on page {label}";
+                        return point.Y <= item.Y ? "above" : "below";
+                    }));
+                continue;
+            }
+            var page = Math.Clamp(sourcePage, 0, labels.Count - 1);
             var label = labels[page];
             values.TryAdd(run, run.ComplexField is { } field && HasNumericPagePicture(field.Instruction)
                 ? ComplexFieldEngine.FormatIntegerFieldValue(label.LogicalPageNumber, field.Instruction)
@@ -11557,6 +11601,10 @@ public sealed partial class DocumentView : Control
         _notePageFieldValues = values;
         return changed;
     }
+
+    private static bool IsLiveNoteSectionField(Run run) =>
+        run.ComplexField is { ShowCode: false, IsLocked: false } field
+        && ComplexFieldDisplayPlanner.IsPageSectionField(field.Keyword);
 
     private static IEnumerable<(string Text, RunFormatting Format, Equation? Equation, Run? Source)> SliceNoteSpans(
         IReadOnlyList<(string Text, RunFormatting Format, Equation? Equation, Run? Source)> spans, int start, int length)
@@ -11632,13 +11680,23 @@ public sealed partial class DocumentView : Control
                     var pad = NoteTableLayoutPlanner.CellPaddingDip;
                     if (emit)
                     {
-                        if (table.Formatting.Borders)
+                        var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
+                        var tableBorders = table.Formatting.Borders ? table.Borders ?? new TableBorders
                         {
-                            if (box.Cell.Borders?.NoTop != true) _noteTableEdges.Add((bx, by, bx + box.Width, by));
-                            if (box.Cell.Borders?.NoBottom != true) _noteTableEdges.Add((bx, by + box.Height, bx + box.Width, by + box.Height));
-                            if (box.Cell.Borders?.NoLeft != true) _noteTableEdges.Add((bx, by, bx, by + box.Height));
-                            if (box.Cell.Borders?.NoRight != true) _noteTableEdges.Add((bx + box.Width, by, bx + box.Width, by + box.Height));
-                        }
+                            Top = defaultEdge, Bottom = defaultEdge, Left = defaultEdge, Right = defaultEdge,
+                            InsideHorizontal = defaultEdge, InsideVertical = defaultEdge
+                        } : null;
+                        var startColumn = TableGridProjection.ProjectRow(table.Rows[box.Row])
+                            .First(projected => ReferenceEquals(projected.Cell, box.Cell)).StartColumn;
+                        var columns = TableColumnLayoutPlanner.ResolveGridColumnCount(table);
+                        var plan = tableBorders is not null
+                            ? TableCellBorderVisualPlanner.BuildForTableCell(tableBorders, box.Cell.Borders,
+                                box.Row, box.Row + box.RowSpan - 1, startColumn,
+                                Math.Min(columns - 1, startColumn + TableGridProjection.NormalizeSpan(box.Cell.GridSpan) - 1),
+                                table.Rows.Count, columns, table.RightToLeft, PxPerPoint)
+                            : TableCellBorderVisualPlanner.Build(box.Cell.Borders, PxPerPoint);
+                        if (plan.HasVisibleEdges || plan.HasVisibleDiagonals)
+                            _noteTableEdges.Add((new Rect(bx, by, box.Width, box.Height), plan));
                         LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad, by + pad,
                             Math.Max(1, box.Width - 2 * pad), true);
                     }
@@ -13359,7 +13417,7 @@ public sealed partial class DocumentView : Control
 
         var nextPf = ResolveParagraphFmt(nextParagraph);
 
-        var nextRawCells = IsEditable(nextParagraph)
+        var nextRawCells = IsEditable(nextParagraph) && !nextParagraph.Runs.Any(run => run.CrossReference is not null)
             ? ParaCells(nextParagraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex + 1, nextParagraph, includeFlowBreaks: true);
         var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, nextParagraph, c.StyleId) }).ToList();
@@ -13839,7 +13897,7 @@ public sealed partial class DocumentView : Control
     private double LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0,
         string? marker = null, bool suppressBefore = false, bool suppressAfter = false, double priorAfter = 0)
     {
-        var rawCells = IsEditable(paragraph)
+        var rawCells = IsEditable(paragraph) && !paragraph.Runs.Any(run => run.CrossReference is not null)
             ? ParaCells(paragraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex, paragraph, includeFlowBreaks: true);
         var flowBreakPlan = InlineFlowBreakSegmentationPlanner.Build(
@@ -15348,7 +15406,8 @@ public sealed partial class DocumentView : Control
         var cellSpacingInset = table.CellSpacingPt is > 0
             ? table.CellSpacingPt.Value * PxPerPoint
             : 0;
-        var borders = table.Formatting.Borders || _showTableGridlines;
+        var hasTableBorders = table.Formatting.Borders && table.Borders is not null;
+        var borders = !hasTableBorders && (table.Formatting.Borders || _showTableGridlines);
         var tableLayoutPlan = DocumentViewLayoutPlanner.BuildTableLayoutPlan(
             table,
             page: _doc.Page,
@@ -15775,7 +15834,10 @@ public sealed partial class DocumentView : Control
                     r,
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
-                var cellBorderPlan = TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
+                var cellBorderPlan = hasTableBorders
+                    ? TableCellBorderVisualPlanner.BuildForTableCell(table.Borders!, cellModel.Borders,
+                        r, mergedEndRow, startCol, startCol + span - 1, table.Rows.Count, cols, table.RightToLeft, PxPerPoint)
+                    : TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
                 var mergedSegments = new List<(double Start, double Height)>();
                 if (mergedRowStarts is not null && mergedEndRow > r)
                 {
@@ -17001,8 +17063,16 @@ public sealed partial class DocumentView : Control
         ImportedTableStyleCellFormat? tableStyle = null)
     {
         var format = DocumentRunFormattingResolver.Resolve(_doc, paragraph, run, tableStyle);
+        if (run.FootnoteId is not null || run.EndnoteId is not null)
+            format = NoteReferencePresentation(format);
         return forceBold ? format with { Bold = true } : format;
     }
+
+    private RunFormatting NoteReferencePresentation(RunFormatting format) => format with
+    {
+        FontSizePt = _doc.DefaultRun.FontSizePt ?? DefaultFontSizePt,
+        VerticalAlign = VerticalAlign.Superscript
+    };
 
     private List<CellWrappedLine> WrapCellLines(
         int blockIndex,
@@ -17037,7 +17107,8 @@ public sealed partial class DocumentView : Control
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
             var run = paragraph.Runs[runIndex];
-            var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
+            var runFmt = useRunFormatting || run.FootnoteId is not null || run.EndnoteId is not null
+                ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
             if (run.Equation is { } equation)
             {
@@ -17106,7 +17177,7 @@ public sealed partial class DocumentView : Control
                 var continuation = shaped && textIndex != elementStart;
                 var element = shaped && !continuation ? text[elementStart..elementEnd] : null;
                 var width = hidden || !revisionVisible || isHardBreak || continuation ? 0
-                    : Build(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
+                    : BuildForLayout(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
                 var boundary = isNote
                     ? (Start: sourceStarts[runIndex], End: sourceStarts[runIndex] + run.Text.Length)
                     : CellTextSourceBoundary.Map(sourceStarts[runIndex], run.Text.Length, text.Length,
@@ -18470,7 +18541,8 @@ public sealed partial class DocumentView : Control
             using var clip = marker.Clip is { } bounds
                 ? (IDisposable)context.PushClip(new Rect(0, marker.Y + bounds.Top, Bounds.Width,
                     Math.Max(0, bounds.Bottom - bounds.Top))) : null;
-            context.DrawText(Build(marker.Text, marker.Fmt), new Point(marker.X, marker.Y));
+            var (format, offset) = MarkerDrawingFormat(marker.Fmt, marker.LineHeight);
+            context.DrawText(Build(marker.Text, format), new Point(marker.X, marker.Y + offset));
         }
         foreach (var visual in _nestedBidiVisuals)
         {
@@ -18578,8 +18650,8 @@ public sealed partial class DocumentView : Control
             // BuildFootnoteItems / BuildEndnoteItems). Separators draw first so the text sits below them.
             foreach (var (x1, x2, sy) in _noteSeparators)
                 context.DrawLine(NoteSeparatorPen, new Point(x1, sy), new Point(x2, sy));
-            foreach (var (x1, y1, x2, y2) in _noteTableEdges)
-                context.DrawLine(NoteSeparatorPen, new Point(x1, y1), new Point(x2, y2));
+            foreach (var (bounds, plan) in _noteTableEdges)
+                DrawCellBorderEdges(context, bounds, plan);
 
             foreach (var note in _noteItems)
             {
@@ -31486,6 +31558,15 @@ public sealed partial class DocumentView : Control
         for (var i = lo; i <= hi; i++)
             if (cells[i].Link is { HasTarget: true } link && seen.Add(link))
                 found.Add((link.Url, link.Anchor, link.Tooltip));
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var end = offset + run.Text.Length;
+            if (end > lo && offset <= hi && run.CrossReference is { Hyperlink: true }
+                && HfRunLink(run) is { HasTarget: true } link && seen.Add(link))
+                found.Add((link.Url, link.Anchor, link.Tooltip));
+            offset = end;
+        }
         return found;
     }
 
@@ -33173,6 +33254,7 @@ public sealed partial class DocumentView : Control
                 : run.CrossReference is { } reference
                     ? DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(reference)
                     : DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
+            : IsLivePageReference(run) ? _bodyPageFieldValues.GetValueOrDefault(run, run.Text)
             : run.TableFormula is not null || run.CrossReference is not null ? run.Text : ResolveSimpleField(run);
 
     /// <summary>
@@ -36264,9 +36346,7 @@ public sealed partial class DocumentView : Control
             if (includeFlowBreaks)
                 AddInlineFlowBreakCell(run, cells);
 
-            var link = run.HyperlinkUrl is { Length: > 0 } || run.HyperlinkAnchor is { Length: > 0 }
-                ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip)
-                : (LinkInfo?)null;
+            var link = HfRunLink(run);
             if (run.Equation is { } equation)
             {
                 AddEquationDisplayCells(equation, run.Formatting, cells);
@@ -36308,6 +36388,9 @@ public sealed partial class DocumentView : Control
             {
                 displayText = ResolveNoteBodyMarkDisplayNumber(_doc, endnoteId, isFootnote: false);
             }
+
+            if (run.FootnoteId is not null || run.EndnoteId is not null)
+                displayFormatting = NoteReferencePresentation(displayFormatting);
 
             var displayIndex = 0;
             var rubyFormats = RubyBaseFormats(run);
@@ -36509,6 +36592,27 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < cells.Count)
         {
+            if (cells[i].SourceRun is { CrossReference: not null } referenceRun)
+            {
+                var end = i + 1;
+                while (end < cells.Count && ReferenceEquals(cells[end].SourceRun, referenceRun))
+                    end++;
+                var referenceText = new string(cells.Skip(i).Take(end - i).Select(c => c.Ch).ToArray());
+                if (referenceText == referenceRun.Text)
+                {
+                    var cell = cells[i];
+                    var preserved = DocumentModelCloner.CloneRun(referenceRun, RevisionClonePolicy.Preserve);
+                    preserved.Formatting = cell.Fmt;
+                    preserved.Revision = cell.Revision;
+                    preserved.RevisionAuthor = cell.RevisionAuthor;
+                    preserved.RevisionDateXml = cell.RevisionDateXml;
+                    preserved.CommentId = cell.CommentId;
+                    preserved.FormatRevision = cell.FormatRevision;
+                    paragraph.Runs.Add(preserved);
+                    i = end;
+                    continue;
+                }
+            }
             if (cells[i] is { Ch: '\t', SourceRun.PositionalTab: not null } tabCell)
             {
                 var tabRun = DocumentModelCloner.CloneRun(tabCell.SourceRun!, RevisionClonePolicy.Preserve);
@@ -37317,6 +37421,17 @@ public sealed partial class DocumentView : Control
         fmt.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript
             ? fmt with { FontSizePt = (fmt.FontSizePt ?? DefaultFontSizePt) * SuperSubScale }
             : fmt;
+
+    internal static (RunFormatting Format, double Offset) MarkerDrawingFormat(RunFormatting fmt, double lineHeight)
+    {
+        var offset = fmt.VerticalAlign switch
+        {
+            VerticalAlign.Superscript => lineHeight * SuperYRaiseFraction,
+            VerticalAlign.Subscript => lineHeight * SubYLowerFraction,
+            _ => 0
+        };
+        return (LayoutMetricFormatting(fmt), offset);
+    }
 
     private static double FontSizePx(RunFormatting fmt) => (fmt.FontSizePt ?? DefaultFontSizePt) * PxPerPoint;
 

@@ -9,6 +9,47 @@ public sealed class DocumentViewHeaderFooterRichPasteTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Typing_in_linked_layout_table_preserves_cells_and_undo(bool footer)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            var second = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            doc.Blocks.Add(new Paragraph("First") { SectionBreak = first });
+            doc.Blocks.Add(new Paragraph("Second") { SectionBreak = second });
+            doc.Blocks.Add(new Paragraph("Third"));
+            var table = Table.Create(1, 3);
+            table.Rows[0].Cells[0] = new TableCell("Left");
+            table.Rows[0].Cells[1] = new TableCell("Middle");
+            table.Rows[0].Cells[2] = new TableCell("Right");
+            var story = new HeaderFooter { Table = table };
+            foreach (var cell in table.Rows[0].Cells)
+                story.Paragraphs.AddRange(cell.Paragraphs);
+            if (footer) first.HeadersFooters.Footer = story;
+            else first.HeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.EditHeaderFooterSlot(footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header);
+            view.MoveHeaderFooterSection(-1);
+            Assert.True(view.ActiveHeaderFooterSectionSlot.IsLinkedToPrevious);
+            view.InsertText("!");
+            Assert.Same(table, story.Table);
+            Assert.Equal(new[] { "!Left", "Middle", "Right" }, table.Rows[0].Cells.Select(c => c.PlainText));
+            Assert.Same(table.Rows[0].Cells[1].Paragraphs[0], story.Paragraphs[1]);
+            Assert.Null(footer ? second.HeadersFooters.Footer : second.HeadersFooters.Header);
+            view.Undo();
+            Assert.Equal("Left", table.Rows[0].Cells[0].PlainText);
+            view.Redo();
+            Assert.Equal("!Left", table.Rows[0].Cells[0].PlainText);
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Rich_paste_materializes_only_the_linked_owner_and_undo_restores_absence(bool footer)
     {
         Assert.True(await HeadlessUiThread.Run(() =>
