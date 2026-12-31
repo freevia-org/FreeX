@@ -19,11 +19,13 @@ public sealed partial class DocumentView
         if (cells.Any(r => !IsCaseTablePathUnlocked(r.Block, null))) return;
 
         var commands = new List<IDocumentCommand>();
+        var projections = new Dictionary<Paragraph, (int End, int Added)>();
         if (nested is not null && _nestedCaret is { } caret)
         {
             foreach (var range in nested)
             {
-                if (!TryPlanCellCase(range.Paragraph, range.Start, range.End, kind, out var rebuild)) return;
+                if (!TryPlanCellCase(range.Paragraph, range.Start, range.End, kind, out var rebuild, out var added)) return;
+                if (added > 0) projections[range.Paragraph] = (range.End, added);
                 if (rebuild is not null)
                     commands.Add(new ReplaceTableCellParagraphRunsCommand(caret.Block, range.Address, rebuild));
             }
@@ -32,7 +34,8 @@ public sealed partial class DocumentView
         {
             foreach (var range in cells)
             {
-                if (!TryPlanCellCase(range.Paragraph, range.Start, range.End, kind, out var rebuild)) return;
+                if (!TryPlanCellCase(range.Paragraph, range.Start, range.End, kind, out var rebuild, out var added)) return;
+                if (added > 0) projections[range.Paragraph] = (range.End, added);
                 if (rebuild is not null)
                     commands.Add(new ReplaceCellParagraphRunsCommand(
                         range.Block, range.Row, range.Col, range.ParagraphIndex, rebuild));
@@ -41,6 +44,32 @@ public sealed partial class DocumentView
 
         if (commands.Count == 0) return;
         DocumentUndoGroupExecutor.Execute(_bus, commands, "Change Case");
+
+        // Tracked replacements retain the deleted text as well as the insertion.
+        // Map the far endpoint through those extra model characters, preserving
+        // selection direction for the next typing or formatting operation.
+        int Project(Paragraph? paragraph, int offset) =>
+            paragraph is not null && projections.TryGetValue(paragraph, out var projection)
+                && offset >= projection.End ? offset + projection.Added : offset;
+
+        if (_nestedBlockAnchor is null && _nestedCaret is { } deep && ResolveNestedTable(deep) is { } nestedTable)
+        {
+            var leaf = NestedLeaf(deep.Address);
+            var paragraphs = nestedTable.Rows[leaf.RowIndex].Cells[leaf.CellIndex].Paragraphs;
+            var anchorIndex = _nestedAnchorParagraph ?? leaf.ParagraphIndex;
+            if (anchorIndex >= 0 && anchorIndex < paragraphs.Count)
+                _nestedAnchor = Project(paragraphs[anchorIndex], _nestedAnchor);
+            _nestedCaret = deep with { Offset = Project(deep.Paragraph, deep.Offset) };
+        }
+        else if (SelectedCellRange is null)
+        {
+            if (_cellAnchor is { } anchor)
+                _cellAnchor = anchor with { Offset = Project(
+                    GetCellParagraph(anchor.TableBlock, anchor.Row, anchor.Col, anchor.ParaIdx), anchor.Offset) };
+            if (_cellCaret is { } cellFocus)
+                _cellCaret = cellFocus with { Offset = Project(
+                    GetCellParagraph(cellFocus.TableBlock, cellFocus.Row, cellFocus.Col, cellFocus.ParaIdx), cellFocus.Offset) };
+        }
         InvalidateLayoutAndVisual();
     }
 
@@ -65,9 +94,10 @@ public sealed partial class DocumentView
     }
 
     private bool TryPlanCellCase(Paragraph paragraph, int start, int end, CaseKind kind,
-        out Action<Paragraph>? rebuild)
+        out Action<Paragraph>? rebuild, out int added)
     {
         rebuild = null;
+        added = 0;
         if (!IsEditableCellParagraph(paragraph)) return false;
         var text = paragraph.PlainText;
         if (start < 0 || end < start || end > text.Length || !IsWellFormedUtf16(text)) return false;
@@ -108,6 +138,8 @@ public sealed partial class DocumentView
             var replacement = transformed.Substring(lo - start, hi - lo);
             if (replacement != text.Substring(lo, hi - lo)) edits.Add((lo, hi - lo, replacement, run));
         }
+        if (tracked)
+            added = edits.Sum(edit => edit.Length);
         var author = string.IsNullOrWhiteSpace(RevisionAuthor) ? "FreeW User" : RevisionAuthor.Trim();
         var date = _editingSession.RevisionDateXmlForEdit();
         rebuild = target =>

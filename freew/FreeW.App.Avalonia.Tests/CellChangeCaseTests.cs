@@ -150,6 +150,63 @@ public sealed class CellChangeCaseTests
         }));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tracked_case_then_typing_replaces_the_whole_selection(bool reverse)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, table) = CreateView();
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            view.ToggleTrackChanges();
+            if (reverse) view.SetCellTextSelectionForTest(1, 0, 0, 0, 5, 0, 0, 0, 1);
+            else view.SetCellTextSelectionForTest(1, 0, 0, 0, 1, 0, 0, 0, 5);
+            view.ChangeSelectionCase(CaseKind.Upper);
+            view.InsertText("Z");
+            Assert.Equal("xZY", string.Concat(paragraph.Runs.Where(r => r.Revision != RevisionKind.Deleted).Select(r => r.Text)));
+            view.Undo();
+            Assert.Equal("xABCDY", string.Concat(paragraph.Runs.Where(r => r.Revision != RevisionKind.Deleted).Select(r => r.Text)));
+            view.Undo();
+            Assert.Equal("xAbCdY", paragraph.PlainText);
+            view.Redo();
+            Assert.Equal("xABCDY", string.Concat(paragraph.Runs.Where(r => r.Revision != RevisionKind.Deleted).Select(r => r.Text)));
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tracked_nested_case_then_typing_replaces_the_whole_selection(bool reverse)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0] = new TableCell("nested");
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new global::Avalonia.Size(900, 4000));
+            var stops = view.NestedCaretStopsForTest.ToArray();
+            Assert.True(view.PlaceNestedCaretForTest(stops.First(s => s.Text == "nested" && s.Offset == (reverse ? 5 : 1)).Point));
+            Assert.True(view.PlaceNestedCaretForTest(stops.First(s => s.Text == "nested" && s.Offset == (reverse ? 1 : 5)).Point, true));
+            view.ToggleTrackChanges();
+            view.ChangeSelectionCase(CaseKind.Upper);
+            view.InsertText("Z");
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            string Visible() => string.Concat(paragraph.Runs.Where(r => r.Revision != RevisionKind.Deleted).Select(r => r.Text));
+            Assert.Equal("nZd", Visible());
+            view.Undo();
+            Assert.Equal("nESTEd", Visible());
+            view.Undo();
+            Assert.Equal("nested", paragraph.PlainText);
+        }));
+    }
+
     private static (DocumentView, Table) CreateView()
     {
         var table = Table.Create(1, 2);
