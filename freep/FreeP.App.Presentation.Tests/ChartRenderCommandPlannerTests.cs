@@ -7,6 +7,42 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartRenderCommandPlannerTests
 {
     [Theory]
+    [InlineData(ChartType.Scatter, false)]
+    [InlineData(ChartType.Scatter, true)]
+    [InlineData(ChartType.Bubble, false)]
+    [InlineData(ChartType.Bubble, true)]
+    public void XyTicks_RespectIndependentMarksAndReversalInBothProfiles(ChartType type, bool reversed)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = type,
+            CategoryAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5, MinorUnit = 2,
+                MajorTickMark = ChartTickMark.None, MinorTickMark = ChartTickMark.Cross, ReverseOrder = reversed },
+            ValueAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5, MinorUnit = 1,
+                MajorTickMark = ChartTickMark.Out, MinorTickMark = ChartTickMark.None }
+        };
+        chart.Series.Add(new ChartSeries { XValues = { 0, 10 }, Values = { 0, 10 }, BubbleSizes = { 1, 2 } });
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var plot = scene.Frame.Plot;
+            var xTicks = scene.AxisTicks.CategoryTicks;
+            var yTicks = scene.AxisTicks.ValueTicks;
+            Assert.Equal(4, xTicks.Count);
+            Assert.Equal(3, yTicks.Count);
+            Assert.Equal(plot.X + (reversed ? 0.8 : 0.2) * plot.Width, xTicks[0].Start.X, 8);
+            Assert.True(xTicks[0].Start.Y < plot.Bottom && xTicks[0].End.Y > plot.Bottom);
+            foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+            {
+                var commands = ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Line>().ToArray();
+                foreach (var tick in xTicks.Concat(yTicks))
+                    Assert.Contains(commands, c => c.Primitive.Start == tick.Start && c.Primitive.End == tick.End &&
+                        c.Primitive.Stroke == scene.AxisTicks.Stroke);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
