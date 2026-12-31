@@ -121,6 +121,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         using var hssf = sourceFileSystem is null
             ? new HSSFWorkbook()
             : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
+        // A new workbook's sheets have lists of their own; only sheets read from a file share one.
+        if (sourceFileSystem is not null)
+            NpoiSharedValues.Isolate(hssf);
 
         var writer = new BiffWorkbookWriter(hssf, workbook, source);
         writer.Write();
