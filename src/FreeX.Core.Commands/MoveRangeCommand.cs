@@ -213,13 +213,17 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         if (destinationTables.Length > 0 && (movingTables.Count > 0 || destinationTables.Any(table => !CanMovePartial(targetRange, table))))
             return new CommandOutcome(false, "Cannot move a range that intersects a table.");
 
-        // A What-If Data Table moves only whole, like Excel's: cutting part of one, or pasting over
-        // one, is refused ("Can't change part of a data table"). It stays on its sheet, by its
-        // input cells.
+        // A What-If Data Table moves only whole, like Excel's: cutting part of one is refused
+        // ("Can't change part of a data table"), its formula cell and input values included. Only
+        // its top-left cell (empty, or a two-input table's formula) can be cut on its own. Pasting
+        // is refused only over its results. It stays on its sheet, by its input cells.
         var movingDataTables = isCrossSheet
             ? []
             : sourceSheet.DataTableRegistrations.Where(table => _sourceRange.Contains(table.TableRange)).ToList();
-        if (sourceSheet.DataTableRegistrations.Any(table => !movingDataTables.Contains(table) && _sourceRange.Overlaps(table.BodyRange)) ||
+        static bool CutsPartOf(GridRange cut, DataTableRegistration table) =>
+            cut.Overlaps(table.TableRange) &&
+            !(cut.Start == table.TableRange.Start && cut.End == table.TableRange.Start);
+        if (sourceSheet.DataTableRegistrations.Any(table => !movingDataTables.Contains(table) && CutsPartOf(_sourceRange, table)) ||
             destSheet.DataTableRegistrations.Any(table => !movingDataTables.Contains(table) && targetRange.Overlaps(table.BodyRange)))
         {
             return CommandGuards.RejectChangesPartOfDataTable();

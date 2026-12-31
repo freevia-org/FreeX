@@ -63,6 +63,13 @@ public sealed class DataTableStructuralEditTests
     [InlineData("move the table", "B10:C12 E3:G5")]
     [InlineData("move part of the table", null)]
     [InlineData("move onto the table", null)]
+    [InlineData("move the formula cell", null)]
+    [InlineData("move an input value", null)]
+    [InlineData("move the row of input values", null)]
+    [InlineData("move a two-input table's input value", null)]
+    [InlineData("move a two-input table's formula cell", "B3:C5 E3:G5")]
+    [InlineData("move a table's empty corner", "B3:C5 E3:G5")]
+    [InlineData("move onto the formula cell", "B3:C5 E3:G5")]
     [InlineData("sort the table", null)]
     [InlineData("insert cells above the table", "B4:C6 E3:G5")]
     [InlineData("insert cells above part of the table", null)]
@@ -81,6 +88,13 @@ public sealed class DataTableStructuralEditTests
             "move the table" => new MoveRangeCommand(sheet.Id, Range("B3", "C5"), CellAddress.Parse("B10", sheet.Id)),
             "move part of the table" => new MoveRangeCommand(sheet.Id, Range("C4", "C5"), CellAddress.Parse("I10", sheet.Id)),
             "move onto the table" => new MoveRangeCommand(sheet.Id, Range("I1", "I2"), CellAddress.Parse("C4", sheet.Id)),
+            "move the formula cell" => new MoveRangeCommand(sheet.Id, Range("C3", "C3"), CellAddress.Parse("I10", sheet.Id)),
+            "move an input value" => new MoveRangeCommand(sheet.Id, Range("B4", "B4"), CellAddress.Parse("I10", sheet.Id)),
+            "move the row of input values" => new MoveRangeCommand(sheet.Id, Range("F3", "G3"), CellAddress.Parse("I10", sheet.Id)),
+            "move a two-input table's input value" => new MoveRangeCommand(sheet.Id, Range("E4", "E4"), CellAddress.Parse("I10", sheet.Id)),
+            "move a two-input table's formula cell" => new MoveRangeCommand(sheet.Id, Range("E3", "E3"), CellAddress.Parse("I10", sheet.Id)),
+            "move a table's empty corner" => new MoveRangeCommand(sheet.Id, Range("B3", "B3"), CellAddress.Parse("I10", sheet.Id)),
+            "move onto the formula cell" => new MoveRangeCommand(sheet.Id, Range("I1", "I1"), CellAddress.Parse("C3", sheet.Id)),
             "sort the table" => new SortCommand(sheet.Id, Range("B4", "C5"), 0, ascending: false),
             "insert cells above the table" => new InsertCellsCommand(sheet.Id, Range("B1", "C1"), InsertCellsShiftDirection.Down),
             "insert cells above part of the table" => new InsertCellsCommand(sheet.Id, Range("C1", "C1"), InsertCellsShiftDirection.Down),
