@@ -30887,6 +30887,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertCrossReference(CrossRefType type, CrossRefTarget target, CrossRefInsertAs insertAs, bool hyperlink)
     {
+        if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit))
+            return;
+
         var hostIndex = ResolveReferenceHostBlock();
         if (hostIndex < 0)
             return;

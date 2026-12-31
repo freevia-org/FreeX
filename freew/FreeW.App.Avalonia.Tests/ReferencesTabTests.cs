@@ -479,6 +479,52 @@ public sealed class ReferencesTabTests
 
     // ── Cross-reference ─────────────────────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InsertCrossReference_respects_read_only_and_final_protection(bool markFinal)
+    {
+        var heading = Heading("Intro", 1);
+        var view = ViewWith(heading, new Paragraph("Body"));
+        var target = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        if (markFinal)
+            view.SetMarkedAsFinal(true);
+        else
+            view.SetProtection(ProtectionMode.ReadOnly);
+
+        view.InsertCrossReference(CrossRefType.Heading, target, CrossRefInsertAs.Text, hyperlink: true);
+        view.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
+            .Any(r => r.CrossReference is not null).Should().BeFalse();
+        heading.BookmarkNames.Should().BeEmpty();
+        view.CanUndo.Should().BeFalse();
+
+        if (markFinal)
+            view.SetMarkedAsFinal(false);
+        else
+            view.SetProtection(ProtectionMode.None);
+
+        view.InsertCrossReference(CrossRefType.Heading, target, CrossRefInsertAs.Text, hyperlink: true);
+        view.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
+            .Any(r => r.CrossReference is not null).Should().BeTrue();
+        view.Undo();
+        heading.BookmarkNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void InsertCrossReference_does_not_create_fallback_paragraph_when_protected()
+    {
+        var view = ViewWith();
+        view.SetProtection(ProtectionMode.ReadOnly);
+        view.Document.Blocks.Clear();
+
+        view.InsertCrossReference(CrossRefType.Heading,
+            new CrossRefTarget("Intro", Anchor: null, BlockIndex: 0), CrossRefInsertAs.Text, hyperlink: true);
+
+        view.Document.Blocks.Should().BeEmpty();
+        view.CanUndo.Should().BeFalse();
+    }
+
     [Fact]
     public void InsertCrossReference_inserts_field_run_and_anchors_target()
     {
