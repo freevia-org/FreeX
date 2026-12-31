@@ -56,7 +56,7 @@ public static class DocumentParagraphFormattingResolver
                 : document.DefaultParagraph.LineSpacingIsSet
                     ? document.DefaultParagraph
                     : direct;
-        var shadingFrom = direct.ShadingColorHex is not null ? direct : style;
+        var shadingFrom = direct.ShadingIsSet || direct.ShadingColorHex is not null ? direct : style;
 
         return direct with
         {
@@ -118,7 +118,8 @@ public static class DocumentParagraphFormattingResolver
             IndentLeftIsSet = direct.IndentLeftIsSet || style.IndentLeftIsSet,
             IndentRightIsSet = direct.IndentRightIsSet || style.IndentRightIsSet,
             FirstLineIndentIsSet = direct.FirstLineIndentIsSet || style.FirstLineIndentIsSet,
-            Border = direct.Border ?? style.Border,
+            Border = direct.BorderIsSet ? direct.Border : direct.Border ?? style.Border,
+            BorderIsSet = direct.BorderIsSet || style.BorderIsSet,
             // Flow-control toggles (w:keepNext, w:keepLines, w:pageBreakBefore) inherited from the style apply
             // even when the paragraph carries other direct formatting: a heading style's keep-with-next must not
             // vanish just because the heading also states its own spacing, or it strands at a page bottom.
@@ -129,6 +130,7 @@ public static class DocumentParagraphFormattingResolver
             WidowControlIsSet = direct.WidowControlIsSet || style.WidowControlIsSet,
             ShadingColorHex = shadingFrom.ShadingColorHex,
             ShadingPattern = shadingFrom.ShadingPattern,
+            ShadingIsSet = shadingFrom.ShadingIsSet,
             TabStops = MergeTabStops(style.TabStops, direct.TabStops),
         };
     }
@@ -192,7 +194,7 @@ public static class DocumentParagraphFormattingResolver
 
         var defaults = ParagraphFormatting.Default;
         var lineFrom = over.LineSpacingIsSet ? over : inherited;
-        var shadingFrom = over.ShadingColorHex is not null ? over : inherited;
+        var shadingFrom = over.ShadingIsSet || over.ShadingColorHex is not null ? over : inherited;
         return over with
         {
             Alignment = over.AlignmentIsSet || over.Alignment != defaults.Alignment
@@ -227,7 +229,8 @@ public static class DocumentParagraphFormattingResolver
             ListKind = over.ListKind != defaults.ListKind ? over.ListKind : inherited.ListKind,
             ListLevel = over.ListLevel != defaults.ListLevel ? over.ListLevel : inherited.ListLevel,
             ListStartOverride = over.ListStartOverride ?? inherited.ListStartOverride,
-            Border = over.Border ?? inherited.Border,
+            Border = over.BorderIsSet ? over.Border : over.Border ?? inherited.Border,
+            BorderIsSet = over.BorderIsSet || inherited.BorderIsSet,
             PageBreakBefore = inherited.PageBreakBefore || over.PageBreakBefore,
             KeepWithNext = inherited.KeepWithNext || over.KeepWithNext,
             KeepLinesTogether = inherited.KeepLinesTogether || over.KeepLinesTogether,
@@ -246,6 +249,7 @@ public static class DocumentParagraphFormattingResolver
             SuppressLineNumbersIsSet = inherited.SuppressLineNumbersIsSet || over.SuppressLineNumbersIsSet,
             ShadingColorHex = shadingFrom.ShadingColorHex,
             ShadingPattern = shadingFrom.ShadingPattern,
+            ShadingIsSet = shadingFrom.ShadingIsSet,
             TabStops = MergeTabStops(inherited.TabStops, over.TabStops),
         };
     }

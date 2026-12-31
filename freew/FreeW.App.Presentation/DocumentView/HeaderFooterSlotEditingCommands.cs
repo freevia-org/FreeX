@@ -66,6 +66,9 @@ public sealed class EditHeaderFooterModelParagraphCommand(
         _bookmarks = [.. paragraph.BookmarkBoundaries];
         _permissions = [.. paragraph.PermissionBoundaries];
         edit(paragraph);
+        if (TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
+            && paragraph.Formatting != _formatting && paragraph.ParagraphFormatRevision is null)
+            paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(_formatting, context.RevisionAuthor);
     }
     public void Revert(IDocumentCommandContext context)
     {

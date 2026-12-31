@@ -3361,9 +3361,11 @@ public static partial class DocxReader
             IndentLeftIsSet = direct.IndentLeftIsSet || inherited.IndentLeftIsSet,
             IndentRightIsSet = direct.IndentRightIsSet || inherited.IndentRightIsSet,
             FirstLineIndentIsSet = direct.FirstLineIndentIsSet || inherited.FirstLineIndentIsSet,
-            Border = direct.Border ?? inherited.Border,
-            ShadingColorHex = direct.ShadingColorHex ?? inherited.ShadingColorHex,
-            ShadingPattern = direct.ShadingColorHex is not null ? direct.ShadingPattern : inherited.ShadingPattern
+            Border = direct.BorderIsSet ? direct.Border : direct.Border ?? inherited.Border,
+            BorderIsSet = direct.BorderIsSet || inherited.BorderIsSet,
+            ShadingColorHex = direct.ShadingIsSet ? direct.ShadingColorHex : direct.ShadingColorHex ?? inherited.ShadingColorHex,
+            ShadingIsSet = direct.ShadingIsSet || inherited.ShadingIsSet,
+            ShadingPattern = direct.ShadingIsSet || direct.ShadingColorHex is not null ? direct.ShadingPattern : inherited.ShadingPattern
         };
     }
 
@@ -8537,6 +8539,7 @@ public static partial class DocxReader
         return ParagraphFormatting.Default with
         {
             Border = ReadParagraphBorder(pPr.Element(W + "pBdr")),
+            BorderIsSet = pPr.Element(W + "pBdr") is { } border && ReadParagraphBorder(border) is null,
             PageBreakBefore = pageBreakBefore,
             KeepWithNext = keepWithNext,
             KeepLinesTogether = keepLinesTogether,
@@ -8563,7 +8566,8 @@ public static partial class DocxReader
             // toggle). Otherwise the render cascade inherits the paragraph's style rather than 0/docDefault.
             SpaceBeforeIsSet = beforeAuto || spacing?.Attribute(W + "before") is not null,
             SpaceAfterIsSet = afterAuto || spacing?.Attribute(W + "after") is not null,
-            ShadingColorHex = shading is null or "auto" ? null : "#" + shading.TrimStart('#'),
+            ShadingColorHex = shd?.Attribute(W + "val")?.Value == "nil" || shading is null or "auto" ? null : "#" + shading.TrimStart('#'),
+            ShadingIsSet = shd is not null && (shd.Attribute(W + "val")?.Value == "nil" || shading is null or "auto"),
             ShadingPattern = shadingPattern,
             Alignment = jc switch
             {

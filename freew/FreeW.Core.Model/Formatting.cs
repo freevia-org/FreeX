@@ -660,6 +660,9 @@ public sealed record ParagraphFormatting
     /// </summary>
     public ParagraphBorder? Border { get; init; }
 
+    /// <summary>Explicitly suppress an inherited paragraph border when Border is null.</summary>
+    public bool BorderIsSet { get; init; }
+
     /// <summary>
     /// When true, a page break is forced before this paragraph (pPr/w:pageBreakBefore). Defaults to
     /// false so existing paragraphs are unaffected. Round-trips to docx as <c>w:pageBreakBefore</c>,
@@ -747,6 +750,9 @@ public sealed record ParagraphFormatting
     /// <see cref="ShadingColorHex"/> is set.
     /// </summary>
     public ShadingPattern ShadingPattern { get; init; } = ShadingPattern.Clear;
+
+    /// <summary>Explicitly suppress inherited shading when ShadingColorHex is null.</summary>
+    public bool ShadingIsSet { get; init; }
 
     /// <summary>
     /// Paragraph tab stops (pPr/w:tabs), in document order. Never null; defaults to an empty list so
