@@ -51,6 +51,26 @@ public sealed class ExternalLinkPathRecalcTests
         Values(sheet).Should().Equal(42d, 84d, 50d, 9d);
     }
 
+    [Fact]
+    public void TwoBooksWithOneFileName_NeverLendEachOtherTheirValues()
+    {
+        var (workbook, sheet) = Build(@"C:\A\Book.xlsx");
+        var other = new ExternalLinkModel { PackagePart = "xl/externalLinks/externalLink2.xml", TargetUri = @"C:\B\Book.xlsx", TargetMode = "External" };
+        other.SheetNames.Add("Data");
+        var cache = new ExternalCachedSheetModel { SheetId = 0 };
+        cache.Values[(1, 1)] = new NumberValue(1000);
+        other.CachedSheetData.Add(cache);
+        workbook.ExternalLinks.Add(other);
+        Set(sheet, 1, @"='[C:\A\Book.xlsx]Data'!$A$1", 0);
+        Set(sheet, 2, @"='[C:\B\Book.xlsx]Data'!$A$1", 0);
+        Set(sheet, 3, @"='[C:\C\Book.xlsx]Data'!$A$1", 7);
+        Set(sheet, 4, "='[Book.xlsx]Data'!$A$1", 7);
+
+        new RecalcEngine(new DependencyGraph(), new FormulaEvaluator()).RecalculateAllFormulas(workbook);
+
+        Values(sheet).Should().Equal(42d, 1000d, 7d, 7d);
+    }
+
     private static (Workbook Workbook, Sheet Sheet) Build(string target)
     {
         var workbook = new Workbook("Test");

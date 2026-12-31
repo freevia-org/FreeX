@@ -96,14 +96,22 @@ internal static class ExternalSheetReferenceResolver
                 return link;
         }
 
+        // Only a file name that fits one link alone: two books of that name in different folders
+        // must never lend each other their values.
         var fileName = FileName(wanted);
+        ExternalLinkModel? match = null;
         foreach (var link in workbook.ExternalLinks)
         {
-            if (FileNameMatches(NormalizeBookPath(link.TargetUri), fileName) || FileNameMatches(link.PackagePart, fileName))
-                return link;
+            if (!FileNameMatches(NormalizeBookPath(link.TargetUri), fileName) && !FileNameMatches(link.PackagePart, fileName))
+                continue;
+
+            if (match is not null)
+                return null;
+
+            match = link;
         }
 
-        return null;
+        return match;
     }
 
     // file:///C:/Data/Src%20Book.xlsx and C:\Data\Src Book.xlsx name the same book.
