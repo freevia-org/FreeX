@@ -4376,6 +4376,7 @@ public sealed partial class DocumentView : Control
         var runLineHeight = 0.0;
         var runText = new StringBuilder();
         RunFormatting? runFmt = null;
+        var runHorizontalScale = 1.0;
         LinkInfo? runLink = null;
         var runPageIndex = -1;
         var runCellTextDirection = CellTextDirection.Horizontal;
@@ -4454,7 +4455,7 @@ public sealed partial class DocumentView : Control
                 face,
                 color,
                 runText.ToString(),
-                runFmt.FontFamily) { Glyphs = runGlyphs }, runFmt, (runEndX - runStartX) / PxPerPoint, runLineHeight / PxPerPoint);
+                runFmt.FontFamily) { Glyphs = runGlyphs, HorizontalScale = runHorizontalScale }, runFmt, (runEndX - runStartX) / PxPerPoint, runLineHeight / PxPerPoint);
 
             if (decorationPlan.HasBorder && decorationPlan.Border is { } border)
             {
@@ -4614,6 +4615,7 @@ public sealed partial class DocumentView : Control
             runLink = null;
             runGlyphs = null;
             runBaselineDip = null;
+            runHorizontalScale = 1;
             runCellTextDirection = CellTextDirection.Horizontal;
             runCellTextRotationCenter = null;
             runCellTextClip = null;
@@ -4654,6 +4656,7 @@ public sealed partial class DocumentView : Control
                 && runPageIndex == pageIndex
                 && Math.Abs(g.Y - runY) < 0.5
                 && FormatKey(pdfFmt) == FormatKey(runFmt)
+                && g.CharacterScale == runHorizontalScale
                 && Nullable.Equals(g.Link, runLink)
                 && g.CellTextDirection == runCellTextDirection
                 && Nullable.Equals(g.CellTextRotationCenter, runCellTextRotationCenter)
@@ -4669,6 +4672,7 @@ public sealed partial class DocumentView : Control
                 runY = g.Y;
                 runLineHeight = 0;
                 runFmt = pdfFmt;
+                runHorizontalScale = g.CharacterScale;
                 runLink = g.Link;
                 runClip = g.PaintClip;
                 runPageIndex = pageIndex;
@@ -13850,6 +13854,15 @@ public sealed partial class DocumentView : Control
             !cell.IsTextElementContinuation && (cell.TextElement ?? cell.Ch.ToString()) == capText);
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveParagraphFmt(paragraph);
+        // Width scaling currently applies to simple LTR body text. Keep structured, bidi,
+        // drop-cap and complex-script paragraphs on their existing shaping path.
+        var scaleBodyText = !pf.Rtl && paragraph.DropCap is null && IsPlainTextEditable(paragraph)
+            && cells.All(cell => cell.Fmt.TextEffects is null)
+            && paragraph.Runs.All(run => run.Ruby is null
+                && run.Text.All(ch => ch is >= ' ' and <= '~'));
+        if (scaleBodyText)
+            for (var index = 0; index < cells.Count; index++)
+                cells[index] = cells[index] with { CharacterScale = BodyCharacterScale(cells[index].Fmt) };
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
         var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
@@ -14053,7 +14066,7 @@ public sealed partial class DocumentView : Control
                 if (decision.IsTextVisible)
                 {
                     var ft = BuildForLayout(cells[c].TextElement ?? cells[c].Ch.ToString(), cells[c].Fmt);
-                    measured[c] = ft.WidthIncludingTrailingWhitespace;
+                    measured[c] = ft.WidthIncludingTrailingWhitespace * cells[c].CharacterScale;
                     heights[c] = ft.Height;
                 }
             }
@@ -14995,7 +15008,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x + cells[c].RubyLeading, pageSpaceY, Math.Max(0, measured[c] - cells[c].RubyLeading - cells[c].RubyTrailing), lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun, SourceRun: cells[c].SourceRun, RubyLeading: cells[c].RubyLeading, RubyTrailing: cells[c].RubyTrailing));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x + cells[c].RubyLeading, pageSpaceY, Math.Max(0, measured[c] - cells[c].RubyLeading - cells[c].RubyTrailing), lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun, SourceRun: cells[c].SourceRun, RubyLeading: cells[c].RubyLeading, RubyTrailing: cells[c].RubyTrailing, CharacterScale: cells[c].CharacterScale));
             x += measured[c];
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
@@ -18312,12 +18325,12 @@ public sealed partial class DocumentView : Control
                         currentEffectRun.Right = pc.X + pc.W;
                     }
                     else
-                        context.DrawText(Build(text, drawFmt), new Point(pc.X, drawY));
+                        DrawCharacterScaledText(context, text, drawFmt, pc.X, drawY, pc.CharacterScale);
                 }
                 else
                 {
                     currentEffectRun = null;
-                    context.DrawText(Build(text, drawFmt), new Point(pc.X, drawY));
+                    DrawCharacterScaledText(context, text, drawFmt, pc.X, drawY, pc.CharacterScale);
                 }
             }
 
@@ -37125,6 +37138,23 @@ public sealed partial class DocumentView : Control
     private static EquationVisualStyle EquationDelimiterStyle { get; } = new(EquationVisualPlanner.DefaultMathFontFamily, false, EquationVisualPlanner.DelimiterFontSizeScale, EquationVisualBaselineRole.Normal, 0);
     private static EquationVisualStyle EquationFunctionNameStyle { get; } = new(EquationVisualPlanner.DefaultMathFontFamily, false, EquationVisualPlanner.StructureFontSizeScale, EquationVisualBaselineRole.Normal, 0);
 
+    private static double BodyCharacterScale(RunFormatting formatting) =>
+        formatting.CharacterScalePercent > 0 ? Math.Clamp(formatting.CharacterScalePercent, 1, 600) / 100.0 : 1;
+
+    private void DrawCharacterScaledText(DrawingContext context, string text, RunFormatting formatting,
+        double x, double y, double scale)
+    {
+        if (scale == 1)
+        {
+            context.DrawText(Build(text, formatting), new Point(x, y));
+            return;
+        }
+
+        using var transform = context.PushTransform(Matrix.CreateTranslation(-x, 0)
+            * Matrix.CreateScale(scale, 1) * Matrix.CreateTranslation(x, 0));
+        context.DrawText(Build(text, formatting), new Point(x, y));
+    }
+
     internal FormattedText Build(string text, RunFormatting fmt)
     {
         var typeface = new Typeface(
@@ -37435,7 +37465,8 @@ public sealed partial class DocumentView : Control
         BlockCustomXml? InlineCustomXml = null,
         InlineSmartTag? SmartTag = null,
         InlineBidiScope? BidiScope = null,
-        bool? BidiOriginalRtl = null);
+        bool? BidiOriginalRtl = null,
+        double CharacterScale = 1);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
@@ -37570,7 +37601,8 @@ public sealed partial class DocumentView : Control
         Rect? CellTextClip = null,
         bool ManualBreak = false,
         double RubyLeading = 0,
-        double RubyTrailing = 0)
+        double RubyTrailing = 0,
+        double CharacterScale = 1)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
