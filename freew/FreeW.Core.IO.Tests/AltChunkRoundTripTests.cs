@@ -229,11 +229,17 @@ public class AltChunkRoundTripTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NestedWordPackageAltChunk_RemapsCurrentAndPreviousStylesInNestedTable(bool accept)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void NestedWordPackageAltChunk_RemapsCurrentAndPreviousStylesInNestedTable(bool accept, bool previousDefault)
     {
-        var nested = new TextDocument();
+        var nested = new TextDocument
+        {
+            DefaultParagraph = new ParagraphFormatting { SpaceAfterPt = 17, SpaceAfterIsSet = true },
+            DefaultRun = new RunFormatting { FontFamily = "Times New Roman" }
+        };
         foreach (var (id, type) in new[]
         {
             ("OldP", StyleType.Paragraph), ("NewP", StyleType.Paragraph),
@@ -246,7 +252,7 @@ public class AltChunkRoundTripTests
             StyleId = "NewP",
             ParagraphFormatRevision = new ParagraphFormatRevision(ParagraphFormatting.Default, "Editor", null)
             {
-                HasPreviousStyleId = true, PreviousStyleId = "OldP"
+                HasPreviousStyleId = true, PreviousStyleId = previousDefault ? null : "OldP"
             }
         };
         paragraph.Runs.Add(new Run("tracked")
@@ -254,7 +260,7 @@ public class AltChunkRoundTripTests
             StyleId = "NewC",
             FormatRevision = new FormatRevision(RunFormatting.Default, "Editor", null)
             {
-                HasPreviousStyleId = true, PreviousStyleId = "OldC"
+                HasPreviousStyleId = true, PreviousStyleId = previousDefault ? null : "OldC"
             }
         });
         var inner = new Table();
@@ -293,15 +299,23 @@ public class AltChunkRoundTripTests
         run.StyleId.Should().NotBe("NewC");
         imported.Styles[target.StyleId!].Name.Should().Be("Nested NewP");
         imported.Styles[run.StyleId!].Name.Should().Be("Nested NewC");
-        imported.Styles[target.ParagraphFormatRevision!.PreviousStyleId!].Name.Should().Be("Nested OldP");
-        imported.Styles[run.FormatRevision!.PreviousStyleId!].Name.Should().Be("Nested OldC");
+        imported.Styles[target.ParagraphFormatRevision!.PreviousStyleId!].Name.Should()
+            .Be(previousDefault ? "Imported document defaults" : "Nested OldP");
+        if (previousDefault)
+            run.FormatRevision!.PreviousStyleId.Should().BeNull();
+        else
+            imported.Styles[run.FormatRevision!.PreviousStyleId!].Name.Should().Be("Nested OldC");
 
         var entries = RevisionList.Enumerate(imported).Where(e => ReferenceEquals(e.Paragraph, target)).ToArray();
         entries.Should().HaveCount(2);
         foreach (var entry in entries)
             (accept ? RevisionList.Accept(imported, entry) : RevisionList.Reject(imported, entry)).Should().BeTrue();
-        imported.Styles[target.StyleId!].Name.Should().Be(accept ? "Nested NewP" : "Nested OldP");
-        imported.Styles[run.StyleId!].Name.Should().Be(accept ? "Nested NewC" : "Nested OldC");
+        imported.Styles[target.StyleId!].Name.Should()
+            .Be(accept ? "Nested NewP" : previousDefault ? "Imported document defaults" : "Nested OldP");
+        if (!accept && previousDefault)
+            run.StyleId.Should().BeNull();
+        else
+            imported.Styles[run.StyleId!].Name.Should().Be(accept ? "Nested NewC" : "Nested OldC");
     }
 
     [Fact]

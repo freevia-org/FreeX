@@ -3306,7 +3306,8 @@ public static partial class DocxReader
         if (paragraph.ParagraphFormatRevision is { HasPreviousStyleId: true } paragraphRevision)
             paragraph.ParagraphFormatRevision = paragraphRevision with
             {
-                PreviousStyleId = RemapStyleId(paragraphRevision.PreviousStyleId, styleMap)
+                // An absent paragraph style inherits the nested document's defaults, not the host's.
+                PreviousStyleId = RemapStyleId(paragraphRevision.PreviousStyleId, styleMap) ?? defaultStyleId
             };
 
         foreach (var run in paragraph.Runs)
