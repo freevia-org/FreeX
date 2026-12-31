@@ -138,6 +138,21 @@ public sealed class HyperlinkDialogPlannerTests
     }
 
     [Fact]
+    public void ResolveCellTarget_UsesActiveCellWithinSelectionAndFallsBackToStart()
+    {
+        var sheetId = SheetId.New();
+        var start = new CellAddress(sheetId, 2, 2);
+        var end = new CellAddress(sheetId, 5, 4);
+        var selection = new GridRange(start, end);
+        var active = new CellAddress(sheetId, 4, 3);
+
+        HyperlinkDialogPlanner.ResolveCellTarget(selection, active).Should().Be(active);
+        HyperlinkDialogPlanner.ResolveCellTarget(selection, null).Should().Be(start);
+        HyperlinkDialogPlanner.ResolveCellTarget(selection, new CellAddress(sheetId, 6, 3)).Should().Be(start);
+        HyperlinkDialogPlanner.ResolveCellTarget(selection, new CellAddress(SheetId.New(), 4, 3)).Should().Be(start);
+    }
+
+    [Fact]
     public void Prefill_FromCellUsesExistingHyperlinkMetadataAndDisplayText()
     {
         var sheetId = SheetId.New();

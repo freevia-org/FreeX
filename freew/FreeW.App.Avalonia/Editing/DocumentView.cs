@@ -19716,14 +19716,6 @@ public sealed partial class DocumentView : Control
         Point origin,
         Point center)
     {
-        if (CurrentShapeTextSelection is not { } selection
-            || selection.Start.BlockIndex != shapeData.BlockIndex
-            || selection.Start.RunIndex != shapeData.RunIndex
-            || !TryGetShapeTextTarget(
-                shapeData.BlockIndex, shapeData.RunIndex, shapeData.ChildPath,
-                out _, out var shape))
-            return;
-
         IDisposable? rotation = null;
         if (shapeData.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)
         {
@@ -19738,28 +19730,38 @@ public sealed partial class DocumentView : Control
 
         try
         {
-            foreach (var glyph in layout.Glyphs)
-            {
-                if (glyph.IsListMarker)
-                    continue;
-                var position = (shapeData.BlockIndex, shapeData.RunIndex, glyph.ParagraphIndex,
-                    glyph.RunIndex, glyph.Offset);
-                if (CompareShapeTextPositions(position, selection.Start) < 0
-                    || CompareShapeTextPositions(position, selection.End) >= 0)
-                    continue;
-
-                context.FillRectangle(SelectionBrush, new Rect(
-                    origin.X + glyph.X,
-                    origin.Y + glyph.Y,
-                    Math.Max(1, glyph.Width),
-                    Math.Max(1, glyph.Height)));
-            }
+            foreach (var bounds in ShapeTextSelectionBounds(shapeData, layout, origin))
+                context.FillRectangle(SelectionBrush, bounds);
         }
         finally
         {
             rotation?.Dispose();
         }
     }
+
+    private IEnumerable<Rect> ShapeTextSelectionBounds(
+        FloatingShapeData shapeData, DrawingObjectTextLayoutPlan layout, Point origin)
+    {
+        var owner = shapeData.TextPlan?.LinkedFrame;
+        var block = owner?.OwnerBlockIndex ?? shapeData.BlockIndex;
+        var run = owner?.OwnerRunIndex ?? shapeData.RunIndex;
+        if (CurrentShapeTextSelection is not { } selection
+            || selection.Start.BlockIndex != block || selection.Start.RunIndex != run
+            || !TryGetShapeTextTarget(block, run, shapeData.ChildPath, out _, out _))
+            yield break;
+
+        foreach (var glyph in layout.Glyphs)
+        {
+            if (glyph.IsListMarker)
+                continue;
+            var position = (block, run, glyph.ParagraphIndex, glyph.RunIndex, glyph.Offset);
+            if (CompareShapeTextPositions(position, selection.Start) >= 0
+                && CompareShapeTextPositions(position, selection.End) < 0)
+                yield return new Rect(origin.X + glyph.X, origin.Y + glyph.Y,
+                    Math.Max(1, glyph.Width), Math.Max(1, glyph.Height));
+        }
+    }
+
 
     /// <summary>
     /// Resolves the caret-stop (pre-computed by <see cref="BuildShapeTextCaretStops"/>) matching the
@@ -19790,6 +19792,7 @@ public sealed partial class DocumentView : Control
         }
         return false;
     }
+
 
     private static bool ShapeChildPathsEqual(IReadOnlyList<int>? a, IReadOnlyList<int>? b) =>
         a is null || b is null ? a is null && b is null : a.SequenceEqual(b);
@@ -19928,14 +19931,14 @@ public sealed partial class DocumentView : Control
                 // different (non-active) shape that merely shares this pass's loop.
                 if (IsFocused && CurrentShapeTextSelection is null
                     && TryGetActiveShapeCaretStop(out var caretStop)
-                    && caretStop.BlockIndex == sd.BlockIndex
-                    && caretStop.RunIndex == sd.RunIndex
+                    && caretStop.FrameBlockIndex == sd.BlockIndex
+                    && caretStop.FrameRunIndex == sd.RunIndex
                     && ShapeChildPathsEqual(caretStop.ChildPath, sd.ChildPath))
                 {
                     context.FillRectangle(Brushes.Black, new Rect(caretStop.X, caretStop.Y, 1.5, caretStop.Height));
                 }
                 if (IsFocused && TryGetActiveShapeCaretStop(out var imeStop)
-                    && imeStop.BlockIndex == sd.BlockIndex && imeStop.RunIndex == sd.RunIndex
+                    && imeStop.FrameBlockIndex == sd.BlockIndex && imeStop.FrameRunIndex == sd.RunIndex
                     && ShapeChildPathsEqual(imeStop.ChildPath, sd.ChildPath))
                     DrawImePreeditAt(context, new Rect(imeStop.X, imeStop.Y, 1.5, imeStop.Height));
                 rotation?.Dispose();
@@ -21735,17 +21738,21 @@ public sealed partial class DocumentView : Control
                     || hitRun.Shape is not { } hitShape || LinkedTextBoxStory.Resolve(_doc, hitShape) is not { } chain
                     || chain[0].BlockIndex != active.BlockIndex || chain[0].RunIndex != active.RunIndex)
                     return false;
-                localPoint = point;
+                localPoint = UntransformPoint(point, floatHit.Rect, hitShape.RotationAngle, hitShape.FlipH, hitShape.FlipV);
                 var frameStops = _shapeTextCaretStops.Where(s => s.BlockIndex == active.BlockIndex
                     && s.RunIndex == active.RunIndex && s.FrameBlockIndex == floatHit.BlockIndex
                     && s.FrameRunIndex == floatHit.RunIndex).ToArray();
                 if (frameStops.Length == 0) return false;
-                var nearest = frameStops.OrderBy(s => VerticalDistance(point.Y, s.Y, s.Height))
-                    .ThenBy(s => Math.Abs(point.X - s.X)).First();
+                var first = frameStops[0];
+                localPoint = RotateAround(localPoint, new Point(first.RotationCenterX, first.RotationCenterY), -first.RotationRadians);
+                var nearest = frameStops.OrderBy(s => VerticalDistance(localPoint.Y, s.Y, s.Height))
+                    .ThenBy(s => Math.Abs(localPoint.X - s.X)).First();
                 resolved = (nearest.BlockIndex, nearest.RunIndex, nearest.TextParagraphIndex, nearest.TextRunIndex, nearest.Offset);
                 return true;
             }
-            localPoint = point;
+            localPoint = TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var directRun) && directRun.Shape is { } directShape
+                ? UntransformPoint(point, floatHit.Rect, directShape.RotationAngle, directShape.FlipH, directShape.FlipV)
+                : point;
         }
 
         var stops = _shapeTextCaretStops

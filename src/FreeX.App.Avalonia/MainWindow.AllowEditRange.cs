@@ -345,8 +345,7 @@ public sealed partial class MainWindow
             sheetId,
             result,
             dialogRangePassword,
-            dialogRangePasswordChanged,
-            _session.ActiveSheet.AllowEditRangePasswords);
+            dialogRangePasswordChanged);
         if (plan is null)
             return;
 

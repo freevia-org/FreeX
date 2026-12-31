@@ -168,6 +168,6 @@ public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int tar
 
     private static bool Eligible(Shape shape) => shape.Kind == ShapeKind.TextBox && shape.IsFloating
         && shape.TextDirection is ShapeTextDirection.Horizontal or ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270
-        && shape.RotationAngle == 0 && !shape.FlipH && !shape.FlipV
+        && double.IsFinite(shape.RotationAngle)
         && double.IsFinite(shape.WidthPt) && double.IsFinite(shape.HeightPt) && shape.WidthPt > 0 && shape.HeightPt > 0;
 }
