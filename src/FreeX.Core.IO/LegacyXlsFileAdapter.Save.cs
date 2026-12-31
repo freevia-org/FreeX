@@ -320,7 +320,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteExternalBookPaths();
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
+            {
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteAllowEditRanges(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+            }
+
+            WriteCalculationOptions();
             WriteWorkbookView();
             CollectWarnings();
         }
