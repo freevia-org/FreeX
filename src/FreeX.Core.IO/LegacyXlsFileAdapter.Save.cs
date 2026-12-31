@@ -309,9 +309,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         return KindOrder.Where(changed.Contains).ToList();
     }
 
+    // Data validations are written (LegacyXlsDataValidations), so their changes are not named.
+    private const string ValidationKind = "data validations";
+
     private static readonly string[] KindOrder =
     [
-        "conditional formats", "data validations", "pictures", "shapes", "text boxes", "charts",
+        "conditional formats", "pictures", "shapes", "text boxes", "charts",
         "form controls", "pivot tables", "sparklines", "embedded objects"
     ];
 
@@ -333,7 +336,6 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         var counts = new (int Count, string One, string Many)[]
         {
             (workbook.Sheets.Sum(sheet => sheet.ConditionalFormats.Count), "conditional format", "conditional formats"),
-            (workbook.Sheets.Sum(sheet => sheet.DataValidations.Count), "data validation rule", "data validation rules"),
             (workbook.Sheets.Sum(sheet => sheet.Charts.Count), "chart", "charts"),
             (workbook.Sheets.Sum(sheet => sheet.Pictures.Count), "picture", "pictures"),
             (workbook.Sheets.Sum(sheet => sheet.DrawingShapes.Count), "shape", "shapes"),
@@ -383,6 +385,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _runFontsOverLimit;
         private int _tablesNotSaved;
         private int _dataTablesNotSaved;
+        private int _validationsOnOtherSheets;
+        private int _validationsNotSaved;
+        private IReadOnlyDictionary<SheetId, string>? _currentFeatureFingerprint;
         private readonly HashSet<uint> _tableIds = [];
         private int _tableFiltersDropped;
         private int _sheetFiltersDropped;
@@ -420,6 +425,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             for (var index = 0; index < targetSheets.Count; index++)
             {
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteAutoFilter(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
             }
 
@@ -806,6 +812,24 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 return $"[names]: The defined name \"{name}\" could not be written to the Excel 97-2003 format.";
             }
             return null;
+        }
+
+        // A sheet whose rules are as the file has them keeps its records; see LegacyXlsDataValidations.
+        private void WriteDataValidations(Sheet sheet, HSSFSheet target, int index)
+        {
+            if (_source is not null && ValidationsAsLoaded(sheet.Id))
+                return;
+            var (otherSheet, notSaved) = LegacyXlsDataValidations.Write(_hssf, index, sheet, target);
+            _validationsOnOtherSheets += otherSheet;
+            _validationsNotSaved += notSaved;
+        }
+
+        private bool ValidationsAsLoaded(SheetId sheetId)
+        {
+            _currentFeatureFingerprint ??= ComputeUnmodeledFeatureFingerprint(_workbook);
+            return _source!.UnmodeledFeatureFingerprint.TryGetValue(sheetId, out var loaded) &&
+                   _currentFeatureFingerprint.TryGetValue(sheetId, out var current) &&
+                   KindHashes(loaded).GetValueOrDefault(ValidationKind) == KindHashes(current).GetValueOrDefault(ValidationKind);
         }
 
         // The sheet AutoFilter: its range was never written, and its criteria were neither read nor
@@ -2648,6 +2672,20 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 Warnings.Add(string.Create(
                     CultureInfo.InvariantCulture,
                     $"[xls-limits]: {_tablesNotSaved:N0} table{(_tablesNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_tablesNotSaved == 1 ? "has" : "have")} column names the Excel 97-2003 format cannot hold; the cells were saved without the table."));
+            }
+
+            if (_validationsOnOtherSheets > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_validationsOnOtherSheets:N0} data validation rule{(_validationsOnOtherSheets == 1 ? " refers" : "s refer")} to another sheet, which the Excel 97-2003 format cannot hold; {(_validationsOnOtherSheets == 1 ? "it was" : "they were")} not saved. A defined name for the cells keeps such a rule."));
+            }
+
+            if (_validationsNotSaved > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_validationsNotSaved:N0} data validation rule{(_validationsNotSaved == 1 ? " is" : "s are")} beyond row 65,536 or column IV, or {(_validationsNotSaved == 1 ? "has" : "have")} a list or formula the Excel 97-2003 format cannot hold; {(_validationsNotSaved == 1 ? "it was" : "they were")} not saved."));
             }
 
             if (_tableFiltersDropped > 0)
