@@ -33546,6 +33546,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Toggle bullet/number formatting over every paragraph spanned by the selection.</summary>
     public void ToggleList(ListKind kind)
     {
+        if (TryToggleTableList(kind)) return;
         if (_hfCaret is not null)
         {
             FormatSelectedParagraphs(f => f with { ListKind = f.ListKind == kind ? ListKind.None : kind });
