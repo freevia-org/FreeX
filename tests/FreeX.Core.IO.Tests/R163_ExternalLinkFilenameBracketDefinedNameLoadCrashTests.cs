@@ -123,7 +123,8 @@ public sealed class R163_ExternalLinkFilenameBracketDefinedNameLoadCrashTests
         var loaded = adapter.Load(source);
         loaded.Sheets.Select(s => s.Name).Should().BeEquivalentTo("Sheet1", "Other");
         loaded.NamedRanges.Should().NotContainKey("TaxRate");
-        loaded.NamedFormulas.Should().NotContainKey("TaxRate");
+        // Loaded as a formula, so a cell using it takes the link's cached value.
+        loaded.NamedFormulas.Should().ContainKey("TaxRate");
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────

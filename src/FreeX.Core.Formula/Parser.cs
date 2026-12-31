@@ -938,7 +938,10 @@ public sealed class Parser
                 // ':' can never appear in a real (unquoted-content) sheet name (see
                 // Workbook.InvalidSheetNameChars), so any ':' found here is unambiguously the span
                 // separator, never part of either sheet's name.
-                var colonIndex = sheetToken.Value.IndexOf(':');
+                // A linked book's path can hold a colon too ('[C:\Data\Book.xlsx]Sheet1'!A1, or
+                // 'C:\Data\[Book.xlsx]Sheet1'!A1), so the span separator is looked for after it.
+                var bookEnd = sheetToken.Value.IndexOf(']') + 1;
+                var colonIndex = sheetToken.Value.IndexOf(':', bookEnd);
                 if (colonIndex >= 0)
                 {
                     var startSheet = sheetToken.Value[..colonIndex];

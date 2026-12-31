@@ -31,8 +31,8 @@ internal static class XlsxSheetProtectionPermissionMapper
         (SheetProtectionPermission.Sort, "sort", false),
         (SheetProtectionPermission.UseAutoFilter, "autoFilter", false),
         (SheetProtectionPermission.UsePivotTableReports, "pivotTables", false),
-        (SheetProtectionPermission.EditObjects, "objects", false),
-        (SheetProtectionPermission.EditScenarios, "scenarios", false)
+        (SheetProtectionPermission.EditObjects, "objects", true),
+        (SheetProtectionPermission.EditScenarios, "scenarios", true)
     ];
 
     /// <summary>
@@ -51,6 +51,11 @@ internal static class XlsxSheetProtectionPermissionMapper
     public static List<SheetProtectionPermission> Read(XElement? protection)
     {
         var permissions = new List<SheetProtectionPermission>();
+        // A sheet without protection keeps the model's default, the options Excel's Protect Sheet
+        // dialog starts with: selecting cells only.
+        if (protection is null)
+            return [SheetProtectionPermission.SelectLockedCells, SheetProtectionPermission.SelectUnlockedCells];
+
         foreach (var (permission, attributeName, defaultAllowed) in Entries)
         {
             var isAllowed = protection?.Attribute(attributeName) is { } attribute
