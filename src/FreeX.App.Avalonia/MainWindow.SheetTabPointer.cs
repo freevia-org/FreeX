@@ -23,6 +23,8 @@ public sealed partial class MainWindow
     private IPointer? _sheetTabDragPointer;
     private SheetId? _sheetTabDeferredClickId;
     private bool _sheetTabDragMoved;
+    private Point? _sheetTabDragViewportPoint;
+    private DispatcherTimer? _sheetTabDragScrollTimer;
     private SheetId? _sheetTabModifierClickSuppressionId;
     private bool _activateSheetDialogOpenOrPending;
 
@@ -90,7 +92,7 @@ public sealed partial class MainWindow
             args.Handled = true;
 
         _sheetTabDragId = sheetId;
-        _sheetTabDragStart = args.GetPosition(_sheetTabsHost);
+        _sheetTabDragStart = args.GetPosition(_sheetTabsScroller);
         _sheetTabDragPendingToIndex = null;
         _sheetTabDragPointer = args.Pointer;
         _sheetTabsHost.PointerMoved += SheetTabDragPointerMoved;
@@ -146,13 +148,31 @@ public sealed partial class MainWindow
             return;
         }
 
-        var current = args.GetPosition(_sheetTabsHost);
-        if (Math.Abs(current.X - _sheetTabDragStart.X) < SheetTabDragThreshold)
+        var viewportPoint = args.GetPosition(_sheetTabsScroller);
+        // Discard the previous target when the pointer leaves the tab strip or
+        // returns to the dragged tab.
+        _sheetTabDragPendingToIndex = null;
+        if (Math.Abs(viewportPoint.X - _sheetTabDragStart.X) < SheetTabDragThreshold)
+        {
+            StopSheetTabDragScrolling();
             return;
+        }
 
         _sheetTabDragMoved = true;
         _sheetTabModifierClickSuppressionId = null;
+        _sheetTabDragViewportPoint = viewportPoint;
+        if (IsInsideSheetTabViewport(viewportPoint))
+            UpdateSheetTabDragTarget(args.GetPosition(_sheetTabsHost), draggedId);
+        UpdateSheetTabDragScrolling(viewportPoint);
+    }
 
+    private bool IsInsideSheetTabViewport(Point point) =>
+        point.X >= 0 && point.X <= _sheetTabsScroller.Viewport.Width &&
+        point.Y >= 0 && point.Y <= _sheetTabsScroller.Bounds.Height;
+
+    private void UpdateSheetTabDragTarget(Point current, SheetId draggedId)
+    {
+        _sheetTabDragPendingToIndex = null;
         var target = FindSheetTabDragTarget(current, draggedId);
         if (target is not { } dragTarget)
             return;
@@ -165,6 +185,76 @@ public sealed partial class MainWindow
             return;
 
         _sheetTabDragPendingToIndex = toIndex;
+    }
+
+    private void UpdateSheetTabDragScrolling(Point point)
+    {
+        if (GetSheetTabDragScrollDirection(point) == 0)
+        {
+            _sheetTabDragScrollTimer?.Stop();
+            return;
+        }
+
+        if (_sheetTabDragScrollTimer is null)
+        {
+            _sheetTabDragScrollTimer = new DispatcherTimer(DispatcherPriority.Input)
+            {
+                Interval = TimeSpan.FromMilliseconds(80),
+            };
+            _sheetTabDragScrollTimer.Tick += (_, _) => ScrollSheetTabsDuringDrag();
+            Closed += (_, _) => StopSheetTabDragScrolling();
+        }
+        _sheetTabDragScrollTimer.Start();
+    }
+
+    private int GetSheetTabDragScrollDirection(Point point)
+    {
+        const double edgeWidth = 24;
+        var width = _sheetTabsScroller.Viewport.Width;
+        if (width <= 0 || !IsInsideSheetTabViewport(point))
+            return 0;
+        if (point.X < Math.Min(edgeWidth, width / 2) &&
+            SheetTabPointerPlanner.CanScrollLeft(_sheetTabsScroller.Offset.X))
+            return -1;
+        if (point.X > width - Math.Min(edgeWidth, width / 2) &&
+            SheetTabPointerPlanner.CanScrollRight(_sheetTabsScroller.Offset.X,
+                _sheetTabsScroller.Extent.Width, width))
+            return 1;
+        return 0;
+    }
+
+    private void ScrollSheetTabsDuringDrag()
+    {
+        if (_sheetTabDragId is not { } draggedId || _sheetTabDragViewportPoint is not { } point)
+        {
+            StopSheetTabDragScrolling();
+            return;
+        }
+
+        var direction = GetSheetTabDragScrollDirection(point);
+        if (direction == 0)
+        {
+            _sheetTabDragScrollTimer?.Stop();
+            return;
+        }
+
+        var offset = SheetTabPointerPlanner.CalculateHorizontalScrollOffset(
+            _sheetTabsScroller.Offset.X, _sheetTabsScroller.Extent.Width,
+            _sheetTabsScroller.Viewport.Width, direction * 24);
+        _sheetTabsScroller.Offset = new Vector(offset, _sheetTabsScroller.Offset.Y);
+        // The scroll presenter updates its visual transform during layout.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_sheetTabDragId == draggedId && _sheetTabDragViewportPoint == point &&
+                _sheetTabsScroller.TranslatePoint(point, _sheetTabsHost) is { } current)
+                UpdateSheetTabDragTarget(current, draggedId);
+        }, DispatcherPriority.Background);
+    }
+
+    private void StopSheetTabDragScrolling()
+    {
+        _sheetTabDragScrollTimer?.Stop();
+        _sheetTabDragViewportPoint = null;
     }
 
     private void SheetTabDragPointerReleased(object? sender, PointerReleasedEventArgs args)
@@ -263,6 +353,7 @@ public sealed partial class MainWindow
 
     private void ClearSheetTabDragState(bool releasePointer = true)
     {
+        StopSheetTabDragScrolling();
         _sheetTabsHost.PointerMoved -= SheetTabDragPointerMoved;
         _sheetTabsHost.PointerReleased -= SheetTabDragPointerReleased;
         _sheetTabsHost.PointerCaptureLost -= SheetTabDragPointerCaptureLost;

@@ -126,13 +126,18 @@ public sealed partial class XlsxFileAdapter
 
         if (modelUnchanged && !mustDropVbaProject)
         {
-            if (mustRetypeWorkbook)
+            // Links kept relative to the opened file are rewritten when it is saved to another folder.
+            var rebaseLinks = workbook.ExternalLinks.Count > 0 && ExternalLinkPathRebase.Folders(workbook) is not null;
+            if (mustRetypeWorkbook || rebaseLinks)
             {
-                // Retype a copy: the target may be write-only or unseekable (a plain copy of the
+                // Change a copy: the target may be write-only or unseekable (a plain copy of the
                 // source never needed more), and a zip can only be updated in a seekable, readable stream.
                 using var copy = new MemoryStream();
                 sourcePackage!.CopyTo(copy);
-                SetPlainWorkbookContentType(copy);
+                if (mustRetypeWorkbook)
+                    SetPlainWorkbookContentType(copy);
+                if (rebaseLinks)
+                    XlsxExternalLinkPathRebaser.Apply(copy, workbook);
                 copy.Position = 0;
                 copy.CopyTo(stream);
             }
@@ -904,6 +909,7 @@ public sealed partial class XlsxFileAdapter
         {
             ApplyDynamicArrayCollapsedMetadataMarkers(package, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
             RestoreUnparsedFormulaText(package, unparsedFormulasBySheet);
+            XlsxExternalLinkPathRebaser.Apply(package, workbook);
             sourcePackage?.RestoreWorkbookDefinedNames(package, workbook);
             // The source's template type is merged back like any other part's; a plain target
             // must not keep it (or a macroEnabled one), or Excel will not open the .xlsx.
