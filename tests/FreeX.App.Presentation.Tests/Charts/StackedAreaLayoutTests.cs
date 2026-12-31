@@ -14,6 +14,18 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class StackedAreaLayoutTests
 {
     [Fact]
+    public void Log_stacked_area_breaks_at_nonpositive_totals_and_recovers_on_later_layers()
+    {
+        var chart = Chart(ChartType.StackedArea, c => c.YAxisLogScale = true);
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C", "D", "E"],
+            [Series(0, "Base", 10, 20, -10, 30, 40), Series(1, "Top", 1, 2, 15, 3, 4)]));
+        double.IsNaN(layout.Series[0].Points[2].Position.Y).Should().BeTrue();
+        layout.Series[1].Points[2].DataY.Should().Be(5);
+        double.IsFinite(layout.Series[1].Points[2].Position.Y).Should().BeTrue();
+        layout.Series[1].BaselinePoints[2].Position.Y.Should().Be(layout.ValueAxis!.Scale.ScreenMin);
+    }
+
+    [Fact]
     public void Percent_stacked_area_keeps_scatter_overlay_out_of_the_stack()
     {
         var chart = Chart(ChartType.PercentStackedArea, c => c.ComboScatterSeriesIndexes = [1]);
