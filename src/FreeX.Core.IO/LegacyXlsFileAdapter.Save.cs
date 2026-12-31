@@ -37,10 +37,6 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         "This workbook was opened as values only, so saving it back to the Excel 97-2003 format " +
         "would overwrite the original file's formulas and formatting. Use Save As to save a copy.";
 
-    private const string UnmodeledFeatureEditsWarning =
-        "[xls-save]: Conditional formatting, data validation, pictures, shapes " +
-        "or charts were changed in FreeX. Saving to the Excel 97-2003 format does not write those " +
-        "changes yet, so the file keeps the versions it was opened with. Save as .xlsx or .xlsm to keep them.";
 
     // The password Excel encrypts a file with when only its workbook structure has a password.
     private const string ExcelDefaultPassword = "VelvetSweatshop";
@@ -109,12 +105,19 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         // Nothing changed since the file was opened (or last saved): write it back byte-for-byte,
         // like the .xlsx adapter does, so an open-and-save leaves the file untouched.
+        // Objects the writer does not write (a sparkline added, a validation changed) are named,
+        // even when the save writes the file back as it was.
+        var changedObjects = source is null
+            ? []
+            : ChangedUnmodeledFeatures(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook));
         var currentModelFingerprint = source is null ? null : TryCreateModelFingerprint(workbook);
         if (source?.ModelFingerprint is not null &&
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
-            return XlsxSaveResult.Clean;
+            return changedObjects.Count == 0
+                ? XlsxSaveResult.Clean
+                : new XlsxSaveResult([UnmodeledFeatureEditsWarning(changedObjects)]);
         }
 
         var sourceFileSystem = source is null ? null : OpenHssfFileSystem(source.Bytes);
@@ -126,10 +129,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         writer.Write();
         warnings.AddRange(writer.Warnings);
 
-        if (source is not null &&
-            UnmodeledFeaturesChanged(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook)))
+        if (changedObjects.Count > 0)
+            warnings.Add(UnmodeledFeatureEditsWarning(changedObjects));
+        else if (source is null && UnwrittenObjectsWarning(workbook) is { } unwritten)
         {
-            warnings.Add(UnmodeledFeatureEditsWarning);
+            warnings.Add(unwritten);
         }
 
         if (source is null && workbook.HasVbaProjectPackage)
@@ -248,13 +252,78 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     // Compared sheet by sheet: a deleted sheet takes its conditional formats, charts and pictures
     // with it, as in Excel, so only a sheet that is still there (or a new sheet that has any) can
-    // have changes the file does not hold.
-    private static bool UnmodeledFeaturesChanged(
+    // have changes the file does not hold. Returns the kinds that changed, in a fixed order.
+    private static List<string> ChangedUnmodeledFeatures(
         IReadOnlyDictionary<SheetId, string> loaded,
-        IReadOnlyDictionary<SheetId, string> current) =>
-        current.Any(pair => loaded.TryGetValue(pair.Key, out var before)
-            ? !string.Equals(before, pair.Value, StringComparison.Ordinal)
-            : !string.Equals(pair.Value, NativeJsonAdapter.EmptyLegacyUnmodeledFeatureFingerprint, StringComparison.Ordinal));
+        IReadOnlyDictionary<SheetId, string> current)
+    {
+        var empty = KindHashes(NativeJsonAdapter.EmptyLegacyUnmodeledFeatureFingerprint);
+        var changed = new List<string>();
+        foreach (var (sheetId, fingerprint) in current)
+        {
+            var before = loaded.TryGetValue(sheetId, out var loadedFingerprint) ? KindHashes(loadedFingerprint) : empty;
+            foreach (var (kind, hash) in KindHashes(fingerprint))
+            {
+                if (!changed.Contains(kind) && (!before.TryGetValue(kind, out var previous) || previous != hash))
+                    changed.Add(kind);
+            }
+        }
+        return KindOrder.Where(changed.Contains).ToList();
+    }
+
+    private static readonly string[] KindOrder =
+    [
+        "conditional formats", "data validations", "pictures", "shapes", "text boxes", "charts",
+        "form controls", "pivot tables", "sparklines", "embedded objects"
+    ];
+
+    private static Dictionary<string, string> KindHashes(string fingerprint) =>
+        fingerprint.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => part.Split('=', 2))
+            .Where(part => part.Length == 2)
+            .ToDictionary(part => part[0], part => part[1]);
+
+    private static string UnmodeledFeatureEditsWarning(IReadOnlyList<string> kinds) =>
+        $"[xls-save]: The {JoinKinds(kinds)} were changed in FreeX. Saving to the Excel 97-2003 format " +
+        "does not write those changes yet, so the file keeps the versions it was opened with. " +
+        "Save as .xlsx or .xlsm to keep them.";
+
+    // A workbook that did not come from an .xls is written from the model, and the writer does not
+    // write these kinds of objects yet: name each one with its count, so the loss is not silent.
+    private static string? UnwrittenObjectsWarning(Workbook workbook)
+    {
+        var counts = new (int Count, string One, string Many)[]
+        {
+            (workbook.Sheets.Sum(sheet => sheet.ConditionalFormats.Count), "conditional format", "conditional formats"),
+            (workbook.Sheets.Sum(sheet => sheet.DataValidations.Count), "data validation rule", "data validation rules"),
+            (workbook.Sheets.Sum(sheet => sheet.Charts.Count), "chart", "charts"),
+            (workbook.Sheets.Sum(sheet => sheet.Pictures.Count), "picture", "pictures"),
+            (workbook.Sheets.Sum(sheet => sheet.DrawingShapes.Count), "shape", "shapes"),
+            (workbook.Sheets.Sum(sheet => sheet.TextBoxes.Count), "text box", "text boxes"),
+            (workbook.Sheets.Sum(sheet => sheet.FormControls.Count), "form control", "form controls"),
+            (workbook.Sheets.Sum(sheet => sheet.PivotTables.Count), "pivot table", "pivot tables"),
+            (workbook.Sheets.Sum(sheet => sheet.Sparklines.Count), "sparkline", "sparklines"),
+            (workbook.Sheets.Sum(sheet => sheet.OleObjects.Count), "embedded object", "embedded objects"),
+        };
+        var parts = counts.Where(kind => kind.Count > 0)
+            .Select(kind => kind.Count.ToString(CultureInfo.InvariantCulture) + " " + (kind.Count == 1 ? kind.One : kind.Many))
+            .ToList();
+        if (parts.Count == 0)
+            return null;
+        var those = counts.Sum(kind => kind.Count) == 1 ? "it was" : "they were";
+        // Excel drops sparklines from an .xls too; the others it keeps.
+        var sparklines = workbook.Sheets.Any(sheet => sheet.Sparklines.Count > 0) ? " The format has no sparklines." : "";
+        return $"[xls-save]: Saving to the Excel 97-2003 format does not write this workbook's {JoinKinds(parts)} yet, " +
+            $"so {those} left out.{sparklines} Save as .xlsx or .xlsm to keep them.";
+    }
+
+    private static string JoinKinds(IReadOnlyList<string> kinds) =>
+        kinds.Count switch
+        {
+            1 => kinds[0],
+            2 => kinds[0] + " and " + kinds[1],
+            _ => string.Join(", ", kinds.Take(kinds.Count - 1)) + " and " + kinds[^1]
+        };
 
     private sealed partial class BiffWorkbookWriter
     {
@@ -901,6 +970,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             _sourceRichText = CaptureRichText(target);
             var annotations = CaptureLegacyAnnotations(target);
+            _sourceRowHeights = CaptureRowHeights(target);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
             var (outsideGrid, overLimit) = ReplacePageBreaks(modelSheet, target);
@@ -937,6 +1007,21 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             return richText;
+        }
+
+        // The file's own row heights, in points, before the rows are cleared: a height the model
+        // still has, to the pixel, is written back as the file had it.
+        private Dictionary<uint, float> _sourceRowHeights = [];
+
+        private static Dictionary<uint, float> CaptureRowHeights(HSSFSheet target)
+        {
+            var heights = new Dictionary<uint, float>();
+            for (var rowIndex = target.FirstRowNum; rowIndex <= target.LastRowNum; rowIndex++)
+            {
+                if (target.GetRow(rowIndex) is { } row)
+                    heights[(uint)rowIndex + 1] = row.HeightInPoints;
+            }
+            return heights;
         }
 
         private static void ClearCellsAndRows(HSSFSheet target)
@@ -1099,8 +1184,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             if (modelSheet.DefaultColumnWidth > 0)
                 WriteDefaultColumnWidth(target, modelSheet.DefaultColumnWidth);
-            if (modelSheet.DefaultRowHeight > 0)
+            // FreeX keeps row heights in whole pixels: a height from the file that rounds to the same
+            // pixels is kept as the file has it (14.5 pt, not 14.25), so rows and the drawings
+            // anchored on them do not move.
+            if (modelSheet.DefaultRowHeight > 0 &&
+                PointsToPixels(target.DefaultRowHeightInPoints) != modelSheet.DefaultRowHeight)
+            {
                 target.DefaultRowHeightInPoints = (float)PixelsToPoints(modelSheet.DefaultRowHeight);
+            }
 
             // A column with no width of its own is drawn at the sheet's default; one that had a
             // width and lost it in FreeX is set back to it.
@@ -1193,7 +1284,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private void ApplyRowProperties(Sheet modelSheet, IRow row, uint rowNumber)
         {
             if (modelSheet.RowHeights.TryGetValue(rowNumber, out var heightPixels) && heightPixels > 0)
-                row.HeightInPoints = (float)PixelsToPoints(heightPixels);
+            {
+                row.HeightInPoints =
+                    _sourceRowHeights.TryGetValue(rowNumber, out var filePoints) && PointsToPixels(filePoints) == heightPixels
+                        ? filePoints
+                        : (float)PixelsToPoints(heightPixels);
+            }
             // A row hidden by a filter or by a collapsed outline group is a hidden row in the file, as
             // the .xlsx and .xlsb writers save it and as Excel writes it.
             row.ZeroHeight = modelSheet.HiddenRows.Contains(rowNumber) ||
@@ -2429,23 +2525,33 @@ public sealed partial class NativeJsonAdapter
     internal static string EmptyLegacyUnmodeledFeatureFingerprint { get; } =
         CreateLegacyUnmodeledFeatureFingerprint(new Workbook("empty"), new Workbook("empty").AddSheet("Sheet1"));
 
-    private static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook, Sheet sheet)
+    // One hash for each kind of object, "kind=hash;...", so a save can name the kinds that changed.
+    private static string CreateLegacyUnmodeledFeatureFingerprint(Workbook workbook, Sheet sheet) =>
+        string.Join(";", LegacyUnmodeledFeatureContents(workbook, sheet)
+            .Select(kind => kind.Name + "=" + HashOf(kind.Content)));
+
+    internal static IEnumerable<(string Name, object Content)> LegacyUnmodeledFeatureContents(Workbook workbook, Sheet sheet)
+    {
+        yield return ("conditional formats", sheet.ConditionalFormats.Select(FromConditionalFormat));
+        yield return ("data validations", sheet.DataValidations.Select(validation => ToDataValidationDto(validation, sheet.Id)));
+        yield return ("pictures", sheet.Pictures.Select(NativeJsonVisualDtoMapper.FromPicture));
+        yield return ("shapes", sheet.DrawingShapes.Select(NativeJsonVisualDtoMapper.FromDrawingShape));
+        yield return ("text boxes", sheet.TextBoxes.Select(NativeJsonVisualDtoMapper.FromTextBox));
+        yield return ("charts", sheet.Charts.Select(chart => ToChartDto(workbook, sheet.Id, chart)));
+        yield return ("form controls", sheet.FormControls.Select(ToFormControlDto));
+        yield return ("pivot tables", sheet.PivotTables.Count);
+        yield return ("sparklines", sheet.Sparklines.Count);
+        yield return ("embedded objects", sheet.OleObjects.Count);
+    }
+
+    private static string HashOf(object content)
     {
         using var sha = SHA256.Create();
-        using var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);
+        using (var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
         {
-            JsonSerializer.Serialize(stream, new
-            {
-                ConditionalFormats = sheet.ConditionalFormats.Select(FromConditionalFormat),
-                DataValidations = sheet.DataValidations.Select(validation => ToDataValidationDto(validation, sheet.Id)),
-                Pictures = sheet.Pictures.Select(NativeJsonVisualDtoMapper.FromPicture),
-                Shapes = sheet.DrawingShapes.Select(NativeJsonVisualDtoMapper.FromDrawingShape),
-                TextBoxes = sheet.TextBoxes.Select(NativeJsonVisualDtoMapper.FromTextBox),
-                Charts = sheet.Charts.Select(chart => ToChartDto(workbook, sheet.Id, chart)),
-                FormControls = sheet.FormControls.Select(ToFormControlDto)
-            }, SaveOptions);
+            JsonSerializer.Serialize(stream, content, SaveOptions);
+            stream.FlushFinalBlock();
         }
-        stream.FlushFinalBlock();
-        return Convert.ToHexString(sha.Hash!);
+        return Convert.ToHexString(sha.Hash!)[..16];
     }
 }

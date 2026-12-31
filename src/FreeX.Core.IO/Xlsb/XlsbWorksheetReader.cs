@@ -495,7 +495,7 @@ internal sealed class XlsbWorksheetReader
         }
         catch (Exception ex) when (ex is XlsbFormulaException or InvalidDataException)
         {
-            _warnings.Add($"[xlsb]: Some formulas could not be read from the .xlsb file and were kept as their values (for example {_sheetName}!{XlsbCellRange.CellName(row, column)}: {ex.Message})");
+            _warnings.AddCell("[xlsb]: Some formulas could not be read from the .xlsb file and were kept as their values", _sheetName, row, column, ex.Message);
         }
 
         if (f is not null)
@@ -531,7 +531,7 @@ internal sealed class XlsbWorksheetReader
                 }
                 catch (Exception ex) when (ex is XlsbFormulaException or InvalidDataException)
                 {
-                    _warnings.Add($"[xlsb]: Some formulas could not be read from the .xlsb file and were kept as their values (for example {_sheetName}!{XlsbCellRange.CellName(row, column)}: {ex.Message})");
+                    _warnings.AddCell("[xlsb]: Some formulas could not be read from the .xlsb file and were kept as their values", _sheetName, row, column, ex.Message);
                     return null;
                 }
             }
@@ -555,7 +555,7 @@ internal sealed class XlsbWorksheetReader
             }
             catch (Exception ex) when (ex is XlsbFormulaException or InvalidDataException or XlsbFormulaDecompiler.SharedFormulaReference)
             {
-                _warnings.Add($"[xlsb]: Some formulas could not be read from the .xlsb file and were kept as their values (for example {_sheetName}!{XlsbCellRange.CellName(row, column)}: {ex.Message})");
+                _warnings.AddCell("[xlsb]: Some formulas could not be read from the .xlsb file and were kept as their values", _sheetName, row, column, ex.Message);
                 return null;
             }
         }
