@@ -11511,6 +11511,8 @@ public sealed partial class DocumentView : Control
     {
         if (run.Image is not null)
             return "\uFFFC";
+        if (IsLivePageReference(run))
+            return _notePageFieldValues.GetValueOrDefault(run, run.Text);
         if (IsLivePageField(run))
             return _notePageFieldValues.GetValueOrDefault(run, DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc));
         if (run.ComplexField is { } field)
@@ -11529,7 +11531,8 @@ public sealed partial class DocumentView : Control
 
     private bool UpdateNotePageFieldValues()
     {
-        var fields = _noteItems.Where(item => item.SourceRun is { } run && IsLivePageField(run)).ToArray();
+        var fields = _noteItems.Where(item => item.SourceRun is { } run
+            && (IsLivePageField(run) || IsLivePageReference(run))).ToArray();
         if (fields.Length == 0)
         {
             var hadValues = _notePageFieldValues.Count != 0;
@@ -11544,7 +11547,29 @@ public sealed partial class DocumentView : Control
         foreach (var item in fields)
         {
             var run = item.SourceRun!;
-            var page = Math.Clamp(RenderedPageIndexForPoint(item.X, item.Y), 0, labels.Count - 1);
+            var sourcePage = PhysicalPageAt(new Point(item.X, item.Y));
+            if (IsLivePageReference(run))
+            {
+                var referenceField = run.ComplexField!;
+                values.TryAdd(run, ComplexFieldEngine.ResolvePageRefDisplayForTarget(
+                    _doc, referenceField.Instruction, run.Text, target =>
+                    {
+                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(referenceField.Instruction), out var point))
+                            return null;
+                        var targetPage = PhysicalPageAt(point);
+                        var plan = labels[Math.Clamp(targetPage, 0, labels.Count - 1)];
+                        var label = HasNumericPagePicture(referenceField.Instruction)
+                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, referenceField.Instruction)
+                            : plan.Text;
+                        if (!ComplexFieldEngine.HasSwitch(referenceField.Instruction, 'p'))
+                            return label;
+                        if (targetPage != sourcePage)
+                            return $"on page {label}";
+                        return point.Y <= item.Y ? "above" : "below";
+                    }));
+                continue;
+            }
+            var page = Math.Clamp(sourcePage, 0, labels.Count - 1);
             var label = labels[page];
             values.TryAdd(run, run.ComplexField is { } field && HasNumericPagePicture(field.Instruction)
                 ? ComplexFieldEngine.FormatIntegerFieldValue(label.LogicalPageNumber, field.Instruction)
