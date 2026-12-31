@@ -2114,7 +2114,7 @@ public static class ChartLayoutEngine
             ? DateCategoryBounds(datePositions, dateMinimum, dateMaximum)
             : (-0.5, Math.Max(0.5, categoryCount - 0.5));
         var categoryScale = AxisScale.CreateIndexAxis(categoryMinimum, categoryMaximum, plot, AxisSide.Bottom, chart.XAxisReverseOrder);
-        var (dataMin, dataMax) = StockValueRange(request);
+        var (dataMin, dataMax) = StockValueRange(request, hasDateAxis ? Math.Min(categoryCount, datePositions.Length) : categoryCount);
         var volumeValues = stock?.VolumeValues;
         var hasVolume = volumeValues?.Any(value => value is { } number && double.IsFinite(number)) == true;
         AxisScale? secondaryValueScale = hasVolume
@@ -2168,7 +2168,6 @@ public static class ChartLayoutEngine
             var elements = new List<StockElement>();
             var highs = series.HighValues;
             var lows = series.LowValues;
-            var opens = series.OpenValues;
             if (highs is null || lows is null)
             {
                 seriesLayouts.Add(new SeriesLayout
@@ -2185,11 +2184,9 @@ public static class ChartLayoutEngine
             {
                 if (hasDateAxis && i >= datePositions.Length)
                     break;
-                if (i >= highs.Count || i >= lows.Count
-                    || highs[i] is not { } high || lows[i] is not { } low || series.Values[i] is not { } close)
+                if (!TryGetStockPoint(series, i, out var high, out var low, out var close, out var openValue))
                     continue;
 
-                var openValue = opens is not null && i < opens.Count ? opens[i] : null;
                 var open = openValue ?? close;
                 var xValue = hasDateAxis ? datePositions[i] : i;
                 var x = categoryScale.Transform(xValue);
@@ -2319,34 +2316,35 @@ public static class ChartLayoutEngine
         return true;
     }
 
-    private static (double Min, double Max) StockValueRange(ChartLayoutRequest request)
+    private static bool TryGetStockPoint(
+        ChartSeriesData series, int index, out double high, out double low, out double close, out double? open)
+    {
+        high = series.HighValues is { } highs && index < highs.Count ? highs[index] ?? double.NaN : double.NaN;
+        low = series.LowValues is { } lows && index < lows.Count ? lows[index] ?? double.NaN : double.NaN;
+        close = series.Values[index] ?? double.NaN;
+        open = series.OpenValues is { } opens && index < opens.Count && opens[index] is { } value && double.IsFinite(value)
+            ? value : null;
+        return double.IsFinite(high) && double.IsFinite(low) && double.IsFinite(close);
+    }
+
+    private static (double Min, double Max) StockValueRange(ChartLayoutRequest request, int categoryCount)
     {
         var min = double.PositiveInfinity;
         var max = double.NegativeInfinity;
         foreach (var series in request.Series)
         {
-            Extend(series.Values);
-            Extend(series.HighValues);
-            Extend(series.LowValues);
-            Extend(series.OpenValues);
-        }
-
-        if (double.IsInfinity(min) || double.IsInfinity(max))
-            return (0, 1);
-        return (min, max);
-
-        void Extend(IReadOnlyList<double?>? values)
-        {
-            if (values is null)
-                return;
-            foreach (var value in values)
+            for (var i = 0; i < Math.Min(series.Values.Count, categoryCount); i++)
             {
-                if (value is not { } v || double.IsNaN(v))
+                if (!TryGetStockPoint(series, i, out var high, out var low, out var close, out var open))
                     continue;
-                min = Math.Min(min, v);
-                max = Math.Max(max, v);
+                min = Math.Min(min, Math.Min(low, Math.Min(high, open ?? close)));
+                max = Math.Max(max, Math.Max(high, Math.Max(low, open ?? close)));
+                min = Math.Min(min, close);
+                max = Math.Max(max, close);
             }
         }
+
+        return double.IsInfinity(min) || double.IsInfinity(max) ? (0, 1) : (min, max);
     }
 
     // ---- Axis layout builders -------------------------------------------------------------
