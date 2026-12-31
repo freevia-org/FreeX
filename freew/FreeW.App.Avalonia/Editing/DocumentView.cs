@@ -13415,7 +13415,7 @@ public sealed partial class DocumentView : Control
 
         var nextPf = ResolveParagraphFmt(nextParagraph);
 
-        var nextRawCells = IsEditable(nextParagraph)
+        var nextRawCells = IsEditable(nextParagraph) && !nextParagraph.Runs.Any(run => run.CrossReference is not null)
             ? ParaCells(nextParagraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex + 1, nextParagraph, includeFlowBreaks: true);
         var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, nextParagraph, c.StyleId) }).ToList();
@@ -13895,7 +13895,7 @@ public sealed partial class DocumentView : Control
     private double LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0,
         string? marker = null, bool suppressBefore = false, bool suppressAfter = false, double priorAfter = 0)
     {
-        var rawCells = IsEditable(paragraph)
+        var rawCells = IsEditable(paragraph) && !paragraph.Runs.Any(run => run.CrossReference is not null)
             ? ParaCells(paragraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex, paragraph, includeFlowBreaks: true);
         var flowBreakPlan = InlineFlowBreakSegmentationPlanner.Build(
@@ -27243,7 +27243,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private static bool HasVerbatimRunText(Paragraph paragraph) =>
         paragraph.Runs.All(r => r.Image is null && r.Equation is null && r.FieldKind == RunFieldKind.None
-            && r.ComplexField is null && r.CrossReference is null && r.FootnoteId is null && r.EndnoteId is null
+            && r.ComplexField is null && r.FootnoteId is null && r.EndnoteId is null
             && !IsFloatingDrawingRun(r));
 
     /// <summary>
@@ -36131,7 +36131,7 @@ public sealed partial class DocumentView : Control
         // read-only path it was on before, while its unlocked neighbours became editable.
         !HasLockedContentControl(paragraph)
         && paragraph.Runs.All(r => r.Image is null && r.Equation is null && r.FieldKind == RunFieldKind.None && !r.FieldCodeVisible
-            && r.ComplexField is null && r.CrossReference is null && r.FootnoteId is null && r.EndnoteId is null
+            && r.ComplexField is null && r.FootnoteId is null && r.EndnoteId is null
             && !IsFloatingDrawingRun(r));
 
     /// <summary>
