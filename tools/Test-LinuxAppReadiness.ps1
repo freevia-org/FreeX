@@ -59,7 +59,14 @@ Assert-FileContains -Path $desktopFile -Needles @(
     "Categories=Office;Spreadsheet;",
     "application/vnd.freex.workbook+json",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-excel.sheet.macroEnabled.12",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+    "application/vnd.ms-excel.template.macroEnabled.12",
+    "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+    "application/vnd.ms-excel;",
+    "application/vnd.oasis.opendocument.spreadsheet",
     "text/csv",
+    "text/tab-separated-values;",
     "StartupWMClass=FreeX"
 )
 
@@ -70,7 +77,7 @@ Assert-FileContains -Path $mimeFile -Needles @(
     '<glob pattern="*.fxl"/>'
 )
 
-$iconFile = Join-Path $packagingDir "$appId.svg"
+$iconFile = Get-RepoFile @("shared", "Free.Shared.Shell", "Resources", "FreeX.svg")
 Assert-True (Test-Path -LiteralPath $iconFile) "Linux app icon '$iconFile' was not found."
 
 $packageEntrypoint = Join-Path $packagingDir "package-linux-app.sh"

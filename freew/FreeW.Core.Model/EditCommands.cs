@@ -149,7 +149,8 @@ public sealed class SetParagraphFormattingCommand(int index, ParagraphFormatting
             && formatting != _previous
             && paragraph.ParagraphFormatRevision is null)
         {
-            paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(_previous, context.RevisionAuthor);
+            paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(
+                _previous, context.RevisionAuthor, paragraph.PreservedNumbering);
         }
 
         // An explicit paragraph-formatting edit that changes ListKind is the user deciding this
@@ -2801,8 +2802,13 @@ internal static class TrackedFormattingRevisionFactory
     public static FormatRevision ForRun(RunFormatting previous, string? author) =>
         new(previous, NormalizeAuthor(author), CurrentDateXml());
 
-    public static ParagraphFormatRevision ForParagraph(ParagraphFormatting previous, string? author) =>
-        new(previous, NormalizeAuthor(author), CurrentDateXml());
+    public static ParagraphFormatRevision ForParagraph(
+        ParagraphFormatting previous, string? author, PreservedNumbering? preservedNumbering = null) =>
+        new(previous, NormalizeAuthor(author), CurrentDateXml())
+        {
+            PreviousPreservedNumbering = preservedNumbering,
+            HasPreviousNumberingState = true
+        };
 
     internal static string NormalizeAuthor(string? author) =>
         string.IsNullOrWhiteSpace(author) ? DefaultAuthor : author.Trim();

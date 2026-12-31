@@ -57,9 +57,17 @@ public static class DocumentParagraphFormattingResolver
                     ? document.DefaultParagraph
                     : direct;
         var shadingFrom = direct.ShadingColorHex is not null ? direct : style;
+        var listFrom = direct.ListKindIsSet || direct.ListKind != ListKind.None ? direct : style;
 
         return direct with
         {
+            ListKind = listFrom.ListKind,
+            ListKindIsSet = listFrom.ListKindIsSet,
+            ListLevel = listFrom.ListLevel,
+            ListStartOverride = listFrom.ListStartOverride,
+            ListMarkerText = listFrom.ListMarkerText,
+            ListNumberFormat = listFrom.ListNumberFormat,
+            ImportedMultiLevelList = listFrom.ImportedMultiLevelList,
             MirrorIndents = direct.MirrorIndents ?? style.MirrorIndents ?? document.DefaultParagraph.MirrorIndents,
             ContextualSpacing = direct.ContextualSpacing
                 ?? style.ContextualSpacing
@@ -193,6 +201,7 @@ public static class DocumentParagraphFormattingResolver
         var defaults = ParagraphFormatting.Default;
         var lineFrom = over.LineSpacingIsSet ? over : inherited;
         var shadingFrom = over.ShadingColorHex is not null ? over : inherited;
+        var listFrom = over.ListKindIsSet || over.ListKind != ListKind.None ? over : inherited;
         return over with
         {
             Alignment = over.AlignmentIsSet || over.Alignment != defaults.Alignment
@@ -224,9 +233,13 @@ public static class DocumentParagraphFormattingResolver
             IndentLeftIsSet = over.IndentLeftIsSet || inherited.IndentLeftIsSet,
             IndentRightIsSet = over.IndentRightIsSet || inherited.IndentRightIsSet,
             FirstLineIndentIsSet = over.FirstLineIndentIsSet || inherited.FirstLineIndentIsSet,
-            ListKind = over.ListKind != defaults.ListKind ? over.ListKind : inherited.ListKind,
-            ListLevel = over.ListLevel != defaults.ListLevel ? over.ListLevel : inherited.ListLevel,
-            ListStartOverride = over.ListStartOverride ?? inherited.ListStartOverride,
+            ListKind = listFrom.ListKind,
+            ListKindIsSet = listFrom.ListKindIsSet,
+            ListLevel = listFrom.ListLevel,
+            ListStartOverride = listFrom.ListStartOverride,
+            ListMarkerText = listFrom.ListMarkerText,
+            ListNumberFormat = listFrom.ListNumberFormat,
+            ImportedMultiLevelList = listFrom.ImportedMultiLevelList,
             Border = over.Border ?? inherited.Border,
             PageBreakBefore = inherited.PageBreakBefore || over.PageBreakBefore,
             KeepWithNext = inherited.KeepWithNext || over.KeepWithNext,
