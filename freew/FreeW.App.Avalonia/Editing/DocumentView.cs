@@ -2478,8 +2478,7 @@ public sealed partial class DocumentView : Control
 
     /// <summary>
     /// Maps a click X to a model-text offset inside a rendered H/F item, via per-prefix width measurement.
-    /// Returns ModelStartOffset + (chars before X). Field-resolved text is treated by displayed-char count,
-    /// which is exact for literal segments and a good approximation when a field's resolved length differs.
+    /// Maps the displayed boundary back to the underlying model, including resolved fields.
     /// </summary>
     private int HfOffsetFromPoint(HfRenderItem item, double x)
     {
@@ -2502,7 +2501,7 @@ public sealed partial class DocumentView : Control
                 break;
             }
         }
-        return item.ModelStartOffset + best;
+        return item.ModelAt(best);
     }
 
     // ── AV-HFEDIT: header/footer in-region edit operations ────────────────────────────────────────
@@ -3334,7 +3333,7 @@ public sealed partial class DocumentView : Control
         else
             _hfSelectionAnchor = null;
         var offset = toStart ? line.Min(item => item.ModelStartOffset)
-            : line.Max(item => item.ModelStartOffset + item.Text.Length);
+                    : line.Max(item => item.ModelEnd);
         _hfCaret = (caret.Target, Math.Clamp(offset, 0, HfParaLength(caret.Target)));
         InvalidateVisual();
         CaretMoved?.Invoke();
@@ -10756,6 +10755,7 @@ public sealed partial class DocumentView : Control
                         Fmt = effectiveFormatting,
                         ModelStart = modelOffset,
                         LegacyField = legacyField,
+                        ModelOffsets = AtomicHfOffsets(modelOffset, text.Length, run.Text.Length),
                     });
                     modelOffset += run.Text.Length;
                     segModelStart = modelOffset;
@@ -10836,7 +10836,8 @@ public sealed partial class DocumentView : Control
                     segments.Add(new HfSegment
                     {
                         StopIndex = stopIndex, Text = text, Fmt = effectiveFormatting, ModelStart = modelOffset,
-                        Atomic = true, Control = segControl, Link = segLink
+                        Atomic = true, Control = segControl, Link = segLink,
+                        ModelOffsets = AtomicHfOffsets(modelOffset, text.Length, run.Text.Length)
                     });
                     modelOffset += run.Text.Length;
                     segModelStart = modelOffset;
@@ -10903,6 +10904,12 @@ public sealed partial class DocumentView : Control
                                 && last.StopIndex == piece.StopIndex && last.Fmt == piece.Fmt
                                 && last.Control == piece.Control && last.Link == piece.Link)
                             {
+                                if (last.ModelOffsets is not null || piece.ModelOffsets is not null)
+                                {
+                                    var left = last.Offsets();
+                                    var right = piece.Offsets();
+                                    last.ModelOffsets = [.. left[..^1], .. right];
+                                }
                                 last.Text += piece.Text;
                             }
                             else
@@ -11105,6 +11112,7 @@ public sealed partial class DocumentView : Control
                         Target           = segment.IsVisual ? null : paraTarget,
                         LineHeight       = lineH,
                         ModelStartOffset = segment.ModelStart,
+                        ModelOffsets = segment.ModelOffsets,
                         LegacyField      = segment.LegacyField,
                         OwnerTarget      = paraTarget,
                     });
@@ -11130,6 +11138,7 @@ public sealed partial class DocumentView : Control
                         Target           = paraTarget,
                         LineHeight       = lineH,
                         ModelStartOffset = seg.ModelStart,
+                        ModelOffsets = seg.ModelOffsets,
                         OwnerTarget      = paraTarget,
                     });
                 }
@@ -18977,7 +18986,7 @@ public sealed partial class DocumentView : Control
         }
 
         var itemStart = item.ModelStartOffset;
-        var itemEnd = itemStart + item.Text.Length;
+        var itemEnd = item.ModelEnd;
         var overlapStart = Math.Max(selectionStart, itemStart);
         var overlapEnd = Math.Min(selectionEnd, itemEnd);
         if (overlapEnd <= overlapStart)
@@ -18989,8 +18998,8 @@ public sealed partial class DocumentView : Control
             item.AvailableWidth,
             ft.WidthIncludingTrailingWhitespace,
             isLast: true);
-        var localStart = Math.Clamp(overlapStart - itemStart, 0, item.Text.Length);
-        var localEnd = Math.Clamp(overlapEnd - itemStart, localStart, item.Text.Length);
+        var localStart = item.DisplayAt(overlapStart);
+        var localEnd = Math.Max(localStart, item.DisplayAt(overlapEnd));
         var prefixWidth = localStart == 0
             ? 0
             : BuildForLayout(item.Text[..localStart], item.Fmt).WidthIncludingTrailingWhitespace;
@@ -19021,7 +19030,7 @@ public sealed partial class DocumentView : Control
                 continue;
             firstForTarget ??= item;
             var start = item.ModelStartOffset;
-            var end = start + item.Text.Length;
+            var end = item.ModelEnd;
             if (hc.Offset >= start && hc.Offset <= end)
             {
                 hostItem = item;
@@ -19039,7 +19048,7 @@ public sealed partial class DocumentView : Control
         var ft = BuildForLayout(hostItem.Text.Length == 0 ? " " : hostItem.Text, hostItem.Fmt);
         var alignOffset = AlignmentOffset(hostItem.Alignment, hostItem.AvailableWidth,
             ft.WidthIncludingTrailingWhitespace, isLast: true);
-        var localOffset = Math.Clamp(hc.Offset - hostItem.ModelStartOffset, 0, hostItem.Text.Length);
+        var localOffset = hostItem.DisplayAt(hc.Offset);
         var prefixW = hostItem.Text.Length == 0 || localOffset == 0
             ? 0
             : BuildForLayout(hostItem.Text[..localOffset], hostItem.Fmt).WidthIncludingTrailingWhitespace;
@@ -37641,6 +37650,15 @@ public sealed partial class DocumentView : Control
 
     // ── HF: header/footer render item ─────────────────────────────────────────────────────────────
 
+    private static int[]? AtomicHfOffsets(int start, int displayedLength, int modelLength)
+    {
+        if (displayedLength == modelLength || displayedLength == 0) return null;
+        var offsets = new int[displayedLength + 1];
+        Array.Fill(offsets, start);
+        offsets[^1] = start + modelLength;
+        return offsets;
+    }
+
     private sealed class HfSegment
     {
         public ComplexField? LegacyField;
@@ -37649,6 +37667,7 @@ public sealed partial class DocumentView : Control
         public string Text = string.Empty;
         public RunFormatting Fmt = RunFormatting.Default;
         public int ModelStart;
+        public int[]? ModelOffsets;
         public InlineImage? Image;
         public string? ImageSignature;
         public EmbeddedObjectVisualPlan? EmbeddedObject;
@@ -37666,9 +37685,12 @@ public sealed partial class DocumentView : Control
         {
             var slice = (HfSegment)MemberwiseClone();
             slice.Text = Text.Substring(offset, length);
-            slice.ModelStart += offset;
+            slice.ModelStart = ModelOffsets is null ? ModelStart + offset : ModelOffsets[offset];
+            if (ModelOffsets is not null) slice.ModelOffsets = ModelOffsets[offset..(offset + length + 1)];
             return slice;
         }
+
+        public int[] Offsets() => ModelOffsets ?? Enumerable.Range(ModelStart, Text.Length + 1).ToArray();
     }
 
     /// <summary>One pre-computed line to draw in a header or footer band.</summary>
@@ -37713,6 +37735,17 @@ public sealed partial class DocumentView : Control
         /// displayed text begins. A click X inside the segment maps to ModelStartOffset + (chars before X).
         /// </summary>
         public int ModelStartOffset;
+        public int[]? ModelOffsets;
+        public int ModelEnd => ModelOffsets is { Length: > 0 } offsets ? offsets[^1] : ModelStartOffset + Text.Length;
+        public int ModelAt(int displayOffset) => ModelOffsets is { } offsets
+            ? offsets[Math.Clamp(displayOffset, 0, offsets.Length - 1)] : ModelStartOffset + displayOffset;
+        public int DisplayAt(int modelOffset)
+        {
+            if (ModelOffsets is not { } offsets) return Math.Clamp(modelOffset - ModelStartOffset, 0, Text.Length);
+            for (var index = 0; index < offsets.Length; index++)
+                if (offsets[index] >= modelOffset) return index;
+            return Text.Length;
+        }
         public HfTarget? OwnerTarget;
     }
 
