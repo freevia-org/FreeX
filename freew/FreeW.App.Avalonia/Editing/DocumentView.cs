@@ -201,6 +201,7 @@ public sealed partial class DocumentView : Control
     private readonly List<FloatingWordArtData>  _inlineWordArts  = new();
     private readonly List<FloatingSmartArtData> _inlineSmartArts = new();
     private readonly List<InlineEmbeddedObjectData> _inlineEmbeddedObjects = new();
+    private readonly List<InlineCellPictureData> _inlineCellPictures = new();
     private readonly List<(string Text, EquationVisualSegmentRole Role, EquationVisualBaselineRole BaselineRole,
         double FontSizeScale, string FontFamily, bool Italic)> _equationVisualSegments = new();
     private readonly List<(EquationVisualElementKind Kind, string LinearText, string Numerator, string Denominator,
@@ -5393,6 +5394,28 @@ public sealed partial class DocumentView : Control
                     pageHeightPt));
         }
 
+        foreach (var picture in _inlineCellPictures)
+        {
+            var sourceRect = picture.Rect;
+            var visualRect = RotateCellTextRect(sourceRect, picture.CellTextDirection, picture.CellTextRotationCenter);
+            var pageIndex = PageIndexFromPageSpaceY(visualRect.Top + 0.01);
+            if (pageIndex < 0)
+                continue;
+            var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
+            if (BuildPdfImage(sourceRect, picture.Model, picture.Bitmap, pageTopDip, pageHeightPt) is not { } imageOp)
+                continue;
+            IReadOnlyList<Free.Shared.Pdf.PdfDrawOp> ops = [imageOp];
+            if (picture.CellTextRotationCenter is { } center)
+                ops = [new Free.Shared.Pdf.PdfRotationGroup(PdfPageX(center.X),
+                    pageHeightPt - (center.Y - pageTopDip) / PxPerPoint,
+                    picture.CellTextDirection == CellTextDirection.Rotate90 ? 270 : 90, ops)];
+            if (picture.CellTextClip is { } clip)
+                ops = [new Free.Shared.Pdf.PdfClipGroup(PdfPageX(clip.Left),
+                    pageHeightPt - (clip.Bottom - pageTopDip) / PxPerPoint,
+                    clip.Width / PxPerPoint, clip.Height / PxPerPoint, ops)];
+            AddInlineDrawingOps(visualRect, ops);
+        }
+
         foreach (var embeddedObject in _inlineEmbeddedObjects)
         {
             var sourceRect = embeddedObject.Rect;
@@ -8628,6 +8651,7 @@ public sealed partial class DocumentView : Control
         _inlineWordArts.Clear();
         _inlineSmartArts.Clear();
         _inlineEmbeddedObjects.Clear();
+        _inlineCellPictures.Clear();
         _equationVisualSegments.Clear();
         _equationVisualElements.Clear();
         _cellHits.Clear();
@@ -9433,6 +9457,12 @@ public sealed partial class DocumentView : Control
         foreach (var chart in _inlineCharts) MoveChart(chart);
         foreach (var wordArt in _inlineWordArts) MoveWordArt(wordArt);
         foreach (var smartArt in _inlineSmartArts) MoveSmartArt(smartArt);
+        foreach (var picture in _inlineCellPictures)
+        {
+            var anchor = picture.CellTextRotationCenter ?? picture.Rect.TopLeft;
+            var point = moveForBlock?.Invoke(anchor.X, anchor.Y, picture.BlockIndex) ?? Move(anchor.X, anchor.Y);
+            picture.Rect = TranslateCellTextRect(picture.Rect, point.X - anchor.X, point.Y - anchor.Y);
+        }
         foreach (var embeddedObject in _inlineEmbeddedObjects)
         {
             var anchor = embeddedObject.CellTextRotationCenter ?? embeddedObject.Rect.TopLeft;
@@ -9658,6 +9688,11 @@ public sealed partial class DocumentView : Control
             ShiftWordArt(wordArt, offsetForOwnedObject(wordArt.BlockIndex, wordArt.Rect.X, wordArt.Rect.Y));
         foreach (var smartArt in _inlineSmartArts)
             ShiftSmartArt(smartArt, offsetForOwnedObject(smartArt.BlockIndex, smartArt.Rect.X, smartArt.Rect.Y));
+        foreach (var picture in _inlineCellPictures)
+        {
+            var anchor = picture.CellTextRotationCenter ?? picture.Rect.TopLeft;
+            picture.Rect = ShiftRectBy(picture.Rect, offsetForOwnedObject(picture.BlockIndex, anchor.X, anchor.Y));
+        }
         foreach (var embeddedObject in _inlineEmbeddedObjects)
         {
             var anchor = embeddedObject.CellTextRotationCenter ?? embeddedObject.Rect.TopLeft;
@@ -10386,6 +10421,7 @@ public sealed partial class DocumentView : Control
         _inlineWordArts.Clear();
         _inlineSmartArts.Clear();
         _inlineEmbeddedObjects.Clear();
+        _inlineCellPictures.Clear();
         _equationVisualSegments.Clear();
         _equationVisualElements.Clear();
         _cellHits.Clear();
@@ -16069,6 +16105,7 @@ public sealed partial class DocumentView : Control
 
                 var ty = contentTopY;
                 var firstCellGlyph = _placed.Count;
+                var firstCellPicture = _inlineCellPictures.Count;
                 var firstCellHyphen = _automaticHyphenGlyphs.Count;
                 (double Top, double Bottom)? nestedClip = row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0
                     ? (rect.Top + topPad, Math.Max(rect.Top + topPad, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint))
@@ -16151,7 +16188,8 @@ public sealed partial class DocumentView : Control
                         var lineHeight = Math.Max(1, line.Height - line.RubyInset);
                         var tx = (rotatedCell ? rotatedOrigin.X : rect.Left + leftPad)
                             + markerInset + position.XShift;
-                        var bidi = line.AutomaticHyphenWidth == 0 && pIdx < cellModel.Paragraphs.Count
+                        var bidi = line.AutomaticHyphenWidth == 0 && !line.Items.Any(item => item.Image is not null)
+                            && pIdx < cellModel.Paragraphs.Count
                             ? ShapeCellBidiLine(line.Items, cellModel.Paragraphs[pIdx], cellParagraphFormat.Rtl,
                                 cellEffectiveBold, cellStyle) : null;
                         if (bidi is not null && !rotatedCell)
@@ -16195,6 +16233,24 @@ public sealed partial class DocumentView : Control
                         for (var itemIndexInLine = 0; itemIndexInLine < line.Items.Count; itemIndexInLine++)
                         {
                             var item = line.Items[itemIndexInLine];
+                            if (item.Image is { } image)
+                            {
+                                var imageY = paintY + Math.Max(0, lineHeight - item.Height);
+                                var imageRect = new Rect(tx, imageY, item.Width, item.Height);
+                                _inlineCellPictures.Add(new InlineCellPictureData(imageRect, image,
+                                    DecodeRenderedImage(image), blockIndex, cellModel.TextDirection,
+                                    rotatedCell ? rect.Center : null,
+                                    rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null));
+                                _placed.Add(new PlacedChar(blockIndex, glyphOffset++, tx, imageY, item.Width, item.Height,
+                                    fmt, '\0', Sentinel: false, CellRow: r, CellCol: startCol,
+                                    CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
+                                    CellTextDirection: cellModel.TextDirection,
+                                    CellTextRotationCenter: rotatedCell ? rect.Center : null,
+                                    CellTextClip: rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null));
+                                paraCharOffset += item.SourceLength;
+                                tx += item.Width;
+                                continue;
+                            }
                             if (item.EmbeddedObject is { } embeddedObject)
                             {
                                 var objectY = paintY + Math.Max(0, lineHeight - item.Height);
@@ -16351,6 +16407,15 @@ public sealed partial class DocumentView : Control
                         }
                         var clipTop = rect.Top + topPad;
                         return (clipTop, Math.Max(clipTop, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint));
+                    }
+                    if (!rotatedCell)
+                    {
+                        for (var i = firstCellPicture; i < _inlineCellPictures.Count; i++)
+                        {
+                            var picture = _inlineCellPictures[i];
+                            var (top, bottom) = ClipBounds(picture.Rect.Top);
+                            picture.IntersectClip(new Rect(rect.Left, top, rect.Width, Math.Max(0, bottom - top)));
+                        }
                     }
                     for (var i = firstCellGlyph; i < _placed.Count; i++)
                     {
@@ -17283,6 +17348,24 @@ public sealed partial class DocumentView : Control
             var runFmt = useRunFormatting || run.FootnoteId is not null || run.EndnoteId is not null
                 ? ResolveCellRunFmt(run, paragraph, forceBold, tableStyle) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
+            if (InlineDisplayImage(run) is { IsFloating: false } image)
+            {
+                if (IsTextHiddenInCurrentView(runFmt) || !CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision))
+                    continue;
+
+                var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
+                var height = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
+                if (width > maxInner)
+                {
+                    var scale = maxInner / width;
+                    width = maxInner;
+                    height *= scale;
+                }
+                items.Add(new CellWrappedItem('\0', width, height, Hidden: false, null, runIndex,
+                    SourceLength: run.Text.Length, SourceStart: sourceStarts[runIndex],
+                    SourceEnd: sourceStarts[runIndex] + run.Text.Length, Image: image));
+                continue;
+            }
             if (run.Equation is { } equation)
             {
                 var plan = EquationVisualPlanner.Build(equation);
@@ -17408,7 +17491,7 @@ public sealed partial class DocumentView : Control
             return result;
         }
 
-        if (items.Any(item => item.EmbeddedObject is not null))
+        if (items.Any(item => item.EmbeddedObject is not null || item.Image is not null))
         {
             var lineItems = new List<CellWrappedItem>();
             var objectLineWidth = 0.0;
@@ -18350,6 +18433,12 @@ public sealed partial class DocumentView : Control
             DrawFloatingWordArt(context, wd);
         foreach (var sd in _inlineSmartArts)
             DrawFloatingSmartArt(context, sd);
+        foreach (var picture in _inlineCellPictures)
+        {
+            using var clip = picture.CellTextClip is { } bounds ? context.PushClip(bounds) : (IDisposable?)null;
+            using var transform = PushCellTextTransform(context, picture.CellTextDirection, picture.CellTextRotationCenter);
+            DrawFloatingImage(context, picture.Rect, picture.Bitmap, picture.Model, picture.Model.ReflectionPreset);
+        }
         foreach (var embeddedObject in _inlineEmbeddedObjects)
             DrawInlineEmbeddedObject(context, embeddedObject);
 
@@ -26337,6 +26426,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (TryEditCellTextAroundPicture(text))
+            return;
+
         // AV-TBL: route into table cell when the caret is inside a cell.
         if (SelectedCellRange is not null || HasCellTextSelection())
         {
@@ -27865,6 +27957,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (TryEditCellTextAroundPicture(null, backward: true))
+            return;
+
         // AV-TBL: route into table cell.
         if (SelectedCellRange is not null)
         {
@@ -28034,6 +28129,9 @@ public sealed partial class DocumentView : Control
             HfDeleteForward();
             return;
         }
+
+        if (TryEditCellTextAroundPicture(null, backward: false))
+            return;
 
         // AV-TBL: route into table cell.
         if (SelectedCellRange is not null)
@@ -28534,6 +28632,9 @@ public sealed partial class DocumentView : Control
     {
         if (SelectedCellRange is not null)
             return DeleteSelectedCellBlock(beginUndoGroup);
+
+        if (HasCellTextSelection() && TryEditCellTextAroundPicture(null, backward: false))
+            return true;
 
         if (_cellAnchor is not { } anchor
             || anchor.TableBlock != cc.TableBlock
@@ -33614,6 +33715,13 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked || _hfCaret is not null)
             return;
 
+        if (_cellCaret is not null)
+        {
+            if (run.Image is not null)
+                InsertCellPicture(run);
+            return;
+        }
+
         // Resolve a body paragraph to host the object. Prefer the caret's block; otherwise the first
         // editable body paragraph; otherwise append a fresh empty paragraph and target that.
         var index = _caret.Block;
@@ -37987,7 +38095,8 @@ public sealed partial class DocumentView : Control
         int SourceEnd = -1,
         double RubyLeading = 0,
         double RubyTrailing = 0,
-        double CharacterScale = 1);
+        double CharacterScale = 1,
+        InlineImage? Image = null);
 
     private readonly record struct CellWrappedLine(
         double Height,
@@ -38401,6 +38510,35 @@ public sealed partial class DocumentView : Control
         public bool UsesImportedDrawing;
         public List<Color>      NodeFills = [];
         public Color            NodeTextColor = Colors.White;
+    }
+
+    private sealed class InlineCellPictureData(
+        Rect rect, InlineImage model, AvaloniaRenderedImage? bitmap, int blockIndex,
+        CellTextDirection cellTextDirection, Point? cellTextRotationCenter, Rect? cellTextClip)
+    {
+        private Rect _rect = rect;
+        public Rect Rect
+        {
+            get => _rect;
+            set
+            {
+                var dx = value.X - _rect.X;
+                var dy = value.Y - _rect.Y;
+                if (CellTextRotationCenter is { } center)
+                    CellTextRotationCenter = TranslateCellTextPoint(center, dx, dy);
+                if (CellTextClip is { } clip)
+                    CellTextClip = TranslateCellTextRect(clip, dx, dy);
+                _rect = value;
+            }
+        }
+        public InlineImage Model { get; } = model;
+        public AvaloniaRenderedImage? Bitmap { get; } = bitmap;
+        public int BlockIndex { get; } = blockIndex;
+        public CellTextDirection CellTextDirection { get; } = cellTextDirection;
+        public Point? CellTextRotationCenter { get; private set; } = cellTextRotationCenter;
+        public Rect? CellTextClip { get; private set; } = cellTextClip;
+        public void IntersectClip(Rect clip) =>
+            CellTextClip = CellTextClip is { } existing ? existing.Intersect(clip) : clip;
     }
 
     private sealed class InlineEmbeddedObjectData(
