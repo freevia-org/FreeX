@@ -5787,9 +5787,13 @@ public static partial class DocxReader
         var result = new TableBorders
         {
             Top = ReadEdge("top"), Left = ReadEdge("left"), Bottom = ReadEdge("bottom"), Right = ReadEdge("right"),
-            InsideHorizontal = ReadEdge("insideH"), InsideVertical = ReadEdge("insideV")
+            InsideHorizontal = ReadEdge("insideH"), InsideVertical = ReadEdge("insideV"),
+            NoTop = Removed("top"), NoLeft = Removed("left"), NoBottom = Removed("bottom"), NoRight = Removed("right"),
+            NoInsideHorizontal = Removed("insideH"), NoInsideVertical = Removed("insideV")
         };
         return result.IsEmpty ? null : result;
+
+        bool Removed(string name) => tblBorders.Element(W + name)?.Attribute(W + "val")?.Value is "none" or "nil";
     }
 
     /// <summary>
