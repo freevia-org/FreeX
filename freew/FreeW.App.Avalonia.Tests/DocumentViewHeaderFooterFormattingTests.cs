@@ -12,6 +12,41 @@ public sealed class DocumentViewHeaderFooterFormattingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Tabbed_story_starts_at_the_authored_indent(bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            (double First, double Second, double PdfFirst) Measure(double indent, double firstIndent)
+            {
+                var doc = TextDocument.CreateEmpty();
+                var story = new HeaderFooter("Left\tRight");
+                story.Paragraphs[0].Formatting = ParagraphFormatting.Default with
+                {
+                    IndentLeftPt = indent, FirstLineIndentPt = firstIndent
+                };
+                if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+                else doc.FinalSectionHeadersFooters.Header = story;
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                var items = view.HeaderFooterItemsFull;
+                var pdf = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+                    .Single(op => op.Text == "Left");
+                return (items.Single(item => item.Text == "Left").X,
+                    items.Single(item => item.Text == "Right").X, pdf.X);
+            }
+            var baseline = Measure(0, 0);
+            var indented = Measure(12, 6);
+            (indented.First - baseline.First).Should().BeApproximately(24, 0.1);
+            (indented.Second - baseline.Second).Should().BeApproximately(0, 0.1);
+            (indented.PdfFirst - baseline.PdfFirst).Should().BeApproximately(18, 0.1);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Story_paragraph_indents_apply_to_screen_and_pdf(bool footer)
     {
         var ran = await HeadlessUiThread.Run(() =>

@@ -11025,8 +11025,8 @@ public sealed partial class DocumentView : Control
                 {
                     // Resolve from the measured pen, not the ordinal: a long prefix can pass a stop,
                     // and consecutive tabs must each advance even when their segment is empty.
-                    var hasPositionalTabs = lineTabFormats.Values.Any(t => t.Tab is not null);
-                    var cursor = hasPositionalTabs ? pf.IndentLeftPt * PxPerPoint : 0.0;
+                    var cursor = (pf.IndentLeftPt + (firstVisualLine ? pf.FirstLineIndentPt : 0)) * PxPerPoint;
+                    var tabRightEdge = Math.Max(1, availWidth - pf.IndentRightPt * PxPerPoint);
                     var groups = segments.GroupBy(s => s.StopIndex).ToDictionary(g => g.Key, g => g.ToArray());
                     var lastStopIndex = lineTabFormats.Keys.Max();
                     for (var index = 0; index <= lastStopIndex; index++)
@@ -11036,12 +11036,12 @@ public sealed partial class DocumentView : Control
                         if (index > 0)
                         {
                             var tab = lineTabFormats.GetValueOrDefault(index).Tab;
-                            if (PositionalPlacement(tab, cursor, width, availWidth, pf) is { RequiresNextLine: true })
+                            if (PositionalPlacement(tab, cursor, width, tabRightEdge, pf) is { RequiresNextLine: true })
                             {
                                 y += lineH;
                                 cursor = pf.IndentLeftPt * PxPerPoint;
                             }
-                            var plan = BuildTabPlacement(tab, cursor, width, availWidth, pf,
+                            var plan = BuildTabPlacement(tab, cursor, width, tabRightEdge, pf,
                                 _doc.Page.DefaultTabStopPt, DecimalPrefixWidth(visible, width));
                             if (plan.HasLeader && lineTabFormats.TryGetValue(index, out var tabFormat))
                                 _tabLeaderSpans.Add((_contentLeft + cursor, _contentLeft + plan.SegmentStartDip,
