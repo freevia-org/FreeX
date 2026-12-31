@@ -513,6 +513,51 @@ if ($actualGlobalGateSet -ne $expectedGlobalGateSet) {
     $errors.Add("Global build-contract changes must select every Windows commit gate.")
 }
 
+# Release-only gates that opt in with pullRequestImpactPaths also run in ci.yml when a branch changes
+# what they guard (tools/Select-PullRequestReleaseGates.ps1). The ribbon command manifest and a
+# localized string must start the WPF gates; a Core-only change must not.
+$pullRequestGates = @($manifest.gates | Where-Object { $_.PSObject.Properties.Name -contains "pullRequestImpactPaths" })
+foreach ($gate in $pullRequestGates) {
+    if ($gate.gate -ne "release") {
+        $errors.Add("Gate '$($gate.id)' declares pullRequestImpactPaths but is not a release gate; commit gates always run in ci.yml.")
+    }
+    foreach ($impactPath in @($gate.pullRequestImpactPaths)) {
+        if ($impactPath -isnot [string] -or [string]::IsNullOrWhiteSpace($impactPath) -or $impactPath.Contains('\')) {
+            $errors.Add("Gate '$($gate.id)' contains invalid pull-request impact path '$impactPath'; use a non-empty repository path with forward slashes.")
+        }
+    }
+}
+$wpfReleaseGateIds = @($manifest.gates | Where-Object { $_.gate -eq "release" -and $_.id -like "freex-wpf-*" } | ForEach-Object { [string]$_.id } | Sort-Object)
+function Get-SelectedPullRequestReleaseGateIds {
+    param([string[]]$ChangedPaths)
+
+    $json = & (Join-Path $PSScriptRoot "Select-PullRequestReleaseGates.ps1") -ChangedPaths $ChangedPaths 6>$null
+    return @(($json | ConvertFrom-Json).gateIds | Sort-Object)
+}
+foreach ($guardedPath in @(
+    "docs/testing/freex-command-surface.jsonl",
+    "src/FreeX.App.Localization/Resources/Strings.resx",
+    "src/FreeX.App.Localization/Resources/Strings.bg-BG.resx",
+    "src/FreeX.App.Host/MainWindow.ThemeBrowse.cs",
+    "src/FreeX.Ribbon.Definitions/FreeXRibbonCommandCatalog.cs"
+)) {
+    $selectedIds = @(Get-SelectedPullRequestReleaseGateIds -ChangedPaths @($guardedPath))
+    if (($selectedIds -join "|") -ne ($wpfReleaseGateIds -join "|")) {
+        $errors.Add("A change to '$guardedPath' must run every FreeX WPF release gate in ci.yml; selected '$($selectedIds -join ", ")'.")
+    }
+}
+foreach ($unguardedPath in @("src/FreeX.Core.IO/LegacyXlsFileAdapter.cs", "docs/testing/test-gates.md", "freew/FreeW.App.Host/MainWindow.xaml.cs")) {
+    $selectedIds = @(Get-SelectedPullRequestReleaseGateIds -ChangedPaths @($unguardedPath))
+    if ($selectedIds.Count -ne 0) {
+        $errors.Add("A change to '$unguardedPath' must not add release gates to ci.yml; selected '$($selectedIds -join ", ")'.")
+    }
+}
+$commitPlusRelease = Get-Content -Raw -LiteralPath (Join-Path $repoRoot ".github/workflows/ci.yml")
+if (-not $commitPlusRelease.Contains('tools/Select-PullRequestReleaseGates.ps1') -or
+    -not $commitPlusRelease.Contains('-AddGateIds "${{ steps.releasegates.outputs.gates }}"')) {
+    $errors.Add("ci.yml must add the release-only gates that tools/Select-PullRequestReleaseGates.ps1 selects to the commit matrix.")
+}
+
 # Impact-based CI selection must fail safe: the inert-directory proof, the path/decision tables, the
 # reduced-matrix invariants and the release-attestation probes all live in one script.
 try {
