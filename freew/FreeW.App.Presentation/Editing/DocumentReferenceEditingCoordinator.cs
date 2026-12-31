@@ -481,6 +481,11 @@ public sealed class DocumentReferenceEditingCoordinator
         needsBookmark = plan.BookmarkNameToAdd is not null;
         if (!needsBookmark)
             return null;
+        return BookmarkOwner(document, plan);
+    }
+
+    private static Paragraph? BookmarkOwner(TextDocument document, CrossReferenceInsertionPlan plan)
+    {
         if (plan.TargetNoteId is { } noteId && plan.TargetIsFootnote is { } footnote)
             return TextDocumentStoryTraversal.EnumerateBlockParagraphs(document.Blocks,
                     TextDocumentStoryTraversalOptions.IncludeNestedTables
@@ -505,6 +510,11 @@ public sealed class DocumentReferenceEditingCoordinator
             insertAs,
             hyperlink,
             sourceBlockIndex);
+        if (plan.BookmarkNameToAdd is not null
+            && (BookmarkOwner(_session.Document, plan) is not { } owner
+                || InsertCrossReferenceCommand.IsParagraphLocked(_session.Document, owner)))
+            return new DocumentReferenceEditResult(false, -1, -1);
+
         var hostBlockIndex = ResolveHostParagraph(preferredHostBlockIndex);
         var commands = new List<IDocumentCommand>();
         if (hostBlockIndex < 0)
