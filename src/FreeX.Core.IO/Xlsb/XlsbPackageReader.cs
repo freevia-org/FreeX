@@ -161,6 +161,24 @@ internal static class XlsbPackageReader
             }
         }
 
+        // Cell metadata: Excel marks each dynamic-array formula (one that spills, or a LAMBDA or
+        // other formula that fills one cell) with it. Kept as the XML part the .xlsx reader knows,
+        // so those formulas stay dynamic instead of becoming Ctrl+Shift+Enter arrays.
+        IReadOnlySet<int> dynamicArrayMetadata = new HashSet<int>();
+        foreach (var path in package.PartPaths)
+        {
+            if (renamed.ContainsKey(path) || dropped.Contains(path) ||
+                package.GetContentType(path)?.Contains("sheetmetadata", StringComparison.OrdinalIgnoreCase) != true)
+                continue;
+            dynamicArrayMetadata = XlsbCellMetadata.DynamicArrayIndexes(package.ReadBytes(path));
+            if (dynamicArrayMetadata.Count == 0)
+                continue;
+            var newPath = XlsbPackageWriter.ChangeExtension(path, ".xml");
+            renamed[path] = newPath;
+            converted[newPath] = (Encoding.UTF8.GetBytes(XlsbCellMetadata.DynamicArrayXml), XlsbCellMetadata.XmlContentType);
+            break;
+        }
+
         // Binary parts this reader does not decode.
         foreach (var path in package.PartPaths)
         {
@@ -214,7 +232,10 @@ internal static class XlsbPackageReader
             }
             keptSheets.Add(i);
 
-            var sheetXml = new XlsbWorksheetReader(package.ReadBytes(rel.TargetPath), i, name, formulas, styles, warnings).Read();
+            var sheetXml = new XlsbWorksheetReader(package.ReadBytes(rel.TargetPath), i, name, formulas, styles, warnings)
+            {
+                DynamicArrayMetadata = dynamicArrayMetadata,
+            }.Read();
             var sheetRels = package.GetRelationships(rel.TargetPath);
             var droppedIds = sheetRels.Where(r => !r.IsExternal && dropped.Contains(r.TargetPath)).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
             if (droppedIds.Count > 0)

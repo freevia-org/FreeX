@@ -13,7 +13,11 @@ param(
     #         mode are emitted, with runGate=false so they run the cheap preflight but not the
     #         test gate. The preflight is NEVER skipped.
     [ValidateSet('full', 'inert')]
-    [string]$Coverage = 'full'
+    [string]$Coverage = 'full',
+
+    # Comma-separated ids of gates to add whatever their type: ci.yml passes the release-only gates
+    # that tools/Select-PullRequestReleaseGates.ps1 found the branch touching.
+    [string]$AddGateIds = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,9 +36,16 @@ $runnerByPlatform = @{
     macos = 'macos-15'
 }
 
+$addedGateIds = @($AddGateIds.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+foreach ($addedGateId in $addedGateIds) {
+    if (@($manifest.gates | Where-Object { [string]$_.id -eq $addedGateId }).Count -eq 0) {
+        throw "Added gate '$addedGateId' is not in the test-gate manifest."
+    }
+}
+
 $entries = @(
     foreach ($testGate in @($manifest.gates)) {
-        if ($Gate -ne 'all' -and [string]$testGate.gate -ne $Gate) {
+        if ($Gate -ne 'all' -and [string]$testGate.gate -ne $Gate -and $addedGateIds -notcontains [string]$testGate.id) {
             continue
         }
 
