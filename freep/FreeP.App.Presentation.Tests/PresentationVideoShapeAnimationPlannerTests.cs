@@ -590,7 +590,38 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
         Assert.False(Plan(slide).CanRender);
         slide.Animations[0].Preset = AnimationPreset.Spin;
         slide.Animations[1] = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Zoom };
-        Assert.False(Plan(slide).CanRender);
+        Assert.True(Plan(slide).CanRender);
+    }
+
+    [Fact]
+    public void DelayedSpinComposesWithZoomAcrossItsOwnTiming()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Zoom, DurationMs = 400
+        });
+        var zoom = Plan(slide);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", Trigger = AnimationTrigger.WithPrevious, DelayMs = 100, DurationMs = 400
+        });
+        var mixed = Plan(slide);
+        Assert.True(mixed.CanRender, string.Join("; ", mixed.Diagnostics));
+        foreach (int time in new[] { 0, 100, 300, 400, 500 })
+        {
+            var expected = State(zoom, time, 1);
+            var actual = State(mixed, time, 1);
+            Assert.Equal(expected.Opacity, actual.Opacity, 3);
+            Assert.Equal(expected.ScaleX, actual.ScaleX, 3);
+            Assert.Equal(expected.ScaleY, actual.ScaleY, 3);
+        }
+        Assert.Equal(0, State(mixed, 100, 1).RotationDegrees, 3);
+        Assert.Equal(90, State(mixed, 300, 1).RotationDegrees, 3);
+        Assert.Equal(180, State(mixed, 500, 1).RotationDegrees, 3);
+        Assert.Contains(100, mixed.SampleOffsetsMs);
+        Assert.Contains(300, mixed.SampleOffsetsMs);
     }
 
     [Fact]
