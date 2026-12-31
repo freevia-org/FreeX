@@ -114,6 +114,8 @@ internal static class WpfPresentationPrintService
             request.IncludeCommentsAndInkMarkup
                 ? WpfPresentationSlideImageRenderer.RenderSlideToPngWithPrintMarkup
                 : null);
+        if (request.FrameSlides)
+            return RenderDrawOpDocument(PresentationPrintSlideFrames.Compose(new Free.Shared.Pdf.PdfRasterDocument(renderPlan.Pages)));
         return new WpfPrintPageSource(
             renderPlan.Pages.Select(page => page.ImageBytes).ToArray(),
             renderPlan.PageWidthPoints,

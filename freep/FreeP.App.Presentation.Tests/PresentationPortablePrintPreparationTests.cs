@@ -16,6 +16,51 @@ public sealed class PresentationPortablePrintPreparationTests
         return deck;
     }
 
+    [Theory]
+    [InlineData(PresentationPrintLayoutKind.FullPageSlides)]
+    [InlineData(PresentationPrintLayoutKind.NotesPages)]
+    [InlineData(PresentationPrintLayoutKind.Handouts)]
+    public void Frames_survive_preparation_and_render_without_changing_pagination(PresentationPrintLayoutKind layout)
+    {
+        var deck = Deck();
+        var request = new PresentationPrintRequest(layout, HandoutSlidesPerPage: 2);
+        PdfContentDocument Render(bool frame)
+        {
+            var prepared = PresentationPortablePrintPreparation.Prepare(deck,
+                request with { FrameSlides = frame }, new(PageRange: PrintPageRange.Single(2)));
+            prepared.FrameSlides.Should().Be(frame);
+            PdfContentDocument? result = null;
+            PresentationPrintOutputPackageExecutor.BuildPackage(deck, prepared,
+                (_, _, _, _) => [1],
+                raster => { result = new(raster.Pages.Select(p => new PdfContentPage(p.WidthPoints, p.HeightPoints, [])).ToArray()); return []; },
+                document => { result = document; return []; });
+            return result!;
+        }
+
+        var plain = Render(false);
+        var framed = Render(true);
+        framed.Pages.Should().HaveCount(1);
+        plain.Pages.Should().HaveCount(1);
+        framed.Pages[0].WidthPoints.Should().Be(plain.Pages[0].WidthPoints);
+        framed.Pages[0].HeightPoints.Should().Be(plain.Pages[0].HeightPoints);
+        framed.Pages[0].Ops.OfType<PdfStrokeRect>().Count()
+            .Should().Be(plain.Pages[0].Ops.OfType<PdfStrokeRect>().Count() +
+                (layout == PresentationPrintLayoutKind.Handouts ? 2 : 1),
+                "each slide on the selected page gets one frame");
+    }
+
+    [Fact]
+    public void Full_page_frame_stays_inside_slide_bounds()
+    {
+        var document = PresentationPrintSlideFrames.Compose(
+            new PdfRasterDocument([new PdfRasterPage(720, 405, [1])]));
+        var frame = document.Pages.Single().Ops.OfType<PdfStrokeRect>().Single();
+        frame.X.Should().Be(0.25);
+        frame.Y.Should().Be(0.25);
+        frame.Width.Should().Be(719.5);
+        frame.Height.Should().Be(404.5);
+    }
+
     [Fact]
     public void Full_page_selection_maps_output_pages_to_slides_and_preserves_copies()
     {
