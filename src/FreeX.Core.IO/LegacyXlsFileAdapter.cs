@@ -188,7 +188,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (hasVbaProjectPackage)
             warnings.Add(MacroProjectNotPreservedWarning);
 
-        using var hssf = new HSSFWorkbook(stream);
+        using var hssf = new HSSFWorkbook(OpenHssfFileSystem(sourceBytes), preserveNodes: true);
         var workbook = new Workbook("Untitled")
         {
             Uses1904DateSystem = hssf.IsDate1904(),
@@ -202,7 +202,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadWorkbookProperties(hssf, workbook);
         LoadWorkbookProtection(hssf, workbook);
         LoadFileSharing(hssf, workbook);
-        LoadExternalLinks(sourceBytes, workbook);
+        var linkTable = LoadExternalLinks(sourceBytes, workbook);
         LoadCalculationOptions(hssf, workbook);
         if (hssf.ActiveSheetIndex >= 0 && hssf.ActiveSheetIndex < hssf.NumberOfSheets)
             workbook.ActiveSheetIndex = hssf.ActiveSheetIndex;
@@ -256,6 +256,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 " dropped and will not appear after loading.");
         }
 
+        LoadLinkedWorkbookNameFormulas(hssf, workbook, linkTable);
+
         var sourceSheetIds = workbook.Sheets
             .Take(hssf.NumberOfSheets)
             .Select(sheet => sheet.Id)
@@ -280,6 +282,46 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         return count;
     }
+
+    /// <summary>
+    /// The file's compound document, as NPOI should read it. NPOI 2.8.1 reads an encrypted
+    /// Workbook stream as if it never ended: after the last EOF it takes the next four bytes from
+    /// what is left of the previous 1,024-byte block as another record header. When those bytes
+    /// happen to read as a BOF (about one encrypted file in 65,536, Excel's or FreeX's own), NPOI
+    /// fails on the file and it opens as values only. Four zero bytes after the stream give NPOI a
+    /// real header that ends the read. Only the copy NPOI reads is changed, never the file.
+    /// </summary>
+    internal static POIFSFileSystem OpenHssfFileSystem(byte[] bytes)
+    {
+        var fileSystem = new POIFSFileSystem(new MemoryStream(bytes, writable: false));
+        if (!fileSystem.Root.HasEntry(WorkbookStreamName))
+            return fileSystem;
+
+        byte[] workbookStream;
+        using (var input = fileSystem.CreateDocumentInputStream(WorkbookStreamName))
+        {
+            using var copy = new MemoryStream();
+            input.CopyTo(copy);
+            workbookStream = copy.ToArray();
+        }
+
+        // FILEPASS (0x002F) follows the first BOF of an encrypted workbook.
+        if (workbookStream.Length < 8)
+            return fileSystem;
+        var bofLength = BitConverter.ToUInt16(workbookStream, 2);
+        var next = 4 + bofLength;
+        if (BitConverter.ToUInt16(workbookStream, 0) != BOFRecord.sid ||
+            next + 2 > workbookStream.Length ||
+            BitConverter.ToUInt16(workbookStream, next) != FilePassRecord.sid)
+            return fileSystem;
+
+        var padded = new byte[workbookStream.Length + 4];
+        workbookStream.CopyTo(padded, 0);
+        fileSystem.Root.CreateOrUpdateDocument(WorkbookStreamName, new MemoryStream(padded, writable: false));
+        return fileSystem;
+    }
+
+    private const string WorkbookStreamName = "Workbook";
 
     private static bool TryHasVbaProjectPackage(Stream stream)
     {
@@ -2991,8 +3033,19 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (formula.Contains('/') && formula.Contains("'[", StringComparison.Ordinal))
             formula = WithBackslashBookPaths(formula);
 
-        return formula.Contains(":", StringComparison.Ordinal) ? WithDriveRoot(formula) : formula;
+        formula = formula.Contains(":", StringComparison.Ordinal) ? WithDriveRoot(formula) : formula;
+        return formula.Contains("':", StringComparison.Ordinal) ? WithLinkedSheetSpans(formula) : formula;
     }
+
+    // NPOI shows a 3-D reference to a linked workbook's sheets as '[Book.xlsx]Jan':Mar!A1 (or
+    // ...:'Mar 2'!A1); Excel's form, which the formula engine reads, is '[Book.xlsx]Jan:Mar'!A1.
+    private static readonly System.Text.RegularExpressions.Regex LinkedSheetSpan = new(
+        @"'(\[(?:[^'\]]|'')+\](?:[^']|'')*)':(?:'((?:[^']|'')+)'|([^'!:()\s,]+))!",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    internal static string WithLinkedSheetSpans(string formula) =>
+        LinkedSheetSpan.Replace(formula, match =>
+            "'" + match.Groups[1].Value + ":" + (match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value.Replace("'", "''")) + "'!");
 
     // NPOI joins a linked workbook's folders with the platform's separator, so the same .xls shows
     // "[C:Data/Book.xlsx]" on Linux and macOS. The path is shown with backslashes everywhere, as

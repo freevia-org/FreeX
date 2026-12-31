@@ -155,6 +155,12 @@ internal static class ExternalSheetReferenceResolver
         return string.Equals(FileName(path), book, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>The exception a reference to a linked workbook throws when the link holds no value
+    /// for it: the recalculation then keeps the cell's last value, as Excel shows the value it
+    /// saved until the link is updated.</summary>
+    internal static FormulaParseException NoCachedValue(string reference) =>
+        new($"The link holds no value for '{reference}'; preserving the last-known loaded value.");
+
     /// <summary>
     /// Resolves the external-workbook DEFINED-NAME reference shape <c>[n]!Name</c> (no sheet
     /// segment -- the opaque <see cref="NamedRangeNode.Name"/> text
@@ -242,17 +248,21 @@ internal static class ExternalSheetReferenceResolver
 
         match ??= globalMatch;
 
-        if (match?.RefersTo is not { Length: > 0 } refersTo)
-        {
+        if (match is null)
             return false;
-        }
+
+        // Excel writes #REF!, or nothing, for a name it can't cache, such as one holding a
+        // calculation. Such a name has no value here, and the cell using it keeps the value Excel
+        // saved until the link is updated.
+        if (match.RefersTo is not { Length: > 0 } refersTo)
+            throw NoCachedValue(name);
 
         // Excel writes an external name's refersTo with its leading '=' ("='Defines'!$B$2").
         refersTo = refersTo.TrimStart();
         if (refersTo.StartsWith('='))
             refersTo = refersTo[1..].TrimStart();
-        if (refersTo.Length == 0)
-            return false;
+        if (refersTo.Length == 0 || refersTo.Contains("#REF!", StringComparison.OrdinalIgnoreCase))
+            throw NoCachedValue(name);
 
         if (!TrySplitSheetQualifiedRefersTo(refersTo, out var sheetPart, out var cellPart))
         {
