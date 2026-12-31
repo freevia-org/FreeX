@@ -147,6 +147,9 @@ public sealed partial class MainWindow
         }
 
         var current = args.GetPosition(_sheetTabsHost);
+        // Discard the previous target when the pointer leaves the tab strip or
+        // returns to the dragged tab.
+        _sheetTabDragPendingToIndex = null;
         if (Math.Abs(current.X - _sheetTabDragStart.X) < SheetTabDragThreshold)
             return;
 
