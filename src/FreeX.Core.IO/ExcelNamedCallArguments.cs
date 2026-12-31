@@ -15,11 +15,6 @@ namespace FreeX.Core.IO;
 /// </summary>
 internal static class ExcelNamedCallArguments
 {
-    private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
-
-    private static readonly FieldInfo? SharedValuesField = typeof(FormulaRecordAggregate).GetField("_sharedValueManager", Private);
-    private static readonly FieldInfo? ArrayFormulaField = typeof(ArrayRecord).GetField("_formula", Private);
-
     /// <summary>Sets the classes in place; true when one changed.</summary>
     public static bool UseReferenceClass(Ptg[] tokens)
     {
@@ -88,25 +83,6 @@ internal static class ExcelNamedCallArguments
     {
         if (name?.NameDefinition is { Length: > 0 } tokens && UseReferenceClass(tokens))
             name.NameDefinition = tokens;
-    }
-
-    /// <summary>An array formula's tokens are kept in its ARRAY record.</summary>
-    public static void UseReferenceClass(HSSFCell? anchor)
-    {
-        if (anchor?.CellValueRecord is not FormulaRecordAggregate formula ||
-            SharedValuesField?.GetValue(formula) is not { } sharedValues ||
-            ArrayFormulaField is null)
-        {
-            return;
-        }
-
-        var record = formula.FormulaRecord;
-        var array = sharedValues.GetType().GetMethod("GetArrayRecord")?.Invoke(sharedValues, [record.Row, record.Column]) as ArrayRecord;
-        if (array is null)
-            return;
-        var tokens = array.FormulaTokens;
-        if (UseReferenceClass(tokens))
-            ArrayFormulaField.SetValue(array, NPOI.SS.Formula.Formula.Create(tokens));
     }
 
     private static bool UseReferenceResult(Ptg last)

@@ -1443,7 +1443,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
-                ExcelNamedCallArguments.UseReferenceClass((HSSFCell)target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1));
+                ExcelArrayFormulaClasses.Apply((HSSFCell)target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1), _hssf);
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {

@@ -408,7 +408,12 @@ public sealed partial class XlsxFileAdapter
                                 }
                         }
                     }
+                    // A one-cell Ctrl+Shift+Enter array (from an .xls, or an .xlsx not yet recalculated)
+                    // has no array extent registered, since nothing spills from it; it is still an
+                    // array, and written as a plain formula SUM(IFERROR(B1:B4,0)) would give 1 instead
+                    // of 6 in Excel.
                     else if (hasExtent || staleBlockedExtent ||
+                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows > 0 && cell.LegacyArrayCols > 0) ||
                              (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.Value is ErrorValue { Code: "#SPILL!" }) ||
                              (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0 && CallsAUserFunction(cell.FormulaText!)))
                     {
