@@ -34615,7 +34615,7 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
-        var (run, paragraph) = GetCaretFormatting();
+        var (run, paragraph) = CellPainterSourceFormatting() ?? GetCaretFormatting();
         _editingSession.Interaction.ToggleFormatPainter(
             run,
             paragraph,
@@ -34627,7 +34627,14 @@ public sealed partial class DocumentView : Control
 
     public bool ApplyFormatPainterToSelection()
     {
-        if (IsEditingLocked || NormalizedSelection() is null)
+        if (IsEditingLocked)
+            return false;
+
+        if (_nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null)
+            return false;
+        if (_cellCaret is not null || SelectedCellRange is not null)
+            return _editingSession.Interaction.TryApplyFormatPainter(TryApplyCellFormatPainter);
+        if (NormalizedSelection() is null)
             return false;
 
         if (!_editingSession.Interaction.TryApplyFormatPainter(CurrentBodyTextRange()))
