@@ -11550,18 +11550,18 @@ public sealed partial class DocumentView : Control
             var sourcePage = PhysicalPageAt(new Point(item.X, item.Y));
             if (IsLivePageReference(run))
             {
-                var field = run.ComplexField!;
+                var referenceField = run.ComplexField!;
                 values.TryAdd(run, ComplexFieldEngine.ResolvePageRefDisplayForTarget(
-                    _doc, field.Instruction, run.Text, target =>
+                    _doc, referenceField.Instruction, run.Text, target =>
                     {
-                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(field.Instruction), out var point))
+                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(referenceField.Instruction), out var point))
                             return null;
                         var targetPage = PhysicalPageAt(point);
                         var plan = labels[Math.Clamp(targetPage, 0, labels.Count - 1)];
-                        var label = HasNumericPagePicture(field.Instruction)
-                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, field.Instruction)
+                        var label = HasNumericPagePicture(referenceField.Instruction)
+                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, referenceField.Instruction)
                             : plan.Text;
-                        if (!ComplexFieldEngine.HasSwitch(field.Instruction, 'p'))
+                        if (!ComplexFieldEngine.HasSwitch(referenceField.Instruction, 'p'))
                             return label;
                         if (targetPage != sourcePage)
                             return $"on page {label}";
