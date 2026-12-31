@@ -34797,7 +34797,8 @@ public sealed partial class DocumentView : Control
         if (_nestedCaret is not null && plan.Lines.Count > 1)
             return PasteNestedLines(plan.Lines, undoLabel ?? plan.UndoLabel);
 
-        MutationBus.BeginUndoGroup();
+        var ownsGroup = !MutationBus.IsUndoGroupOpen;
+        if (ownsGroup) MutationBus.BeginUndoGroup();
         try
         {
             InsertText(plan.Lines[0]);
@@ -34808,11 +34809,11 @@ public sealed partial class DocumentView : Control
                     InsertText(plan.Lines[i]);
             }
 
-            MutationBus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
+            if (ownsGroup) MutationBus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
         }
         catch
         {
-            MutationBus.AbortUndoGroup();
+            if (ownsGroup && MutationBus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
             throw;
         }
 
