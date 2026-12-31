@@ -241,6 +241,22 @@ public sealed class FindReplaceNestedTableTests
     }
 
     [Fact]
+    public async Task FindNext_NestedCaretMoveClearsMatchCue()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var view = Load(new Paragraph("intro"), OuterWithNested("outer text", "nested cat"));
+            view.FindNext("cat");
+            var rect = view.FindNestedMatchRects().First();
+            var place = typeof(DocumentView).GetMethod("TryPlaceNestedCaret",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            ((bool)place.Invoke(view, [new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2), false])!).Should().BeTrue();
+            view.FindNestedCueRect().Should().BeNull();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task FindNext_InANestedTable_CueEndsOnAnEdit()
     {
         Rect? before = null;

@@ -168,11 +168,9 @@ public sealed partial class MainWindow
         {
             // Unlinking copies what the section currently shows, so the pages' unsaved typing lands first.
             pages.CommitPendingEdits();
-            if (!HeaderFooterSectionLinkPlanner.ToggleLinkToPrevious(_editor.Model.Sections, current.SectionIndex, current.Slot))
-                return;
-            // Re-render: the pages rebuild from the model (they show the section's own or inherited
-            // header/footer now); then the region being edited gets the caret back.
-            _editor.ApplyPageSettings(_ => { });
+            _editor.Commands.Execute(new SetHeaderFooterLinkCommand(
+                _editor.Model.Sections, current.SectionIndex, current.Slot, !current.IsLinkedToPrevious));
+            // The command change queues the page rebuild; restore the active region afterward.
             MarkDirtyOutsideBodyUndo();
             // Queued after the panel's own rebuild of the command (same priority, first in first out).
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
@@ -189,15 +187,8 @@ public sealed partial class MainWindow
         if (!CommitHeaderFooterPaneEdits())
             return;
         _editor.CommitToModel();
-        if (!HeaderFooterSectionLinkPlanner.ToggleLinkToPrevious(
-                _editor.Model.Sections,
-                current.SectionIndex,
-                current.Slot))
-        {
-            return;
-        }
-
-        _editor.ApplyPageSettings(_ => { });
+        _editor.Commands.Execute(new SetHeaderFooterLinkCommand(
+            _editor.Model.Sections, current.SectionIndex, current.Slot, !current.IsLinkedToPrevious));
         MarkDirtyOutsideBodyUndo();
         if (_hfActiveSlot is not null)
             ShowHeaderFooterSlot(current.SectionIndex, current.Slot);
