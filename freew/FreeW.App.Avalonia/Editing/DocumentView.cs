@@ -10832,9 +10832,14 @@ public sealed partial class DocumentView : Control
 
                 if (isField)
                 {
-                    // Atomic field run: append its resolved text whole (no tab-splitting inside a field).
-                    sb.Append(text);
+                    FlushText();
+                    segments.Add(new HfSegment
+                    {
+                        StopIndex = stopIndex, Text = text, Fmt = effectiveFormatting, ModelStart = modelOffset,
+                        Atomic = true, Control = segControl, Link = segLink
+                    });
                     modelOffset += run.Text.Length;
+                    segModelStart = modelOffset;
                     continue;
                 }
 
@@ -10873,9 +10878,99 @@ public sealed partial class DocumentView : Control
             FlushText(includeEmpty: segments.Count == 0);
             lines.Add((segments, tabFormats));
 
+            // Fields and inline objects move as units; ordinary text can split at grapheme boundaries.
+            if (lines.All(line => line.TabFormats.Count == 0))
+            {
+                var wrapped = new List<(List<HfSegment> Segments, Dictionary<int, (RunFormatting Format, PositionalTab? Tab)> TabFormats)>();
+                foreach (var (sourceSegments, _) in lines)
+                {
+                    var current = new List<HfSegment>();
+                    var used = 0.0;
+                    double WidthAvailable() => Math.Max(1, availWidth - (pf.IndentLeftPt + pf.IndentRightPt
+                        + (wrapped.Count == 0 ? pf.FirstLineIndentPt : 0)) * PxPerPoint);
+                    void FinishLine()
+                    {
+                        var display = new List<HfSegment>();
+                        foreach (var piece in current)
+                        {
+                            var last = display.LastOrDefault();
+                            if (last is not null && !last.IsVisual && !piece.IsVisual
+                                && last.LegacyField is null && piece.LegacyField is null
+                                && last.Fmt == piece.Fmt && last.Control == piece.Control && last.Link == piece.Link)
+                            {
+                                last.Text += piece.Text;
+                            }
+                            else
+                            {
+                                display.Add(piece.Slice(0, piece.Text.Length));
+                            }
+                        }
+                        wrapped.Add((display, new()));
+                        current = new List<HfSegment>();
+                        used = 0;
+                    }
+                    foreach (var segment in sourceSegments)
+                    {
+                        if (segment.IsVisual || segment.Atomic || segment.LegacyField is not null)
+                        {
+                            var width = segment.IsVisual ? segment.Width
+                                : BuildForLayout(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
+                            if (current.Count > 0 && used + width > WidthAvailable()) FinishLine();
+                            current.Add(segment);
+                            used += width;
+                            continue;
+                        }
+                        var offset = 0;
+                        while (offset < segment.Text.Length)
+                        {
+                            var remaining = segment.Text[offset..];
+                            var elements = System.Globalization.StringInfo.ParseCombiningCharacters(remaining);
+                            var low = 0;
+                            var high = elements.Length;
+                            double TextWidth(int count)
+                            {
+                                var end = count == elements.Length ? remaining.Length : elements[count];
+                                return BuildForLayout(remaining[..end], segment.Fmt).WidthIncludingTrailingWhitespace;
+                            }
+                            while (low < high)
+                            {
+                                var mid = (low + high + 1) / 2;
+                                if (TextWidth(mid) <= WidthAvailable() - used) low = mid;
+                                else high = mid - 1;
+                            }
+                            if (low == 0 && current.Count > 0) { FinishLine(); continue; }
+                            var count = Math.Max(1, low);
+                            var length = count == elements.Length ? remaining.Length : elements[count];
+                            if (length < remaining.Length)
+                            {
+                                var breakAt = remaining[..length].LastIndexOfAny([' ', '\t']);
+                                if (breakAt >= 0) length = breakAt + 1;
+                                else if (current.Count > 0 && current[^1].Text.Length > 0 && char.IsWhiteSpace(current[^1].Text[^1]))
+                                {
+                                    FinishLine();
+                                    continue;
+                                }
+                            }
+                            var piece = segment.Slice(offset, length);
+                            current.Add(piece);
+                            used += BuildForLayout(piece.Text, piece.Fmt).WidthIncludingTrailingWhitespace;
+                            offset += length;
+                            if (offset < segment.Text.Length) FinishLine();
+                        }
+                    }
+                    if (current.Count == 0 && sourceSegments.Count > 0) current.Add(sourceSegments[0]);
+                    FinishLine();
+                }
+                lines = wrapped;
+            }
+
+            var firstVisualLine = true;
             foreach (var (lineSegments, lineTabFormats) in lines)
             {
                 segments = lineSegments;
+                var paragraphOffset = (pf.IndentLeftPt + (firstVisualLine ? pf.FirstLineIndentPt : 0)) * PxPerPoint;
+                var paragraphLeft = _contentLeft + paragraphOffset;
+                var paragraphWidth = Math.Max(1, availWidth - paragraphOffset - pf.IndentRightPt * PxPerPoint);
                 // Whether the paragraph contains any tab characters at all.
                 var hasAnyTab = lineTabFormats.Count > 0;
                 var hasVisualObjects = segments.Any(s => s.IsVisual);
@@ -10976,9 +11071,9 @@ public sealed partial class DocumentView : Control
                         Link             = seg.Link,
                         Fmt              = seg.Fmt,
                         Slot             = slot,
-                        X                = _contentLeft,
+                        X                = paragraphLeft,
                         Y                = y,
-                        AvailableWidth   = availWidth,
+                        AvailableWidth   = paragraphWidth,
                         Alignment        = pf.Alignment,
                         Target           = paraTarget,
                         LineHeight       = lineH,
@@ -10996,9 +11091,9 @@ public sealed partial class DocumentView : Control
                         _headerFooterItems.Add(new HfRenderItem
                         {
                             Slot             = slot,
-                            X                = _contentLeft,
+                            X                = paragraphLeft,
                             Y                = y,
-                            AvailableWidth   = availWidth,
+                            AvailableWidth   = paragraphWidth,
                             Alignment        = pf.Alignment,
                             Target           = paraTarget,
                             LineHeight       = lineH,
@@ -11008,8 +11103,8 @@ public sealed partial class DocumentView : Control
                     else
                     {
                         var totalWidth = visible.Sum(SegmentWidth);
-                        var cursor = _contentLeft + AlignmentOffset(pf.Alignment, availWidth, totalWidth, isLast: true);
-                        cursor = Math.Max(_contentLeft, Math.Min(_contentLeft + Math.Max(0, availWidth - totalWidth), cursor));
+                        var cursor = paragraphLeft + AlignmentOffset(pf.Alignment, paragraphWidth, totalWidth, isLast: true);
+                        cursor = Math.Max(paragraphLeft, Math.Min(paragraphLeft + Math.Max(0, paragraphWidth - totalWidth), cursor));
                         foreach (var segment in visible)
                         {
                             AddSegmentItem(segment, cursor);
@@ -11021,8 +11116,8 @@ public sealed partial class DocumentView : Control
                 {
                     // Resolve from the measured pen, not the ordinal: a long prefix can pass a stop,
                     // and consecutive tabs must each advance even when their segment is empty.
-                    var hasPositionalTabs = lineTabFormats.Values.Any(t => t.Tab is not null);
-                    var cursor = hasPositionalTabs ? pf.IndentLeftPt * PxPerPoint : 0.0;
+                    var cursor = (pf.IndentLeftPt + (firstVisualLine ? pf.FirstLineIndentPt : 0)) * PxPerPoint;
+                    var tabRightEdge = Math.Max(1, availWidth - pf.IndentRightPt * PxPerPoint);
                     var groups = segments.GroupBy(s => s.StopIndex).ToDictionary(g => g.Key, g => g.ToArray());
                     var lastStopIndex = lineTabFormats.Keys.Max();
                     for (var index = 0; index <= lastStopIndex; index++)
@@ -11032,12 +11127,12 @@ public sealed partial class DocumentView : Control
                         if (index > 0)
                         {
                             var tab = lineTabFormats.GetValueOrDefault(index).Tab;
-                            if (PositionalPlacement(tab, cursor, width, availWidth, pf) is { RequiresNextLine: true })
+                            if (PositionalPlacement(tab, cursor, width, tabRightEdge, pf) is { RequiresNextLine: true })
                             {
                                 y += lineH;
                                 cursor = pf.IndentLeftPt * PxPerPoint;
                             }
-                            var plan = BuildTabPlacement(tab, cursor, width, availWidth, pf,
+                            var plan = BuildTabPlacement(tab, cursor, width, tabRightEdge, pf,
                                 _doc.Page.DefaultTabStopPt, DecimalPrefixWidth(visible, width));
                             if (plan.HasLeader && lineTabFormats.TryGetValue(index, out var tabFormat))
                                 _tabLeaderSpans.Add((_contentLeft + cursor, _contentLeft + plan.SegmentStartDip,
@@ -11054,6 +11149,7 @@ public sealed partial class DocumentView : Control
                     }
                 }
                 y += lineH;
+                firstVisualLine = false;
             }
             previousAfter = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
         }
@@ -37492,6 +37588,7 @@ public sealed partial class DocumentView : Control
     {
         public ComplexField? LegacyField;
         public int StopIndex;
+        public bool Atomic;
         public string Text = string.Empty;
         public RunFormatting Fmt = RunFormatting.Default;
         public int ModelStart;
@@ -37507,6 +37604,14 @@ public sealed partial class DocumentView : Control
         public LinkInfo? Link;
         public double Width;
         public double Height;
+
+        public HfSegment Slice(int offset, int length)
+        {
+            var slice = (HfSegment)MemberwiseClone();
+            slice.Text = Text.Substring(offset, length);
+            slice.ModelStart += offset;
+            return slice;
+        }
     }
 
     /// <summary>One pre-computed line to draw in a header or footer band.</summary>

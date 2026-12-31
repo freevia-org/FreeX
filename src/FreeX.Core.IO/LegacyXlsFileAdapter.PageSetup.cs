@@ -33,6 +33,10 @@ public sealed partial class LegacyXlsFileAdapter
         typeof(HeaderFooterRecord).GetField("_rawData", BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new MissingFieldException(nameof(HeaderFooterRecord), "_rawData");
 
+    private static readonly FieldInfo PrinterSettingsField =
+        typeof(PageSettingsBlock).GetField("_plsRecords", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new MissingFieldException(nameof(PageSettingsBlock), "_plsRecords");
+
     private sealed record HeaderFooterOptions(
         bool DifferentOddEven,
         bool DifferentFirst,
@@ -189,6 +193,7 @@ public sealed partial class LegacyXlsFileAdapter
             LoadPageLayout(target, current);
             var setup = target.PrintSetup;
             var printerSettingsChanged = false;
+            var paperOrOrientationChanged = false;
 
             if (modelSheet.PageMargins != current.PageMargins)
             {
@@ -208,6 +213,7 @@ public sealed partial class LegacyXlsFileAdapter
                 setup.Landscape = modelSheet.PageOrientation == WorksheetPageOrientation.Landscape;
                 setup.NoOrientation = false;
                 printerSettingsChanged = true;
+                paperOrOrientationChanged = true;
             }
 
             var paperCode = PaperCode(modelSheet);
@@ -215,6 +221,7 @@ public sealed partial class LegacyXlsFileAdapter
             {
                 setup.PaperSize = (short)paperCode;
                 printerSettingsChanged = true;
+                paperOrOrientationChanged = true;
             }
 
             var fit = modelSheet.FitToPage == true;
@@ -278,6 +285,9 @@ public sealed partial class LegacyXlsFileAdapter
             if (printerSettingsChanged)
                 setup.ValidSettings = false;
 
+            if (paperOrOrientationChanged)
+                RemovePrinterSettings(target);
+
             if (modelSheet.CenterHorizontallyOnPage != current.CenterHorizontallyOnPage)
                 target.HorizontallyCenter = modelSheet.CenterHorizontallyOnPage;
             if (modelSheet.CenterVerticallyOnPage != current.CenterVerticallyOnPage)
@@ -290,6 +300,20 @@ public sealed partial class LegacyXlsFileAdapter
                 target.Autobreaks = autoBreaks;
 
             WriteHeadersAndFooters(modelSheet, current, target);
+        }
+
+        // A sheet saved with a printer chosen has a PLS record: the printer driver's own settings
+        // (DEVMODE), which hold the orientation and paper size too, and data only that driver
+        // reads. Excel rewrites it through the driver when either changes; FreeX can't, and a
+        // stale one still says the old paper and orientation to the driver. It is dropped, as
+        // the sheet then prints with the printer's defaults and the sheet's own settings.
+        private static void RemovePrinterSettings(HSSFSheet target)
+        {
+            if (FindPageSettings(target) is { } settings &&
+                PrinterSettingsField.GetValue(settings) is System.Collections.IList printerSettings)
+            {
+                printerSettings.Clear();
+            }
         }
 
         private void WriteHeadersAndFooters(Sheet modelSheet, Sheet current, HSSFSheet target)
