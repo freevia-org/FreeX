@@ -828,7 +828,8 @@ internal static class XlsxChartSeriesRangeReader
         if (container is null)
             return [];
 
-        var cache = FindDescendantByLocalName(container, "numCache");
+        // Typed-in values (Excel's ={1,1,1}) are a numLit in place of a reference and its cache.
+        var cache = FindDescendantByLocalName(container, "numCache") ?? FindDescendantByLocalName(container, "numLit");
         if (cache is null)
             return [];
 
