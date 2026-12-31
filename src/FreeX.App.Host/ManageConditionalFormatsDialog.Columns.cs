@@ -103,11 +103,10 @@ public sealed partial class ManageConditionalFormatsDialog
         {
             RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(ListViewItem), 1)
         });
-        appliesToFactory.SetBinding(TextBox.TextProperty, new Binding(nameof(ConditionalFormat.AppliesTo))
+        appliesToFactory.SetBinding(TextBox.TextProperty, new Binding(".")
         {
-            Converter = new AppliesToRangeConverter(_sheet.Id),
-            Mode = BindingMode.TwoWay,
-            UpdateSourceTrigger = UpdateSourceTrigger.LostFocus
+            Converter = new AppliesToRangeConverter(),
+            Mode = BindingMode.OneWay
         });
         appliesToFactory.AddHandler(UIElement.GotFocusEvent, new RoutedEventHandler(AppliesToTextBox_GotFocus));
         appliesToFactory.AddHandler(UIElement.LostFocusEvent, new RoutedEventHandler(AppliesToTextBox_LostFocus));
@@ -133,30 +132,26 @@ public sealed partial class ManageConditionalFormatsDialog
             textBox.Tag = textBox.Text;
     }
 
-    // The binding's ConvertBack already commits the newly-typed range into rule.AppliesTo
-    // (which runs first, since this handler is attached after the binding). Typing a fresh
-    // range must also drop any stale AdditionalRanges left over from a prior multi-area
-    // selection, matching the range-picker path (see ManageConditionalFormatsPlanner.ApplyRuleRange).
-    // But with UpdateSourceTrigger=LostFocus, WPF fires this handler on EVERY focus loss -- even
-    // when the user only clicked into the cell (e.g. to inspect it, or via keyboard row
-    // navigation) and back out without changing a single character. Only clear AdditionalRanges
-    // when the displayed text actually changed from what it was when focus was gained; otherwise
-    // a multi-area rule's non-active areas were being silently discarded on a no-op focus visit.
+    // Commit the complete union only after every area has parsed successfully.
     internal void AppliesToTextBox_LostFocus(object sender, RoutedEventArgs e)
     {
-        if (sender is not TextBox { DataContext: ConditionalFormat rule } textBox)
+        if (sender is not TextBox { DataContext: ConditionalFormat rule } textBox
+            || textBox.Tag as string == textBox.Text)
             return;
 
-        if (textBox.Tag as string == textBox.Text)
+        if (!ManageConditionalFormatsPlanner.TryParseAppliesToRanges(
+                textBox.Text, _sheet.Id, _sheet.Name, out var ranges))
+        {
+            textBox.SetCurrentValue(TextBox.TextProperty, ManageConditionalFormatsPlanner.FormatAppliesToRanges(rule));
+            return;
+        }
+
+        if (rule.AllRanges.SequenceEqual(ranges))
             return;
 
-        // r162 remediation: the text genuinely changed, so the binding has already committed a new
-        // AppliesTo into the rule. Mark the dialog dirty even when the new text does not parse --
-        // the model was mutated either way, and OK must not silently drop it.
+        rule.AppliesTo = ranges[0];
+        rule.AdditionalRanges = ranges.Count == 1 ? null : ranges.Skip(1).ToArray();
         MarkPendingChange();
-
-        if (TryParseAppliesToText(textBox.Text, _sheet.Id, out _))
-            rule.AdditionalRanges = null;
     }
 
     // r162 remediation. Both direct-bound editors in this ListView -- this checkbox and the

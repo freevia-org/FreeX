@@ -3066,9 +3066,16 @@ public sealed record TableBorders
     public TableBorderEdge? Right { get; init; }
     public TableBorderEdge? InsideHorizontal { get; init; }
     public TableBorderEdge? InsideVertical { get; init; }
+    public bool NoTop { get; init; }
+    public bool NoLeft { get; init; }
+    public bool NoBottom { get; init; }
+    public bool NoRight { get; init; }
+    public bool NoInsideHorizontal { get; init; }
+    public bool NoInsideVertical { get; init; }
 
     public bool IsEmpty => Top is null && Left is null && Bottom is null && Right is null
-        && InsideHorizontal is null && InsideVertical is null;
+        && InsideHorizontal is null && InsideVertical is null
+        && !NoTop && !NoLeft && !NoBottom && !NoRight && !NoInsideHorizontal && !NoInsideVertical;
 }
 
 public sealed record TableBorderEdge(
@@ -4546,6 +4553,9 @@ public sealed class TextDocument
     /// </summary>
     public Dictionary<int, Footnote> Footnotes { get; } = [];
 
+    /// <summary>Relationship-free authored separator elements, keyed by OOXML note type.</summary>
+    public Dictionary<string, string> FootnoteSeparators { get; } = [];
+
     /// <summary>The next unused footnote id (1-based; ignores the reserved separator ids -1 and 0).</summary>
     public int NextFootnoteId() => Footnotes.Count == 0 ? 1 : Math.Max(0, Footnotes.Keys.Max()) + 1;
 
@@ -4555,6 +4565,9 @@ public sealed class TextDocument
     /// when the document has no endnotes, in which case no endnotes part is emitted.
     /// </summary>
     public Dictionary<int, Endnote> Endnotes { get; } = [];
+
+    /// <summary>Relationship-free authored separator elements, keyed by OOXML note type.</summary>
+    public Dictionary<string, string> EndnoteSeparators { get; } = [];
 
     /// <summary>The next unused endnote id (1-based; ignores the reserved separator ids -1 and 0).</summary>
     public int NextEndnoteId() => Endnotes.Count == 0 ? 1 : Math.Max(0, Endnotes.Keys.Max()) + 1;

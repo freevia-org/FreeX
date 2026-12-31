@@ -2215,10 +2215,9 @@ public sealed partial class XlsxNonChartSchemaValidationTests
         SchemaErrors(saved).Should().BeEmpty();
         AssertWorksheetProtectionSanitized(saved);
         AssertSheetProtectionReloadModel(saved);
-        // "objects" defaults to prevented (denied) when absent, so the workbook's granted
-        // EditObjects permission must be written explicitly as "0" - removing the attribute would
-        // silently revert to denied on reload (see XlsxSheetProtectionPermissionMapper.Write).
-        ReadWorksheetChildElement(saved, "sheetProtection").Attribute("objects")!.Value.Should().Be("0");
+        // An absent "objects" means objects are not locked (Excel reads it so), so the granted
+        // EditObjects permission is written by leaving the attribute out.
+        ReadWorksheetChildElement(saved, "sheetProtection").Attribute("objects").Should().BeNull();
     }
 
     [Fact]
@@ -2299,9 +2298,9 @@ public sealed partial class XlsxNonChartSchemaValidationTests
         AssertSheetProtectionReloadModel(saved);
         // FullSave re-derives sheetProtection from the loaded Sheet.ProtectionPermissions model:
         // the source's invalid objects="maybe" read as allowed (see
-        // XlsxSheetProtectionPermissionMapper.Read), and since "objects" defaults to denied when
-        // absent, the granted permission must be re-emitted explicitly as "0" to survive reload.
-        ReadWorksheetChildElement(saved, "sheetProtection").Attribute("objects")!.Value.Should().Be("0");
+        // XlsxSheetProtectionPermissionMapper.Read), and an absent "objects" means objects are not
+        // locked, so the granted permission is written by leaving the attribute out.
+        ReadWorksheetChildElement(saved, "sheetProtection").Attribute("objects").Should().BeNull();
     }
 
     [Fact]

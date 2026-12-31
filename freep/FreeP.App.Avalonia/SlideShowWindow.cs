@@ -740,7 +740,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         });
     }
 
-    private void PlayFlashTransition(Slide slide, int durationMs)
+    private void PlayFlashTransition(Slide slide, int durationMs, bool throughBlack = false)
     {
         var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
@@ -762,15 +762,19 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _transitionBackImage.ZIndex = 2;
         }
 
+        _transitionFlashOverlay.Fill = throughBlack ? Brushes.Black : Brushes.White;
         _transitionFlashOverlay.IsVisible = true;
         _transitionFlashOverlay.Opacity = 0;
         _transitionFlashOverlay.ZIndex = 3;
 
-        int halfDuration = Math.Max(1, durationMs / 2);
-        if (snapshot is not null)
+        int halfDuration = Math.Max(1, (int)(durationMs * SlideShowBlackFadePlanner.PeakProgress));
+        if (snapshot is not null && !throughBlack)
             AnimateOpacity(_transitionBackImage, 1, 0, halfDuration);
 
         AnimateOpacity(_transitionFlashOverlay, 0, 1, halfDuration, onComplete: () =>
+        {
+            if (throughBlack)
+                _transitionBackImage.IsVisible = false;
             AnimateOpacity(_transitionFlashOverlay, 1, 0, halfDuration, onComplete: () =>
             {
                 _transitionBackImage.IsVisible = false;
@@ -781,7 +785,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _transitionFlashOverlay.ZIndex = 3;
                 _slideCanvas.ZIndex = 0;
                 transitionCompleted();
-            }));
+            });
+        });
     }
 
     private void PlayCoverTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)

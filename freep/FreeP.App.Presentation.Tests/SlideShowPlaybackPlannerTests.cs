@@ -5,6 +5,32 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class SlideShowPlaybackPlannerTests
 {
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0.25, 0.5)]
+    [InlineData(0.5, 1)]
+    [InlineData(0.75, 0.5)]
+    [InlineData(1, 0)]
+    public void BlackFade_AlphasPeakAtTheSlideSwitch(double progress, double opacity)
+    {
+        SlideShowBlackFadePlanner.BlackOpacity(progress).Should().Be(opacity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PlanTransition_PreservesBlackFadeOption(bool throughBlack)
+    {
+        var plan = SlideShowPlaybackPlanner.PlanTransition(new SlideTransition
+        {
+            Kind = TransitionKind.Fade,
+            FadeThroughBlack = throughBlack
+        });
+
+        plan.ActionKind.Should().Be(SlideShowTransitionPlaybackActionKind.Fade);
+        plan.EffectiveTransition.FadeThroughBlack.Should().Be(throughBlack);
+    }
+
     [Fact]
     public void PlanTransition_NormalizesRendererActionDurationAndDirection()
     {

@@ -5,6 +5,14 @@ public sealed class WorkbookFileSharingModel
     public bool? ReadOnlyRecommended { get; set; }
     public string? UserName { get; set; }
     public string? ReservationPassword { get; set; }
+
+    /// <summary>
+    /// Attributes of an .xlsx <c>fileSharing</c> element the model does not otherwise hold, such
+    /// as the hash Excel 2013 and later keep for the password to modify (<c>hashValue</c>,
+    /// <c>algorithmName</c>, <c>saltValue</c>, <c>spinCount</c>). Read only; the .xlsx writer keeps
+    /// them from the source package.
+    /// </summary>
+    public Dictionary<string, string> NativeAttributes { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed class WorkbookFileRecoveryPropertiesModel
@@ -127,6 +135,21 @@ public sealed class Workbook
     /// completes (mirroring how Excel updates the title bar / CELL("filename") on Save As).
     /// </summary>
     public string? FilePath { get; set; }
+
+    /// <summary>
+    /// Full path of the file the workbook was opened from, which the relative paths of its links to
+    /// other workbooks are relative to: a save writes them from the opened file's parts and records,
+    /// so this stays the opened file across saves. <see langword="null"/> when unknown, as for a new
+    /// workbook or one loaded from a stream. Set by the host's open code.
+    /// </summary>
+    public string? ExternalLinkBasePath { get; set; }
+
+    /// <summary>
+    /// Full path of the file a save in progress writes, while the host saves to a path; with
+    /// <see cref="ExternalLinkBasePath"/> it lets the writers keep a relative link pointing at the
+    /// same workbook when the file moves to another folder, as Excel's Save As does.
+    /// </summary>
+    public string? ExternalLinkSavePath { get; set; }
 
     /// <summary>All sheets in order.</summary>
     public IReadOnlyList<Sheet> Sheets => _sheets;

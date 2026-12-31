@@ -23,6 +23,32 @@ public sealed class DocumentViewHeaderFooterEditTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Resolved_field_does_not_shift_the_model_caret_after_it(bool footer)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("A"));
+            paragraph.Runs.Add(new Run("cached") { FieldKind = RunFieldKind.PageNumber });
+            paragraph.Runs.Add(new Run("Z"));
+            var story = new HeaderFooter();
+            story.Paragraphs.Add(paragraph);
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var item = view.HeaderFooterItemsFull.First(i => i.Text.Length > 0);
+            view.HitTestHeaderFooterForTest(new Point(item.X + 500, item.Y + 4)).Should().BeTrue();
+            view.HeaderFooterCaretInfo!.Value.Offset.Should().Be(8);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Delete_removes_a_complete_header_text_element(bool backward)
     {
         var ran = await HeadlessUiThread.Run(() =>

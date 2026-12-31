@@ -100,7 +100,7 @@ public sealed class WindowsNativePrintHandoffTests
             new FakeWindowsRecordingDeviceCatalog());
 
         capability.CanMuxTimedCaptions.Should().BeTrue();
-        capability.Reason.Should().Contain("Plain WebVTT captions are muxed natively");
+        capability.Reason.Should().Contain("inline bold, italic and underline are muxed natively");
         capability.Reason.Should().Contain("unsupported captions require ffmpeg");
     }
 
@@ -168,7 +168,8 @@ public sealed class WindowsNativePrintHandoffTests
             captionFallbackFactory: static () => null);
         var cue = markup ? "<b>Camera caption</b>" : "Camera caption";
         var captionBytes = Encoding.UTF8.GetBytes(
-            $"WEBVTT\r\n\r\n00:00.100 --> 00:00.500\r\n{cue}\r\n");
+            $"WEBVTT\r\n\r\n00:00.100 --> 00:00.500\r\n{cue}\r\n" +
+            (markup ? "\r\n00:00.400 --> 00:00.700\r\nSecond caption\r\n" : ""));
         var caption = new PresentationRecordingMediaArtifact(
             PresentationRecordingMediaArtifactKind.CameraCaption,
             SlideIndex: 1,

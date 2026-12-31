@@ -3953,10 +3953,10 @@ public sealed partial class MainWindow : Window
         if (files.Count == 0) return false;
 
         if (Application.Current is App app)
-            await app.OpenNativeFilesAsync(files, this);
-        else
-            foreach (var file in files) file.Dispose();
-        return true;
+            return await app.OpenNativeFilesAsync(files, this);
+
+        foreach (var file in files) file.Dispose();
+        return false;
     }
 
     /// <summary>

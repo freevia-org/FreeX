@@ -244,7 +244,8 @@ public sealed class DocumentAccessibilityNodePlannerTests
             .And.Contain(
                 "DocumentAccessibilityNodeKind.Footnote or DocumentAccessibilityNodeKind.Endnote => AutomationControlType.Text")
             .And.Contain(
-                "DocumentAccessibilityNodeKind.Footnote or DocumentAccessibilityNodeKind.Endnote =>\n                new DocumentValueAutomationPeer");
+                "DocumentAccessibilityNodeKind.Footnote or DocumentAccessibilityNodeKind.Endnote =>\n                new DocumentNoteAutomationPeer")
+            .And.Contain("DocumentNoteAutomationPeer : DocumentValueAutomationPeer, IInvokeProvider");
     }
 
     [Fact]
@@ -742,6 +743,31 @@ public sealed class DocumentAccessibilityNodePlannerTests
         fields.Should().Contain("Applicant, plain-text field");
         fields.Should().Contain("Title, plain-text field",
             "a document-property field in a header is exactly where Word puts one");
+    }
+
+    [Fact]
+    public void Build_exposes_inserted_cross_reference_as_internal_hyperlink()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("See "));
+        paragraph.Runs.Add(new Run("target")
+        {
+            CrossReference = new CrossReferenceField(CrossRefFieldKind.PageRef, "mark", CrossRefInsertAs.PageNumber, true)
+        });
+        paragraph.Runs.Add(new Run(" plain")
+        {
+            CrossReference = new CrossReferenceField(CrossRefFieldKind.Ref, "other", CrossRefInsertAs.Text, false)
+        });
+        document.Blocks.Add(paragraph);
+
+        var links = DocumentAccessibilityNodePlanner.Build(document).ById.Values
+            .Where(node => node.Kind == DocumentAccessibilityNodeKind.Hyperlink).ToArray();
+        var link = links.Should().ContainSingle().Subject;
+        link.HyperlinkTarget.Should().Be("mark");
+        link.IsInternalHyperlink.Should().BeTrue();
+        link.Value.Should().Be("target");
     }
 
     [Fact]

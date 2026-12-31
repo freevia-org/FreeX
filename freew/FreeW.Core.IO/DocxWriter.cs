@@ -2076,10 +2076,27 @@ public static partial class DocxWriter
 
         if (part.Content.Table is { } table)
         {
-            // A preserved side-by-side layout table (see HeaderFooter.Table): write it back as a real
-            // w:tbl instead of the flattened paragraph list, so the Left/Center/Right layout Word itself
-            // authored round-trips instead of collapsing to stacked paragraphs on every save.
-            root.Add(BuildTable(table, drawings, part.Hyperlinks));
+            // The flat projection shares cell paragraphs with the table. Emit the table once at
+            // their position, and write only the paragraphs outside it separately.
+            var tableParagraphs = new HashSet<Paragraph>(
+                HeaderFooterTableParagraphMap.EnumerateParagraphs(table), ReferenceEqualityComparer.Instance);
+            var tableWritten = false;
+            foreach (var paragraph in part.Content.Paragraphs)
+            {
+                if (tableParagraphs.Contains(paragraph))
+                {
+                    if (!tableWritten)
+                    {
+                        root.Add(BuildTable(table, drawings, part.Hyperlinks));
+                        tableWritten = true;
+                    }
+                }
+                else
+                    root.Add(BuildParagraph(paragraph, drawings, part.Hyperlinks,
+                        preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
+            }
+            if (!tableWritten)
+                root.Add(BuildTable(table, drawings, part.Hyperlinks));
         }
         else if (part.Content.Paragraphs.Count == 0 && part.Watermark is null)
             root.Add(new XElement(W + "p"));
@@ -2290,15 +2307,8 @@ public static partial class DocxWriter
             footnotes.Add(new XAttribute(XNamespace.Xmlns + "pic", Pic.NamespaceName));
         }
 
-        XElement Separator(int id, string type) =>
-            new(W + "footnote",
-                new XAttribute(W + "type", type),
-                new XAttribute(W + "id", id),
-                new XElement(W + "p",
-                    new XElement(W + "r", new XElement(W + type))));
-
-        footnotes.Add(Separator(-1, "separator"));
-        footnotes.Add(Separator(0, "continuationSeparator"));
+        footnotes.Add(BuildNoteSeparator("footnote", -1, "separator", document.FootnoteSeparators));
+        footnotes.Add(BuildNoteSeparator("footnote", 0, "continuationSeparator", document.FootnoteSeparators));
 
         // Footnote chart references resolve against word/_rels/footnotes.xml.rels.
         var noteDrawings = RunDrawings.Empty(document.Comments.Keys.ToHashSet()) with
@@ -2353,15 +2363,8 @@ public static partial class DocxWriter
             endnotes.Add(new XAttribute(XNamespace.Xmlns + "pic", Pic.NamespaceName));
         }
 
-        XElement Separator(int id, string type) =>
-            new(W + "endnote",
-                new XAttribute(W + "type", type),
-                new XAttribute(W + "id", id),
-                new XElement(W + "p",
-                    new XElement(W + "r", new XElement(W + type))));
-
-        endnotes.Add(Separator(-1, "separator"));
-        endnotes.Add(Separator(0, "continuationSeparator"));
+        endnotes.Add(BuildNoteSeparator("endnote", -1, "separator", document.EndnoteSeparators));
+        endnotes.Add(BuildNoteSeparator("endnote", 0, "continuationSeparator", document.EndnoteSeparators));
 
         // Endnote chart references resolve against word/_rels/endnotes.xml.rels.
         var noteDrawings = RunDrawings.Empty(document.Comments.Keys.ToHashSet()) with
@@ -2387,6 +2390,26 @@ public static partial class DocxWriter
         }
 
         return new XDocument(endnotes);
+    }
+
+    private static XElement BuildNoteSeparator(string elementName, int id, string type, Dictionary<string, string> saved)
+    {
+        if (saved.TryGetValue(type, out var xml))
+        {
+            try
+            {
+                var element = XElement.Parse(xml, LoadOptions.PreserveWhitespace);
+                if (element.Name == W + elementName && (string?)element.Attribute(W + "type") == type
+                    && !element.DescendantsAndSelf().Attributes().Any(attribute => attribute.Name.Namespace == R))
+                {
+                    element.SetAttributeValue(W + "id", id);
+                    return element;
+                }
+            }
+            catch (XmlException) { }
+        }
+        return new XElement(W + elementName, new XAttribute(W + "type", type), new XAttribute(W + "id", id),
+            new XElement(W + "p", new XElement(W + "r", new XElement(W + type))));
     }
 
     private static IReadOnlyList<XElement> BuildNoteContent(
@@ -3038,12 +3061,17 @@ public static partial class DocxWriter
             }
             else
             {
-                if (borders.Top is { } top) tableBorders.Add(Border("top", top));
-                if (borders.Left is { } left) tableBorders.Add(Border("left", left));
-                if (borders.Bottom is { } bottom) tableBorders.Add(Border("bottom", bottom));
-                if (borders.Right is { } right) tableBorders.Add(Border("right", right));
-                if (borders.InsideHorizontal is { } insideHorizontal) tableBorders.Add(Border("insideH", insideHorizontal));
-                if (borders.InsideVertical is { } insideVertical) tableBorders.Add(Border("insideV", insideVertical));
+                void AddEdge(string name, TableBorderEdge? edge, bool removed)
+                {
+                    if (removed) tableBorders.Add(new XElement(W + name, new XAttribute(W + "val", "nil")));
+                    else if (edge is not null) tableBorders.Add(Border(name, edge));
+                }
+                AddEdge("top", borders.Top, borders.NoTop);
+                AddEdge("left", borders.Left, borders.NoLeft);
+                AddEdge("bottom", borders.Bottom, borders.NoBottom);
+                AddEdge("right", borders.Right, borders.NoRight);
+                AddEdge("insideH", borders.InsideHorizontal, borders.NoInsideHorizontal);
+                AddEdge("insideV", borders.InsideVertical, borders.NoInsideVertical);
             }
             tblPr.Add(tableBorders);
         }
