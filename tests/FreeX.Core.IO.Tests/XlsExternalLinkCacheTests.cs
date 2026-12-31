@@ -102,6 +102,53 @@ public sealed class XlsExternalLinkCacheTests
         reloaded.GetCell(new CellAddress(reloaded.Id, 1, 1))!.FormulaText.Should().EndWith("O''Brien v2.xlsx]Data Sheet'!$A$1");
     }
 
+    [Fact]
+    public void ALinkWithMoreThan65535CachedValues_KeepsThemAll_InRecordsExcelCanRead()
+    {
+        var workbook = LinkedWorkbook();
+        var cached = workbook.ExternalLinks[0].CachedSheetData[0];
+        for (uint row = 1; row <= 7_000; row++)
+            for (uint col = 1; col <= 10; col++)
+                cached.Values[(row, col)] = new NumberValue(row * 100 + col);
+
+        using var stream = new MemoryStream();
+        var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream);
+
+        // One record for each run of neighbouring cells in a row, as Excel writes them; one for
+        // each cell overflowed the 16-bit count and left the rest of the file unreadable.
+        result.Warnings.Should().BeEmpty();
+        using var hssf = new HSSFWorkbook(new MemoryStream(stream.ToArray()));
+        var records = hssf.Workbook.Records.Cast<NPOI.HSSF.Record.Record>().ToList();
+        var count = records.OfType<CRNCountRecord>().Should().ContainSingle().Subject;
+        count.NumberOfCRNs.Should().Be(7_000);
+        records.OfType<CRNRecord>().Should().HaveCount(7_000);
+        var link = Load(stream.ToArray()).ExternalLinks.Should().ContainSingle().Subject;
+        link.CachedSheetData[0].Values.Should().HaveCount(70_000);
+        link.TryGetCachedValue("Sheet1", 6_543, 7, out var value).Should().BeTrue();
+        value.Should().Be(new NumberValue(654_307));
+    }
+
+    [Fact]
+    public void CachedValuesBeyondWhatTheFormatHolds_AreNamedInAWarning()
+    {
+        var workbook = LinkedWorkbook();
+        var cached = workbook.ExternalLinks[0].CachedSheetData[0];
+        cached.Values.Clear();
+        // Cells apart from each other need a record each: 65,536 rows of two make 131,072.
+        for (uint row = 1; row <= 65_536; row++)
+        {
+            cached.Values[(row, 1)] = new NumberValue(row);
+            cached.Values[(row, 3)] = new NumberValue(row);
+        }
+
+        using var stream = new MemoryStream();
+        var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, stream);
+
+        result.Warnings.Should().ContainSingle().Which.Should()
+            .StartWith("[xls-limits]: 98,305 values kept from a linked workbook could not be saved");
+        Load(stream.ToArray()).ExternalLinks[0].CachedSheetData[0].Values.Should().HaveCount(32_767);
+    }
+
     private static Workbook LinkedWorkbook(string target = "file:///C:\\Data\\Budget%202.xlsx")
     {
         var workbook = new Workbook("Book1");
