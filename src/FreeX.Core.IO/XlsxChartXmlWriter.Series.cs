@@ -1089,12 +1089,7 @@ internal static partial class XlsxChartXmlWriter
     {
         if (series.Categories.Count == 0)
             return null;
-        return new XElement(chartNs + "cat",
-            new XElement(chartNs + "strLit",
-                new XElement(chartNs + "ptCount", new XAttribute("val", series.Categories.Count.ToString(CultureInfo.InvariantCulture))),
-                series.Categories.Select((text, index) => new XElement(chartNs + "pt",
-                    new XAttribute("idx", index.ToString(CultureInfo.InvariantCulture)),
-                    new XElement(chartNs + "v", text)))));
+        return new XElement(chartNs + "cat", StringLiteralXml(series.Categories, chartNs));
     }
 
     /// <summary>
@@ -1138,14 +1133,12 @@ internal static partial class XlsxChartXmlWriter
         if (numbers.All(value => value is not null))
             return new XElement(chartNs + containerName, NumericLiteralXml(numbers, chartNs));
 
-        var points = categories.Select((text, index) => new XElement(chartNs + "pt",
-            new XAttribute("idx", index.ToString(CultureInfo.InvariantCulture)),
-            new XElement(chartNs + "v", text)));
-        return new XElement(chartNs + containerName,
-            new XElement(chartNs + "strLit",
-                new XElement(chartNs + "ptCount", new XAttribute("val", categories.Count.ToString(CultureInfo.InvariantCulture))),
-                points));
+        return new XElement(chartNs + containerName, StringLiteralXml(categories, chartNs));
     }
+
+    private static XElement StringLiteralXml(IReadOnlyList<string> texts, XNamespace chartNs) =>
+        DrawingMlChartCache.CreateStringData(chartNs, "strLit", texts.Count,
+            texts.Select((text, index) => new KeyValuePair<int, string>(index, text)));
 
     private static XElement NumericLiteralXml(IReadOnlyList<double?> values, XNamespace chartNs)
     {
