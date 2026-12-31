@@ -2586,7 +2586,9 @@ public sealed partial class DocumentView : Control
 
     private static LinkInfo? HfRunLink(Run run) =>
         !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
-            ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
+            ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip)
+            : run.CrossReference is { Hyperlink: true, Target.Length: > 0 } reference
+                ? new LinkInfo(null, reference.Target, null) : null;
 
     /// <summary>
     /// Maps a model-text offset to an atom-list index and reports whether that index lands inside a field
@@ -31551,6 +31553,15 @@ public sealed partial class DocumentView : Control
         for (var i = lo; i <= hi; i++)
             if (cells[i].Link is { HasTarget: true } link && seen.Add(link))
                 found.Add((link.Url, link.Anchor, link.Tooltip));
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var end = offset + run.Text.Length;
+            if (end > lo && offset <= hi && run.CrossReference is { Hyperlink: true }
+                && HfRunLink(run) is { HasTarget: true } link && seen.Add(link))
+                found.Add((link.Url, link.Anchor, link.Tooltip));
+            offset = end;
+        }
         return found;
     }
 
@@ -36337,9 +36348,7 @@ public sealed partial class DocumentView : Control
             if (includeFlowBreaks)
                 AddInlineFlowBreakCell(run, cells);
 
-            var link = run.HyperlinkUrl is { Length: > 0 } || run.HyperlinkAnchor is { Length: > 0 }
-                ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip)
-                : (LinkInfo?)null;
+            var link = HfRunLink(run);
             if (run.Equation is { } equation)
             {
                 AddEquationDisplayCells(equation, run.Formatting, cells);
@@ -36585,6 +36594,27 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < cells.Count)
         {
+            if (cells[i].SourceRun is { CrossReference: not null } referenceRun)
+            {
+                var end = i + 1;
+                while (end < cells.Count && ReferenceEquals(cells[end].SourceRun, referenceRun))
+                    end++;
+                var referenceText = new string(cells.Skip(i).Take(end - i).Select(c => c.Ch).ToArray());
+                if (referenceText == referenceRun.Text)
+                {
+                    var cell = cells[i];
+                    var preserved = DocumentModelCloner.CloneRun(referenceRun, RevisionClonePolicy.Preserve);
+                    preserved.Formatting = cell.Fmt;
+                    preserved.Revision = cell.Revision;
+                    preserved.RevisionAuthor = cell.RevisionAuthor;
+                    preserved.RevisionDateXml = cell.RevisionDateXml;
+                    preserved.CommentId = cell.CommentId;
+                    preserved.FormatRevision = cell.FormatRevision;
+                    paragraph.Runs.Add(preserved);
+                    i = end;
+                    continue;
+                }
+            }
             if (cells[i] is { Ch: '\t', SourceRun.PositionalTab: not null } tabCell)
             {
                 var tabRun = DocumentModelCloner.CloneRun(tabCell.SourceRun!, RevisionClonePolicy.Preserve);

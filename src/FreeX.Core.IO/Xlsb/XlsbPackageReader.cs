@@ -164,16 +164,29 @@ internal static class XlsbPackageReader
         // Cell metadata: Excel marks each dynamic-array formula (one that spills, or a LAMBDA or
         // other formula that fills one cell) with it. Kept as the XML part the .xlsx reader knows,
         // so those formulas stay dynamic instead of becoming Ctrl+Shift+Enter arrays.
+        // Value metadata points a cell at a rich value: the real error of a cell cached as #VALUE!
+        // (#SPILL!), or a picture in the cell. A part with only those types is kept whole.
         IReadOnlySet<int> dynamicArrayMetadata = new HashSet<int>();
+        var keepsAllMetadata = false;
         foreach (var path in package.PartPaths)
         {
             if (renamed.ContainsKey(path) || dropped.Contains(path) ||
                 package.GetContentType(path)?.Contains("sheetmetadata", StringComparison.OrdinalIgnoreCase) != true)
                 continue;
-            dynamicArrayMetadata = XlsbCellMetadata.DynamicArrayIndexes(package.ReadBytes(path));
+            var bytes = package.ReadBytes(path);
+            var newPath = XlsbPackageWriter.ChangeExtension(path, ".xml");
+            if (XlsbCellMetadata.ToXml(bytes) is { } whole)
+            {
+                keepsAllMetadata = true;
+                renamed[path] = newPath;
+                converted[newPath] = (Encoding.UTF8.GetBytes(whole.Declaration + whole.ToString(SaveOptions.DisableFormatting)), XlsbCellMetadata.XmlContentType);
+                break;
+            }
+
+            warnings.Add("[xlsb]: Pictures in cells, linked data types and other cell metadata are not read from .xlsb files yet, so they were left out.");
+            dynamicArrayMetadata = XlsbCellMetadata.DynamicArrayIndexes(bytes);
             if (dynamicArrayMetadata.Count == 0)
                 continue;
-            var newPath = XlsbPackageWriter.ChangeExtension(path, ".xml");
             renamed[path] = newPath;
             converted[newPath] = (Encoding.UTF8.GetBytes(XlsbCellMetadata.DynamicArrayXml), XlsbCellMetadata.XmlContentType);
             break;
@@ -235,6 +248,7 @@ internal static class XlsbPackageReader
             var sheetXml = new XlsbWorksheetReader(package.ReadBytes(rel.TargetPath), i, name, formulas, styles, warnings)
             {
                 DynamicArrayMetadata = dynamicArrayMetadata,
+                KeepsAllMetadata = keepsAllMetadata,
             }.Read();
             var sheetRels = package.GetRelationships(rel.TargetPath);
             var droppedIds = sheetRels.Where(r => !r.IsExternal && dropped.Contains(r.TargetPath)).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
