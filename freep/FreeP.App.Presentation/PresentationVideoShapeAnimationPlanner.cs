@@ -65,7 +65,10 @@ public sealed class PresentationVideoShapeAnimationPlan
             if (scale is not null)
             {
                 var frame = Sample(scale, elapsedMs);
-                result.Add(new(group.Key, 1, 0, 0, frame.ScaleX, frame.ScaleY));
+                var visibilityTrack = group.Where(track => track.Playback.Animation.Kind is AnimationKind.Entrance or AnimationKind.Exit)
+                    .OrderBy(track => track.StartMs).ToArray();
+                var opacity = visibilityTrack.Length == 0 ? 1 : SampleVisibility(visibilityTrack, elapsedMs);
+                result.Add(new(group.Key, opacity, 0, 0, frame.ScaleX, frame.ScaleY));
                 continue;
             }
             var spin = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
@@ -136,7 +139,8 @@ public static class PresentationVideoShapeAnimationPlanner
     /// Supports whole top-level shapes and nonoverlapping paragraph/character-range Appear/Fade
     /// entrances and exits. Whole shapes also support FlyIn, Zoom and one motion path.
     /// One whole-shape Spin can compose with visibility (including Zoom), translation or text fades.
-    /// Standalone whole-shape Pulse and Grow/Shrink use the shared slideshow scale trajectory.
+    /// Whole-shape Pulse and Grow/Shrink use the shared slideshow scale trajectory and can
+    /// compose with whole-shape Appear/Fade visibility tracks.
     /// Unsupported or ambiguous tracks invalidate the entire plan rather than silently
     /// exporting a static or partially animated slide.
     /// </summary>
@@ -249,8 +253,15 @@ public static class PresentationVideoShapeAnimationPlanner
             if (group.Any(track => track.Playback.EffectKind is
                 SlideShowShapeAnimationEffectKind.Pulse or SlideShowShapeAnimationEffectKind.GrowShrink))
             {
-                if (group.Count() != 1)
-                    diagnostics.Add(new(group.Key, "Scale emphasis cannot be composed with other shape tracks by the video sampler."));
+                var scales = group.Where(track => track.Playback.EffectKind is
+                    SlideShowShapeAnimationEffectKind.Pulse or SlideShowShapeAnimationEffectKind.GrowShrink).ToArray();
+                var scaleVisibility = group.Except(scales).ToArray();
+                if (scales.Length != 1 || scaleVisibility.Any(track =>
+                        track.Playback.Animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit) ||
+                        track.Playback.Animation.Preset is not (AnimationPreset.Appear or AnimationPreset.Fade) ||
+                        track.Playback.Animation.HasCharacterRange || track.Playback.Animation.ParagraphRangeStart.HasValue) ||
+                    !ValidVisibility(scaleVisibility))
+                    diagnostics.Add(new(group.Key, "Scale emphasis can only compose with unambiguous whole-shape Appear/Fade tracks."));
                 continue;
             }
             int spins = group.Count(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
