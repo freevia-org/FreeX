@@ -1592,12 +1592,19 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
     private static void LoadPrintSetup(IPrintSetup printSetup, Sheet sheet)
     {
-        sheet.PageOrientation = printSetup.Landscape
-            ? WorksheetPageOrientation.Landscape
-            : WorksheetPageOrientation.Portrait;
-        // An exotic paper size keeps its code, as on opening an .xlsx.
-        sheet.PaperSizeCode = printSetup.PaperSize > 0 ? printSetup.PaperSize : PaperSizeCodes.DefaultCode;
-        sheet.PaperSize = PaperSizeCodes.TryGetEnum(sheet.PaperSizeCode, out var paperSize) ? paperSize : MapPaperSize(printSetup.PaperSize);
+        // A sheet never set up for a printer (fNoPls, which NPOI calls ValidSettings) holds leftover
+        // values for the paper, orientation, scale, copies and resolution that Excel ignores, using
+        // the printer's defaults instead; they stay at the defaults of a new sheet here too.
+        var printerSettings = !printSetup.ValidSettings;
+        if (printerSettings)
+        {
+            sheet.PageOrientation = printSetup.Landscape
+                ? WorksheetPageOrientation.Landscape
+                : WorksheetPageOrientation.Portrait;
+            // An exotic paper size keeps its code, as on opening an .xlsx.
+            sheet.PaperSizeCode = printSetup.PaperSize > 0 ? printSetup.PaperSize : PaperSizeCodes.DefaultCode;
+            sheet.PaperSize = PaperSizeCodes.TryGetEnum(sheet.PaperSizeCode, out var paperSize) ? paperSize : MapPaperSize(printSetup.PaperSize);
+        }
         sheet.HeaderMargin = ValidMarginOrDefault(printSetup.HeaderMargin, sheet.HeaderMargin);
         sheet.FooterMargin = ValidMarginOrDefault(printSetup.FooterMargin, sheet.FooterMargin);
         sheet.PageOrder = printSetup.LeftToRight
@@ -1606,11 +1613,11 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.FirstPageNumber = printSetup.UsePage && printSetup.PageStart > 0
             ? printSetup.PageStart
             : null;
-        sheet.PrintCopies = printSetup.Copies > 0 ? printSetup.Copies : null;
+        sheet.PrintCopies = printerSettings && printSetup.Copies > 0 ? printSetup.Copies : null;
         sheet.PrintBlackAndWhite = printSetup.NoColor;
         sheet.PrintDraftQuality = printSetup.Draft;
-        sheet.PrintQualityDpi = printSetup.HResolution > 0 ? printSetup.HResolution : null;
-        sheet.PrintQualityVerticalDpi = printSetup.VResolution > 0 && printSetup.VResolution != printSetup.HResolution
+        sheet.PrintQualityDpi = printerSettings && printSetup.HResolution > 0 ? printSetup.HResolution : null;
+        sheet.PrintQualityVerticalDpi = printerSettings && printSetup.VResolution > 0 && printSetup.VResolution != printSetup.HResolution
             ? printSetup.VResolution
             : null;
         sheet.PrintComments = ReadPrintComments(printSetup);
@@ -1619,7 +1626,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         // every sheet's setup, and a sheet that doesn't fit prints at its scale.
         sheet.ScaleToFit = sheet.FitToPage == true && (printSetup.FitWidth > 0 || printSetup.FitHeight > 0)
             ? new WorksheetScaleToFit(null, PositiveOrNull(printSetup.FitWidth), PositiveOrNull(printSetup.FitHeight))
-            : new WorksheetScaleToFit(PositiveOrDefault(printSetup.Scale, 100), null, null);
+            : new WorksheetScaleToFit(printerSettings ? PositiveOrDefault(printSetup.Scale, 100) : 100, null, null);
     }
 
     private static WorksheetPaperSize MapPaperSize(short paperSize) =>
