@@ -745,6 +745,12 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 if (string.Equals(targetFormula.Attribute(attribute.Name)?.Value, attribute.Value, StringComparison.Ordinal))
                     continue;
 
+                // The model's own array range wins: a spill that was blocked (ref="A1") and spills
+                // again after a recalculation is written over its new extent, and putting the old
+                // ref back left its results as plain values that block it in Excel.
+                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is not null)
+                    continue;
+
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);
                 changed = true;
             }
@@ -1080,6 +1086,12 @@ internal static partial class XlsxWorksheetMetadataPreserver
                     continue;
 
                 if (string.Equals(targetFormula.Attribute(attribute.Name)?.Value, attribute.Value, StringComparison.Ordinal))
+                    continue;
+
+                // The model's own array range wins: a spill that was blocked (ref="A1") and spills
+                // again after a recalculation is written over its new extent, and putting the old
+                // ref back left its results as plain values that block it in Excel.
+                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is not null)
                     continue;
 
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);
