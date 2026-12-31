@@ -633,6 +633,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (IsExcelReservedDefinedName(name) || scope < -1)
                 return null;
 
+            // Function names made for a formula that cannot be written are removed with it.
+            var namesBeforeFormula = _hssf.NumberOfNames;
             string refersTo;
             if (range is { } target)
             {
@@ -653,7 +655,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (definedName.IsFunctionName || IsUnchanged(definedName, range, refersTo))
                     return null;
                 var previous = definedName.RefersToFormula;
-                var namesBefore = _hssf.NumberOfNames;
+                var namesBefore = namesBeforeFormula;
                 try
                 {
                     definedName.RefersToFormula = refersTo;
@@ -673,7 +675,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 return null;
             }
 
-            var countBefore = _hssf.NumberOfNames;
+            var countBefore = namesBeforeFormula;
             try
             {
                 var created = _hssf.CreateName();
@@ -1299,12 +1301,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             var range = new CellRangeAddress((int)anchor.Row - 1, (int)lastRow - 1, (int)anchor.Col - 1, (int)lastCol - 1);
+            var namesBefore = _hssf.NumberOfNames;
             try
             {
                 target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
+                RemoveNamesFrom(namesBefore);
                 return false;
             }
 
@@ -1330,12 +1334,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         private void WriteFormula(ICell cell, string formulaText, ScalarValue cachedValue)
         {
+            var namesBefore = _hssf.NumberOfNames;
             try
             {
                 cell.SetCellFormula(ToBiffFormula(formulaText));
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
+                // The function names made for it are not needed.
+                RemoveNamesFrom(namesBefore);
                 // The formula uses something BIFF8 cannot store (a newer function, a structured
                 // reference, a too-long formula...). Keep the value the user sees instead.
                 _formulasStoredAsValues++;
@@ -1661,9 +1668,33 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         // The formula as NPOI parses it: no leading "=", and [n] external workbook indexes as the
         // workbook names the SUPBOOK records hold.
+        // Excel calls a prefixed function through a hidden NAME of the workbook (flags: hidden,
+        // function, macro, procedure, as Excel writes them). Without one NPOI stores the call as an
+        // add-in function, which Excel shows as @@_xlfn.DAYS(...) and #NAME?.
+        private static readonly System.Reflection.FieldInfo NameRecordField =
+            typeof(HSSFName).GetField("_definedNameRec", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+        private void AddFunctionNames(string formula)
+        {
+            foreach (var name in ExcelFunctionPrefixes.PrefixedCalls(formula))
+            {
+                if (_hssf.GetName(name) is not null)
+                    continue;
+                var created = (HSSFName)_hssf.CreateName();
+                created.NameName = name;
+                if (NameRecordField.GetValue(created) is NPOI.HSSF.Record.NameRecord record)
+                    record.OptionFlag = 0x000B;
+                else
+                    created.SetFunction(true);
+            }
+        }
+
         private string ToBiffFormula(string formula)
         {
-            formula = NormalizeFormula(formula);
+            // Functions newer than the format are stored as names with Excel's prefix
+            // (_xlfn.CONCAT); a bare name is an unknown function to Excel, which shows #NAME?.
+            formula = ExcelFunctionPrefixes.AddToBiff8Calls(NormalizeFormula(formula));
+            AddFunctionNames(formula);
             if (formula.Contains("'[", StringComparison.Ordinal))
                 formula = WithFileBookNames(formula);
             if (_externalBookNames.Count == 0 || !formula.Contains('['))

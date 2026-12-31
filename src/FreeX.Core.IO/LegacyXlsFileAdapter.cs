@@ -2985,6 +2985,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     private static string NormalizeFormula(string formula)
     {
         formula = formula.StartsWith('=') ? formula[1..] : formula;
+        // Excel stores functions newer than the format as names with its prefix (_xlfn.CONCAT);
+        // they read as Excel shows them, and the save adds the prefixes back.
+        formula = XlsxClosedXmlCellMapper.RemoveFormulaPrefixes(formula);
         if (formula.Contains("://", StringComparison.Ordinal))
             formula = WithoutWebAddressLength(formula);
 
