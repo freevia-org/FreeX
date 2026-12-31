@@ -1,12 +1,19 @@
 using FreeW.Core.Model;
+using FreeW.App.Presentation.DocumentView;
 
 namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private bool IsCellPictureTableEditable(int block) =>
+        block >= 0 && block < _doc.Blocks.Count && _doc.Blocks[block] is Table table
+        && !ContentControlInteractionPlanner.IsBlockContentControlLocked(table.BlockContentControl);
+
     private void InsertCellPicture(Run picture)
     {
         if (_cellCaret is not { } caret
+            || _nestedCaret is not null
+            || !IsCellPictureTableEditable(caret.TableBlock)
             || SelectedCellRange is not null
             || _cellAnchor is { } anchor
                 && (anchor.TableBlock != caret.TableBlock || anchor.Row != caret.Row

@@ -9,6 +9,33 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewCellPictureTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Locked_table_control_blocks_picture_and_text_mutations(bool inherited)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, _, table) = Create();
+            view.PlaceCaretInCell(1, 0, 0, 0, 2);
+            view.InsertInlineImage(Picture());
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            var locked = new BlockContentControl(BlockContentControlKind.RichText,
+                LockMode: ContentControlLockMode.ContentLocked);
+            table.BlockContentControl = inherited
+                ? new BlockContentControl(BlockContentControlKind.RichText, Parent: locked)
+                : locked;
+
+            view.InsertInlineImage(Picture());
+            view.InsertText("X");
+            view.BackspaceForTest();
+            view.DeleteForwardForTest();
+
+            Assert.Equal("abcdef", paragraph.PlainText);
+            Assert.Single(paragraph.Runs, run => run.Image is not null);
+        }));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]

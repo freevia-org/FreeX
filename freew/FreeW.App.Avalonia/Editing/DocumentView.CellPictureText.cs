@@ -28,6 +28,7 @@ public sealed partial class DocumentView
         // Complex stories need the full structured editing path. Refuse them until it
         // can preserve their boundaries together with the picture.
         if (IsEditingLocked || TrackChangesEnabled || SelectedCellRange is not null
+            || _nestedCaret is not null || !IsCellPictureTableEditable(caret.TableBlock)
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
             || paragraph.BookmarkBoundaries.Count != 0 || paragraph.PermissionBoundaries.Count != 0
             || paragraph.Runs.Any(run => run.NestedRevision is not null || run.MoveRevisionId is not null
