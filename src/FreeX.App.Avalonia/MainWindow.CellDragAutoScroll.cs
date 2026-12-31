@@ -10,11 +10,14 @@ public sealed partial class MainWindow
     private DispatcherTimer? _cellDragAutoScrollTimer;
     private Point? _cellDragAutoScrollPoint;
     private HeaderResizeKind? _cellDragAutoScrollHeaderKind;
+    private bool _cellDragAutoScrollFormulaReference;
 
-    private void UpdateCellDragAutoScroll(Point point, HeaderResizeKind? headerKind = null)
+    private void UpdateCellDragAutoScroll(
+        Point point, HeaderResizeKind? headerKind = null, bool formulaReference = false)
     {
         _cellDragAutoScrollPoint = point;
         _cellDragAutoScrollHeaderKind = headerKind;
+        _cellDragAutoScrollFormulaReference = formulaReference;
         var request = GetActiveCellDragAutoScrollRequest(point);
         if (!request.HasAnyDirection)
         {
@@ -48,7 +51,10 @@ public sealed partial class MainWindow
 
     private void ContinueCellDragAutoScroll()
     {
-        if (_cellDragSelectionAnchor is not { } anchor || _cellDragAutoScrollPoint is not { } point)
+        if (_cellDragAutoScrollPoint is not { } point ||
+            (_cellDragAutoScrollFormulaReference
+                ? !_formulaRangeEditingSession.IsReferenceDragActive
+                : _cellDragSelectionAnchor is null))
         {
             StopCellDragAutoScroll();
             return;
@@ -86,9 +92,14 @@ public sealed partial class MainWindow
             SelectHeaderDragAt(point, headerKind);
             return;
         }
-        var hitPoint = new Point(
-            Math.Clamp(point.X, left, Math.Max(left, right - 0.5)),
-            Math.Clamp(point.Y, columnHeader, Math.Max(columnHeader, bounds.Height - 0.5)));
+        var hitPoint = ClampCellDragPoint(point, left, right, columnHeader, bounds.Height);
+        if (_cellDragAutoScrollFormulaReference)
+        {
+            if (TryResolveCellAddressFromSheetGridPosition(hitPoint, out var referenceTarget) &&
+                _formulaRangeEditingSession.PlanActiveReferenceDrag(referenceTarget) is { } referenceRange)
+                UpdateFormulaReferenceDragPreview(referenceRange, hitPoint);
+            return;
+        }
         if (_autofillDragging)
         {
             ContinueAutofillDragAt(hitPoint);
@@ -98,8 +109,26 @@ public sealed partial class MainWindow
             return;
         if (_selectionMoveDragging)
             ContinueSelectionMoveDragCore(target);
-        else if (!TryContinueFormulaRangeSelectionDrag(target) && target != _selectionExtensionCursor)
+        else if (_cellDragSelectionAnchor is { } anchor &&
+            !TryContinueFormulaRangeSelectionDrag(target) && target != _selectionExtensionCursor)
             SelectRangeFromAnchor(anchor, target);
+    }
+
+    private static Point ClampCellDragPoint(Point point, double left, double right, double top, double bottom) =>
+        new(Math.Clamp(point.X, left, Math.Max(left, right - 0.5)),
+            Math.Clamp(point.Y, top, Math.Max(top, bottom - 0.5)));
+
+    private Point ClampFormulaReferenceDragPoint(Point point)
+    {
+        var bounds = _sheetGridHost.Bounds;
+        var zoom = GetActiveZoomFactor();
+        var rowHeader = _session.IsShowingHeadings ? GetRowHeaderWidth(_session.Viewport, zoom) : 0;
+        var columnHeader = _session.IsShowingHeadings ? GetColumnHeaderHeight(_session.Viewport, zoom) : 0;
+        var left = _session.ActiveSheet.IsRightToLeft ? 0 : rowHeader;
+        var right = _session.ActiveSheet.IsRightToLeft ? bounds.Width - rowHeader : bounds.Width;
+        return right > left && bounds.Height > columnHeader
+            ? ClampCellDragPoint(point, left, right, columnHeader, bounds.Height)
+            : point;
     }
 
     private void SelectHeaderDragAt(Point point, HeaderResizeKind kind)
@@ -130,6 +159,7 @@ public sealed partial class MainWindow
         _cellDragAutoScrollTimer?.Stop();
         _cellDragAutoScrollPoint = null;
         _cellDragAutoScrollHeaderKind = null;
+        _cellDragAutoScrollFormulaReference = false;
     }
 
     private void PreserveHeaderDragViewport(Action select)

@@ -12960,10 +12960,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!_formulaRangeEditingSession.IsReferenceDragActive)
             return;
 
-        if (TryResolveCellPointerAddress(args, out var targetCell) &&
+        var point = args.GetPosition(_sheetGridHost);
+        UpdateCellDragAutoScroll(point, formulaReference: true);
+        var hitPoint = ClampFormulaReferenceDragPoint(point);
+        if (TryResolveCellAddressFromSheetGridPosition(hitPoint, out var targetCell) &&
             _formulaRangeEditingSession.PlanActiveReferenceDrag(targetCell) is { } previewRange)
         {
-            UpdateFormulaReferenceDragPreview(previewRange, args.GetPosition(_sheetGridHost));
+            UpdateFormulaReferenceDragPreview(previewRange, hitPoint);
         }
 
         args.Handled = true;
@@ -12977,7 +12980,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var highlight = _formulaRangeEditingSession.EndReferenceDrag();
         var editor = _formulaReferenceDragEditor;
         var pointer = _formulaReferenceDragPointer;
-        var targetResolved = TryResolveCellPointerAddress(args, out var targetCell);
+        var targetResolved = TryResolveCellAddressFromSheetGridPosition(
+            ClampFormulaReferenceDragPoint(args.GetPosition(_sheetGridHost)), out var targetCell);
 
         DetachFormulaReferenceDragHandlers();
         pointer?.Capture(null);
@@ -13004,6 +13008,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void DetachFormulaReferenceDragHandlers()
     {
+        StopCellDragAutoScroll();
         _sheetGridHost.PointerMoved -= FormulaReferenceDragPointerMoved;
         _sheetGridHost.PointerReleased -= FormulaReferenceDragPointerReleased;
         _sheetGridHost.PointerCaptureLost -= FormulaReferenceDragPointerCaptureLost;
@@ -13012,7 +13017,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void ClearFormulaReferenceDragState()
     {
         if (_formulaReferenceDragPreviewVisual is { } preview)
+        {
             preview.IsVisible = false;
+            if (preview.Parent is Panel parent)
+                parent.Children.Remove(preview);
+        }
 
         _formulaReferenceDragPointer = null;
         _formulaReferenceDragGrip = null;
@@ -13027,6 +13036,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _formulaReferenceDragPreviewVisual is not { } preview)
         {
             return;
+        }
+
+        // Panning replaces the grid and its overlay while pointer capture stays on the
+        // persistent grid host. Move the preview onto the current overlay after a pan.
+        if (_formulaReferenceGridOverlay is { } overlay && !ReferenceEquals(preview.Parent, overlay))
+        {
+            if (preview.Parent is Panel previous)
+                previous.Children.Remove(preview);
+            overlay.Children.Add(preview);
         }
 
         var fragments = ResolveFormulaReferenceFragments(
