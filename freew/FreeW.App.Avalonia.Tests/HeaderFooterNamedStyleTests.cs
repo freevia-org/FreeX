@@ -225,6 +225,72 @@ public sealed class HeaderFooterNamedStyleTests
         }));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Typing_preserves_named_style_and_tracked_formatting_until_rejected(bool footer)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (doc, story, view) = Create(footer);
+            doc.Styles["Linked"] = new DocumentStyle { Id = "Linked", Name = "Linked", LinkedStyleId = "LinkedChar" };
+            doc.Styles["LinkedChar"] = new DocumentStyle
+            {
+                Id = "LinkedChar", Name = "Linked Char", Type = StyleType.Character,
+                Run = new RunFormatting { Bold = true }
+            };
+            var paragraph = story.Paragraphs[0];
+            paragraph.Runs[0].StyleId = "OldChar";
+            view.ToggleTrackChanges();
+            view.PlaceCaretInHeaderFooter(footer, 0, 0);
+            view.SimulateKeyForTest(Key.Right, shift: true);
+            Assert.Equal("Linked", view.ApplyNamedStyle("Linked"));
+            view.PlaceCaretInHeaderFooter(footer, 0, 5);
+            view.InsertText("X");
+
+            Run Styled() => paragraph.Runs.Single(r => r.StyleId == "LinkedChar");
+            Assert.NotNull(Styled().FormatRevision);
+            view.Undo();
+            Assert.NotNull(Styled().FormatRevision);
+            view.Redo();
+            var styled = Styled();
+            Assert.NotNull(styled.FormatRevision);
+            var entry = RevisionList.Enumerate(doc).Single(e => ReferenceEquals(e.Run, styled));
+            Assert.True(RevisionList.Reject(doc, entry));
+            Assert.Equal("OldChar", styled.StyleId);
+            Assert.False(styled.Formatting.Bold);
+            Assert.Contains("X", paragraph.PlainText);
+        }));
+    }
+
+    [Fact]
+    public async Task Typing_keeps_distinct_literal_run_style_and_hyperlink_metadata()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (_, story, view) = Create(false);
+            var paragraph = story.Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("one") { StyleId = "First", HyperlinkUrl = "https://example.com/one", HyperlinkTooltip = "one" });
+            paragraph.Runs.Add(new Run("two") { StyleId = "Second", HyperlinkUrl = "https://example.com/two", HyperlinkTooltip = "two" });
+            view.PlaceCaretInHeaderFooter(false, 0, 6);
+            view.InsertText("X");
+            var first = paragraph.Runs.Single(r => r.StyleId == "First");
+            var second = paragraph.Runs.Single(r => r.StyleId == "Second");
+            Assert.Equal("one", first.Text);
+            Assert.Equal("two", second.Text);
+            Assert.Equal("https://example.com/one", first.HyperlinkUrl);
+            Assert.Equal("https://example.com/two", second.HyperlinkUrl);
+            Assert.Equal("one", first.HyperlinkTooltip);
+            Assert.Equal("two", second.HyperlinkTooltip);
+            view.Undo();
+            Assert.Equal("onetwo", paragraph.PlainText);
+            view.Redo();
+            Assert.Equal("onetwoX", paragraph.PlainText);
+            Assert.Equal(2, paragraph.Runs.Count(r => r.StyleId is "First" or "Second"));
+        }));
+    }
+
     private static (TextDocument Document, HeaderFooter Story, DocumentView View) Create(bool footer)
     {
         var doc = TextDocument.CreateEmpty();

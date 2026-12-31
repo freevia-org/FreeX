@@ -24,6 +24,7 @@ internal sealed class PrintPreviewTextCanvas : Canvas
     private bool _runsOrdered;
     private TextPosition? _anchor;
     private TextPosition? _selectionEnd;
+    private double? _verticalCaretX;
 
     public event EventHandler? SelectionChanged;
 
@@ -144,7 +145,7 @@ internal sealed class PrintPreviewTextCanvas : Canvas
             return;
         }
 
-        if (e.Key is not (Key.Left or Key.Right or Key.Home or Key.End) ||
+        if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End) ||
             (e.KeyModifiers & ~(KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Alt)) != 0)
             return;
 
@@ -158,13 +159,19 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         var word = e.KeyModifiers.HasFlag(KeyModifiers.Alt) || control;
         var current = _selectionEnd ?? new TextPosition(0, 0);
         var previous = current;
-        if (!shift && HasSelection && e.Key is Key.Left or Key.Right && !word && !command && _anchor is { } anchor)
+        if (e.Key is Key.Up or Key.Down)
         {
+            current = MoveVertically(current, e.Key == Key.Down);
+        }
+        else if (!shift && HasSelection && e.Key is Key.Left or Key.Right && !word && !command && _anchor is { } anchor)
+        {
+            _verticalCaretX = null;
             var ordered = ComparePositions(anchor, current);
             current = e.Key == Key.Left ? (ordered <= 0 ? anchor : current) : (ordered >= 0 ? anchor : current);
         }
         else
         {
+            _verticalCaretX = null;
             current = MoveTextPosition(current, e.Key, word, command, control);
         }
 
@@ -175,6 +182,50 @@ internal sealed class PrintPreviewTextCanvas : Canvas
     private static int ComparePositions(TextPosition left, TextPosition right) =>
         left.Run != right.Run ? left.Run.CompareTo(right.Run) : left.Offset.CompareTo(right.Offset);
 
+    private TextPosition MoveVertically(TextPosition current, bool down)
+    {
+        var index = Math.Clamp(current.Run, 0, _runs.Count - 1);
+        var block = _runs[index].Block;
+        var caret = block.TextLayout.HitTestTextPosition(Math.Clamp(current.Offset, 0, _logicalText[block].Length));
+        if (block.TranslatePoint(new Point(caret.X, caret.Y + caret.Height / 2), this) is not { } origin)
+            return current;
+
+        var x = _verticalCaretX ??= origin.X;
+        var best = current;
+        var bestDy = double.PositiveInfinity;
+        var bestDx = double.PositiveInfinity;
+        for (var i = 0; i < _runs.Count; i++)
+        {
+            var candidate = _runs[i].Block;
+            var layout = candidate.TextLayout;
+            var lineTop = 0d;
+            foreach (var line in layout.TextLines)
+            {
+                var start = layout.HitTestTextPosition(line.FirstTextSourceIndex);
+                var localCenter = new Point(start.X, lineTop + line.Height / 2);
+                lineTop += line.Height;
+                if (candidate.TranslatePoint(localCenter, this) is not { } center) continue;
+                var dy = (center.Y - origin.Y) * (down ? 1 : -1);
+                // Adjacent formatted runs can have slightly different baselines on the same line.
+                if (dy <= Math.Min(caret.Height, line.Height) * 0.5) continue;
+                if (this.TranslatePoint(new Point(x, center.Y), candidate) is not { } local) continue;
+                var hit = layout.HitTestPoint(new Point(local.X, localCenter.Y));
+                var position = Math.Clamp(hit.TextPosition, 0, _logicalText[candidate].Length);
+                var hitCaret = layout.HitTestTextPosition(position);
+                if (candidate.TranslatePoint(new Point(hitCaret.X, hitCaret.Y + hitCaret.Height / 2), this) is not { } hitPoint)
+                    continue;
+                var dx = Math.Abs(hitPoint.X - x);
+                if (dy < bestDy - 2 || (Math.Abs(dy - bestDy) <= 2 && dx < bestDx))
+                {
+                    best = new TextPosition(i, position);
+                    bestDy = dy;
+                    bestDx = dx;
+                }
+            }
+        }
+        return best;
+    }
+
     private TextPosition MoveTextPosition(TextPosition current, Key key, bool word, bool command, bool control)
     {
         var run = Math.Clamp(current.Run, 0, _runs.Count - 1);
@@ -183,6 +234,21 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         if (key is Key.Home or Key.End || command && key is Key.Left or Key.Right)
         {
             var end = key is Key.End or Key.Right;
+            var lines = _runs[run].Block.TextLayout.TextLines;
+            if (!control && lines.Count > 1)
+            {
+                var lineIndex = 0;
+                for (var i = 1; i < lines.Count && lines[i].FirstTextSourceIndex <= offset; i++)
+                    lineIndex = i;
+                // At the outer edges, continue through adjacent formatted runs in the same group.
+                if (end ? lineIndex < lines.Count - 1 : lineIndex > 0)
+                {
+                    var line = lines[lineIndex];
+                    return new TextPosition(run, Math.Clamp(
+                        end ? line.FirstTextSourceIndex + line.Length - line.NewLineLength : line.FirstTextSourceIndex,
+                        0, text.Length));
+                }
+            }
             if (control && key is Key.Home or Key.End)
                 run = end ? _runs.Count - 1 : 0;
             else if (_sources.TryGetValue(_runs[run].InstructionIndex, out var source))
@@ -242,6 +308,7 @@ internal sealed class PrintPreviewTextCanvas : Canvas
             return;
 
         Focus();
+        _verticalCaretX = null;
         var hit = HitText(e.GetPosition(this), exact: true);
         if (hit is null)
         {

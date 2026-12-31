@@ -368,6 +368,16 @@ public sealed partial class NativeJsonAdapter
                         Password = s.AllowEditRangePasswords[range]
                     })
                     .ToList(),
+                AllowEditRangeInfo = s.AllowEditRanges
+                    .Where(range => IsValidRangeOnSheet(range, s.Id) && s.AllowEditRangeInfo.ContainsKey(range))
+                    .Select(range => new AllowEditRangeInfoDto
+                    {
+                        Range = range.ToString(),
+                        Title = s.AllowEditRangeInfo[range].Title,
+                        UsersSddl = s.AllowEditRangeInfo[range].UsersSddl,
+                        UsersBinary = s.AllowEditRangeInfo[range].UsersBinary is { Length: > 0 } users ? Convert.ToBase64String(users) : null,
+                    })
+                    .ToList() is { Count: > 0 } info ? info : null,
                 BackgroundImage = ToWorksheetBackgroundDto(s.BackgroundImage),
                 Pictures = s.Pictures
                     .OfType<PictureModel>()

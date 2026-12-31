@@ -1503,7 +1503,8 @@ public static class ChartLayoutEngine
                 }
                 var pos = new LayoutPoint(x, valueScale.Transform(stacked));
                 points.Add(new SeriesPoint(i, i, stacked, pos));
-                AddCartesianDataLabel(request, dataLabels, series, i, raw, pos, valueScale, valueAxisPosition: stacked);
+                AddCartesianDataLabel(request, dataLabels, series, i, raw, pos, valueScale,
+                    valueAxisPosition: stacked, percentageFraction: isPercent ? display / 100 : null);
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -3317,7 +3318,7 @@ public static class ChartLayoutEngine
             var overlay = IsStackedComboOverlay(request.Chart, series.SeriesIndex);
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
-                if (series.Values[i] is not { } v || double.IsNaN(v))
+                if (series.Values[i] is not { } v || !double.IsFinite(v))
                     continue;
                 var top = overlay ? v : v >= 0 ? (posRun[i] += v) : (negRun[i] += v);
                 IncludeRangeValue(top, positiveOnly, ref min, ref max);
@@ -3356,7 +3357,7 @@ public static class ChartLayoutEngine
             var overlay = IsStackedComboOverlay(request.Chart, series.SeriesIndex);
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
-                if (series.Values[i] is not { } v || double.IsNaN(v))
+                if (series.Values[i] is not { } v || !double.IsFinite(v))
                     continue;
                 var top = overlay ? v : (run[i] += v);
                 IncludeRangeValue(top, positiveOnly, ref min, ref max);
@@ -3470,7 +3471,7 @@ public static class ChartLayoutEngine
                 continue;
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
-                if (series.Values[i] is not { } v)
+                if (series.Values[i] is not { } v || !double.IsFinite(v))
                     continue;
                 if (v >= 0) pos[i] += v; else neg[i] += Math.Abs(v);
             }

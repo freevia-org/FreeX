@@ -391,6 +391,20 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
                 }
                 catch (FormatException) { /* skip unparseable allow-edit range passwords */ }
             }
+            foreach (var infoDto in sDto.AllowEditRangeInfo ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(infoDto.Range))
+                    continue;
+
+                try
+                {
+                    var range = GridRange.Parse(infoDto.Range, sheet.Id);
+                    var users = string.IsNullOrEmpty(infoDto.UsersBinary) ? null : Convert.FromBase64String(infoDto.UsersBinary);
+                    if (range.Start.Sheet == sheet.Id && range.End.Sheet == sheet.Id && sheet.AllowEditRanges.Contains(range))
+                        sheet.AllowEditRangeInfo[range] = new AllowEditRangeInfo(infoDto.Title, infoDto.UsersSddl, users);
+                }
+                catch (FormatException) { /* skip an unparseable range or users */ }
+            }
             sheet.BackgroundImage = TryLoadWorksheetBackground(sDto.BackgroundImage);
             foreach (var pictureDto in sDto.Pictures ?? [])
             {

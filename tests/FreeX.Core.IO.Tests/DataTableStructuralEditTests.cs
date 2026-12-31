@@ -148,6 +148,68 @@ public sealed class DataTableStructuralEditTests
         Inputs(sheet).Should().BeEquivalentTo($"B3:C5 {rowInput}", $"E3:G5 {rowInput} {columnInput}");
     }
 
+    // An edit that deletes an input cell keeps the table, as Excel does: =TABLE(,#REF!), #REF! in
+    // every result, and del1/del2 in the file. FreeX dropped the table and left its last results as
+    // plain numbers. Undo puts the inputs and results back.
+    [Theory]
+    [InlineData("delete row 1", "C3:C4 del1", "F3:G4 del1 del2")]
+    [InlineData("delete cell A1, shifting up", "C4:C5 del1", "F4:G5 del1")]
+    [InlineData("delete cell B1, shifting left", "C4:C5", "F4:G5 del2")]
+    public void DeletingAnInputCell_KeepsTheTable_WithRefErrors_AsExcelDoes(string edit, string oneInput, string twoInputs)
+    {
+        var workbook = Load(Save(CreateTables()));
+        var sheet = workbook.Sheets[0];
+        var ctx = new TestCommandContext(workbook);
+        var before = sheet.DataTableRegistrations.SelectMany(table => table.BodyRange.AllCells())
+            .Select(address => sheet.GetValue(address.Row, address.Col)).ToList();
+        IWorkbookCommand command = edit switch
+        {
+            "delete row 1" => new DeleteRowsCommand(sheet.Id, 1),
+            "delete cell A1, shifting up" => new DeleteCellsCommand(sheet.Id, GridRange.ParseCellOrRange("A1", sheet.Id), DeleteCellsShiftDirection.Up),
+            "delete cell B1, shifting left" => new DeleteCellsCommand(sheet.Id, GridRange.ParseCellOrRange("B1", sheet.Id), DeleteCellsShiftDirection.Left),
+            _ => throw new ArgumentOutOfRangeException(nameof(edit)),
+        };
+
+        command.Apply(ctx).Success.Should().BeTrue();
+
+        var saved = Save(workbook);
+        DataTableFormulas(saved).Select(table => string.Join(" ", new[]
+            {
+                (string?)table.Attribute("ref"),
+                (string?)table.Attribute("del1") == "1" ? "del1" : null,
+                (string?)table.Attribute("del2") == "1" ? "del2" : null,
+            }.Where(part => part is not null)))
+            .Should().BeEquivalentTo(oneInput, twoInputs);
+        var reloaded = Load(saved).Sheets[0];
+        foreach (var table in reloaded.DataTableRegistrations.Where(table => table.HasDeletedInput))
+        {
+            table.BodyRange.AllCells().Select(address => reloaded.GetValue(address.Row, address.Col))
+                .Should().AllBeEquivalentTo(ErrorValue.Ref);
+        }
+
+        command.Revert(ctx);
+        sheet.DataTableRegistrations.Should().OnlyContain(table => !table.HasDeletedInput);
+        Inputs(sheet).Should().BeEquivalentTo("B3:C5 A1", "E3:G5 A1 B1");
+        sheet.DataTableRegistrations.SelectMany(table => table.BodyRange.AllCells())
+            .Select(address => sheet.GetValue(address.Row, address.Col)).Should().Equal(before);
+    }
+
+    [Fact]
+    public void ATableWhoseInputWasDeleted_StaysRefErrors_WhenRecalculated()
+    {
+        var workbook = Load(Save(CreateTables()));
+        var sheet = workbook.Sheets[0];
+        var ctx = new TestCommandContext(workbook);
+        new DeleteRowsCommand(sheet.Id, 1).Apply(ctx).Success.Should().BeTrue();
+
+        DataTableAutoRefreshEffects.RefreshAllTables(ctx, sheet).Should().BeEmpty();
+        new RecalcEngine(new DependencyGraph(), new FormulaEvaluator()).RecalculateAllFormulas(workbook);
+
+        sheet.DataTableRegistrations.SelectMany(table => table.BodyRange.AllCells())
+            .Select(address => sheet.GetValue(address.Row, address.Col))
+            .Should().AllBeEquivalentTo(ErrorValue.Ref);
+    }
+
     private static IEnumerable<string> Inputs(Sheet sheet) =>
         sheet.DataTableRegistrations.Select(table =>
             table.TableRange.ToString().Split('!').Last() + " " + table.InputCell.ToA1() +

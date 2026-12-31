@@ -46,7 +46,7 @@ public static class LinkedTextBoxStory
             var shape = chain[i].Shape;
             if (shape.Kind != ShapeKind.TextBox
                 || shape.TextDirection is not (ShapeTextDirection.Horizontal or ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)
-                || !shape.IsFloating || shape.RotationAngle != 0 || shape.FlipH || shape.FlipV
+                || !shape.IsFloating || !double.IsFinite(shape.RotationAngle)
                 || !double.IsFinite(shape.WidthPt) || !double.IsFinite(shape.HeightPt)
                 || shape.WidthPt <= 0 || shape.HeightPt <= 0
                 || (i > 0 && (shape.LinkedTextBox?.Sequence != i || shape.HasText || shape.TextBoxStoryId is not null)))
