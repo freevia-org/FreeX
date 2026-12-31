@@ -76,7 +76,9 @@ public sealed class InsertCommandSourceTests
         insertSource.Should().Contain("HyperlinkDialogPrefill.FromCell(");
         insertSource.Should().Contain("new HyperlinkDialog(prefill.Target, prefill.DisplayText, _currentFilePath)");
         insertSource.Should().Contain("TryExecuteRepeatableGroupedSheetCommand(");
-        insertSource.Should().Contain("var address = GroupedSheetRangePlanner.RemapRangeToSheet(currentRange, sheetId).Start;");
+        insertSource.Should().Contain("HyperlinkDialogPlanner.ResolveCellTarget(selectedRange, SheetGrid.ActiveCell)");
+        insertSource.Should().Contain("HyperlinkDialogPlanner.ResolveCellTarget(currentRange, SheetGrid.ActiveCell)");
+        insertSource.Should().Contain("var address = new CellAddress(sheetId, currentTarget.Row, currentTarget.Col);");
         insertSource.Should().Contain("new SetHyperlinkCommand(");
         insertSource.Should().Contain("new HyperlinkMetadata(");
         insertSource.Should().Contain("dialog.Result.LinkType,");

@@ -1058,6 +1058,13 @@ public sealed partial class Sheet
     public Dictionary<GridRange, string?> AllowEditRangePasswords { get; } = [];
 
     /// <summary>
+    /// The title and the listed users of entries in <see cref="AllowEditRanges"/>, keyed like
+    /// <see cref="AllowEditRangePasswords"/>. An area with no entry has neither; a file writer
+    /// gives it a title of its own.
+    /// </summary>
+    public Dictionary<GridRange, AllowEditRangeInfo> AllowEditRangeInfo { get; } = [];
+
+    /// <summary>
     /// Ranges from <see cref="AllowEditRanges"/> that have already been unlocked in the current
     /// session (the user supplied the correct range password once, verified via
     /// <c>CommandGuards.TryUnlockAllowEditRange</c>). Not persisted to the workbook file or undo
