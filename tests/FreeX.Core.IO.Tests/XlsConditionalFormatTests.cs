@@ -210,8 +210,11 @@ public sealed class XlsConditionalFormatTests
     // Excel refused the whole file for these two ("Office has detected a problem with this file").
     [InlineData("A1>SUM({1,2,3})")]
     [InlineData("SUM((A1:A2,B1:B2))>0")]
-    // NPOI threw its own exception for this one, which failed the save.
+    [InlineData("OR(A1={1,2})")]
+    [InlineData("SUM((A1,B1))>1")]
+    // NPOI threw its own exception for these, which failed the save.
     [InlineData("A1>'[Book2.xlsx]Sheet1'!$A$1")]
+    [InlineData("A1>[ext.xls]Sheet1!$A$1")]
     public void ARuleTheFormatCannotHold_IsLeftOut_WithAWarning_AndTheRestAreSaved(string formula)
     {
         var workbook = new Workbook("Cf");
@@ -283,6 +286,34 @@ public sealed class XlsConditionalFormatTests
         rule.ConditionType.Should().Be(5);
         ExtensionRecords(hssf).Should().BeEmpty();
         Load(bytes).ConditionalFormats.Should().ContainSingle().Which.TopBottomRank.Should().Be(3);
+    }
+
+    [Fact]
+    public void AFunctionNewerThanTheFormat_IsCalledThroughAHiddenName_AsExcelWritesIt()
+    {
+        var workbook = new Workbook("Cf");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = GridRange.ParseCellOrRange("D1:D3", sheet.Id),
+            RuleType = CfRuleType.Formula,
+            FormulaText = "AGGREGATE(9,6,A1:A5)>0",
+            Priority = 1,
+        });
+
+        var bytes = Save(workbook);
+
+        // As an add-in call (NPOI's NameX) Excel showed the rule but never applied it, and with
+        // the range as a value AGGREGATE saw one cell.
+        using var book = new HSSFWorkbook(new MemoryStream(bytes));
+        var tokens = ((HSSFSheet)book.GetSheetAt(0)).SheetConditionalFormatting.GetConditionalFormattingAt(0).GetRule(0) is HSSFConditionalFormattingRule rule
+            ? rule.CfRuleRecord.ParsedExpression1
+            : [];
+        var name = tokens.OfType<NamePtg>().Should().ContainSingle().Subject;
+        var record = book.Workbook.GetNameRecord(name.Index);
+        (record.NameText, record.OptionFlag).Should().Be(("_xlfn.AGGREGATE", (short)0x000B));
+        tokens.OfType<AreaPtgBase>().Single().PtgClass.Should().Be(Ptg.CLASS_REF);
+        Load(bytes).ConditionalFormats.Should().ContainSingle().Which.FormulaText.Should().Be("AGGREGATE(9,6,A1:A5)>0");
     }
 
     private static string Kind(ConditionalFormat format) =>

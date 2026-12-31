@@ -310,10 +310,13 @@ public sealed partial class LegacyXlsFileAdapter
         {
             if (string.IsNullOrWhiteSpace(text))
                 return null;
-            var formula = text.Trim();
-            if (formula.StartsWith('='))
-                formula = formula[1..];
+            // As for a cell: a function newer than the format is called through a hidden name, as
+            // Excel does (_xlfn.IFERROR); NPOI's add-in call showed in Excel but never applied.
+            var formula = ToBiffFormula(text.Trim());
             var parsed = CheckedCfTokens(NPOI.HSSF.Model.HSSFFormulaParser.Parse(formula, _hssf, NPOI.SS.Formula.FormulaType.Cell, sheetIndex));
+            // A range passed to such a function is a reference, as Excel writes it; as a value
+            // (NPOI's choice) AGGREGATE(9,6,A1:A5) never applied.
+            ExcelNamedCallArguments.UseReferenceClass(parsed);
             return parsed.Select(ptg => ToOffsetToken(ptg, anchor)).ToArray();
         }
 
@@ -324,7 +327,7 @@ public sealed partial class LegacyXlsFileAdapter
         {
             if (parsed.Any(ptg => ptg is Ref3DPtg or Area3DPtg or DeletedRef3DPtg or DeletedArea3DPtg))
                 throw new NotSupportedException("The Excel 97-2003 format has no conditional format that refers to another sheet.");
-            if (parsed.Any(ptg => ptg is ArrayPtg or UnionPtg or IntersectionPtg or MemFuncPtg or MemAreaPtg or MemErrPtg))
+            if (LegacyXlsDataValidations.HasTokensExcelRefuses(parsed))
                 throw new NotSupportedException("Excel has no conditional format with an array constant, a union or an intersection.");
             return parsed;
         }
@@ -577,7 +580,7 @@ public sealed partial class LegacyXlsFileAdapter
             if (!string.IsNullOrWhiteSpace(value))
             {
                 threshold.ParsedExpression = CheckedCfTokens(NPOI.HSSF.Model.HSSFFormulaParser.Parse(
-                    value.Trim().TrimStart('='), _hssf, NPOI.SS.Formula.FormulaType.Cell, sheetIndex));
+                    ToBiffFormula(value.Trim()), _hssf, NPOI.SS.Formula.FormulaType.Cell, sheetIndex));
                 threshold.Type = 7;
                 return;
             }

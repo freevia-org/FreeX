@@ -822,7 +822,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         {
             if (_source is not null && ValidationsAsLoaded(sheet.Id))
                 return;
-            var (otherSheet, notSaved, shortened) = LegacyXlsDataValidations.Write(_hssf, index, sheet, target);
+            var (otherSheet, notSaved, shortened) = LegacyXlsDataValidations.Write(_hssf, index, sheet, target, ToBiffFormula);
             _validationsOnOtherSheets += otherSheet;
             _validationsNotSaved += notSaved;
             _validationTextsShortened += shortened;
