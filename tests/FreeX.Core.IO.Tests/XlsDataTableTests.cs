@@ -87,6 +87,52 @@ public sealed class XlsDataTableTests
             .Should().Equal(values);
     }
 
+    // A deleted input cell: Excel keeps the table with #REF! results, and in the TABLE record sets
+    // 0x10 (first input) or 0x20 (second input) and writes the input as row and column 0xFFFF; it
+    // refused a file that kept the old address. FreeX used to load such a table as values only.
+    [Fact]
+    public void ATableWhoseInputWasDeleted_IsSavedAndReadAsExcelWritesIt()
+    {
+        var workbook = Load(Save(CreateTables())).Workbook;
+        var sheet = workbook.Sheets[0];
+        new DeleteRowsCommand(sheet.Id, 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        var bytes = Save(workbook);
+
+        TableRecords(bytes).Should().BeEquivalentTo(
+            "flags=0010 first=FFFF,FFFF second=FFFF,0000",
+            "flags=003D first=FFFF,FFFF second=FFFF,FFFF",
+            "flags=0014 first=FFFF,FFFF second=FFFF,0000");
+        var loaded = Load(bytes);
+        loaded.Warnings.Should().NotContain(warning => warning.Contains("data-tables", StringComparison.Ordinal));
+        var reloaded = loaded.Workbook.Sheets[0];
+        reloaded.DataTableRegistrations.Select(table => (Name(table.TableRange.Start), table.InputCellDeleted, table.SecondInputCellDeleted))
+            .Should().BeEquivalentTo(new[] { ("B2", true, false), ("E2", true, true), ("I2", true, false) });
+        reloaded.GetValue(4, 3).Should().Be(ErrorValue.Ref);
+        reloaded.GetValue(4, 7).Should().Be(ErrorValue.Ref);
+    }
+
+    // Each TABLE record (0x0236) of the first sheet: its flags and the two input cells (row, column).
+    private static IEnumerable<string> TableRecords(byte[] file)
+    {
+        var fileSystem = new NPOI.POIFS.FileSystem.POIFSFileSystem(new MemoryStream(file));
+        using var stream = new MemoryStream();
+        fileSystem.CreateDocumentInputStream("Workbook").CopyTo(stream);
+        var bytes = stream.ToArray();
+        var records = new List<string>();
+        for (var position = 0; position + 4 <= bytes.Length;)
+        {
+            int sid = BitConverter.ToUInt16(bytes, position), length = BitConverter.ToUInt16(bytes, position + 2);
+            if (sid == 0x0236)
+            {
+                string Hex(int offset) => BitConverter.ToUInt16(bytes, position + 4 + offset).ToString("X4", System.Globalization.CultureInfo.InvariantCulture);
+                records.Add($"flags={Hex(6)} first={Hex(8)},{Hex(10)} second={Hex(12)},{Hex(14)}");
+            }
+            position += 4 + length;
+        }
+        return records;
+    }
+
     private static Dictionary<string, string> Formulas(Sheet sheet) =>
         sheet.GetOccupiedCellMap()
             .Where(pair => pair.Value.FormulaText is not null)

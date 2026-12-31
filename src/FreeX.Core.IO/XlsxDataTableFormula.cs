@@ -15,7 +15,9 @@ internal sealed record XlsxDataTableFormula(
     bool IsTwoDimensional,
     bool IsRowInput,
     string? FirstInput,
-    string? SecondInput)
+    string? SecondInput,
+    bool FirstInputDeleted = false,
+    bool SecondInputDeleted = false)
 {
     public static IReadOnlyList<XlsxDataTableFormula> Read(XElement? worksheetRoot, XNamespace ns)
     {
@@ -37,18 +39,19 @@ internal sealed record XlsxDataTableFormula(
 
     public static XlsxDataTableFormula? FromAttributes(Func<string, string?> attribute)
     {
-        if (attribute("ref") is not { Length: > 0 } reference ||
-            IsTrue(attribute("del1")) || IsTrue(attribute("del2")))
-        {
+        if (attribute("ref") is not { Length: > 0 } reference)
             return null;
-        }
 
+        // del1/del2: the input cell was deleted. Excel keeps the table, with #REF! in its results,
+        // and r1/r2 as they were.
         return new XlsxDataTableFormula(
             reference,
             IsTrue(attribute("dt2D")),
             IsTrue(attribute("dtr")),
             NullIfEmpty(attribute("r1")),
-            NullIfEmpty(attribute("r2")));
+            NullIfEmpty(attribute("r2")),
+            IsTrue(attribute("del1")),
+            IsTrue(attribute("del2")));
     }
 
     /// <summary>The FreeX registration for this table, or null when its references do not parse.</summary>
@@ -64,25 +67,32 @@ internal sealed record XlsxDataTableFormula(
             return null;
         }
 
-        if (body.Start.Row < 2 || body.Start.Col < 2 ||
-            FirstInput is null || !CellAddress.TryParse(FirstInput, sheetId, out var first))
-        {
+        if (body.Start.Row < 2 || body.Start.Col < 2)
             return null;
-        }
 
         var table = new GridRange(new CellAddress(sheetId, body.Start.Row - 1, body.Start.Col - 1), body.End);
+        // A deleted input keeps whatever address the file gives (Excel writes the one it had); one
+        // that is missing or does not parse stands at the table's corner, never read.
+        if (Input(FirstInput, FirstInputDeleted) is not { } first)
+            return null;
+
         if (IsTwoDimensional)
         {
-            if (SecondInput is null || !CellAddress.TryParse(SecondInput, sheetId, out var second))
+            if (Input(SecondInput, SecondInputDeleted) is not { } second)
                 return null;
 
-            return new DataTableRegistration(table, table.Start, first, second, IsRowOriented: false);
+            return new DataTableRegistration(table, table.Start, first, second, IsRowOriented: false, FirstInputDeleted, SecondInputDeleted);
         }
 
         var formulaCell = IsRowInput
             ? new CellAddress(sheetId, table.Start.Row + 1, table.Start.Col)
             : new CellAddress(sheetId, table.Start.Row, table.Start.Col + 1);
-        return new DataTableRegistration(table, formulaCell, first, SecondInputCell: null, IsRowInput);
+        return new DataTableRegistration(table, formulaCell, first, SecondInputCell: null, IsRowInput, FirstInputDeleted);
+
+        CellAddress? Input(string? text, bool deleted) =>
+            text is not null && CellAddress.TryParse(text, sheetId, out var address) ? address
+            : deleted ? table.Start
+            : null;
     }
 
     public static XlsxDataTableFormula FromRegistration(DataTableRegistration registration)
@@ -92,8 +102,10 @@ internal sealed record XlsxDataTableFormula(
             ? body.Start.ToA1()
             : body.Start.ToA1() + ":" + body.End.ToA1();
         return registration.SecondInputCell is { } second
-            ? new XlsxDataTableFormula(reference, true, true, registration.InputCell.ToA1(), second.ToA1())
-            : new XlsxDataTableFormula(reference, false, registration.IsRowOriented, registration.InputCell.ToA1(), null);
+            ? new XlsxDataTableFormula(reference, true, true, registration.InputCell.ToA1(), second.ToA1(),
+                registration.InputCellDeleted, registration.SecondInputCellDeleted)
+            : new XlsxDataTableFormula(reference, false, registration.IsRowOriented, registration.InputCell.ToA1(), null,
+                registration.InputCellDeleted);
     }
 
     public XElement ToElement(XNamespace ns)
@@ -103,6 +115,11 @@ internal sealed record XlsxDataTableFormula(
             new XAttribute("ref", Reference),
             new XAttribute("dt2D", IsTwoDimensional ? "1" : "0"),
             new XAttribute("dtr", IsRowInput ? "1" : "0"));
+        // In Excel's order: del1, del2, r1, r2.
+        if (FirstInputDeleted)
+            element.Add(new XAttribute("del1", "1"));
+        if (SecondInputDeleted)
+            element.Add(new XAttribute("del2", "1"));
         if (FirstInput is not null)
             element.Add(new XAttribute("r1", FirstInput));
         if (SecondInput is not null)

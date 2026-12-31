@@ -24,9 +24,7 @@ internal static class LegacyXlsDataTables
     private const int TwoInputs = 0x08;
     private const int FirstInputDeleted = 0x10;
     private const int SecondInputDeleted = 0x20;
-
-    internal const string DeletedInputWarning =
-        "[data-tables]: A What-If data table whose input cell was deleted was loaded as its current values only.";
+    private const int DeletedInput = 0xFFFF;
 
     /// <summary>Whether the cell is a result cell of a data table (a FORMULA whose token is tTbl).</summary>
     public static bool IsResultCell(ICell cell) =>
@@ -39,13 +37,6 @@ internal static class LegacyXlsDataTables
         sourceSheet.Sheet.VisitContainedRecords(new TableCollector(tables), 0);
         foreach (var table in tables)
         {
-            if ((table.Flags & (FirstInputDeleted | SecondInputDeleted)) != 0)
-            {
-                if (!warnings.Contains(DeletedInputWarning))
-                    warnings.Add(DeletedInputWarning);
-                continue;
-            }
-
             var twoInputs = (table.Flags & TwoInputs) != 0;
             var body = Name(table.FirstRow, table.FirstColumn) + ":" + Name(table.LastRow, table.LastColumn);
             var formula = new XlsxDataTableFormula(
@@ -53,7 +44,9 @@ internal static class LegacyXlsDataTables
                 twoInputs,
                 (table.Flags & RowInput) != 0,
                 Name(table.RowInputRow, table.ColInputRow),
-                twoInputs ? Name(table.RowInputCol, table.ColInputCol) : null);
+                twoInputs ? Name(table.RowInputCol, table.ColInputCol) : null,
+                (table.Flags & FirstInputDeleted) != 0,
+                (table.Flags & SecondInputDeleted) != 0);
             if (formula.ToRegistration(sheet.Id) is { } registration)
                 sheet.RegisterDataTableRange(registration);
         }
@@ -111,13 +104,27 @@ internal static class LegacyXlsDataTables
             var table = new TableRecord(new CellRangeAddress8Bit(firstRow, (int)body.End.Row - 1, firstColumn, (int)body.End.Col - 1))
             {
                 // The flags Excel writes: 0x0D for a table with two inputs, 0x04 along a row.
-                Flags = registration.SecondInputCell is not null ? AlwaysCalc | RowInput | TwoInputs
-                    : registration.IsRowOriented ? RowInput : 0,
+                // A deleted input adds 0x10 (the first) or 0x20 (the second), as Excel writes them.
+                Flags = (registration.SecondInputCell is not null ? AlwaysCalc | RowInput | TwoInputs
+                        : registration.IsRowOriented ? RowInput : 0) |
+                    (registration.InputCellDeleted ? FirstInputDeleted : 0) |
+                    (registration.SecondInputCellDeleted ? SecondInputDeleted : 0),
                 RowInputRow = (int)registration.InputCell.Row - 1,
                 ColInputRow = (int)registration.InputCell.Col - 1,
                 RowInputCol = registration.SecondInputCell is { } second ? (int)second.Row - 1 : 0,
                 ColInputCol = registration.SecondInputCell is { } secondInput ? (int)secondInput.Col - 1 : 0,
             };
+            // Excel writes a deleted input as row and column 0xFFFF (and, with one input, the
+            // unused row as 0xFFFF too); with the old address it refused the file.
+            if (registration.InputCellDeleted)
+            {
+                table.RowInputRow = table.ColInputRow = DeletedInput;
+                if (registration.SecondInputCell is null)
+                    table.RowInputCol = DeletedInput;
+            }
+
+            if (registration.SecondInputCellDeleted)
+                table.RowInputCol = table.ColInputCol = DeletedInput;
             tables.Add(table);
 
             var token = new byte[4];
@@ -130,6 +137,10 @@ internal static class LegacyXlsDataTables
                 {
                     var cell = (HSSFCell)(targetRow.GetCell((int)column - 1) ?? targetRow.CreateCell((int)column - 1));
                     var value = sheet.GetValue(row, column);
+                    // NPOI turns an error cell into a formula by reading it as a number, which fails
+                    // (a table whose input was deleted holds #REF!): start from a blank cell.
+                    if (cell.CellType == CellType.Error)
+                        cell.SetCellType(CellType.Blank);
                     cell.SetCellType(CellType.Formula);
                     ((FormulaRecordAggregate)cell.CellValueRecord).FormulaRecord.ParsedExpression =
                         [new TblPtg(new LittleEndianByteArrayInputStream(token))];

@@ -330,8 +330,20 @@ public sealed class LegacyXlsSaveRoundTripTests
         kept.FirstRow.Should().Be(1);
     }
 
+    [Fact]
+    public void Save_AChangedConditionalFormat_IsSaved_WithoutAWarning()
+    {
+        var adapter = new LegacyXlsFileAdapter();
+        var workbook = adapter.Load(new MemoryStream(BuildXlsWithRulesAndShape()));
+        workbook.Sheets[0].ConditionalFormats.Should().ContainSingle().Which.Value1 = "20";
+
+        var saved = SaveToBytes(adapter, workbook, out var result);
+
+        result.Warnings.Should().NotContain(warning => warning.StartsWith("[xls-save]", StringComparison.Ordinal));
+        adapter.Load(new MemoryStream(saved)).Sheets[0].ConditionalFormats.Should().ContainSingle().Which.Value1.Should().Be("20");
+    }
+
     [Theory]
-    [InlineData("conditional format")]
     [InlineData("drawing")]
     public void Save_WarnsWhenAnExistingUnsupportedFeatureChangesWithoutChangingTheCount(string feature)
     {
@@ -344,9 +356,6 @@ public sealed class LegacyXlsSaveRoundTripTests
 
         switch (feature)
         {
-            case "conditional format":
-                sheet.ConditionalFormats[0].Value1 = "20";
-                break;
             case "drawing":
                 sheet.DrawingShapes[0].Width += 10;
                 break;

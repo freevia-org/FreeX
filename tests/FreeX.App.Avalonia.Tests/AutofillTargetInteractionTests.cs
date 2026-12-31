@@ -66,6 +66,7 @@ public sealed class AutofillTargetInteractionTests
             var originalLastRow = window.Session.Viewport.RowMetrics[^1].Row;
             var outside = PointBelowWorksheet(window, source.Col);
             BeginFillDrag(window);
+            HoldEdgeScrollTimer(window);
             window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
             StopEdgeScrollTimer(window);
             await DrainInputAsync();
@@ -97,6 +98,7 @@ public sealed class AutofillTargetInteractionTests
 
             var outside = PointBelowWorksheet(window, source.Col);
             BeginFillDrag(window);
+            HoldEdgeScrollTimer(window);
             window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
             StopEdgeScrollTimer(window);
             await DrainInputAsync();
@@ -132,6 +134,7 @@ public sealed class AutofillTargetInteractionTests
             AssertPreviewEndsAt(window, target);
 
             var outside = PointBelowWorksheet(window, target.Col);
+            HoldEdgeScrollTimer(window);
             window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
             StopEdgeScrollTimer(window);
             await DrainInputAsync();
@@ -206,6 +209,14 @@ public sealed class AutofillTargetInteractionTests
     // scrolling every 100 ms while the pointer stays there (ContinuousCellDragScrollTests covers
     // that). These tests check the one step, so the timer is stopped before it can tick on a slow
     // runner and scroll past the rows they look at.
+    // The edge-scroll timer ticks every 100 ms. On a slow runner one tick can land while the
+    // pointer move past the edge is still being processed, before StopEdgeScrollTimer, and scroll
+    // one row more than the move did. An idle timer with a long interval takes its place, so only
+    // the move (and any step a test runs by hand) scrolls.
+    private static void HoldEdgeScrollTimer(MainWindow window) =>
+        typeof(MainWindow).GetField("_cellDragAutoScrollTimer", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(window, new DispatcherTimer { Interval = TimeSpan.FromHours(1) });
+
     private static void StopEdgeScrollTimer(MainWindow window) =>
         (typeof(MainWindow).GetField("_cellDragAutoScrollTimer", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(window) as DispatcherTimer)?.Stop();

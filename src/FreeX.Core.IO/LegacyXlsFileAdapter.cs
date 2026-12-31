@@ -1000,11 +1000,16 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 continue;
 
             string? rangePassword = null;
+            AllowEditRangeInfo? info = null;
             if (featRecord.SharedFeature is FeatProtection featProtection)
             {
                 var verifier = featProtection.GetPasswordVerifier();
                 if (verifier != 0)
                     rangePassword = ((ushort)verifier).ToString("X4", CultureInfo.InvariantCulture);
+                var title = featProtection.GetTitle();
+                var users = ReadEditRangeUsers(featRecord);
+                if (!string.IsNullOrEmpty(title) || users is not null)
+                    info = new AllowEditRangeInfo(string.IsNullOrEmpty(title) ? null : title, UsersBinary: users);
             }
 
             foreach (var cellRef in featRecord.CellRefs ?? [])
@@ -1013,7 +1018,36 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 sheet.AllowEditRanges.Add(range);
                 if (rangePassword is not null)
                     sheet.AllowEditRangePasswords[range] = rangePassword;
+                if (info is not null)
+                    sheet.AllowEditRangeInfo[range] = info;
             }
+        }
+    }
+
+    // The users who may edit a range without its password: the security descriptor that follows
+    // the title in the FEAT record's protection when its fSD flag is set (MS-XLS 2.5.92). NPOI
+    // keeps it but does not expose it, so it is read from the record as NPOI writes it back.
+    private static byte[]? ReadEditRangeUsers(FeatRecord record)
+    {
+        if (record.SharedFeature is not FeatProtection { } protection || protection.GetFSD() == 0)
+            return null;
+        try
+        {
+            var bytes = record.Serialize();
+            var position = 4 + 12 + 2 + 1 + 4;
+            var refs = BitConverter.ToUInt16(bytes, position);
+            position += 2 + 4 + 2 + (8 * refs) + 4 + 4;
+            var length = BitConverter.ToUInt16(bytes, position);
+            var highByte = (bytes[position + 2] & 1) != 0;
+            position += 3 + (highByte ? 2 * length : length);
+            var size = BitConverter.ToInt32(bytes, position);
+            position += 4;
+            return size > 0 && position + size <= bytes.Length ? bytes.AsSpan(position, size).ToArray() : null;
+        }
+        catch (ArgumentException)
+        {
+            // A record shorter than its own lengths say: no users are read.
+            return null;
         }
     }
 
