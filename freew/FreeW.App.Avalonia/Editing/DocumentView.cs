@@ -19762,9 +19762,6 @@ public sealed partial class DocumentView : Control
         }
     }
 
-    public int ShapeTextSelectionGlyphCountForTest(int block, int run) => _floatingShapes
-        .Where(s => s.BlockIndex == block && s.RunIndex == run && s.TextLayout is not null)
-        .Sum(s => ShapeTextSelectionBounds(s, s.TextLayout!, ShapeTextLayoutOrigin(s.Rect, s.TextLayout!)).Count());
 
     /// <summary>
     /// Resolves the caret-stop (pre-computed by <see cref="BuildShapeTextCaretStops"/>) matching the
@@ -19796,8 +19793,6 @@ public sealed partial class DocumentView : Control
         return false;
     }
 
-    public (int Block, int Run)? ActiveShapeCaretFrameForTest() =>
-        TryGetActiveShapeCaretStop(out var stop) ? (stop.FrameBlockIndex, stop.FrameRunIndex) : null;
 
     private static bool ShapeChildPathsEqual(IReadOnlyList<int>? a, IReadOnlyList<int>? b) =>
         a is null || b is null ? a is null && b is null : a.SequenceEqual(b);

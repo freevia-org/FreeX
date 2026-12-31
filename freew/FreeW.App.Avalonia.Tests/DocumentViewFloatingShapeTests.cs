@@ -813,7 +813,7 @@ public sealed class DocumentViewFloatingShapeTests
 
         normalized.Should().Contain(
             "if(IsFocused&&CurrentShapeTextSelectionisnull&&TryGetActiveShapeCaretStop(outvarcaretStop)&&"
-                + "caretStop.BlockIndex==sd.BlockIndex&&caretStop.RunIndex==sd.RunIndex&&"
+                + "caretStop.FrameBlockIndex==sd.BlockIndex&&caretStop.FrameRunIndex==sd.RunIndex&&"
                 + "ShapeChildPathsEqual(caretStop.ChildPath,sd.ChildPath)){context.FillRectangle(Brushes.Black,"
                 + "newRect(caretStop.X,caretStop.Y,1.5,caretStop.Height));}",
             "DrawFloatingShape must actually paint an insertion-point caret while a floating text box's "
