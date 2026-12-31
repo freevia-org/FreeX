@@ -222,6 +222,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         var styleCache = new Dictionary<short, StyleId>();
         var palette = hssf.GetCustomPalette();
         var sheetObjects = new List<(SheetObjectCounts File, Sheet Sheet)>();
+        var unreadFormulaCells = new Dictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), ScalarValue>>();
         for (var sheetIndex = 0; sheetIndex < hssf.NumberOfSheets; sheetIndex++)
         {
             var sourceSheet = hssf.GetSheetAt(sheetIndex);
@@ -251,7 +252,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
             LoadSheetLayout(sourceSheet, sheet, palette);
             LoadMergedRegions(sourceSheet, sheet);
-            LoadCells(hssf, sourceSheet, workbook, sheet, styleCache, warnings);
+            var unreadCells = new Dictionary<(uint Row, uint Col), ScalarValue>();
+            LoadCells(hssf, sourceSheet, workbook, sheet, styleCache, warnings, unreadCells);
+            if (unreadCells.Count > 0)
+                unreadFormulaCells[sheet.Id] = unreadCells;
             if (sourceSheet is HSSFSheet dataTableSheet)
                 LegacyXlsDataTables.Load(dataTableSheet, sheet, warnings);
             if (sourceSheet is HSSFSheet hssfSheet)
@@ -283,7 +287,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             .Take(hssf.NumberOfSheets)
             .Select(sheet => sheet.Id)
             .ToList();
-        RegisterSource(workbook, sourceBytes, sourceSheetIds, styleCache);
+        RegisterSource(workbook, sourceBytes, sourceSheetIds, styleCache,
+            new UnreadFormulaCells(unreadFormulaCells, hssf.Workbook.NumNames));
         return workbook;
     }
 
@@ -2556,7 +2561,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         Workbook workbook,
         Sheet sheet,
         Dictionary<short, StyleId> styleCache,
-        List<string> warnings)
+        List<string> warnings,
+        Dictionary<(uint Row, uint Col), ScalarValue> unreadCells)
     {
         var uses1904DateSystem = workbook.Uses1904DateSystem;
         var unreadFormulas = new List<string>();
@@ -2571,7 +2577,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 var address = new ModelCellAddress(sheet.Id, ToModelIndex(sourceCell.RowIndex), ToModelIndex(sourceCell.ColumnIndex));
                 var cell = MapCell(sourceCell, uses1904DateSystem);
                 if (sourceCell.CellType == CellType.Formula && !cell.HasFormula && !LegacyXlsDataTables.IsResultCell(sourceCell))
+                {
                     unreadFormulas.Add(new CellReference(sourceCell.RowIndex, sourceCell.ColumnIndex).FormatAsString());
+                    unreadCells[(address.Row, address.Col)] = cell.Value;
+                }
                 var styleId = GetStyleId(sourceWorkbook, workbook, sourceCell.CellStyle, styleCache);
                 LoadCellAnnotations(sourceCell, address, sheet);
 
@@ -2648,7 +2657,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var shown = unreadFormulas.Count <= 10 ? string.Join(", ", unreadFormulas)
                 : string.Join(", ", unreadFormulas.Take(10)) + $" and {unreadFormulas.Count - 10} more";
             warnings.Add($"[formulas]: On sheet '{sheet.Name}', FreeX cannot read the formula in {shown}. " +
-                         "Each cell keeps the value it last showed, and saving the workbook writes that value in place of the formula.");
+                         "Each cell keeps the value it last showed. Saving to the Excel 97-2003 format keeps the formula as the file has it " +
+                         "while the cell is unchanged; saving to another format, or after changing the cell, writes the value in place of the formula.");
         }
     }
 
