@@ -2,7 +2,7 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.DocumentView;
 
-public sealed record NoteTableCellBox(TableCell Cell, int Row, int RowSpan, double X, double Y, double Width, double Height);
+public sealed record NoteTableCellBox(TableCell Cell, int Row, int RowSpan, double X, double Y, double Width, double Height, double ContentHeight);
 public sealed record NoteTableLayout(double Width, double Height, IReadOnlyList<NoteTableCellBox> Cells);
 public readonly record struct NoteTableCellPadding(double Left, double Top, double Right, double Bottom);
 
@@ -20,6 +20,13 @@ public static class NoteTableLayoutPlanner
             Math.Max(0, margins.BottomPt * dipPerPoint));
     }
 
+    public static double ResolveContentOffset(Table table, NoteTableCellBox box)
+    {
+        var padding = ResolvePadding(table, box.Cell);
+        return TableCellVerticalLayoutPlanner.ResolveContentOffset(box.Cell.VerticalAlignment, box.Height,
+            box.ContentHeight, (padding.Top + padding.Bottom) / 2);
+    }
+
     public static NoteTableLayout Build(Table table, double availableWidth, Func<TableCell, double, double> measureCell)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -32,7 +39,7 @@ public static class NoteTableLayoutPlanner
         var edges = new double[count + 1];
         for (var i = 0; i < count; i++) edges[i + 1] = edges[i] + columns[i];
         var rows = new double[table.Rows.Count];
-        var pending = new List<(TableCell Cell, int Row, int Span, double X, double Width, double Height)>();
+        var pending = new List<(TableCell Cell, int Row, int Span, double X, double Width, double Height, double ContentHeight)>();
         for (var row = 0; row < table.Rows.Count; row++)
         {
             if (table.Rows[row].HeightPt is > 0 and var heightPt)
@@ -49,9 +56,9 @@ public static class NoteTableLayoutPlanner
                         TableGridProjection.At(table.Rows[row + span], cell.StartColumn)?.Cell.VerticalMerge == VerticalMergeState.Continue)
                         span++;
                 var padding = ResolvePadding(table, cell.Cell);
-                var measured = Math.Max(0, measureCell(cell.Cell, Math.Max(1, cellWidth - padding.Left - padding.Right)))
-                    + padding.Top + padding.Bottom;
-                pending.Add((cell.Cell, row, span, x, cellWidth, measured));
+                var contentHeight = Math.Max(0, measureCell(cell.Cell, Math.Max(1, cellWidth - padding.Left - padding.Right)));
+                var measured = contentHeight + padding.Top + padding.Bottom;
+                pending.Add((cell.Cell, row, span, x, cellWidth, measured, contentHeight));
                 if (span == 1) rows[row] = Math.Max(rows[row], measured);
             }
         }
@@ -63,6 +70,6 @@ public static class NoteTableLayoutPlanner
         var y = new double[rows.Length + 1];
         for (var i = 0; i < rows.Length; i++) y[i + 1] = y[i] + rows[i];
         return new(edges[count], y[^1], pending.Select(cell => new NoteTableCellBox(cell.Cell, cell.Row, cell.Span,
-            cell.X, y[cell.Row], cell.Width, y[cell.Row + cell.Span] - y[cell.Row])).ToArray());
+            cell.X, y[cell.Row], cell.Width, y[cell.Row + cell.Span] - y[cell.Row], cell.ContentHeight)).ToArray());
     }
 }
