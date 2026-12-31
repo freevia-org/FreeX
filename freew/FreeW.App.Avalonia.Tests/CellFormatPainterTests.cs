@@ -6,6 +6,37 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class CellFormatPainterTests
 {
     [Theory]
+    [InlineData(false, ContentControlLockMode.ContentLocked)]
+    [InlineData(true, ContentControlLockMode.ControlAndContentLocked)]
+    public async Task LockedEnclosingTableRejectsEntireSelectionWithoutConsumingPainter(bool rectangle, ContentControlLockMode mode)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, table) = CreateView();
+            view.SetSelectionRangePublic(0, 0, 0, 6);
+            view.ArmFormatPainter();
+            var paragraphs = table.Rows[0].Cells.SelectMany(c => c.Paragraphs).ToArray();
+            var formats = paragraphs.Select(p => p.Formatting).ToArray();
+            var locked = new BlockContentControl(BlockContentControlKind.Group, LockMode: mode);
+            table.BlockContentControl = new(BlockContentControlKind.Group, Parent: locked);
+            if (rectangle) view.SetCellBlockSelection(1, 0, 0, 0, 1);
+            else view.SetCellTextSelectionForTest(1, 0, 0, 0, 1, 0, 1, 0, 3);
+
+            Assert.False(view.ApplyFormatPainterToSelection());
+            Assert.True(view.IsFormatPainterArmed);
+            Assert.False(view.CanUndo);
+            Assert.Equal(formats, paragraphs.Select(p => p.Formatting));
+            Assert.All(paragraphs.SelectMany(p => p.Runs), r => Assert.False(r.Formatting.Bold));
+
+            table.BlockContentControl = null;
+            Assert.True(view.ApplyFormatPainterToSelection());
+            Assert.False(view.IsFormatPainterArmed);
+            view.Undo();
+            Assert.False(view.CanUndo);
+        }));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

@@ -68,7 +68,9 @@ public sealed partial class DocumentView
             return false;
 
         var targets = CellPainterParagraphTargets();
-        if (targets.Count == 0 || targets.Any(t => !IsEditableCellParagraph(t.Paragraph)))
+        if (targets.Count == 0 || targets.Any(t => !IsEditableCellParagraph(t.Paragraph)
+            || t.Block < 0 || t.Block >= _doc.Blocks.Count || _doc.Blocks[t.Block] is not Table table
+            || ContentControlInteractionPlanner.IsBlockContentControlLocked(table.BlockContentControl)))
             return false;
         foreach (var target in targets)
         {
