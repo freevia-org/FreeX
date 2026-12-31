@@ -469,6 +469,46 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     }
 
     [Fact]
+    public async Task QuickAnalysisOpening_DoesNotRefocusAfterKeyboardInput()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(2));
+                window.Session.SelectRange(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 1)));
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                GetPrivateField<Button>(window, "_quickAnalysisSelectionButton")!
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup")!;
+                var content = (Control)popup.Child!;
+                var close = content.GetVisualDescendants().OfType<Button>()
+                    .Single(button => AutomationProperties.GetAutomationId(button) == "QuickAnalysisCloseButton");
+                content.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+                close.Focus().Should().BeTrue();
+                await DrainAsync();
+                close.IsFocused.Should().BeTrue("the opening focus retry must respect keyboard input");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task QuickAnalysisArrowKeys_MoveFocusBetweenTilesAndRefreshThePreview()
     {
         await Session.Dispatch(async () =>
