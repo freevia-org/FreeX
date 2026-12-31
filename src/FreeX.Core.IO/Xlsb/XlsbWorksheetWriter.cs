@@ -46,6 +46,10 @@ internal sealed class XlsbWorksheetWriter
     /// the .xlsb's metadata part as its one cell metadata record.</summary>
     public IReadOnlySet<int> DynamicArrayCellMetadata { get; init; } = new HashSet<int>();
 
+    /// <summary>True when the workbook's metadata part is written whole: each cell keeps its own
+    /// cell and value metadata indexes (cm, vm) as BrtCellMeta and BrtValueMeta.</summary>
+    public bool KeepsAllMetadata { get; init; }
+
     private bool IsDynamicArray(XElement cell) =>
         int.TryParse(cell.Attribute("cm")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
         DynamicArrayCellMetadata.Contains(index);
@@ -375,6 +379,16 @@ internal sealed class XlsbWorksheetWriter
         var valueText = cell.Element(M("v"))?.Value;
         var formula = cell.Element(M("f"));
 
+        if (KeepsAllMetadata)
+        {
+            // Before the cell's record: a dynamic-array formula's cell metadata, and the value
+            // metadata of a rich value (a #SPILL! cached as #VALUE!, a picture in the cell).
+            if (formula is not null && cell.IntAttr("cm") is > 0 and var cellMetadata)
+                _writer.Write(XlsbRecordType.CellMeta, new XlsbRecordBuilder().I32(cellMetadata));
+            if (cell.IntAttr("vm") is > 0 and var valueMetadata)
+                _writer.Write(XlsbRecordType.ValueMeta, new XlsbRecordBuilder().I32(valueMetadata));
+        }
+
         if (formula is not null && TryWriteFormulaCell(cell, formula, type, valueText, style, row, column, sharedAnchors))
             return;
         if (formula is null && ArrayAnchorOf(row, column) is { } anchor)
@@ -590,7 +604,7 @@ internal sealed class XlsbWorksheetWriter
                 break;
         }
         header.U16(flags).I32(tokens.Length).Bytes(tokens).I32(extra.Length).Bytes(extra);
-        if (arrayFormula is not null && IsDynamicArray(cell))
+        if (!KeepsAllMetadata && arrayFormula is not null && IsDynamicArray(cell))
             _writer.Write(XlsbRecordType.CellMeta, new XlsbRecordBuilder().I32(1)); // BrtCellMeta: the dynamic-array record
         _writer.Write(recordType, header);
 
