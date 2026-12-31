@@ -277,6 +277,9 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         // package, so the model and the source snapshot both see the repaired sheet views and every
         // save path, an unedited one included, writes a file Excel opens.
         var frozenPaneSanitized = XlsxWorksheetFrozenPaneSanitizer.Sanitize(packageStream);
+        // Likewise a linked workbook whose externalBook r:id names no relationship (FreeX 0.9.1 dropped
+        // it when Excel 2021 gave the link a second, alternate-address relationship).
+        var externalLinkIdsRepaired = XlsxExternalLinkSchemaNormalizer.RepairDanglingExternalBookIds(packageStream);
         var packageParts = XlsxLoadPackageParts.Empty;
         var workbookTheme = WorkbookTheme.Office;
         var workbookMetadata = XlsxWorkbookMetadataSnapshot.Default;
@@ -1378,7 +1381,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         // snapshot bytes BEFORE capture so every save path (verbatim copy, patch-save, full save) round-trips
         // a schema-valid worksheet. The pre-scan keeps the common case (no invalid DPI) buffer-reuse-eligible.
         var dpiSanitized = XlsxWorksheetPageSetupDpiSanitizer.Sanitize(packageStream);
-        var canReuseBufferForSnapshot = loadPackage.CanReuseBufferForSnapshot && !dpiSanitized && !frozenPaneSanitized;
+        var canReuseBufferForSnapshot = loadPackage.CanReuseBufferForSnapshot && !dpiSanitized && !frozenPaneSanitized && !externalLinkIdsRepaired;
         packageStream.Position = 0;
         var (sourcePackage, sourceSnapshotDiagnostics) = MeasureLoadPhase(() => XlsxSourcePackage.Capture(
             packageStream,

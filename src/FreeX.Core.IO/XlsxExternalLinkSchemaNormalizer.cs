@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Xml;
 using System.Xml.Linq;
 using FreeX.Core.Model;
 
@@ -8,6 +9,8 @@ internal static class XlsxExternalLinkSchemaNormalizer
 {
     private static readonly XNamespace WorkbookNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace RelationshipNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static readonly XNamespace PackageRelationshipNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+    private const string ExternalLinkPathRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath";
 
     private static readonly XName[] LinkPayloadNames =
     [
@@ -25,9 +28,108 @@ internal static class XlsxExternalLinkSchemaNormalizer
             if (root is null || root.Name != WorkbookNs + "externalLink")
                 continue;
 
-            if (NormalizeExternalLinkRoot(root))
+            var changed = NormalizeExternalLinkRoot(root);
+            changed |= RebindDanglingExternalBookId(archive, entry.FullName, root);
+            if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, entry.FullName, document);
         }
+    }
+
+    // FreeX 0.9.1 and earlier could drop the relationship that externalBook r:id names when an
+    // Excel 2021 file gave the same linked workbook a second relationship for xxl21:absoluteUrl.
+    // Excel refuses such a file. When r:id names nothing, but every externalLinkPath relationship
+    // left in the part points to one workbook, point r:id at one of them, so a file broken that way
+    // is repaired by the next save. Runs on the source bytes at load (so a verbatim copy is repaired
+    // too) and on every saved package.
+    internal static bool RebindDanglingExternalBookId(ZipArchive archive, string partName, XElement externalLink)
+    {
+        var idAttribute = externalLink.Element(WorkbookNs + "externalBook")?.Attribute(RelationshipNs + "id");
+        if (idAttribute is null || FindReplacementExternalBookId(archive, partName, idAttribute.Value) is not { } replacementId)
+            return false;
+
+        idAttribute.Value = replacementId;
+        return true;
+    }
+
+    /// <summary>
+    /// Rewrites, in place, every externalLink part whose externalBook r:id names no relationship but
+    /// whose workbook is clear. Returns true when the package bytes changed.
+    /// </summary>
+    public static bool RepairDanglingExternalBookIds(MemoryStream packageStream)
+    {
+        var broken = FindDanglingExternalBookParts(packageStream);
+        if (broken.Count == 0)
+            return false;
+
+        try
+        {
+            packageStream.Position = 0;
+            using var archive = new ZipArchive(packageStream, ZipArchiveMode.Update, leaveOpen: true);
+            foreach (var partName in broken)
+            {
+                var document = XlsxPackageXmlEditor.LoadXml(archive.GetEntry(partName)!);
+                if (document.Root is { } root && RebindDanglingExternalBookId(archive, partName, root))
+                    XlsxPackageXmlEditor.ReplaceXml(archive, partName, document);
+            }
+
+            return true;
+        }
+        finally
+        {
+            packageStream.Position = 0;
+        }
+    }
+
+    private static List<string> FindDanglingExternalBookParts(MemoryStream packageStream)
+    {
+        try
+        {
+            packageStream.Position = 0;
+            using var archive = new ZipArchive(packageStream, ZipArchiveMode.Read, leaveOpen: true);
+            return archive.Entries
+                .Where(IsExternalLinkXmlEntry)
+                .Where(entry => XlsxPackageXmlEditor.LoadXml(entry).Root is { } root &&
+                                root.Element(WorkbookNs + "externalBook")?.Attribute(RelationshipNs + "id")?.Value is { } id &&
+                                FindReplacementExternalBookId(archive, entry.FullName, id) is not null)
+                .Select(entry => entry.FullName)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is InvalidDataException or XmlException or IOException)
+        {
+            // Not a readable package (or a malformed part): leave it to the load to report.
+            return [];
+        }
+        finally
+        {
+            packageStream.Position = 0;
+        }
+    }
+
+    private static string? FindReplacementExternalBookId(ZipArchive archive, string partName, string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            return null;
+
+        var slash = partName.LastIndexOf('/');
+        var relsEntry = archive.GetEntry(partName[..(slash + 1)] + "_rels/" + partName[(slash + 1)..] + ".rels");
+        if (relsEntry is null)
+            return null;
+
+        var relationships = XlsxPackageXmlEditor.LoadXml(relsEntry).Root?.Elements(PackageRelationshipNs + "Relationship").ToList() ?? [];
+        id = id.Trim();
+        if (relationships.Any(relationship => string.Equals(relationship.Attribute("Id")?.Value, id, StringComparison.Ordinal)))
+            return null;
+
+        var linkPaths = relationships
+            .Where(relationship => string.Equals(relationship.Attribute("Type")?.Value, ExternalLinkPathRelationshipType, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (linkPaths.Count == 0 ||
+            linkPaths.Select(relationship => relationship.Attribute("Target")?.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
+        {
+            return null;
+        }
+
+        return linkPaths[0].Attribute("Id")?.Value is { Length: > 0 } replacementId ? replacementId : null;
     }
 
     /// <summary>
