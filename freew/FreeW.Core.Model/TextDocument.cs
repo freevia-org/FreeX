@@ -2482,6 +2482,10 @@ public sealed record ParagraphFormatRevision(ParagraphFormatting PreviousParagra
 {
     public bool HasPreviousStyleId { get; init; }
     public string? PreviousStyleId { get; init; }
+    /// <summary>The original numbering instance, when it was preserved from an imported document.</summary>
+    public PreservedNumbering? PreviousPreservedNumbering { get; init; }
+    /// <summary>Whether the snapshot includes numbering state, including a known absent instance.</summary>
+    public bool HasPreviousNumberingState { get; init; }
 }
 
 /// <summary>
