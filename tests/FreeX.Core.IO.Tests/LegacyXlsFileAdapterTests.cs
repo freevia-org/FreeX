@@ -498,7 +498,7 @@ public sealed class LegacyXlsFileAdapterTests
         textBox.Anchor.Should().Be(new ModelCellAddress(sheet.Id, 8, 2));
         textBox.Text.Should().Be("Legacy textbox");
         textBox.FillColor.Should().Be(new CellColor(204, 255, 255));
-        textBox.IsSourceLoaded.Should().BeTrue();
+        textBox.IsSourceLoaded.Should().BeFalse("an object from an .xls is written by the .xlsx writer, not copied from an .xlsx");
         textBox.Width.Should().BeGreaterThan(0);
         textBox.Height.Should().BeGreaterThan(0);
         sheet.DrawingShapes.Should().ContainSingle();
@@ -507,7 +507,7 @@ public sealed class LegacyXlsFileAdapterTests
         shape.Kind.Should().Be(DrawingShapeKind.Ellipse);
         shape.FillColor.Should().Be(new CellColor(255, 230, 153));
         shape.OutlineColor.Should().Be(new CellColor(156, 101, 0));
-        shape.IsSourceLoaded.Should().BeTrue();
+        shape.IsSourceLoaded.Should().BeFalse("an object from an .xls is written by the .xlsx writer, not copied from an .xlsx");
         shape.Width.Should().BeGreaterThan(0);
         shape.Height.Should().BeGreaterThan(0);
         sheet.FormControls.Should().ContainSingle();
@@ -1319,6 +1319,10 @@ public sealed class LegacyXlsFileAdapterTests
         for (var sheetIndex = 0; sheetIndex < hssf.NumberOfSheets; sheetIndex++)
         {
             var sheet = hssf.GetSheetAt(sheetIndex);
+            // As Excel reads them: NPOI stops reading a sheet's drawing at an embedded chart's
+            // substream, losing every note and object after it.
+            if (sheet is HSSFSheet chartSheet)
+                SetAsideSourceChartStreams(chartSheet);
             sheetNames.Add(sheet.SheetName);
             sheetVisibilityFingerprints.Add(CreateSheetVisibilityFingerprint(
                 sheetIndex,
@@ -2682,15 +2686,37 @@ public sealed class LegacyXlsFileAdapterTests
         }
     }
 
+    private static void SetAsideSourceChartStreams(HSSFSheet sheet)
+    {
+        var records = sheet.Sheet.Records;
+        for (var index = 1; index < records.Count; index++)
+        {
+            if (records[index] is not NPOI.HSSF.Record.BOFRecord)
+                continue;
+            var end = index;
+            for (var depth = 0; end < records.Count; end++)
+            {
+                if (records[end] is NPOI.HSSF.Record.BOFRecord)
+                    depth++;
+                else if (records[end] is NPOI.HSSF.Record.EOFRecord && --depth == 0)
+                    break;
+            }
+            if (end >= records.Count - 1)
+                return;
+            records.RemoveRange(index, end - index + 1);
+            index--;
+        }
+    }
+
+    // A chart and every control but a drop-down have the drop-down's shape type in NPOI; the
+    // OBJ record says which it is.
     private static IEnumerable<HSSFSimpleShape> EnumerateSourceFormControls(IEnumerable<HSSFShape> shapes)
     {
         foreach (var shape in shapes)
         {
-            if (shape is HSSFCombobox comboBox)
-            {
-                yield return comboBox;
-            }
-            else if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } comboShape)
+            if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } comboShape &&
+                (LegacyXlsFileAdapter.TryGetObjRecord(comboShape)?.SubRecords.OfType<NPOI.HSSF.Record.CommonObjectDataSubRecord>().FirstOrDefault()?.ObjectType
+                    ?? NPOI.HSSF.Record.CommonObjectType.ComboBox) == NPOI.HSSF.Record.CommonObjectType.ComboBox)
             {
                 yield return comboShape;
             }

@@ -52,6 +52,11 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     private static readonly FieldInfo? UseSelFsRecordOptionsField =
         typeof(UseSelFSRecord).GetField("_options", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
+    private static readonly MethodInfo? HssfGetOptRecordMethod =
+        typeof(HSSFShape).GetMethod(
+            "GetOptRecord",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
     private static readonly MethodInfo? HssfGetObjRecordMethod =
         typeof(HSSFSimpleShape).GetMethod(
             "GetObjRecord",
@@ -219,7 +224,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 ? $"Sheet{sheetIndex + 1}"
                 : sourceSheet.SheetName);
             if (sourceSheet is HSSFSheet objectSheet)
+            {
                 sheetObjects.Add((CountSheetObjects(objectSheet), sheet));
+                SetAsideEmbeddedChartStreams(objectSheet);
+            }
 
             var visibility = hssf.GetSheetVisibility(sheetIndex);
             sheet.IsHidden = visibility is SheetVisibility.Hidden or SheetVisibility.VeryHidden;
@@ -262,6 +270,36 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             .ToList();
         RegisterSource(workbook, sourceBytes, sourceSheetIds, styleCache);
         return workbook;
+    }
+
+    // An embedded chart is a substream of its own, BOF to EOF, between the sheet's drawing
+    // records. NPOI reads the drawing records only up to it, so every note, shape and control that
+    // Excel wrote after the chart was lost, and a note lost its text. The reader works on its own
+    // copy of the file (the save starts again from the file), so the chart streams are taken out
+    // of the copy before anything reads the drawing.
+    private static void SetAsideEmbeddedChartStreams(HSSFSheet sheet)
+    {
+        var records = sheet.Sheet.Records;
+        for (var index = 1; index < records.Count; index++)
+        {
+            if (records[index] is not BOFRecord)
+                continue;
+
+            var end = index;
+            var depth = 0;
+            for (; end < records.Count; end++)
+            {
+                if (records[end] is BOFRecord)
+                    depth++;
+                else if (records[end] is EOFRecord && --depth == 0)
+                    break;
+            }
+
+            if (end >= records.Count - 1)
+                return;
+            records.RemoveRange(index, end - index + 1);
+            index--;
+        }
     }
 
     private static int CountEmbeddedLegacyCharts(NPOIWorkbook sourceWorkbook)
@@ -1772,15 +1810,14 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
     }
 
+    // NPOI gives charts, buttons, check boxes and the other controls the same shape type as a
+    // drop-down (a host control), so the OBJ record says which one a shape is.
     private static IEnumerable<HSSFSimpleShape> EnumerateFormControls(IEnumerable<HSSFShape> shapes)
     {
         foreach (var shape in shapes)
         {
-            if (shape is HSSFCombobox comboBox)
-            {
-                yield return comboBox;
-            }
-            else if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } comboShape)
+            if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } comboShape &&
+                (TryGetObjRecord(comboShape)?.SubRecords.OfType<CommonObjectDataSubRecord>().FirstOrDefault()?.ObjectType ?? CommonObjectType.ComboBox) == CommonObjectType.ComboBox)
             {
                 yield return comboShape;
             }
@@ -1851,8 +1888,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             RotationDegrees = sourceTextBox.RotationDegree,
             FlipHorizontal = anchor.IsHorizontallyFlipped || sourceTextBox.FlipHorizontal || sourceTextBox.IsFlipHorizontal,
             FlipVertical = anchor.IsVerticallyFlipped || sourceTextBox.FlipVertical || sourceTextBox.IsFlipVertical,
-            HasFill = !sourceTextBox.IsNoFill,
-            IsSourceLoaded = true
+            // Not IsSourceLoaded: that marks an object the .xlsx writer copies from the .xlsx it
+            // came from, and leaves out of what it writes itself. An object from an .xls has no
+            // such copy, so it was lost when the workbook was saved as .xlsx.
+            HasFill = !sourceTextBox.IsNoFill
         };
 
         if (TryGetHssfRgbColor(sourceTextBox.FillColor, out var fillColor))
@@ -2042,14 +2081,21 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             RotationDegrees = sourceShape.RotationDegree,
             FlipHorizontal = anchor.IsHorizontallyFlipped || sourceShape.FlipHorizontal || sourceShape.IsFlipHorizontal,
             FlipVertical = anchor.IsVerticallyFlipped || sourceShape.FlipVertical || sourceShape.IsFlipVertical,
-            HasFill = kind is not DrawingShapeKind.Line && !sourceShape.IsNoFill,
-            IsSourceLoaded = true
+            // Not IsSourceLoaded, as for a text box: the .xlsx writer would leave it out.
+            HasFill = kind is not DrawingShapeKind.Line && !sourceShape.IsNoFill
         };
 
         if (TryGetHssfRgbColor(sourceShape.FillColor, out var fillColor))
             shape.FillColor = fillColor;
         if (TryGetHssfRgbColor(sourceShape.LineStyleColor, out var outlineColor))
             shape.OutlineColor = outlineColor;
+        if (kind is not DrawingShapeKind.Line && sourceShape.String?.String is { Length: > 0 } text)
+            shape.ShapeText = text;
+        if (kind is DrawingShapeKind.Line)
+        {
+            shape.HeadArrowhead = ReadHssfArrowhead(sourceShape, 0x01D0);
+            shape.TailArrowhead = ReadHssfArrowhead(sourceShape, 0x01D1);
+        }
 
         var (width, height) = GetHssfAnchorSize(sheet, anchor);
         if (width > 0)
@@ -2058,6 +2104,38 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             shape.Height = height;
 
         return true;
+    }
+
+    // A line's arrowheads, from its shape properties (MS-ODRAW 2.3.8): the kind at 0x01D0 (start)
+    // or 0x01D1 (end), its width and its length in the two properties after the end's own.
+    private static DrawingArrowhead? ReadHssfArrowhead(HSSFSimpleShape shape, int kindProperty)
+    {
+        if (HssfGetOptRecordMethod?.Invoke(shape, null) is not NPOI.DDF.EscherOptRecord options)
+            return null;
+        int? Value(int id) => options.EscherProperties
+            .OfType<NPOI.DDF.EscherSimpleProperty>()
+            .FirstOrDefault(property => property.PropertyNumber == id)?.PropertyValue;
+
+        var type = Value(kindProperty) switch
+        {
+            1 => DrawingArrowheadType.Triangle,
+            2 => DrawingArrowheadType.Stealth,
+            3 => DrawingArrowheadType.Diamond,
+            4 => DrawingArrowheadType.Oval,
+            5 => DrawingArrowheadType.Arrow,
+            _ => DrawingArrowheadType.None,
+        };
+        if (type == DrawingArrowheadType.None)
+            return null;
+
+        var sizes = kindProperty == 0x01D0 ? (Width: 0x01D2, Length: 0x01D3) : (Width: 0x01D4, Length: 0x01D5);
+        static DrawingArrowheadSize Size(int? value) => value switch
+        {
+            0 => DrawingArrowheadSize.Small,
+            2 => DrawingArrowheadSize.Large,
+            _ => DrawingArrowheadSize.Medium,
+        };
+        return new DrawingArrowhead(type, Size(Value(sizes.Width)), Size(Value(sizes.Length)));
     }
 
     private static DrawingShapeKind? MapHssfShapeKind(int shapeType) =>
@@ -2069,9 +2147,34 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             _ => null
         };
 
+    // A drawing colour is RGB, or (with 0x08000000 set, fSchemeIndex in MS-ODRAW 2.2.2) an index
+    // into the workbook's colours: 0x40 the window text, black, 0x41 its background, white, and
+    // 8 to 63 the palette. A shape whose colour is left at its default has such an index (NPOI
+    // reports the default too), and without it a line would be saved to .xlsx with no line at all.
     private static bool TryGetHssfRgbColor(int value, out CellColor color)
     {
         color = default;
+        if ((value & ~0xFF) == 0x08000000)
+        {
+            var index = (short)(value & 0xFF);
+            if (index == 0x40)
+            {
+                color = new CellColor(0, 0, 0);
+                return true;
+            }
+            if (index == 0x41)
+            {
+                color = new CellColor(255, 255, 255);
+                return true;
+            }
+            if (NPOI.HSSF.Util.HSSFColor.GetIndexHash().TryGetValue(index, out var paletteColor) &&
+                paletteColor.RGB is [var red, var green, var blue])
+            {
+                color = new CellColor(red, green, blue);
+                return true;
+            }
+            return false;
+        }
         if (value < 0 || value > 0xFFFFFF)
             return false;
 
