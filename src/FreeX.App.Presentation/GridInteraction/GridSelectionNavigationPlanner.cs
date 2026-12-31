@@ -338,6 +338,59 @@ public static class GridSelectionNavigationPlanner
                     foreach (var (position, _) in sheet.GetStyleOnlyEntries(area))
                         Consider(new CellAddress(sheet.Id, position.Row, position.Col));
             }
+            // Row and column styles can unlock cells without any cell-level entries.
+            // Search each inherited line near the traversal boundary and at its ends.
+            // Cell styles and row styles take precedence, so resolve every candidate
+            // through Consider rather than assuming the inherited style applies.
+            bool StyleSelectable(StyleId style) => sheet.ProtectionPermissions.Contains(
+                workbook.GetStyle(style).Locked
+                    ? SheetProtectionPermission.SelectLockedCells
+                    : SheetProtectionPermission.SelectUnlockedCells);
+
+            void FindInheritedLine(GridRange area, uint fixedIndex, bool rowLine)
+            {
+                var start = rowLine ? area.Start.Col : area.Start.Row;
+                var end = rowLine ? area.End.Col : area.End.Row;
+                var pivot = rowLine ? current.Col : current.Row;
+                void Find(long from, long to, int step)
+                {
+                    for (var index = from; step > 0 ? index <= to : index >= to; index += step)
+                    {
+                        var i = (uint)index;
+                        if (!rowLine && sheet.RowStyles.ContainsKey(i))
+                            continue; // Row styles are searched separately.
+                        var address = rowLine
+                            ? new CellAddress(sheet.Id, fixedIndex, i)
+                            : new CellAddress(sheet.Id, i, fixedIndex);
+                        if (Consider(address)) break;
+                    }
+                }
+                Find(start, end, 1);
+                Find(end, start, -1);
+                if (pivot >= start && pivot <= end)
+                {
+                    Find(pivot, end, 1);
+                    Find(pivot, start, -1);
+                    if (pivot < end) Find((long)pivot + 1, end, 1);
+                    if (pivot > start) Find((long)pivot - 1, start, -1);
+                }
+            }
+
+            foreach (var (row, style) in sheet.RowStyles)
+            {
+                if (sheet.IsRowEffectivelyHidden(row) || !StyleSelectable(style)) continue;
+                foreach (var area in areas)
+                    if (row >= area.Start.Row && row <= area.End.Row)
+                        FindInheritedLine(area, row, rowLine: true);
+            }
+            foreach (var (col, style) in sheet.ColumnStyles)
+            {
+                if (sheet.IsColEffectivelyHidden(col) || !StyleSelectable(style)) continue;
+                foreach (var area in areas)
+                    if (col >= area.Start.Col && col <= area.End.Col)
+                        FindInheritedLine(area, col, rowLine: false);
+            }
+
             return best is { } target
                 ? cycle with { Target = target, TargetAreaIndex = bestOrder.Area,
                     MovedToAnotherArea = bestOrder.Area != originArea, WrappedAcrossSelection = !bestAfter }
