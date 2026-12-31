@@ -69,7 +69,7 @@ internal static class XlsxExternalLinkAuthoringWriter
     // mis-splitting (matches the class of heuristic RecalcEngine.ExternalWorkbookReferencePattern
     // already uses for the sibling "is this even shaped like an external reference" check).
     private static readonly Regex QuotedExternalReferencePattern = new(
-        @"'\[([^\[\]']+)\]((?:[^']|'')*)'!",
+        @"'\[((?:[^\[\]']|'')+)\]((?:[^']|'')*)'!",
         RegexOptions.Compiled);
 
     // R108-io-external-link-string-literal-false-positive-1: QuotedExternalReferencePattern is a raw-text
@@ -257,6 +257,23 @@ internal static class XlsxExternalLinkAuthoringWriter
         }
     }
 
+    // Rewrites worksheet formulas that still name a linked workbook to that workbook's
+    // externalReference number, for formulas written into the package after Save ran.
+    internal static void RewriteBookReferences(ZipArchive archive)
+    {
+        var workbookEntry = archive.GetEntry("xl/workbook.xml");
+        var workbookRelsEntry = archive.GetEntry("xl/_rels/workbook.xml.rels");
+        if (workbookEntry is null || workbookRelsEntry is null)
+            return;
+
+        var externalReferences = XlsxPackageXmlEditor.LoadXml(workbookEntry).Root?.Element(WorkbookNs + "externalReferences");
+        if (externalReferences is null)
+            return;
+
+        var workbookRelsXml = XlsxPackageXmlEditor.LoadXml(workbookRelsEntry);
+        RewriteFormulaBookReferences(archive, BuildBookKeyOrdinals(archive, workbookRelsXml, externalReferences));
+    }
+
     // Resolves the final 1-based ordinal (matching Excel's '[n]' formula addressing, and
     // ExternalSheetReferenceResolver/Workbook.ExternalLinks' own 1-based indexing on load) for every
     // book backed by an <externalReference> element in the given (already-finalized-for-this-save)
@@ -363,7 +380,7 @@ internal static class XlsxExternalLinkAuthoringWriter
                     if (IsIndexInsideAnySpan(stringLiteralSpans, match.Index))
                         return match.Value; // sits inside a string literal -- not a real reference, leave verbatim.
 
-                    var book = match.Groups[1].Value;
+                    var book = match.Groups[1].Value.Replace("''", "'");
                     if (book.Length == 0 || book.All(char.IsAsciiDigit))
                         return match.Value; // already the numeric-ordinal form -- leave untouched.
 
@@ -418,7 +435,7 @@ internal static class XlsxExternalLinkAuthoringWriter
                     PackageRelNs + "Relationship",
                     new XAttribute("Id", bookRelId),
                     new XAttribute("Type", ExternalLinkPathRelationshipType),
-                    new XAttribute("Target", reference.Book),
+                    new XAttribute("Target", ToRelationshipTarget(reference.Book)),
                     new XAttribute("TargetMode", "External"))));
         XlsxPackageXmlEditor.ReplaceXml(archive, relsPath, relsXml);
     }
@@ -557,7 +574,7 @@ internal static class XlsxExternalLinkAuthoringWriter
                     if (IsIndexInsideAnySpan(stringLiteralSpans, match.Index))
                         continue;
 
-                    var book = match.Groups[1].Value;
+                    var book = match.Groups[1].Value.Replace("''", "'");
                     var sheetName = match.Groups[2].Value.Replace("''", "'");
                     if (book.Length == 0 || sheetName.Length == 0)
                         continue;
@@ -596,7 +613,49 @@ internal static class XlsxExternalLinkAuthoringWriter
     // one group/one part, silently repointing one book's formulas at the other book's cached data.
     // Keep the FULL book text (case-insensitive, matching every dictionary/HashSet this key feeds
     // into), only trimming incidental whitespace -- never trim away the directory.
-    private static string NormalizeBookKey(string book) => book.Trim();
+    // A book path from a formula ("C:\\Data\\[Book.xlsx]" style, as "C:\\Data\\Book.xlsx") as the
+    // externalLinkPath target Excel writes: a full path as a file:/// address, a relative one with
+    // forward slashes, and spaces escaped. A web address keeps its slashes.
+    private static string ToRelationshipTarget(string book)
+    {
+        var escaped = book.Replace("%", "%25").Replace(" ", "%20");
+        if (IsWebAddress(book))
+            return escaped;
+
+        escaped = ToWindowsPath(escaped);
+        var absolute = escaped.StartsWith(@"\\", StringComparison.Ordinal) ||
+                       escaped.Length >= 2 && escaped[1] == ':' && char.IsAsciiLetter(escaped[0]);
+        return absolute ? "file:///" + escaped : escaped.Replace('\\', '/');
+    }
+
+    private static bool IsWebAddress(string book) => book.Contains("://", StringComparison.Ordinal);
+
+    // A file path with backslashes. An .xls stores a path from the root of its drive, and NPOI
+    // shows it as "C:Data/Book.xls"; that is "C:\\Data\\Book.xls", not a path relative to the
+    // drive's current folder.
+    private static string ToWindowsPath(string path)
+    {
+        path = path.Replace('/', '\\');
+        return path.Length > 2 && path[1] == ':' && char.IsAsciiLetter(path[0]) && path[2] != '\\'
+            ? path[..2] + "\\" + path[2..]
+            : path;
+    }
+
+    // Book paths compare the same whether they come from a formula or a relationship target.
+    private static string NormalizeBookKey(string book)
+    {
+        var key = book.Trim();
+        if (key.StartsWith("file:///", StringComparison.OrdinalIgnoreCase))
+            key = key["file:///".Length..];
+
+        if (key.Contains('%'))
+        {
+            try { key = Uri.UnescapeDataString(key); }
+            catch (UriFormatException) { }
+        }
+
+        return IsWebAddress(key) ? key.Replace('/', '\\') : ToWindowsPath(key);
+    }
 
     private readonly record struct ExternalReferenceGroup(string BookKey, string Book, List<string> SheetNames);
 }

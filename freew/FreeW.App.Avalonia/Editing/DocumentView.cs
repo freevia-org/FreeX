@@ -10832,9 +10832,14 @@ public sealed partial class DocumentView : Control
 
                 if (isField)
                 {
-                    // Atomic field run: append its resolved text whole (no tab-splitting inside a field).
-                    sb.Append(text);
+                    FlushText();
+                    segments.Add(new HfSegment
+                    {
+                        StopIndex = stopIndex, Text = text, Fmt = effectiveFormatting, ModelStart = modelOffset,
+                        Atomic = true, Control = segControl, Link = segLink
+                    });
                     modelOffset += run.Text.Length;
+                    segModelStart = modelOffset;
                     continue;
                 }
 
@@ -10873,11 +10878,8 @@ public sealed partial class DocumentView : Control
             FlushText(includeEmpty: segments.Count == 0);
             lines.Add((segments, tabFormats));
 
-            // Wrap ordinary text at the story width without losing run formatting or model offsets.
-            // Fields and inline objects retain their atomic placement until their own layout path handles them.
-            if (lines.All(line => line.TabFormats.Count == 0 && line.Segments.All(segment => !segment.IsVisual))
-                && para.Runs.All(run => run.FieldKind == RunFieldKind.None && run.ComplexField is null
-                    && HeaderFooterVisualPlanner.ResolveFieldText(run, fieldResolutionContext) is null))
+            // Fields and inline objects move as units; ordinary text can split at grapheme boundaries.
+            if (lines.All(line => line.TabFormats.Count == 0))
             {
                 var wrapped = new List<(List<HfSegment> Segments, Dictionary<int, (RunFormatting Format, PositionalTab? Tab)> TabFormats)>();
                 foreach (var (sourceSegments, _) in lines)
@@ -10888,12 +10890,36 @@ public sealed partial class DocumentView : Control
                         + (wrapped.Count == 0 ? pf.FirstLineIndentPt : 0)) * PxPerPoint);
                     void FinishLine()
                     {
-                        wrapped.Add((current, new()));
+                        var display = new List<HfSegment>();
+                        foreach (var piece in current)
+                        {
+                            var last = display.LastOrDefault();
+                            if (last is not null && !last.IsVisual && !piece.IsVisual
+                                && last.LegacyField is null && piece.LegacyField is null
+                                && last.Fmt == piece.Fmt && last.Control == piece.Control && last.Link == piece.Link)
+                            {
+                                last.Text += piece.Text;
+                            }
+                            else
+                            {
+                                display.Add(piece.Slice(0, piece.Text.Length));
+                            }
+                        }
+                        wrapped.Add((display, new()));
                         current = new List<HfSegment>();
                         used = 0;
                     }
                     foreach (var segment in sourceSegments)
                     {
+                        if (segment.IsVisual || segment.Atomic || segment.LegacyField is not null)
+                        {
+                            var width = segment.IsVisual ? segment.Width
+                                : BuildForLayout(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
+                            if (current.Count > 0 && used + width > WidthAvailable()) FinishLine();
+                            current.Add(segment);
+                            used += width;
+                            continue;
+                        }
                         var offset = 0;
                         while (offset < segment.Text.Length)
                         {
@@ -37565,6 +37591,7 @@ public sealed partial class DocumentView : Control
     {
         public ComplexField? LegacyField;
         public int StopIndex;
+        public bool Atomic;
         public string Text = string.Empty;
         public RunFormatting Fmt = RunFormatting.Default;
         public int ModelStart;

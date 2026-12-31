@@ -12,6 +12,35 @@ public sealed class DocumentViewHeaderFooterFormattingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Fields_and_inline_objects_do_not_disable_story_wrapping(bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(string.Concat(Enumerable.Repeat("before field ", 35))));
+            paragraph.Runs.Add(new Run(string.Empty) { FieldKind = RunFieldKind.PageNumber });
+            paragraph.Runs.Add(Run.FromImage(new InlineImage([1], 60, 20)));
+            paragraph.Runs.Add(new Run(string.Concat(Enumerable.Repeat("after image ", 35))));
+            var story = new HeaderFooter();
+            story.Paragraphs.Add(paragraph);
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var items = view.HeaderFooterItemsFull.ToArray();
+            items.Select(item => item.Y).Distinct().Count().Should().BeGreaterThan(3);
+            var text = string.Concat(items.Select(item => item.Text));
+            text.Should().Contain("1");
+            text.Should().Contain("after image");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Long_formatted_stories_wrap_without_losing_text(bool footer)
     {
         var ran = await HeadlessUiThread.Run(() =>
