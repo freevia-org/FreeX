@@ -7,6 +7,38 @@ namespace FreeX.App.Presentation.Tests.GridInteraction;
 public sealed class GridSelectionNavigationPlannerTests
 {
     [Fact]
+    public void ProtectedCycle_PreservesOriginalAreaAndWrapWhenSkippingOtherAreas()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Protected");
+        var areas = new[]
+        {
+            Range(sheet, 1, 1, 1, 1), Range(sheet, 1, 3, 1, 3),
+            Range(sheet, 1, 5, 1, 5), Range(sheet, 1, 7, 1, 7)
+        };
+        var unlocked = workbook.RegisterStyle(new CellStyle { Locked = false });
+        sheet.SetStyleOnly(1, 3, unlocked);
+        sheet.SetStyleOnly(1, 5, unlocked);
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectUnlockedCells);
+
+        var forward = GridSelectionNavigationPlanner.PlanSelectableCycle(
+            workbook, sheet, areas[0], areas, areas[0].Start, GridSelectionCycleKey.Tab, true)!.Value;
+        forward.Target.Should().Be(areas[3].Start);
+        forward.SourceAreaIndex.Should().Be(0);
+        forward.TargetAreaIndex.Should().Be(3);
+        forward.MovedToAnotherArea.Should().BeTrue();
+        forward.WrappedAcrossSelection.Should().BeFalse();
+
+        var backward = GridSelectionNavigationPlanner.PlanSelectableCycle(
+            workbook, sheet, areas[3], areas, areas[0].Start, GridSelectionCycleKey.Tab, false)!.Value;
+        backward.Target.Should().Be(areas[3].Start);
+        backward.SourceAreaIndex.Should().Be(0);
+        backward.TargetAreaIndex.Should().Be(3);
+        backward.WrappedAcrossSelection.Should().BeTrue();
+    }
+
+    [Fact]
     public void ProtectedCycle_SkipsLockedCellsAndWrapsAcrossAreas()
     {
         var workbook = new Workbook();
