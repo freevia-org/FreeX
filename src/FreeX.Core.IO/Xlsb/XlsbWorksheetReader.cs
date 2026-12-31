@@ -27,6 +27,11 @@ internal sealed class XlsbWorksheetReader
     private readonly List<XElement> _elements = [];
     private readonly Dictionary<(int Row, int Column), (byte[] Tokens, byte[] Extra, XlsbCellRange Range)> _shared = [];
     private readonly HashSet<(int Row, int Column)> _arrayAnchors = [];
+    private int _cellMetadata; // BrtCellMeta: the metadata of the next cell, 1-based; 0 for none
+
+    /// <summary>The cell metadata records (1-based) that mark dynamic-array formulas; the converted
+    /// package keeps one such record, cm="1".</summary>
+    public IReadOnlySet<int> DynamicArrayMetadata { get; init; } = new HashSet<int>();
 
     public XlsbWorksheetReader(byte[] bytes, int sheetIndex, string sheetName, XlsbFormulaWorkbook formulas, XlsbStylesReader styles, XlsbWarnings warnings)
     {
@@ -93,10 +98,14 @@ internal sealed class XlsbWorksheetReader
                     (row, currentRow) = ReadRow(r);
                     sheetData?.Add(currentRow);
                     break;
+                case XlsbRecordType.CellMeta:
+                    _cellMetadata = r.I32();
+                    break;
                 case >= XlsbRecordType.CellBlank and <= XlsbRecordType.FmlaError:
                 case XlsbRecordType.CellRString:
                     if (currentRow is not null)
                         currentRow.Add(ReadCell(record, r, row, records, i));
+                    _cellMetadata = 0;
                     break;
                 case XlsbRecordType.SheetProtection:
                     _elements.Add(ReadSheetProtection(r));
@@ -423,6 +432,9 @@ internal sealed class XlsbWorksheetReader
             cell.SetAttributeValue("s", style);
         if ((styleAndFlags & 0x01000000) != 0)
             cell.SetAttributeValue("ph", "1");
+        // A dynamic-array formula: the converted package keeps one cell metadata record for them.
+        if (DynamicArrayMetadata.Contains(_cellMetadata) && record.Type is >= XlsbRecordType.FmlaString and <= XlsbRecordType.FmlaError)
+            cell.SetAttributeValue("cm", 1);
 
         switch (record.Type)
         {
