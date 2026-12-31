@@ -2586,7 +2586,9 @@ public sealed partial class DocumentView : Control
 
     private static LinkInfo? HfRunLink(Run run) =>
         !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
-            ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
+            ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip)
+            : run.CrossReference is { Hyperlink: true, Target.Length: > 0 } reference
+                ? new LinkInfo(null, reference.Target, null) : null;
 
     /// <summary>
     /// Maps a model-text offset to an atom-list index and reports whether that index lands inside a field
@@ -10012,7 +10014,12 @@ public sealed partial class DocumentView : Control
         : run.FieldKind == RunFieldKind.PageNumber && !run.FieldCodeVisible && !run.FieldLocked;
 
     private static bool IsLivePageReference(Run run) =>
-        run.ComplexField is { Keyword: "PAGEREF", ShowCode: false, IsLocked: false };
+        run.ComplexField is { Keyword: "PAGEREF", ShowCode: false, IsLocked: false }
+        || (run.ComplexField is null && run.CrossReference is { Kind: CrossRefFieldKind.PageRef }
+            && !run.FieldCodeVisible && !run.FieldLocked);
+
+    private static string PageReferenceInstruction(Run run) =>
+        run.ComplexField?.Instruction ?? run.CrossReference!.Instruction;
 
     private bool UpdateBodyPageFieldValues()
     {
@@ -10076,18 +10083,18 @@ public sealed partial class DocumentView : Control
         {
             foreach (var run in story.Paragraph.Runs.Where(IsLivePageReference))
             {
-                var field = run.ComplexField!;
+                var instruction = PageReferenceInstruction(run);
                 values[run] = ComplexFieldEngine.ResolvePageRefDisplayForTarget(
-                    _doc, field.Instruction, run.Text, target =>
+                    _doc, instruction, run.Text, target =>
                     {
-                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(field.Instruction), out var targetPoint))
+                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(instruction), out var targetPoint))
                             return null;
                         var physicalPage = PhysicalPageAt(targetPoint);
                         var plan = labels[Math.Clamp(physicalPage, 0, labels.Count - 1)];
-                        var label = HasNumericPagePicture(field.Instruction)
-                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, field.Instruction)
+                        var label = HasNumericPagePicture(instruction)
+                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, instruction)
                             : plan.Text;
-                        if (!ComplexFieldEngine.HasSwitch(field.Instruction, 'p'))
+                        if (!ComplexFieldEngine.HasSwitch(instruction, 'p'))
                             return label;
                         if (!fieldPlacements.TryGetValue(run, out var sourcePoint))
                             return null;
@@ -10097,7 +10104,7 @@ public sealed partial class DocumentView : Control
                         var sourceOrder = paragraphOrder[story.Paragraph];
                         var above = targetOrder != sourceOrder
                             ? targetOrder < sourceOrder
-                            : BookmarkRunIndex(target.Paragraph, ComplexFieldEngine.Argument(field.Instruction))
+                            : BookmarkRunIndex(target.Paragraph, ComplexFieldEngine.Argument(instruction))
                                 <= story.Paragraph.Runs.IndexOf(run);
                         return above ? "above" : "below";
                     });
@@ -11564,18 +11571,18 @@ public sealed partial class DocumentView : Control
             }
             if (IsLivePageReference(run))
             {
-                var referenceField = run.ComplexField!;
+                var instruction = PageReferenceInstruction(run);
                 values.TryAdd(run, ComplexFieldEngine.ResolvePageRefDisplayForTarget(
-                    _doc, referenceField.Instruction, run.Text, target =>
+                    _doc, instruction, run.Text, target =>
                     {
-                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(referenceField.Instruction), out var point))
+                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(instruction), out var point))
                             return null;
                         var targetPage = PhysicalPageAt(point);
                         var plan = labels[Math.Clamp(targetPage, 0, labels.Count - 1)];
-                        var label = HasNumericPagePicture(referenceField.Instruction)
-                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, referenceField.Instruction)
+                        var label = HasNumericPagePicture(instruction)
+                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, instruction)
                             : plan.Text;
-                        if (!ComplexFieldEngine.HasSwitch(referenceField.Instruction, 'p'))
+                        if (!ComplexFieldEngine.HasSwitch(instruction, 'p'))
                             return label;
                         if (targetPage != sourcePage)
                             return $"on page {label}";
@@ -13410,7 +13417,7 @@ public sealed partial class DocumentView : Control
 
         var nextPf = ResolveParagraphFmt(nextParagraph);
 
-        var nextRawCells = IsEditable(nextParagraph)
+        var nextRawCells = IsEditable(nextParagraph) && !nextParagraph.Runs.Any(run => run.CrossReference is not null)
             ? ParaCells(nextParagraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex + 1, nextParagraph, includeFlowBreaks: true);
         var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, nextParagraph, c.StyleId) }).ToList();
@@ -13890,7 +13897,7 @@ public sealed partial class DocumentView : Control
     private double LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0,
         string? marker = null, bool suppressBefore = false, bool suppressAfter = false, double priorAfter = 0)
     {
-        var rawCells = IsEditable(paragraph)
+        var rawCells = IsEditable(paragraph) && !paragraph.Runs.Any(run => run.CrossReference is not null)
             ? ParaCells(paragraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex, paragraph, includeFlowBreaks: true);
         var flowBreakPlan = InlineFlowBreakSegmentationPlanner.Build(
@@ -31546,6 +31553,15 @@ public sealed partial class DocumentView : Control
         for (var i = lo; i <= hi; i++)
             if (cells[i].Link is { HasTarget: true } link && seen.Add(link))
                 found.Add((link.Url, link.Anchor, link.Tooltip));
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var end = offset + run.Text.Length;
+            if (end > lo && offset <= hi && run.CrossReference is { Hyperlink: true }
+                && HfRunLink(run) is { HasTarget: true } link && seen.Add(link))
+                found.Add((link.Url, link.Anchor, link.Tooltip));
+            offset = end;
+        }
         return found;
     }
 
@@ -33233,6 +33249,7 @@ public sealed partial class DocumentView : Control
                 : run.CrossReference is { } reference
                     ? DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(reference)
                     : DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
+            : IsLivePageReference(run) ? _bodyPageFieldValues.GetValueOrDefault(run, run.Text)
             : run.TableFormula is not null || run.CrossReference is not null ? run.Text : ResolveSimpleField(run);
 
     /// <summary>
@@ -36324,9 +36341,7 @@ public sealed partial class DocumentView : Control
             if (includeFlowBreaks)
                 AddInlineFlowBreakCell(run, cells);
 
-            var link = run.HyperlinkUrl is { Length: > 0 } || run.HyperlinkAnchor is { Length: > 0 }
-                ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip)
-                : (LinkInfo?)null;
+            var link = HfRunLink(run);
             if (run.Equation is { } equation)
             {
                 AddEquationDisplayCells(equation, run.Formatting, cells);
@@ -36572,6 +36587,27 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < cells.Count)
         {
+            if (cells[i].SourceRun is { CrossReference: not null } referenceRun)
+            {
+                var end = i + 1;
+                while (end < cells.Count && ReferenceEquals(cells[end].SourceRun, referenceRun))
+                    end++;
+                var referenceText = new string(cells.Skip(i).Take(end - i).Select(c => c.Ch).ToArray());
+                if (referenceText == referenceRun.Text)
+                {
+                    var cell = cells[i];
+                    var preserved = DocumentModelCloner.CloneRun(referenceRun, RevisionClonePolicy.Preserve);
+                    preserved.Formatting = cell.Fmt;
+                    preserved.Revision = cell.Revision;
+                    preserved.RevisionAuthor = cell.RevisionAuthor;
+                    preserved.RevisionDateXml = cell.RevisionDateXml;
+                    preserved.CommentId = cell.CommentId;
+                    preserved.FormatRevision = cell.FormatRevision;
+                    paragraph.Runs.Add(preserved);
+                    i = end;
+                    continue;
+                }
+            }
             if (cells[i] is { Ch: '\t', SourceRun.PositionalTab: not null } tabCell)
             {
                 var tabRun = DocumentModelCloner.CloneRun(tabCell.SourceRun!, RevisionClonePolicy.Preserve);

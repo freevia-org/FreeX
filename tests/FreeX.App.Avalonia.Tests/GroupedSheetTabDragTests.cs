@@ -60,6 +60,8 @@ public sealed class GroupedSheetTabDragTests
         await Session.Dispatch(() =>
         {
             var window = new MainWindow([]);
+            window.Width = 1120;
+            window.Height = 720;
             window.Show();
             try
             {
@@ -81,7 +83,7 @@ public sealed class GroupedSheetTabDragTests
                 }
 
                 var start = TabPoint(ids[0], 0.5);
-                var target = TabPoint(ids[2], 0.8);
+                var target = TabPoint(ids[1], 0.8);
                 window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
                 window.MouseMove(target, RawInputModifiers.LeftMouseButton);
                 ((int?)typeof(MainWindow).GetField("_sheetTabDragPendingToIndex", BindingFlags.Instance | BindingFlags.NonPublic)!

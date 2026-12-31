@@ -619,7 +619,10 @@ internal static partial class XlsxWorksheetMetadataPreserver
 
             foreach (var attribute in sourceCell.Attributes())
             {
+                // The cell's type is the model's: a number or a blank has no t, so the source's t
+                // would turn a number that replaced #SPILL! (t="e") into the error "3".
                 if (IsOfficeRevisionAttribute(attribute) ||
+                    IsModeledCellAttribute(attribute) ||
                     targetCell.Attribute(attribute.Name) is not null)
                 {
                     continue;
@@ -1002,7 +1005,10 @@ internal static partial class XlsxWorksheetMetadataPreserver
         {
             foreach (var attribute in sourceCell.Attributes())
             {
+                // The cell's type is the model's: a number or a blank has no t, so the source's t
+                // would turn a number that replaced #SPILL! (t="e") into the error "3".
                 if (IsOfficeRevisionAttribute(attribute) ||
+                    IsModeledCellAttribute(attribute) ||
                     targetCell.Attribute(attribute.Name) is not null)
                 {
                     continue;

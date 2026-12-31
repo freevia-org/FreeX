@@ -33,24 +33,56 @@ internal static partial class ExcelArrayFormulaClasses
     private static readonly FieldInfo? SharedValuesField = typeof(FormulaRecordAggregate).GetField("_sharedValueManager", Private);
     private static readonly FieldInfo? ArrayFormulaField = typeof(ArrayRecord).GetField("_formula", Private);
 
-    private sealed class Node
+    /// <summary>One token of a formula, with the tokens of its operands, in any file format.</summary>
+    internal sealed class Node
     {
-        public required Ptg Token { get; init; }
+        public required NodeKind Kind { get; init; }
+
+        /// <summary>A function's name, without its storage prefix; null when it is not known.</summary>
+        public string? FunctionName { get; init; }
+
+        /// <summary>A built-in function's index (the same in .xls and .xlsb), or -1.</summary>
+        public int FunctionIndex { get; init; } = -1;
+
+        /// <summary>A call by name (index 255): the first operand is the function's name.</summary>
+        public bool IsNamedCall { get; init; }
+
+        /// <summary>The name a name token refers to, for the function a call by name calls.</summary>
+        public string? Name { get; init; }
+
+        /// <summary>Sets the token's class ('R', 'V' or 'A'); null for a token without one.</summary>
+        public Action<char>? SetClass { get; set; }
+
         public List<Node> Arguments { get; } = [];
+    }
+
+    internal enum NodeKind
+    {
+        /// <summary>A reference, name, constant or array constant.</summary>
+        Operand,
+        Function,
+        /// <summary>SUM of one argument, written as an attribute token.</summary>
+        AttrSum,
+        Operator,
+        /// <summary>The range, union and intersection operators.</summary>
+        ReferenceOperator,
     }
 
     /// <summary>Sets the classes of an array formula's tokens in place; false when the formula has
     /// a token the rules do not cover, and nothing was changed.</summary>
     public static bool Apply(Ptg[] tokens, Func<int, string?> nameAt)
     {
-        if (Parse(tokens) is not { } root)
+        if (Parse(tokens, nameAt) is not { } root)
             return false;
-        var classes = new Dictionary<Ptg, byte>(ReferenceEqualityComparer.Instance);
-        AssignRoot(root, classes, nameAt);
-        foreach (var (token, tokenClass) in classes)
-            token.PtgClass = tokenClass;
+        AssignArrayFormula(root);
         return true;
     }
+
+    /// <summary>Sets the classes of an array formula, from its token tree.</summary>
+    internal static void AssignArrayFormula(Node root) => AssignRoot(root);
+
+    /// <summary>Sets the classes of an ordinary formula, from its token tree.</summary>
+    internal static void AssignCellFormula(Node root) => Assign(root, 'V', inArray: false);
 
     /// <summary>An array formula's tokens are kept in its ARRAY record.</summary>
     public static void Apply(HSSFCell? anchor, HSSFWorkbook workbook)
@@ -70,7 +102,9 @@ internal static partial class ExcelArrayFormulaClasses
             ArrayFormulaField.SetValue(array, NPOI.SS.Formula.Formula.Create(tokens));
     }
 
-    private static Node? Parse(Ptg[] tokens)
+    private static byte PtgClass(char cls) => cls switch { 'R' => Ptg.CLASS_REF, 'V' => Ptg.CLASS_VALUE, _ => Ptg.CLASS_ARRAY };
+
+    private static Node? Parse(Ptg[] tokens, Func<int, string?> nameAt)
     {
         var stack = new Stack<Node>();
         foreach (var token in tokens)
@@ -79,10 +113,10 @@ internal static partial class ExcelArrayFormulaClasses
             {
                 case MemAreaPtg or MemErrPtg or MemFuncPtg or ExpPtg or TblPtg:
                     return null;
-                case AttrPtg { IsSum: true } sum:
+                case AttrPtg { IsSum: true }:
                     if (stack.Count == 0)
                         return null;
-                    var summed = new Node { Token = sum };
+                    var summed = new Node { Kind = NodeKind.AttrSum };
                     summed.Arguments.Add(stack.Pop());
                     stack.Push(summed);
                     break;
@@ -93,15 +127,25 @@ internal static partial class ExcelArrayFormulaClasses
                     var count = operation.NumberOfOperands;
                     if (stack.Count < count)
                         return null;
-                    var node = new Node { Token = operation };
                     var arguments = new Node[count];
                     for (var argument = count - 1; argument >= 0; argument--)
                         arguments[argument] = stack.Pop();
+                    var node = operation switch
+                    {
+                        AbstractFunctionPtg function => FunctionNode(function, arguments, nameAt),
+                        RangePtg or UnionPtg or IntersectionPtg => new Node { Kind = NodeKind.ReferenceOperator },
+                        _ => new Node { Kind = NodeKind.Operator },
+                    };
                     node.Arguments.AddRange(arguments);
                     stack.Push(node);
                     break;
                 case OperandPtg or ScalarConstantPtg or ArrayPtg:
-                    stack.Push(new Node { Token = token });
+                    stack.Push(new Node
+                    {
+                        Kind = NodeKind.Operand,
+                        SetClass = token.IsBaseToken ? null : cls => token.PtgClass = PtgClass(cls),
+                        Name = token is NamePtg named ? nameAt(named.Index) : null,
+                    });
                     break;
                 default:
                     return null;
@@ -110,123 +154,149 @@ internal static partial class ExcelArrayFormulaClasses
         return stack.Count == 1 ? stack.Pop() : null;
     }
 
-    // The formula itself: a call is value class with its arguments worked out as in an array; the
-    // operands of an operator at the top are values ({=B1:B3*2} keeps B1:B3 a value), and a call
-    // under such an operator is worked out as the formula itself would be ({=1+SUM(IFERROR(...))}).
-    private static void AssignRoot(Node node, Dictionary<Ptg, byte> classes, Func<int, string?> nameAt)
+    private static Node FunctionNode(AbstractFunctionPtg function, Node[] arguments, Func<int, string?> nameAt)
     {
-        switch (node.Token)
-        {
-            case AbstractFunctionPtg function:
-                classes[function] = Ptg.CLASS_VALUE;
-                AssignArguments(function, node, inArray: true, classes, nameAt);
-                return;
-            case AttrPtg:
-                AssignArguments(null, node, inArray: true, classes, nameAt);
-                return;
-            case OperationPtg and not (RangePtg or UnionPtg or IntersectionPtg):
-                foreach (var operand in node.Arguments)
-                    AssignRoot(operand, classes, nameAt);
-                return;
-            default:
-                Assign(node, 'V', inArray: false, classes, nameAt);
-                return;
-        }
-    }
-
-    // A node in an argument of class argumentClass ('R', 'V' or 'A'). inArray: the call it belongs
-    // to is worked out as an array (Excel's forced-array evaluation) or as an ordinary formula.
-    private static void Assign(Node node, char argumentClass, bool inArray, Dictionary<Ptg, byte> classes, Func<int, string?> nameAt)
-    {
-        switch (node.Token)
-        {
-            case AttrPtg: // SUM of one argument
-                AssignArguments(null, node, inArray, classes, nameAt);
-                return;
-            case RangePtg or UnionPtg or IntersectionPtg:
-                foreach (var operand in node.Arguments)
-                    Assign(operand, 'R', inArray, classes, nameAt);
-                return;
-            case AbstractFunctionPtg function:
-                var observed = ClassesOf(function, node, nameAt);
-                var call = inArray ? observed.ArrayCall : observed.CellCall;
-                // A function that returns a reference gives one only where a reference is taken:
-                // under an operator, {=SUM(1+IF(...))}, it gives an array.
-                if (call == 'R' && argumentClass != 'R')
-                    call = inArray ? 'A' : 'V';
-                classes[function] = call switch { 'R' => Ptg.CLASS_REF, 'V' => Ptg.CLASS_VALUE, _ => Ptg.CLASS_ARRAY };
-                AssignArguments(function, node, inArray, classes, nameAt);
-                return;
-            case OperationPtg:
-                // An operator's operands are values: arrays in an argument that takes an array, values
-                // in one that takes a single value (VLOOKUP's lookup value), where a call under the
-                // operator is still worked out as an array (OFFSET(B1,ROW(B1:B3)-1,0)).
-                foreach (var operand in node.Arguments)
-                {
-                    if (operand.Token is OperandPtg or ArrayPtg)
-                        Assign(operand, inArray && argumentClass != 'V' ? 'A' : 'V', inArray, classes, nameAt);
-                    else
-                        Assign(operand, inArray && argumentClass != 'V' ? 'A' : argumentClass, inArray, classes, nameAt);
-                }
-                return;
-            default:
-                if (!node.Token.IsBaseToken)
-                    classes[node.Token] = argumentClass switch { 'R' => Ptg.CLASS_REF, 'V' => Ptg.CLASS_VALUE, _ => Ptg.CLASS_ARRAY };
-                return;
-        }
-    }
-
-    private static void AssignArguments(AbstractFunctionPtg? function, Node node, bool inArray, Dictionary<Ptg, byte> classes, Func<int, string?> nameAt)
-    {
-        if (function is null) // SUM of one argument, which takes a reference
-        {
-            AssignArgument(node.Arguments[0], 'R', inArray, classes, nameAt);
-            return;
-        }
-
-        var observed = ClassesOf(function, node, nameAt);
-        var arguments = inArray ? observed.ArrayArguments : observed.CellArguments;
-        var first = function is FuncVarPtg { FunctionIndex: 255 } ? 1 : 0;
-        if (first == 1)
-            classes[node.Arguments[0].Token] = Ptg.CLASS_REF; // the function's name
-        for (var argument = first; argument < node.Arguments.Count; argument++)
-            AssignArgument(node.Arguments[argument], ArgumentClass(arguments, argument - first), inArray, classes, nameAt);
-    }
-
-    // A call given directly to an argument that takes a single value (INDEX(B1:B3,MATCH(...))) is
-    // worked out as an ordinary formula; in an argument that takes a reference or an array, a call
-    // in an array formula is worked out as an array, and one in an ordinary formula only where the
-    // argument takes an array (SUMPRODUCT).
-    private static void AssignArgument(Node argument, char argumentClass, bool inArray, Dictionary<Ptg, byte> classes, Func<int, string?> nameAt)
-    {
-        var argumentInArray = argument.Token is AbstractFunctionPtg
-            ? argumentClass == 'A' || (inArray && argumentClass == 'R')
-            : inArray;
-        Assign(argument, argumentClass, argumentInArray, classes, nameAt);
-    }
-
-    private static (string ArrayArguments, char ArrayCall, string CellArguments, char CellCall) ClassesOf(
-        AbstractFunctionPtg function, Node node, Func<int, string?> nameAt)
-    {
+        var namedCall = function is FuncVarPtg { FunctionIndex: 255 };
         string? name;
-        if (function is FuncVarPtg { FunctionIndex: 255 })
+        if (namedCall)
         {
-            name = node.Arguments.Count > 0 && node.Arguments[0].Token is NamePtg called ? nameAt(called.Index) : null;
-            if (name is not null)
-                name = name.Replace("_xlfn._xlws.", "", StringComparison.OrdinalIgnoreCase).Replace("_xlfn.", "", StringComparison.OrdinalIgnoreCase);
+            name = arguments.Length > 0 ? arguments[0].Name : null;
         }
         else
         {
             name = function.Name;
         }
 
-        if (name is not null && Observed.TryGetValue(name, out var observed))
+        return new Node
+        {
+            Kind = NodeKind.Function,
+            FunctionName = name is null ? null : StripStoragePrefix(name),
+            FunctionIndex = namedCall ? -1 : function.FunctionIndex,
+            IsNamedCall = namedCall,
+            SetClass = cls => function.PtgClass = PtgClass(cls),
+        };
+    }
+
+    /// <summary>NPOI's record of a built-in function, or null for an index it does not know.</summary>
+    internal static FunctionMetadata? FunctionMetadata(int index)
+    {
+        try
+        {
+            return index is >= 0 and < 255 || index > 255 ? FunctionMetadataRegistry.GetFunctionByIndex(index) : null;
+        }
+        catch (IndexOutOfRangeException)
+        {
+            return null; // newer than NPOI's table
+        }
+    }
+
+    internal static string StripStoragePrefix(string name) =>
+        name.Replace("_xlfn._xlws.", "", StringComparison.OrdinalIgnoreCase).Replace("_xlfn.", "", StringComparison.OrdinalIgnoreCase);
+
+    // The formula itself: a call is value class with its arguments worked out as in an array; the
+    // operands of an operator at the top are values ({=B1:B3*2} keeps B1:B3 a value), and a call
+    // under such an operator is worked out as the formula itself would be ({=1+SUM(IFERROR(...))}).
+    private static void AssignRoot(Node node)
+    {
+        switch (node.Kind)
+        {
+            case NodeKind.Function:
+                node.SetClass?.Invoke('V');
+                AssignArguments(node, inArray: true);
+                return;
+            case NodeKind.AttrSum:
+                AssignArguments(node, inArray: true);
+                return;
+            case NodeKind.Operator:
+                foreach (var operand in node.Arguments)
+                    AssignRoot(operand);
+                return;
+            default:
+                Assign(node, 'V', inArray: false);
+                return;
+        }
+    }
+
+    // A node in an argument of class argumentClass ('R', 'V' or 'A'). inArray: the call it belongs
+    // to is worked out as an array (Excel's forced-array evaluation) or as an ordinary formula.
+    private static void Assign(Node node, char argumentClass, bool inArray)
+    {
+        switch (node.Kind)
+        {
+            case NodeKind.AttrSum: // SUM of one argument
+                AssignArguments(node, inArray);
+                return;
+            case NodeKind.ReferenceOperator:
+                node.SetClass?.Invoke(argumentClass); // the token that wraps it, where there is one
+                foreach (var operand in node.Arguments)
+                    Assign(operand, 'R', inArray);
+                return;
+            case NodeKind.Function:
+                var observed = ClassesOf(node);
+                var call = inArray ? observed.ArrayCall : observed.CellCall;
+                // A function that returns a reference gives one only where a reference is taken:
+                // under an operator, {=SUM(1+IF(...))}, it gives an array.
+                if (call == 'R' && argumentClass != 'R')
+                    call = inArray ? 'A' : 'V';
+                node.SetClass?.Invoke(call);
+                AssignArguments(node, inArray);
+                return;
+            case NodeKind.Operator:
+                // An operator's operands are values: arrays in an argument that takes an array, values
+                // in one that takes a single value (VLOOKUP's lookup value), where a call under the
+                // operator is still worked out as an array (OFFSET(B1,ROW(B1:B3)-1,0)).
+                foreach (var operand in node.Arguments)
+                {
+                    if (operand.Kind == NodeKind.Operand)
+                        Assign(operand, inArray && argumentClass != 'V' ? 'A' : 'V', inArray);
+                    else
+                        Assign(operand, inArray && argumentClass != 'V' ? 'A' : argumentClass, inArray);
+                }
+                return;
+            default:
+                node.SetClass?.Invoke(argumentClass);
+                return;
+        }
+    }
+
+    private static void AssignArguments(Node node, bool inArray)
+    {
+        if (node.Kind == NodeKind.AttrSum) // SUM of one argument, which takes a reference
+        {
+            AssignArgument(node.Arguments[0], 'R', inArray);
+            return;
+        }
+
+        var observed = ClassesOf(node);
+        var arguments = inArray ? observed.ArrayArguments : observed.CellArguments;
+        var first = node.IsNamedCall ? 1 : 0;
+        if (first == 1 && node.Arguments.Count > 0)
+            node.Arguments[0].SetClass?.Invoke('R'); // the function's name
+        for (var argument = first; argument < node.Arguments.Count; argument++)
+            AssignArgument(node.Arguments[argument], ArgumentClass(arguments, argument - first), inArray);
+    }
+
+    // A call given directly to an argument that takes a single value (INDEX(B1:B3,MATCH(...))) is
+    // worked out as an ordinary formula; in an argument that takes a reference or an array, a call
+    // in an array formula is worked out as an array, and one in an ordinary formula only where the
+    // argument takes an array (SUMPRODUCT).
+    private static void AssignArgument(Node argument, char argumentClass, bool inArray)
+    {
+        var argumentInArray = argument.Kind == NodeKind.Function
+            ? argumentClass == 'A' || (inArray && argumentClass == 'R')
+            : inArray;
+        Assign(argument, argumentClass, argumentInArray);
+    }
+
+    private static (string ArrayArguments, char ArrayCall, string CellArguments, char CellCall) ClassesOf(Node node)
+    {
+        if (node.FunctionName is { } name && Observed.TryGetValue(name, out var observed))
             return observed;
 
         // A function Excel was not asked about (a user-defined function, or one newer than the
         // table): its own classes where NPOI has them, value arguments becoming arrays in an array.
-        if (function is not FuncVarPtg { FunctionIndex: 255 } &&
-            FunctionMetadataRegistry.GetFunctionByIndex(function.FunctionIndex) is { ParameterClassCodes: { } codes } metadata)
+        if (!node.IsNamedCall && node.FunctionIndex >= 0 &&
+            FunctionMetadata(node.FunctionIndex) is { ParameterClassCodes: { } codes } metadata)
         {
             var cell = string.Concat(codes.Select(code => code switch { Ptg.CLASS_REF => 'R', Ptg.CLASS_VALUE => 'V', _ => 'A' }));
             var returnsReference = metadata.ReturnClassCode == Ptg.CLASS_REF;
