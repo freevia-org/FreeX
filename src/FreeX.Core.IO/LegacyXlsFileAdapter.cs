@@ -222,16 +222,29 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         var styleCache = new Dictionary<short, StyleId>();
         var palette = hssf.GetCustomPalette();
         var sheetObjects = new List<(SheetObjectCounts File, Sheet Sheet)>();
+        var embeddedCharts = new List<(Sheet Sheet, HSSFSheet Source, IReadOnlyList<EmbeddedChartStream> Charts)>();
+        var chartSheets = new List<(Sheet Sheet, HSSFSheet Source)>();
         for (var sheetIndex = 0; sheetIndex < hssf.NumberOfSheets; sheetIndex++)
         {
             var sourceSheet = hssf.GetSheetAt(sheetIndex);
             var sheet = workbook.AddSheet(string.IsNullOrWhiteSpace(sourceSheet.SheetName)
                 ? $"Sheet{sheetIndex + 1}"
                 : sourceSheet.SheetName);
+            if (IsHssfChartSheet(sourceSheet))
+            {
+                // A chart sheet has no cells: its records are its chart's. It is read after the
+                // worksheets, whose names its series refer to.
+                var chartVisibility = hssf.GetSheetVisibility(sheetIndex);
+                sheet.Kind = SheetKind.Chartsheet;
+                sheet.IsHidden = chartVisibility is SheetVisibility.Hidden or SheetVisibility.VeryHidden;
+                sheet.IsVeryHidden = chartVisibility is SheetVisibility.VeryHidden;
+                chartSheets.Add((sheet, (HSSFSheet)sourceSheet));
+                continue;
+            }
             if (sourceSheet is HSSFSheet objectSheet)
             {
                 sheetObjects.Add((CountSheetObjects(objectSheet), sheet));
-                SetAsideEmbeddedChartStreams(objectSheet);
+                embeddedCharts.Add((sheet, objectSheet, SetAsideEmbeddedChartStreams(objectSheet)));
             }
 
             var visibility = hssf.GetSheetVisibility(sheetIndex);
@@ -265,6 +278,11 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (workbook.Sheets.Count == 0)
             workbook.AddSheet("Sheet1");
 
+        // A chart named by the chart reader is not counted again among the objects not shown.
+        var chartsNamed = LoadEmbeddedCharts(hssf, workbook, embeddedCharts, warnings);
+        foreach (var (counts, countedSheet) in sheetObjects)
+            counts.Charts -= chartsNamed.GetValueOrDefault(countedSheet);
+        LoadChartSheets(hssf, workbook, chartSheets, warnings);
         LoadConditionalFormats(hssf, workbook);
         LoadDataValidations(hssf, workbook);
         LoadDefinedNames(hssf, workbook);
@@ -292,8 +310,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     // Excel wrote after the chart was lost, and a note lost its text. The reader works on its own
     // copy of the file (the save starts again from the file), so the chart streams are taken out
     // of the copy before anything reads the drawing.
-    private static void SetAsideEmbeddedChartStreams(HSSFSheet sheet)
+    private static IReadOnlyList<EmbeddedChartStream> SetAsideEmbeddedChartStreams(HSSFSheet sheet)
     {
+        var charts = new List<EmbeddedChartStream>();
         var records = sheet.Sheet.Records;
         for (var index = 1; index < records.Count; index++)
         {
@@ -311,10 +330,17 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             }
 
             if (end >= records.Count - 1)
-                return;
+                return charts;
+            // The chart's OBJ record comes right before its substream.
+            if (records[index - 1] is ObjRecord obj &&
+                obj.SubRecords.OfType<CommonObjectDataSubRecord>().FirstOrDefault() is { ObjectType: CommonObjectType.Chart } common)
+            {
+                charts.Add(new EmbeddedChartStream(common.ObjectId, records.GetRange(index, end - index + 1)));
+            }
             records.RemoveRange(index, end - index + 1);
             index--;
         }
+        return charts;
     }
 
     // True when the sheet's records hold an embedded chart's substream. The drawing of such a
