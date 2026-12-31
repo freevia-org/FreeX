@@ -91,6 +91,30 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     public void Save(Workbook workbook, Stream stream) => SaveWithWarnings(workbook, stream);
 
+    // The calculation engine of Excel 2003, as it writes RECALCID. Older than every Excel that
+    // reads the file, so Excel still recalculates a FreeX file when it opens it, while FreeX, which
+    // reads a non-zero id as "the saved values are current", shows the values it saved.
+    internal const int FreeXRecalculationEngineId = 114210;
+
+    // RECALCID: 0 asks for a full calculation on open. It is asked for only when the saved values
+    // may not be current: a formula had to be written as its value, a manual-mode edit is still
+    // waiting for a recalculation, or the file itself asked for one. Otherwise the file keeps its
+    // own engine id, and a new file gets FreeXRecalculationEngineId.
+    private static void WriteRecalculationId(HSSFWorkbook hssf, Workbook workbook, bool storedFormulasAsValues)
+    {
+        var valuesAreCurrent = !storedFormulasAsValues &&
+                               !workbook.HasPendingManualRecalculation &&
+                               !workbook.FullCalculationOnLoad &&
+                               !workbook.ForceFullCalculation;
+        var source = hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.RecalcIdRecord.sid) as NPOI.HSSF.Record.RecalcIdRecord;
+        var record = hssf.Workbook.RecalcId;
+        record.EngineId = !valuesAreCurrent
+            ? 0
+            : source is { EngineId: > 0 and var engine }
+                ? engine
+                : FreeXRecalculationEngineId;
+    }
+
     /// <summary>
     /// Saves <paramref name="workbook"/> as an Excel 97-2003 (BIFF8) workbook. Returns warnings for
     /// content the format or this writer could not keep.
@@ -135,9 +159,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         if (source is null && workbook.HasVbaProjectPackage)
             warnings.Add(MacrosNotCarriedWarning);
 
-        // The writer cannot recompute every cached formula result the way Excel would (for example
-        // for formulas it had to store as values), so ask Excel to recalculate on open.
-        hssf.ForceFormulaRecalculation = true;
+        WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues);
 
         byte[] written;
         using (var buffer = new MemoryStream())
@@ -268,6 +290,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _breaksOutsideGrid;
         private int _breaksOverLimit;
         private int _formulasStoredAsValues;
+
+        /// <summary>True when a formula .xls cannot hold was written as its value.</summary>
+        public bool StoredFormulasAsValues => _formulasStoredAsValues > 0;
         private int _textTruncated;
         private int _stylesOverLimit;
         private int _runFontsOverLimit;

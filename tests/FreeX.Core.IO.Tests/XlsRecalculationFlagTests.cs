@@ -35,6 +35,57 @@ public sealed class XlsRecalculationFlagTests
         Load(WithEngine(0)).FullCalculationOnLoad.Should().BeTrue();
     }
 
+    [Fact]
+    public void ANewXlsWithCurrentValues_GetsAnOldEngineId_AndKeepsItsValues()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new Cell { FormulaText = "1+1", Value = new NumberValue(2) });
+
+        var saved = Save(workbook);
+
+        EngineOf(saved).Should().Be(LegacyXlsFileAdapter.FreeXRecalculationEngineId);
+        Load(saved).FullCalculationOnLoad.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AnEditedXls_KeepsItsOwnEngineId()
+    {
+        var loaded = Load(WithEngine(125725));
+        loaded.Sheets[0].SetCell(new CellAddress(loaded.Sheets[0].Id, 2, 1), new NumberValue(7));
+
+        EngineOf(Save(loaded)).Should().Be(125725);
+    }
+
+    [Fact]
+    public void AnXlsWhoseValuesMayBeStale_AsksForAFullCalculation()
+    {
+        var pending = Load(WithEngine(125725));
+        pending.Sheets[0].SetCell(new CellAddress(pending.Sheets[0].Id, 2, 1), new NumberValue(7));
+        pending.HasPendingManualRecalculation = true;
+        EngineOf(Save(pending)).Should().Be(0);
+
+        // A formula .xls cannot hold (a structured reference) is written as its value.
+        var asValue = Load(WithEngine(125725));
+        asValue.Sheets[0].SetCell(new CellAddress(asValue.Sheets[0].Id, 2, 1), new Cell { FormulaText = "Table1[[#This Row],[Amount]]*2", Value = new NumberValue(1) });
+        EngineOf(Save(asValue)).Should().Be(0);
+    }
+
+    private static byte[] Save(Workbook workbook)
+    {
+        using var stream = new MemoryStream();
+        new LegacyXlsFileAdapter().Save(workbook, stream);
+        return stream.ToArray();
+    }
+
+    private static int EngineOf(byte[] file)
+    {
+        using var hssf = new HSSFWorkbook(new MemoryStream(file));
+        return hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.RecalcIdRecord.sid) is NPOI.HSSF.Record.RecalcIdRecord record
+            ? record.EngineId
+            : -1;
+    }
+
     private static byte[] WithEngine(int engine)
     {
         var workbook = new Workbook("Book1");
