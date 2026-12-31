@@ -163,6 +163,34 @@ public sealed partial class DocumentView
 
     private void DrawBidiWithEffects(DrawingContext context, BidiLine line, Point origin)
     {
+        if (line.ScaleSlices is { } slices)
+        {
+            // Draw the shaped glyph runs directly. Clipping a replayed layout at advance
+            // boundaries cuts off italic overhangs and other ink outside the advance box.
+            var shaped = line.Tracking ?? BuildTrackedShapeLine(line.Layout.TextLines[0], 0, [],
+                applyCharacterSpacing: false);
+            foreach (var run in shaped.Runs)
+            {
+                var scale = line.Formats.TryGetValue(run.Brush, out var format)
+                    ? BodyCharacterScale(format) : 1;
+                var slice = slices.Where(s => s.Scale == scale)
+                    .OrderBy(s => Math.Max(s.NaturalLeft - run.X, run.X - s.NaturalRight))
+                    .First();
+                var x = slice.Left + (run.X - slice.NaturalLeft) * scale;
+                using var glyph = new GlyphRun(run.Typeface, run.Size, run.Text, run.Glyphs, biDiLevel: run.BidiLevel);
+                using var transform = context.PushTransform(Matrix.CreateScale(scale, 1)
+                    * Matrix.CreateTranslation(origin.X + x, origin.Y + run.Y));
+                context.DrawGlyphRun(run.Brush, glyph);
+            }
+            return;
+        }
+        if (line.HorizontalScale != 1)
+        {
+            using var transform = context.PushTransform(Matrix.CreateTranslation(-origin.X, 0)
+                * Matrix.CreateScale(line.HorizontalScale, 1) * Matrix.CreateTranslation(origin.X, 0));
+            DrawBidiWithEffects(context, line with { HorizontalScale = 1 }, origin);
+            return;
+        }
         if (line.Tracking is { } tracking)
         {
             foreach (var run in tracking.Runs)
