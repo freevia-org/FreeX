@@ -3666,8 +3666,10 @@ public static partial class ChartRenderPlanner
         ChartShape chart,
         ChartFramePlan frame)
     {
-        if (!frame.HasPlot || frame.IsPie || frame.IsRadar || frame.IsScatterLike)
+        if (!frame.HasPlot || frame.IsPie || frame.IsRadar)
             return EmptyMajorAxisTickPrimitivePlan();
+        if (frame.IsScatterLike)
+            return BuildPrimaryXyAxisTickPlan(chart, frame.Plot);
         if (UsesImportedThreeDColumnDefaults(chart))
             return EmptyMajorAxisTickPrimitivePlan();
 
@@ -3682,6 +3684,66 @@ public static partial class ChartRenderPlanner
             categoryTicks,
             valueTicks,
             DefaultAxisTickStroke(chart));
+    }
+
+    private static ChartMajorAxisTickPrimitivePlan BuildPrimaryXyAxisTickPlan(ChartShape chart, ChartPlanRect plot)
+    {
+        var (xAxis, yAxis) = chart.ValueAxis.AxisPosition is "b" or "t" &&
+            chart.SecondaryValueAxis is { AxisPosition: "l" or "r" } vertical
+            ? (chart.ValueAxis, vertical)
+            : chart.SecondaryValueAxis is { AxisPosition: "b" or "t" } horizontal &&
+                chart.ValueAxis.AxisPosition is "l" or "r"
+                ? (horizontal, chart.ValueAxis)
+                : (chart.CategoryAxis, chart.ValueAxis);
+        var (xMin, xMax, xMajor) = chart.ChartType == ChartType.Bubble
+            ? ComputeBubbleXAxisRange(chart) : ComputeScatterAxisRange(chart, useX: true);
+        var (yMin, yMax, yMajor) = ComputePrimaryValueAxisRange(chart);
+        if (!ReferenceEquals(xAxis, chart.CategoryAxis))
+            (xMin, xMax, xMajor) = ResolveXyScale(xMin, xMax, xAxis);
+        if (!ReferenceEquals(yAxis, chart.ValueAxis))
+            (yMin, yMax, yMajor) = ResolveXyScale(yMin, yMax, yAxis);
+
+        return new ChartMajorAxisTickPrimitivePlan(
+            BuildTicks(xAxis, xMin, xMax, xMajor, true),
+            BuildTicks(yAxis, yMin, yMax, yMajor, false), DefaultAxisTickStroke(chart));
+
+        IReadOnlyList<ChartGridLinePlan> BuildTicks(ChartAxis axis, double min, double max, double major, bool horizontal)
+        {
+            var ticks = new List<ChartGridLinePlan>();
+            if (axis.Delete || !double.IsFinite(min) || !double.IsFinite(max) ||
+                !double.IsFinite(major) || major <= 0 || max <= min)
+                return ticks;
+            bool high = horizontal ? axis.AxisPosition == "t" : axis.AxisPosition == "r";
+            double edge = horizontal ? (high ? plot.Y : plot.Bottom) : (high ? plot.Right : plot.X);
+            double direction = high ? (horizontal ? -1 : 1) : (horizontal ? 1 : -1);
+            AddTicks(major, axis.MajorTickMark, AxisMajorTickLength, false);
+            if (axis.MinorTickMark is { } minorMark && minorMark != ChartTickMark.None)
+                AddTicks(axis.MinorUnit is > 0 ? axis.MinorUnit.Value : major / 5,
+                    minorMark, AxisMinorTickLength, true);
+            return ticks;
+
+            void AddTicks(double unit, ChartTickMark? mark, double length, bool minor)
+            {
+                double steps = ResolveFiniteAxisStepCount(min, max, unit);
+                if (!double.IsFinite(steps) || steps <= 0)
+                    return;
+                int count = ResolveBoundedAxisTickCount(steps);
+                for (int i = 0; i <= count; i++)
+                {
+                    double fraction = steps <= MaximumRenderedValueIntervals ? i / steps : i / (double)count;
+                    if (fraction > 1)
+                        break;
+                    double majorPosition = fraction * (max - min) / major;
+                    if (minor && Math.Abs(majorPosition - Math.Round(majorPosition)) < 0.0001)
+                        continue;
+                    double coordinate = horizontal
+                        ? MapCartesianFractionToX(fraction, plot, axis.ReverseOrder)
+                        : MapCartesianFractionToY(fraction, plot, axis.ReverseOrder);
+                    if (BuildAxisTickLine(coordinate, edge, length, mark, !horizontal, direction) is { } tick)
+                        ticks.Add(tick);
+                }
+            }
+        }
     }
 
     public static IReadOnlyList<ChartTextPlan> BuildCategoryAxisLabelPlans(
