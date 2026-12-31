@@ -5544,7 +5544,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 if (mergeRegion is { } borderedMerge && borderedMerge.Start != borderedMerge.End)
                 {
                     var perimeter = CreateMergedBorderPerimeter(
-                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor);
+                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor, cell.Style);
                     if (perimeter.Children.Count > 0)
                     {
                         if (rowSpan > 1)
@@ -10624,7 +10624,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private Canvas CreateMergedBorderPerimeter(
         GridRange merge, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns,
-        int rowIndex, int colIndex, int rowSpan, int colSpan, double zoomFactor)
+        int rowIndex, int colIndex, int rowSpan, int colSpan, double zoomFactor, CellStyle? anchorStyle)
     {
         var canvas = new Canvas { IsHitTestVisible = false, ClipToBounds = false };
         AutomationProperties.SetAutomationId(canvas, "WorksheetMergedBorderPerimeter");
@@ -10703,6 +10703,27 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     AddMember(r, colSpan - 1);
             }
         }
+        if (anchorStyle is { } diagonalStyle &&
+            (diagonalStyle.BorderDiagonalDown.Style != BorderStyle.None ||
+             diagonalStyle.BorderDiagonalUp.Style != BorderStyle.None))
+        {
+            var bounds = MergedCellDiagonalGeometry.GetBounds(
+                sheet, merge, rows[rowIndex].Row, columns[colIndex].Col,
+                MinimumDisplayedRowHeight, MinimumDisplayedColumnWidth, zoomFactor, _session.IsShowingFormulas);
+            var diagonals = new CellStyle
+            {
+                BorderDiagonalDown = diagonalStyle.BorderDiagonalDown,
+                BorderDiagonalUp = diagonalStyle.BorderDiagonalUp
+            };
+            var panel = new CellBorderPanel(diagonals, zoomFactor: zoomFactor, theme: workbook.Theme, diagonalBounds: bounds)
+            {
+                Width = xOffsets[colSpan],
+                Height = yOffsets[rowSpan]
+            };
+            Canvas.SetLeft(panel, 0);
+            Canvas.SetTop(panel, 0);
+            canvas.Children.Add(panel);
+        }
         return canvas;
     }
 
@@ -10751,9 +10772,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var borderStyle = ResolveMergedOuterBorderStyle(style, mergeRegion);
         if (borderStyle is not null && mergeRegion is { } merged && merged.Start != merged.End)
         {
-            // The perimeter is drawn per constituent cell. Keep diagonals on the full merged surface.
+            // Perimeter edges and diagonals are drawn by the merge overlay.
             borderStyle = borderStyle.Clone();
             borderStyle.BorderTop = borderStyle.BorderBottom = borderStyle.BorderLeft = borderStyle.BorderRight = default;
+            borderStyle.BorderDiagonalDown = borderStyle.BorderDiagonalUp = default;
         }
         var border = CreateCellBorder(
             text,
@@ -12960,10 +12982,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!_formulaRangeEditingSession.IsReferenceDragActive)
             return;
 
-        if (TryResolveCellPointerAddress(args, out var targetCell) &&
+        var point = args.GetPosition(_sheetGridHost);
+        UpdateCellDragAutoScroll(point, formulaReference: true);
+        var hitPoint = ClampFormulaReferenceDragPoint(point);
+        if (TryResolveCellAddressFromSheetGridPosition(hitPoint, out var targetCell) &&
             _formulaRangeEditingSession.PlanActiveReferenceDrag(targetCell) is { } previewRange)
         {
-            UpdateFormulaReferenceDragPreview(previewRange, args.GetPosition(_sheetGridHost));
+            UpdateFormulaReferenceDragPreview(previewRange, hitPoint);
         }
 
         args.Handled = true;
@@ -12977,7 +13002,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var highlight = _formulaRangeEditingSession.EndReferenceDrag();
         var editor = _formulaReferenceDragEditor;
         var pointer = _formulaReferenceDragPointer;
-        var targetResolved = TryResolveCellPointerAddress(args, out var targetCell);
+        var targetResolved = TryResolveCellAddressFromSheetGridPosition(
+            ClampFormulaReferenceDragPoint(args.GetPosition(_sheetGridHost)), out var targetCell);
 
         DetachFormulaReferenceDragHandlers();
         pointer?.Capture(null);
@@ -13004,6 +13030,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void DetachFormulaReferenceDragHandlers()
     {
+        StopCellDragAutoScroll();
         _sheetGridHost.PointerMoved -= FormulaReferenceDragPointerMoved;
         _sheetGridHost.PointerReleased -= FormulaReferenceDragPointerReleased;
         _sheetGridHost.PointerCaptureLost -= FormulaReferenceDragPointerCaptureLost;
@@ -13012,7 +13039,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void ClearFormulaReferenceDragState()
     {
         if (_formulaReferenceDragPreviewVisual is { } preview)
+        {
             preview.IsVisible = false;
+            if (preview.Parent is Panel parent)
+                parent.Children.Remove(preview);
+        }
 
         _formulaReferenceDragPointer = null;
         _formulaReferenceDragGrip = null;
@@ -13027,6 +13058,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _formulaReferenceDragPreviewVisual is not { } preview)
         {
             return;
+        }
+
+        // Panning replaces the grid and its overlay while pointer capture stays on the
+        // persistent grid host. Move the preview onto the current overlay after a pan.
+        if (_formulaReferenceGridOverlay is { } overlay && !ReferenceEquals(preview.Parent, overlay))
+        {
+            if (preview.Parent is Panel previous)
+                previous.Children.Remove(preview);
+            overlay.Children.Add(preview);
         }
 
         var fragments = ResolveFormulaReferenceFragments(

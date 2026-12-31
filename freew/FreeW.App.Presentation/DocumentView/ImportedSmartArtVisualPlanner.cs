@@ -374,6 +374,28 @@ internal static class ImportedSmartArtVisualPlanner
             case "diamond" when Only():
                 polygon = Points((w / 2, 0), (w, h / 2), (w / 2, h), (0, h / 2));
                 return true;
+            case "rtTriangle" when Only():
+                polygon = Points((0, 0), (w, h), (0, h));
+                return true;
+            case "hexagon" when Only("adj"):
+                var hexInset = Math.Clamp(Math.Min(w, h) * Guide("adj", 0.25), 0, w / 2);
+                polygon = Points((hexInset, 0), (w - hexInset, 0), (w, h / 2),
+                    (w - hexInset, h), (hexInset, h), (0, h / 2));
+                return true;
+            case "octagon" when Only("adj"):
+                var corner = Math.Clamp(Math.Min(w, h) * Guide("adj", 0.29289), 0, Math.Min(w, h) / 2);
+                polygon = Points((corner, 0), (w - corner, 0), (w, corner), (w, h - corner),
+                    (w - corner, h), (corner, h), (0, h - corner), (0, corner));
+                return true;
+            case "plus" when Only("adj"):
+                var arm = Math.Clamp(Math.Min(w, h) * Guide("adj", 0.25), 0, Math.Min(w, h) / 2);
+                var x1 = w / 2 - arm;
+                var x2 = w / 2 + arm;
+                var y1 = h / 2 - arm;
+                var y2 = h / 2 + arm;
+                polygon = Points((x1, 0), (x2, 0), (x2, y1), (w, y1), (w, y2), (x2, y2),
+                    (x2, h), (x1, h), (x1, y2), (0, y2), (0, y1), (x1, y1));
+                return true;
             case "parallelogram" when Only("adj"):
             case "trapezoid" when Only("adj"):
                 // DrawingML measures the slant against the shorter side, bounded by half the width.
@@ -480,8 +502,23 @@ internal static class ImportedSmartArtVisualPlanner
                 resolved = DrawingMlColorTransform.ApplyLuminance(resolved, 0, amount);
             else if (transform.Name == A + "satMod")
                 resolved = DrawingMlColorTransform.ApplySaturation(resolved, amount);
+            else if (transform.Name == A + "sat")
+                resolved = DrawingMlColorTransform.SetSaturation(resolved, amount);
+            else if (transform.Name == A + "satOff")
+                resolved = DrawingMlColorTransform.OffsetSaturation(resolved, amount);
             else if (transform.Name == A + "hueMod")
                 resolved = DrawingMlColorTransform.ApplyHue(resolved, amount);
+            else if (transform.Name == A + "hue" || transform.Name == A + "hueOff")
+                resolved = DrawingMlColorTransform.SetOrOffsetHue(resolved, raw / 21600000d, transform.Name == A + "hueOff");
+            else if (transform.Name.Namespace == A && transform.Name.LocalName is
+                "red" or "redMod" or "redOff" or "green" or "greenMod" or "greenOff" or "blue" or "blueMod" or "blueOff")
+            {
+                var name = transform.Name.LocalName;
+                var channel = name.StartsWith("red", StringComparison.Ordinal) ? 0
+                    : name.StartsWith("green", StringComparison.Ordinal) ? 1 : 2;
+                resolved = DrawingMlColorTransform.TransformChannel(resolved, channel, amount,
+                    name.EndsWith("Mod", StringComparison.Ordinal), name.EndsWith("Off", StringComparison.Ordinal));
+            }
             else if (transform.Name == A + "tint")
                 resolved = DrawingMlColorTransform.ApplyTint(resolved, amount);
             else if (transform.Name == A + "shade")

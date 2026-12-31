@@ -15,8 +15,8 @@ public sealed class MacOsEditMenuTests
             try
             {
                 var menu = window.CreateMacOsFileMenu();
-                // File, Edit and Window.
-                Assert.Equal(3, menu.Items.Count);
+                // File, Edit, View and Window.
+                Assert.Equal(4, menu.Items.Count);
                 var edit = Assert.IsType<NativeMenuItem>(menu.Items[1]);
                 var commands = edit.Menu!.Items.OfType<NativeMenuItem>()
                     .Where(item => item.Gesture is not null).ToArray();
