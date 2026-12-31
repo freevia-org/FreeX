@@ -194,7 +194,7 @@ public sealed partial class MainWindow
                 if (mergeRegion is { } borderedMerge && borderedMerge.Start != borderedMerge.End)
                 {
                     var perimeter = CreateMergedBorderPerimeter(
-                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor);
+                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor, cell.Style);
                     if (perimeter.Children.Count > 0)
                     {
                         global::Avalonia.Controls.Grid.SetRowSpan(perimeter, rowSpan);
