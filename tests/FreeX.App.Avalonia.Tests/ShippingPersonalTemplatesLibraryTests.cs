@@ -282,7 +282,7 @@ public sealed class ShippingPersonalTemplatesLibraryTests
             var workbook = WorkbookFactory.Create(new WorkbookCreationOptions(UserName: ""));
             workbook.Sheets[0].SetCell(new CellAddress(workbook.Sheets[0].Id, 1, 1), new TextValue("TEMPLATE-ORIGINAL"));
             using var stream = File.Create(TemplatePath);
-            new XlsxFileAdapter().Save(workbook, stream);
+            new XltxFileAdapter().Save(workbook, stream);
         }
         public string TemplatePath { get; }
         public bool HoldPicker { get; set; }
