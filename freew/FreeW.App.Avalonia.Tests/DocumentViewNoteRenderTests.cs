@@ -27,6 +27,35 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportedNestedTableNoteMarks_AreRaisedAndReducedInPdf(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "First note") : DocWithFootnote(1, "First note");
+            if (endnote) doc.Endnotes[2] = new Endnote(2, "Second note");
+            else doc.Footnotes[2] = new Footnote(2, "Second note");
+            var outer = Table.Create(1, 1);
+            var nested = Table.Create(1, 1);
+            var paragraph = nested.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Add(new Run("Nested"));
+            paragraph.Runs.Add(new Run("2") { FootnoteId = endnote ? null : 2, EndnoteId = endnote ? 2 : null });
+            outer.Rows[0].Cells[0].NestedTables.Add(nested);
+            outer.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            var mark = text.Where(op => op.Text == "2").OrderBy(op => op.FontSize).First();
+            var body = text.Where(op => op.Text.Contains("Nested")).OrderByDescending(op => op.FontSize).FirstOrDefault();
+            Assert.True(mark.FontSize < (doc.DefaultRun.FontSizePt ?? 11) * 0.7);
+            if (body is not null) Assert.True(mark.Y > body.Y);
+        });
+        Assert.True(ran);
+    }
+
     [Fact]
     public async Task ImportedMixedSectionNestedNotes_AppearOnTheirReferencePages()
     {
@@ -709,6 +738,38 @@ public sealed class DocumentViewNoteRenderTests
         Assert.True(ran);
         items!.Single(item => item.Text == "Styled").Format.FontSizePt.Should().Be(11);
         items!.Single(item => item.Text == "Plain").Format.FontSizePt.Should().Be(9);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoteLineHeight_UsesAuthoredSmallTextSize(bool endnote)
+    {
+        double small = 0, normal = 0;
+        var ran = await OnUiThread(() =>
+        {
+            double MeasureGap(double size)
+            {
+                var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+                var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+                content.Clear();
+                foreach (var text in new[] { "First", "Second", "Third" })
+                {
+                    var paragraph = new Paragraph();
+                    paragraph.Runs.Add(new Run(text, RunFormatting.Default with { FontSizePt = size }));
+                    content.Add(paragraph);
+                }
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 2000));
+                var items = view.NoteRenderStyledItems;
+                return items.Single(item => item.Text == "Third").Y - items.Single(item => item.Text == "Second").Y;
+            }
+            small = MeasureGap(6);
+            normal = MeasureGap(9);
+        });
+        Assert.True(ran);
+        Assert.True(small > 0 && small < normal, $"Expected smaller line advance: {small} vs {normal}");
     }
 
     [Theory]
