@@ -1737,12 +1737,18 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         Read(EnumeratePictures(patriarch.Children), sourcePicture =>
         {
             if (TryCreatePicture(sourcePicture, sheet, out var picture))
+            {
                 sheet.Pictures.Add(picture);
+                RememberDrawingObject(picture, sourcePicture.ShapeId);
+            }
         });
         Read(EnumerateTextBoxes(patriarch.Children), sourceTextBox =>
         {
             if (TryCreateTextBox(sourceTextBox, sheet, out var textBox))
+            {
                 sheet.TextBoxes.Add(textBox);
+                RememberDrawingObject(textBox, sourceTextBox.ShapeId);
+            }
         });
         Read(EnumerateFormControls(patriarch.Children), sourceControl =>
         {
@@ -1752,7 +1758,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         Read(EnumerateSimpleShapes(patriarch.Children), sourceShape =>
         {
             if (TryCreateDrawingShape(sourceShape, sheet, out var shape))
+            {
                 sheet.DrawingShapes.Add(shape);
+                RememberDrawingObject(shape, sourceShape.ShapeId);
+            }
         });
 
         if (unread.Count > 0)
@@ -2058,10 +2067,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             Name = FirstNonBlank(sourcePicture.Name, sourcePicture.ShapeName, sourcePicture.FileName),
             ImageBytes = bytes.ToArray(),
             ContentType = NormalizePictureContentType(data.MimeType),
-            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, Math.Min(anchor.Dx1, anchor.Dx2)),
-            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, Math.Min(anchor.Dy1, anchor.Dy2)),
-            FlipHorizontal = anchor.IsHorizontallyFlipped,
-            FlipVertical = anchor.IsVerticallyFlipped
+            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, HssfAnchorBounds(anchor).FromDx),
+            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, HssfAnchorBounds(anchor).FromDy),
+            FlipHorizontal = anchor.IsHorizontallyFlipped || sourcePicture.FlipHorizontal,
+            FlipVertical = anchor.IsVerticallyFlipped || sourcePicture.FlipVertical
         };
 
         var (width, height) = GetHssfAnchorSize(sheet, anchor);
@@ -2090,8 +2099,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             Anchor = new ModelCellAddress(sheet.Id, anchorRow, anchorCol),
             Name = FirstNonBlank(sourceTextBox.Name, sourceTextBox.ShapeName),
             Text = ReadHssfShapeText(sourceTextBox) ?? "",
-            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, Math.Min(anchor.Dx1, anchor.Dx2)),
-            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, Math.Min(anchor.Dy1, anchor.Dy2)),
+            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, HssfAnchorBounds(anchor).FromDx),
+            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, HssfAnchorBounds(anchor).FromDy),
             RotationDegrees = sourceTextBox.RotationDegree,
             FlipHorizontal = anchor.IsHorizontallyFlipped || sourceTextBox.FlipHorizontal || sourceTextBox.IsFlipHorizontal,
             FlipVertical = anchor.IsVerticallyFlipped || sourceTextBox.FlipVertical || sourceTextBox.IsFlipVertical,
@@ -2147,14 +2156,14 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             AnchorOffsets = new DrawingAnchorRange(
                 new DrawingAnchorPoint(
                     (uint)fromCol,
-                    DrawingMlCoordinateUnits.PixelsToEmu(HssfColumnOffsetToPixels(sheet, ToModelIndex(fromCol), Math.Min(anchor.Dx1, anchor.Dx2))),
+                    DrawingMlCoordinateUnits.PixelsToEmu(HssfColumnOffsetToPixels(sheet, ToModelIndex(fromCol), HssfAnchorBounds(anchor).FromDx)),
                     (uint)fromRow,
-                    DrawingMlCoordinateUnits.PixelsToEmu(HssfRowOffsetToPixels(sheet, ToModelIndex(fromRow), Math.Min(anchor.Dy1, anchor.Dy2)))),
+                    DrawingMlCoordinateUnits.PixelsToEmu(HssfRowOffsetToPixels(sheet, ToModelIndex(fromRow), HssfAnchorBounds(anchor).FromDy))),
                 new DrawingAnchorPoint(
                     (uint)toCol,
-                    DrawingMlCoordinateUnits.PixelsToEmu(HssfColumnOffsetToPixels(sheet, ToModelIndex(toCol), Math.Max(anchor.Dx1, anchor.Dx2))),
+                    DrawingMlCoordinateUnits.PixelsToEmu(HssfColumnOffsetToPixels(sheet, ToModelIndex(toCol), HssfAnchorBounds(anchor).ToDx)),
                     (uint)toRow,
-                    DrawingMlCoordinateUnits.PixelsToEmu(HssfRowOffsetToPixels(sheet, ToModelIndex(toRow), Math.Max(anchor.Dy1, anchor.Dy2)))))
+                    DrawingMlCoordinateUnits.PixelsToEmu(HssfRowOffsetToPixels(sheet, ToModelIndex(toRow), HssfAnchorBounds(anchor).ToDy))))
         };
 
         TryPopulateFormControlListMetadata(sourceWorkbook, sourceControl, control);
@@ -2283,8 +2292,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             Anchor = new ModelCellAddress(sheet.Id, anchorRow, anchorCol),
             Kind = kind,
             Name = FirstNonBlank(sourceShape.Name, sourceShape.ShapeName),
-            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, Math.Min(anchor.Dx1, anchor.Dx2)),
-            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, Math.Min(anchor.Dy1, anchor.Dy2)),
+            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, HssfAnchorBounds(anchor).FromDx),
+            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, HssfAnchorBounds(anchor).FromDy),
             RotationDegrees = sourceShape.RotationDegree,
             FlipHorizontal = anchor.IsHorizontallyFlipped || sourceShape.FlipHorizontal || sourceShape.IsFlipHorizontal,
             FlipVertical = anchor.IsVerticallyFlipped || sourceShape.FlipVertical || sourceShape.IsFlipVertical,
@@ -2350,15 +2359,6 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         return new DrawingArrowhead(type, Size(Value(sizes.Width)), Size(Value(sizes.Length)));
     }
 
-    private static DrawingShapeKind? MapHssfShapeKind(int shapeType) =>
-        shapeType switch
-        {
-            HSSFSimpleShape.OBJECT_TYPE_RECTANGLE => DrawingShapeKind.Rectangle,
-            HSSFSimpleShape.OBJECT_TYPE_OVAL => DrawingShapeKind.Ellipse,
-            HSSFSimpleShape.OBJECT_TYPE_LINE => DrawingShapeKind.Line,
-            _ => null
-        };
-
     // A drawing colour is RGB, or (with 0x08000000 set, fSchemeIndex in MS-ODRAW 2.2.2) an index
     // into the workbook's colours: 0x40 the window text, black, 0x41 its background, white, and
     // 8 to 63 the palette. A shape whose colour is left at its default has such an index (NPOI
@@ -2403,16 +2403,31 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     private static string NormalizePictureContentType(string? contentType) =>
         string.IsNullOrWhiteSpace(contentType) ? "image/png" : contentType;
 
+    // The anchor's top-left and bottom-right points, each a cell and the offset into it. An offset
+    // goes with its own cell: an object from E2 + 230 to E5 + 168 starts 230 into E2, not 168.
+    // A point given second that lies before the first (NPOI keeps a flipped anchor that way) is
+    // swapped whole.
+    private static (int FromDx, int FromDy, int ToDx, int ToDy) HssfAnchorBounds(HSSFClientAnchor anchor)
+    {
+        var (fromDx, toDx) = anchor.Col1 < anchor.Col2 || (anchor.Col1 == anchor.Col2 && anchor.Dx1 <= anchor.Dx2)
+            ? (anchor.Dx1, anchor.Dx2)
+            : (anchor.Dx2, anchor.Dx1);
+        var (fromDy, toDy) = anchor.Row1 < anchor.Row2 || (anchor.Row1 == anchor.Row2 && anchor.Dy1 <= anchor.Dy2)
+            ? (anchor.Dy1, anchor.Dy2)
+            : (anchor.Dy2, anchor.Dy1);
+        return (fromDx, fromDy, toDx, toDy);
+    }
+
     private static (double Width, double Height) GetHssfAnchorSize(Sheet sheet, HSSFClientAnchor anchor)
     {
         var fromColumn = ToModelIndex(Math.Min(anchor.Col1, anchor.Col2));
         var toColumn = ToModelIndex(Math.Max(anchor.Col1, anchor.Col2));
         var fromRow = ToModelIndex(Math.Min(anchor.Row1, anchor.Row2));
         var toRow = ToModelIndex(Math.Max(anchor.Row1, anchor.Row2));
-        var fromColumnOffset = HssfColumnOffsetToPixels(sheet, fromColumn, Math.Min(anchor.Dx1, anchor.Dx2));
-        var toColumnOffset = HssfColumnOffsetToPixels(sheet, toColumn, Math.Max(anchor.Dx1, anchor.Dx2));
-        var fromRowOffset = HssfRowOffsetToPixels(sheet, fromRow, Math.Min(anchor.Dy1, anchor.Dy2));
-        var toRowOffset = HssfRowOffsetToPixels(sheet, toRow, Math.Max(anchor.Dy1, anchor.Dy2));
+        var fromColumnOffset = HssfColumnOffsetToPixels(sheet, fromColumn, HssfAnchorBounds(anchor).FromDx);
+        var toColumnOffset = HssfColumnOffsetToPixels(sheet, toColumn, HssfAnchorBounds(anchor).ToDx);
+        var fromRowOffset = HssfRowOffsetToPixels(sheet, fromRow, HssfAnchorBounds(anchor).FromDy);
+        var toRowOffset = HssfRowOffsetToPixels(sheet, toRow, HssfAnchorBounds(anchor).ToDy);
 
         var width = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, fromColumn, toColumn - fromColumn) + toColumnOffset - fromColumnOffset;
         var height = WorksheetMetricSpanCalculator.SumRowPixels(sheet, fromRow, toRow - fromRow) + toRowOffset - fromRowOffset;
