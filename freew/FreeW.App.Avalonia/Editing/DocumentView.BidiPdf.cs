@@ -46,7 +46,7 @@ public sealed partial class DocumentView
     }
 
     private void AddPdfNestedBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
-        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?, CellTextDirection, Point?, Rect?> emit)
+        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?, CellTextDirection, Point?, Rect?, double> emit)
     {
         using var fonts = new PdfBidiFontResolver();
         var policy = CurrentReviewDisplayPolicy;
@@ -106,14 +106,14 @@ public sealed partial class DocumentView
                 emit(page, visual.X + left, visual.Y, right - left, visual.Height,
                     BidiPdfBaseline(visual.Y, visual.Line, format),
                     format with { FontFamily = typeface.FamilyName }, text,
-                    glyphs.Count > 0 ? glyphs : null, visual.Clip, cell.Link, CellTextDirection.Horizontal, null, null);
+                    glyphs.Count > 0 ? glyphs : null, visual.Clip, cell.Link, CellTextDirection.Horizontal, null, null, 1);
                 first = last;
             }
         }
     }
 
     private void AddPdfBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
-        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?, CellTextDirection, Point?, Rect?> emit)
+        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?, CellTextDirection, Point?, Rect?, double> emit)
     {
         var policy = CurrentReviewDisplayPolicy;
         var colors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
@@ -162,7 +162,7 @@ public sealed partial class DocumentView
                     var nextPlaced = _placed[index + next.Start];
                     if (next.Start != previous.Start + previous.Length
                         || !policy.RevisionDecision(nextPlaced.Revision).IsTextVisible
-                        || next.Rtl != start.Rtl || !adjacent || PdfFormat(nextPlaced) != format
+                        || next.Rtl != start.Rtl || next.Scale != start.Scale || !adjacent || PdfFormat(nextPlaced) != format
                         || nextPlaced.Link != placed.Link || nextPlaced.Revision != placed.Revision
                         || !ReferenceEquals(fonts.Resolve(format, ElementText(index, next)), typeface))
                         break;
@@ -183,7 +183,7 @@ public sealed partial class DocumentView
                 var pdfFormat = format with { FontFamily = typeface.FamilyName };
                 var clusters = SkiaTextClusterShaper.ShapeDirectional(text.ToString(), typeface, fontSize, start.Rtl);
                 var naturalWidth = clusters.Sum(c => c.Width);
-                var scale = naturalWidth > 0 ? (right - left) / PxPerPoint / naturalWidth : 1;
+                var scale = naturalWidth > 0 ? (right - left) / PxPerPoint / naturalWidth / start.Scale : 1;
                 var glyphs = new List<PdfGlyphPlacement>();
                 var advance = 0d;
                 foreach (var cluster in clusters)
@@ -195,7 +195,7 @@ public sealed partial class DocumentView
                 emit(page, origin + left, anchor.Y, right - left, anchor.LineHeight,
                     BidiPdfBaseline(anchor.Y, line, pdfFormat), pdfFormat, text.ToString(),
                     glyphs.Count > 0 ? glyphs : null, placed.PaintClip, placed.Link,
-                    placed.CellTextDirection, placed.CellTextRotationCenter, placed.CellTextClip);
+                    placed.CellTextDirection, placed.CellTextRotationCenter, placed.CellTextClip, start.Scale);
                 first = last;
             }
         }
