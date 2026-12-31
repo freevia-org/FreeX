@@ -22685,7 +22685,11 @@ public sealed partial class DocumentView : Control
     public void SetFloatingPosition(double hOffsetPt, double vOffsetPt,
         HorizontalAnchor hAnchor, VerticalAnchor vAnchor)
     {
-        if (_selectedFloating is not { } sel) return;
+        // Inline pictures retain position settings for when their wrapping becomes floating.
+        var selected = _selectedFloating;
+        if (selected is null && _selectedInlineObject is { Kind: "Image" } inline)
+            selected = inline;
+        if (selected is not { } sel) return;
         InvalidateObjectEdit(
             MutationObjects.SetPosition(
                 ObjectTarget(sel.BlockIndex, sel.RunIndex),
