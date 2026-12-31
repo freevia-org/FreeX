@@ -36592,21 +36592,28 @@ public sealed partial class DocumentView : Control
                 var end = i + 1;
                 while (end < cells.Count && ReferenceEquals(cells[end].SourceRun, referenceRun))
                     end++;
-                var referenceText = new string(cells.Skip(i).Take(end - i).Select(c => c.Ch).ToArray());
-                if (referenceText == referenceRun.Text)
+                // Typing inside a result inserts source-less cells between two pieces of the same field.
+                // Include those cells only when the original field resumes after them.
+                for (var scan = end; scan < cells.Count;)
                 {
-                    var cell = cells[i];
-                    var preserved = DocumentModelCloner.CloneRun(referenceRun, RevisionClonePolicy.Preserve);
-                    preserved.Formatting = cell.Fmt;
-                    preserved.Revision = cell.Revision;
-                    preserved.RevisionAuthor = cell.RevisionAuthor;
-                    preserved.RevisionDateXml = cell.RevisionDateXml;
-                    preserved.CommentId = cell.CommentId;
-                    preserved.FormatRevision = cell.FormatRevision;
-                    paragraph.Runs.Add(preserved);
-                    i = end;
-                    continue;
+                    if (cells[scan].SourceRun is { } source && !ReferenceEquals(source, referenceRun))
+                        break;
+                    if (ReferenceEquals(cells[scan].SourceRun, referenceRun))
+                        end = scan + 1;
+                    scan++;
                 }
+                var cell = cells[i];
+                var referenceText = new string(cells.Skip(i).Take(end - i).Select(c => c.Ch).ToArray());
+                var preserved = RevisionEditPlanner.CloneRunWithText(referenceRun, referenceText);
+                preserved.Formatting = cell.Fmt;
+                preserved.Revision = cell.Revision;
+                preserved.RevisionAuthor = cell.RevisionAuthor;
+                preserved.RevisionDateXml = cell.RevisionDateXml;
+                preserved.CommentId = cell.CommentId;
+                preserved.FormatRevision = cell.FormatRevision;
+                paragraph.Runs.Add(preserved);
+                i = end;
+                continue;
             }
             if (cells[i] is { Ch: '\t', SourceRun.PositionalTab: not null } tabCell)
             {
