@@ -153,6 +153,40 @@ public sealed class DocumentViewHeadlessTests
     }
 
     [Fact]
+    public async Task InsertedPageCrossReferences_FollowBookmarkPages()
+    {
+        string? visible = null;
+        var reference = new Run("old")
+        {
+            CrossReference = new CrossReferenceField(CrossRefFieldKind.PageRef, "target", CrossRefInsertAs.PageNumber, true)
+        };
+        var locked = new Run("locked")
+        {
+            CrossReference = reference.CrossReference,
+            FieldLocked = true
+        };
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph { Runs = { reference, new Run("/"), locked } });
+            var target = new Paragraph("Target")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            target.BookmarkNames.Add("target");
+            doc.Blocks.Add(target);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            visible = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+        });
+        if (!ran) return;
+        visible.Should().Be("2/locked");
+        reference.Text.Should().Be("old");
+    }
+
+    [Fact]
     public async Task PageRef_follows_bookmark_pages_without_changing_cached_or_locked_results()
     {
         string? visible = null;
