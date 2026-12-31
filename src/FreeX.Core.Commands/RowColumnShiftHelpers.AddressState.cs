@@ -18,6 +18,7 @@ internal static partial class RowColumnShiftHelpers
             CaptureUIntSet(sheet.CollapsedAnchorCols),
             CaptureList(sheet.AllowEditRanges),
             CaptureAllowEditRangePasswords(sheet),
+            sheet.AllowEditRangeInfo.Count == 0 ? [] : [.. sheet.AllowEditRangeInfo],
             CaptureAllowEditRangeUnlocked(sheet),
             sheet.PrintTitleRows,
             sheet.PrintTitleColumns,
@@ -394,6 +395,9 @@ internal static partial class RowColumnShiftHelpers
         RestoreSet(sheet.CollapsedAnchorCols, snapshot.CollapsedAnchorCols);
         RestoreList(sheet.AllowEditRanges, snapshot.AllowEditRanges);
         RestoreAllowEditRangePasswords(sheet, snapshot.AllowEditRangePasswords);
+        sheet.AllowEditRangeInfo.Clear();
+        foreach (var (range, info) in snapshot.AllowEditRangeInfo)
+            sheet.AllowEditRangeInfo[range] = info;
         RestoreAllowEditRangeUnlocked(sheet, snapshot.UnlockedAllowEditRanges);
         sheet.PrintTitleRows = snapshot.PrintTitleRows;
         sheet.PrintTitleColumns = snapshot.PrintTitleColumns;
@@ -609,6 +613,13 @@ internal static partial class RowColumnShiftHelpers
         ShiftOutlineAndGroupCollections(sheet, snapshot, shift);
         RestoreList(sheet.AllowEditRanges, ShiftRanges(snapshot.AllowEditRanges, shift));
         ShiftAllowEditRangePasswords(sheet, snapshot.AllowEditRangePasswords, shift);
+        // A range's title and listed users move with it, as its password does.
+        sheet.AllowEditRangeInfo.Clear();
+        foreach (var (range, info) in snapshot.AllowEditRangeInfo)
+        {
+            if (shift.ShiftRange(range) is { } shiftedRange)
+                sheet.AllowEditRangeInfo[shiftedRange] = info;
+        }
         ShiftAllowEditRangeUnlocked(sheet, snapshot.UnlockedAllowEditRanges, shift);
         ShiftPrintTitles(sheet, snapshot, shift);
         ShiftFreezeAndSplitPanes(sheet, snapshot, shift);
@@ -3271,6 +3282,7 @@ internal sealed record AddressBearingStateSnapshot(
     IReadOnlyCollection<uint> CollapsedAnchorCols,
     IReadOnlyList<GridRange> AllowEditRanges,
     IReadOnlyList<KeyValuePair<GridRange, string?>> AllowEditRangePasswords,
+    IReadOnlyList<KeyValuePair<GridRange, AllowEditRangeInfo>> AllowEditRangeInfo,
     IReadOnlyList<GridRange> UnlockedAllowEditRanges,
     WorksheetRepeatRange? PrintTitleRows,
     WorksheetRepeatRange? PrintTitleColumns,

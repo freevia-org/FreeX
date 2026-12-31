@@ -18,10 +18,22 @@ internal static class XlsxAllowEditRangeMapper
     public static IReadOnlyList<GridRange> Read(
         XDocument worksheetXml,
         XNamespace worksheetNs,
-        out Dictionary<GridRange, string?> passwordsByRange)
+        out Dictionary<GridRange, string?> passwordsByRange) =>
+        Read(worksheetXml, worksheetNs, out passwordsByRange, out _);
+
+    /// <summary>
+    /// Reads the protected ranges with their passwords, and each range's title and the users who
+    /// may edit it without the password (its <c>securityDescriptor</c>, kept as SDDL text).
+    /// </summary>
+    public static IReadOnlyList<GridRange> Read(
+        XDocument worksheetXml,
+        XNamespace worksheetNs,
+        out Dictionary<GridRange, string?> passwordsByRange,
+        out Dictionary<GridRange, AllowEditRangeInfo> infoByRange)
     {
         var ranges = new List<GridRange>();
         passwordsByRange = [];
+        infoByRange = [];
         var tempSheet = SheetId.New();
         foreach (var protectedRange in worksheetXml.Root?
                      .Element(worksheetNs + "protectedRanges")?
@@ -40,6 +52,11 @@ internal static class XlsxAllowEditRangeMapper
                 continue;
 
             var password = ReadRangePassword(protectedRange);
+            var title = protectedRange.Attribute("name")?.Value;
+            var users = protectedRange.Attribute("securityDescriptor")?.Value;
+            var info = string.IsNullOrEmpty(title) && string.IsNullOrEmpty(users)
+                ? null
+                : new AllowEditRangeInfo(string.IsNullOrEmpty(title) ? null : title, string.IsNullOrEmpty(users) ? null : users);
             foreach (var token in tokens)
             {
                 if (!XlsxSqrefParser.TryParseRangeToken(token, tempSheet, out var range))
@@ -48,6 +65,8 @@ internal static class XlsxAllowEditRangeMapper
                 ranges.Add(range);
                 if (password is not null)
                     passwordsByRange[range] = password;
+                if (info is not null)
+                    infoByRange[range] = info;
             }
         }
 
@@ -90,11 +109,33 @@ internal static class XlsxAllowEditRangeMapper
         {
             root.Elements(workbookNs + "protectedRanges").Remove();
             var protectedRanges = new XElement(workbookNs + "protectedRanges",
-                sheet.AllowEditRanges.Select((range, index) =>
-                    BuildProtectedRangeElement(workbookNs, range, index, sheet.AllowEditRangePasswords)));
+                AllowEditRangeGroups.For(sheet, GeneratedTitlePrefix)
+                    .Where(group => !AllowEditRangeGroups.UsersCannotBeKept(group, binary: false))
+                    .Select(group => BuildProtectedRangeElement(workbookNs, group)));
 
-            XlsxWorksheetElementOrder.Insert(root, protectedRanges);
+            if (protectedRanges.HasElements)
+                XlsxWorksheetElementOrder.Insert(root, protectedRanges);
         });
+    }
+
+    private const string GeneratedTitlePrefix = "FreeXAllowEditRange";
+
+    /// <summary>
+    /// The warnings for the ranges <see cref="Save"/> leaves out: a range only listed users may
+    /// edit, whose users cannot be written as SDDL text here, would otherwise open to everyone.
+    /// </summary>
+    public static void ReportWarnings(Workbook workbook, ICollection<string>? warnings)
+    {
+        if (warnings is null)
+            return;
+        foreach (var sheet in workbook.Sheets.Where(sheet => sheet.AllowEditRanges.Count > 0))
+        {
+            foreach (var group in AllowEditRangeGroups.For(sheet, GeneratedTitlePrefix))
+            {
+                if (AllowEditRangeGroups.UsersCannotBeKept(group, binary: false))
+                    warnings.Add($"[{sheet.Name}]: Range \"{group.Title}\" can be edited only by the users listed for it, which could not be saved here; it was left out, so its cells stay locked while the sheet is protected.");
+            }
+        }
     }
 
     public static IReadOnlySet<string> GetModeledReferences(Workbook workbook, string sheetName)
@@ -110,19 +151,17 @@ internal static class XlsxAllowEditRangeMapper
     /// <summary>
     /// Builds a single <c>&lt;protectedRange&gt;</c> element, including its own password attributes
     /// (legacy <c>password</c> or modern <c>algorithmName</c>/<c>hashValue</c>/<c>saltValue</c>/
-    /// <c>spinCount</c>) when <paramref name="passwordsByRange"/> has an entry for it.
+    /// <c>spinCount</c>) when the range has one, its title and its listed users.
     /// </summary>
-    private static XElement BuildProtectedRangeElement(
-        XNamespace workbookNs,
-        GridRange range,
-        int index,
-        IReadOnlyDictionary<GridRange, string?> passwordsByRange)
+    private static XElement BuildProtectedRangeElement(XNamespace workbookNs, AllowEditRangeGroup group)
     {
         var element = new XElement(workbookNs + "protectedRange",
-            new XAttribute("name", $"FreeXAllowEditRange{index + 1}"),
-            new XAttribute("sqref", range.ToString()));
+            new XAttribute("name", group.Title),
+            new XAttribute("sqref", string.Join(' ', group.Areas.Select(area => area.ToString()))));
+        if (AllowEditRangeGroups.UsersSddl(group.Info) is { } users)
+            element.SetAttributeValue("securityDescriptor", users);
 
-        if (!passwordsByRange.TryGetValue(range, out var storedPassword) || string.IsNullOrEmpty(storedPassword))
+        if (group.Password is not { } storedPassword)
             return element;
 
         if (ProtectionPasswordHelper.IsIso29500Hash(storedPassword))

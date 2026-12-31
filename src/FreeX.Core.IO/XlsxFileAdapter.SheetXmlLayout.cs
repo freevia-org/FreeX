@@ -19,6 +19,7 @@ public sealed partial class XlsxFileAdapter
         IReadOnlyList<SheetProtectionPermission> ProtectionPermissions,
         IReadOnlyList<GridRange> AllowEditRanges,
         Dictionary<GridRange, string?> AllowEditRangePasswords,
+        Dictionary<GridRange, AllowEditRangeInfo> AllowEditRangeInfo,
         IReadOnlyList<GridRange> MergedRegions,
         WorksheetViewMode ViewMode,
         bool ShowGridlines,
@@ -328,7 +329,7 @@ public sealed partial class XlsxFileAdapter
                 protection?.Attribute("hashValue")?.Value));
         var protectionMetadata = XlsxWorksheetLayoutMetadataReader.ReadWorksheetProtectionMetadata(protection);
         var protectionPermissions = XlsxSheetProtectionPermissionMapper.Read(protection);
-        var allowEditRanges = XlsxAllowEditRangeMapper.Read(worksheetXml, worksheetNs, out var allowEditRangePasswords);
+        var allowEditRanges = XlsxAllowEditRangeMapper.Read(worksheetXml, worksheetNs, out var allowEditRangePasswords, out var allowEditRangeInfo);
         var mergedRegions = ReadMergedRegions(worksheetXml, worksheetNs);
 
         var sheetView = FindPrimarySheetView(worksheetXml, worksheetNs);
@@ -456,6 +457,7 @@ public sealed partial class XlsxFileAdapter
             protectionPermissions,
             allowEditRanges,
             allowEditRangePasswords,
+            allowEditRangeInfo,
             mergedRegions,
             ParseWorksheetViewMode(sheetView?.Attribute("view")?.Value),
             !IsFalse(sheetView?.Attribute("showGridLines")?.Value),
