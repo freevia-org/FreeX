@@ -410,6 +410,7 @@ public sealed partial class DocumentView : Control
     // AV-SHAPETEXTSEL: the fixed end of a drag selection inside the active text box. This is deliberately
     // separate from the body _selectionAnchor so a shape-text selection can never leak into document text.
     private (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset)? _shapeSelectionAnchor;
+    private (int BlockIndex, int RunIndex)? _shapeCaretFrameAffinity;
     private double? _shapePreferredX;
     private (Point PointerDown, IPointer? Pointer)? _shapeTextSelectionDragState;
     // Multi-select set for object arrange and nested-group commands. Valid DrawingGroups are
@@ -2571,7 +2572,8 @@ public sealed partial class DocumentView : Control
         // Cell carries it, so a w:sdt in a header/footer survives the atom round-trip. Without it the
         // rebuild flattened the field into ordinary text on the first keystroke anywhere in the story.
         ModelContentControl? Control = null,
-        LinkInfo? Link = null)
+        LinkInfo? Link = null,
+        Run? LiteralSource = null)
     {
         public bool IsAtomic => AtomicRun is not null;
         public int ModelLength => AtomicRun?.Text.Length ?? 1;
@@ -2591,7 +2593,7 @@ public sealed partial class DocumentView : Control
             else
             {
                 foreach (var ch in run.Text)
-                    atoms.Add(new HfAtom(ch, run.Formatting, null, run.Control, HfRunLink(run)));
+                    atoms.Add(new HfAtom(ch, run.Formatting, null, run.Control, HfRunLink(run), run));
             }
         }
         return atoms;
@@ -2622,17 +2624,21 @@ public sealed partial class DocumentView : Control
                    && !atoms[i].IsAtomic
                    && atoms[i].Fmt.Equals(fmt)
                    && SameContentControl(atoms[i].Control, control)
-                   && atoms[i].Link == atoms[start].Link)
+                   && atoms[i].Link == atoms[start].Link
+                   && ReferenceEquals(atoms[i].LiteralSource, atoms[start].LiteralSource))
                 i++;
             var text = new string(atoms.Skip(start).Take(i - start).Select(a => a.Ch).ToArray());
             var link = atoms[start].Link;
-            para.Runs.Add(new Run(text, fmt)
-            {
-                Control = control,
-                HyperlinkUrl = link?.Url,
-                HyperlinkAnchor = link?.Anchor,
-                HyperlinkTooltip = link?.Tooltip
-            });
+            // Keep each literal source's style and revision metadata through the atom rebuild.
+            var run = atoms[start].LiteralSource is { } source
+                ? RevisionEditPlanner.CloneRunWithText(source, text)
+                : new Run(text, fmt);
+            run.Formatting = fmt;
+            run.Control = control;
+            run.HyperlinkUrl = link?.Url;
+            run.HyperlinkAnchor = link?.Anchor;
+            run.HyperlinkTooltip = link?.Tooltip;
+            para.Runs.Add(run);
         }
     }
 
@@ -2929,9 +2935,16 @@ public sealed partial class DocumentView : Control
 
             LinkInfo? link = idx > 0 && idx < atoms.Count && atoms[idx - 1].Link == atoms[idx].Link
                 ? atoms[idx].Link : null;
+            Run? literalSource = null;
+            if (idx > 0 && !atoms[idx - 1].IsAtomic && atoms[idx - 1].Fmt.Equals(fmt)
+                && SameContentControl(atoms[idx - 1].Control, control) && atoms[idx - 1].Link == link)
+                literalSource = atoms[idx - 1].LiteralSource;
+            else if (idx < atoms.Count && !atoms[idx].IsAtomic && atoms[idx].Fmt.Equals(fmt)
+                && SameContentControl(atoms[idx].Control, control) && atoms[idx].Link == link)
+                literalSource = atoms[idx].LiteralSource;
             var at = idx;
             foreach (var ch in text)
-                atoms.Insert(at++, new HfAtom(ch, fmt, null, control, link));
+                atoms.Insert(at++, new HfAtom(ch, fmt, null, control, link, literalSource));
         }, offset + text.Length);
         if (ownsUndoGroup)
             MutationBus.CommitUndoGroup("Replace header/footer selection");
@@ -17010,7 +17023,9 @@ public sealed partial class DocumentView : Control
                 stop.LineIndex,
                 rotationRadians,
                 rotationCenter,
-                shapeData.ChildPath);
+                shapeData.ChildPath,
+                shapeData.BlockIndex,
+                shapeData.RunIndex);
         }
     }
 
@@ -17029,11 +17044,13 @@ public sealed partial class DocumentView : Control
         int lineIndex,
         double rotationRadians,
         Point rotationCenter,
-        IReadOnlyList<int>? childPath = null) =>
+        IReadOnlyList<int>? childPath,
+        int frameBlockIndex,
+        int frameRunIndex) =>
         _shapeTextCaretStops.Add(new ShapeTextCaretStop(
             blockIndex, runIndex, paragraphIndex, textRunIndex, offset, x, y, height, lineIndex,
             rotationRadians, rotationCenter.X, rotationCenter.Y,
-            childPath?.ToArray()));
+            childPath?.ToArray(), frameBlockIndex, frameRunIndex));
 
     private static FloatingShapeData BuildFloatingShapeData(
         DrawingObjectVisualPlan plan,
@@ -19700,14 +19717,6 @@ public sealed partial class DocumentView : Control
         Point origin,
         Point center)
     {
-        if (CurrentShapeTextSelection is not { } selection
-            || selection.Start.BlockIndex != shapeData.BlockIndex
-            || selection.Start.RunIndex != shapeData.RunIndex
-            || !TryGetShapeTextTarget(
-                shapeData.BlockIndex, shapeData.RunIndex, shapeData.ChildPath,
-                out _, out var shape))
-            return;
-
         IDisposable? rotation = null;
         if (shapeData.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)
         {
@@ -19722,28 +19731,38 @@ public sealed partial class DocumentView : Control
 
         try
         {
-            foreach (var glyph in layout.Glyphs)
-            {
-                if (glyph.IsListMarker)
-                    continue;
-                var position = (shapeData.BlockIndex, shapeData.RunIndex, glyph.ParagraphIndex,
-                    glyph.RunIndex, glyph.Offset);
-                if (CompareShapeTextPositions(position, selection.Start) < 0
-                    || CompareShapeTextPositions(position, selection.End) >= 0)
-                    continue;
-
-                context.FillRectangle(SelectionBrush, new Rect(
-                    origin.X + glyph.X,
-                    origin.Y + glyph.Y,
-                    Math.Max(1, glyph.Width),
-                    Math.Max(1, glyph.Height)));
-            }
+            foreach (var bounds in ShapeTextSelectionBounds(shapeData, layout, origin))
+                context.FillRectangle(SelectionBrush, bounds);
         }
         finally
         {
             rotation?.Dispose();
         }
     }
+
+    private IEnumerable<Rect> ShapeTextSelectionBounds(
+        FloatingShapeData shapeData, DrawingObjectTextLayoutPlan layout, Point origin)
+    {
+        var owner = shapeData.TextPlan?.LinkedFrame;
+        var block = owner?.OwnerBlockIndex ?? shapeData.BlockIndex;
+        var run = owner?.OwnerRunIndex ?? shapeData.RunIndex;
+        if (CurrentShapeTextSelection is not { } selection
+            || selection.Start.BlockIndex != block || selection.Start.RunIndex != run
+            || !TryGetShapeTextTarget(block, run, shapeData.ChildPath, out _, out _))
+            yield break;
+
+        foreach (var glyph in layout.Glyphs)
+        {
+            if (glyph.IsListMarker)
+                continue;
+            var position = (block, run, glyph.ParagraphIndex, glyph.RunIndex, glyph.Offset);
+            if (CompareShapeTextPositions(position, selection.Start) >= 0
+                && CompareShapeTextPositions(position, selection.End) < 0)
+                yield return new Rect(origin.X + glyph.X, origin.Y + glyph.Y,
+                    Math.Max(1, glyph.Width), Math.Max(1, glyph.Height));
+        }
+    }
+
 
     /// <summary>
     /// Resolves the caret-stop (pre-computed by <see cref="BuildShapeTextCaretStops"/>) matching the
@@ -19759,6 +19778,7 @@ public sealed partial class DocumentView : Control
         if (_shapeCaret is not { } caret)
             return false;
 
+        ShapeTextCaretStop? fallback = null;
         foreach (var candidate in _shapeTextCaretStops)
         {
             if (candidate.BlockIndex != caret.BlockIndex
@@ -19769,11 +19789,19 @@ public sealed partial class DocumentView : Control
                 || !ShapeChildPathsEqual(candidate.ChildPath, _activeShapeTextChildPath))
                 continue;
 
-            stop = candidate;
-            return true;
+            fallback ??= candidate;
+            if (_shapeCaretFrameAffinity == (candidate.FrameBlockIndex, candidate.FrameRunIndex))
+            {
+                stop = candidate;
+                return true;
+            }
         }
-        return false;
+        if (fallback is null)
+            return false;
+        stop = fallback;
+        return true;
     }
+
 
     private static bool ShapeChildPathsEqual(IReadOnlyList<int>? a, IReadOnlyList<int>? b) =>
         a is null || b is null ? a is null && b is null : a.SequenceEqual(b);
@@ -19912,14 +19940,14 @@ public sealed partial class DocumentView : Control
                 // different (non-active) shape that merely shares this pass's loop.
                 if (IsFocused && CurrentShapeTextSelection is null
                     && TryGetActiveShapeCaretStop(out var caretStop)
-                    && caretStop.BlockIndex == sd.BlockIndex
-                    && caretStop.RunIndex == sd.RunIndex
+                    && caretStop.FrameBlockIndex == sd.BlockIndex
+                    && caretStop.FrameRunIndex == sd.RunIndex
                     && ShapeChildPathsEqual(caretStop.ChildPath, sd.ChildPath))
                 {
                     context.FillRectangle(Brushes.Black, new Rect(caretStop.X, caretStop.Y, 1.5, caretStop.Height));
                 }
                 if (IsFocused && TryGetActiveShapeCaretStop(out var imeStop)
-                    && imeStop.BlockIndex == sd.BlockIndex && imeStop.RunIndex == sd.RunIndex
+                    && imeStop.FrameBlockIndex == sd.BlockIndex && imeStop.FrameRunIndex == sd.RunIndex
                     && ShapeChildPathsEqual(imeStop.ChildPath, sd.ChildPath))
                     DrawImePreeditAt(context, new Rect(imeStop.X, imeStop.Y, 1.5, imeStop.Height));
                 rotation?.Dispose();
@@ -21646,6 +21674,7 @@ public sealed partial class DocumentView : Control
             return false;
         }
 
+        _shapeCaretFrameAffinity = (blockIndex, runIndex);
         if (childPath is null && LinkedTextBoxStory.Resolve(_doc, shape) is { } chain)
         {
             var owner = chain[0];
@@ -21719,18 +21748,22 @@ public sealed partial class DocumentView : Control
                     || hitRun.Shape is not { } hitShape || LinkedTextBoxStory.Resolve(_doc, hitShape) is not { } chain
                     || chain[0].BlockIndex != active.BlockIndex || chain[0].RunIndex != active.RunIndex)
                     return false;
-                var frame = _floatingShapes.FirstOrDefault(s => s.BlockIndex == floatHit.BlockIndex && s.RunIndex == floatHit.RunIndex);
-                if (frame is null) return false;
-                localPoint = point;
+                localPoint = UntransformPoint(point, floatHit.Rect, hitShape.RotationAngle, hitShape.FlipH, hitShape.FlipV);
                 var frameStops = _shapeTextCaretStops.Where(s => s.BlockIndex == active.BlockIndex
-                    && s.RunIndex == active.RunIndex && frame.Rect.Contains(new Point(s.X, s.Y))).ToArray();
+                    && s.RunIndex == active.RunIndex && s.FrameBlockIndex == floatHit.BlockIndex
+                    && s.FrameRunIndex == floatHit.RunIndex).ToArray();
                 if (frameStops.Length == 0) return false;
-                var nearest = frameStops.OrderBy(s => VerticalDistance(point.Y, s.Y, s.Height))
-                    .ThenBy(s => Math.Abs(point.X - s.X)).First();
+                var first = frameStops[0];
+                localPoint = RotateAround(localPoint, new Point(first.RotationCenterX, first.RotationCenterY), -first.RotationRadians);
+                var nearest = frameStops.OrderBy(s => VerticalDistance(localPoint.Y, s.Y, s.Height))
+                    .ThenBy(s => Math.Abs(localPoint.X - s.X)).First();
+                _shapeCaretFrameAffinity = (nearest.FrameBlockIndex, nearest.FrameRunIndex);
                 resolved = (nearest.BlockIndex, nearest.RunIndex, nearest.TextParagraphIndex, nearest.TextRunIndex, nearest.Offset);
                 return true;
             }
-            localPoint = point;
+            localPoint = TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var directRun) && directRun.Shape is { } directShape
+                ? UntransformPoint(point, floatHit.Rect, directShape.RotationAngle, directShape.FlipH, directShape.FlipV)
+                : point;
         }
 
         var stops = _shapeTextCaretStops
@@ -21756,6 +21789,8 @@ public sealed partial class DocumentView : Control
             .OrderBy(candidate => VerticalDistance(localPoint.Y, candidate.Y, candidate.Height))
             .ThenBy(candidate => Math.Abs(localPoint.X - candidate.X))
             .First();
+
+        _shapeCaretFrameAffinity = (stop.FrameBlockIndex, stop.FrameRunIndex);
 
         resolved = (
             stop.BlockIndex,
@@ -31407,24 +31442,13 @@ public sealed partial class DocumentView : Control
                 && (selection.Start.Block != hostIndex || selection.End.Block != hostIndex))
             return;
 
-        var plan = CrossReferences.PlanInsertion(_doc, type, target, insertAs, hyperlink, _caret.Block);
-        if (plan.BookmarkNameToAdd is not null)
-        {
-            Paragraph? bookmarkOwner;
-            if (plan.TargetNoteId is { } noteId && plan.TargetIsFootnote is { } footnote)
-                bookmarkOwner = TextDocumentStoryTraversal.EnumerateBlockParagraphs(_doc.Blocks,
-                        TextDocumentStoryTraversalOptions.IncludeNestedTables
-                        | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
-                    .FirstOrDefault(p => p.Runs.Any(r => (footnote ? r.FootnoteId : r.EndnoteId) == noteId));
-            else
-                bookmarkOwner = plan.Target.BlockIndex is { } index && index >= 0 && index < _doc.Blocks.Count
-                    ? _doc.Blocks[index] as Paragraph : null;
-
-            if (bookmarkOwner is null
+        var bookmarkOwner = MutationReferences.CrossReferenceBookmarkOwner(
+            _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
+        if (needsBookmark
+            && (bookmarkOwner is null
                 || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
-                || HasLockedContentControl(bookmarkOwner))
-                return;
-        }
+                || HasLockedContentControl(bookmarkOwner)))
+            return;
 
         var result = MutationReferences.InsertCrossReference(
             _caret.Block,
@@ -38413,7 +38437,9 @@ public sealed partial class DocumentView : Control
         double RotationRadians,
         double RotationCenterX,
         double RotationCenterY,
-        IReadOnlyList<int>? ChildPath);
+        IReadOnlyList<int>? ChildPath,
+        int FrameBlockIndex,
+        int FrameRunIndex);
 
     private sealed class FloatingShapeData
     {

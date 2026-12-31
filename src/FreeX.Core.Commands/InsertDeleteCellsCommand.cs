@@ -2029,6 +2029,7 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     private List<(uint Row, uint Col, StyleId StyleId)>? _styleOnlySnapshot;
     // R84-commands-clear-delete-5-1: see InsertCellsCommand.CaptureSparklines/RestoreSparklines.
     private List<InsertCellsCommand.SparklineBandSnapshot>? _sparklineSnapshot;
+    private List<(CellAddress Address, Cell? OldCell)>? _dataTableResults;
     public string Label => "Delete Cells";
 
     public IReadOnlyList<CellAddress> AffectedCells => _affectedCells;
@@ -2277,10 +2278,13 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
         // _movedDestinationCells, which only holds the NEW address). InsertCellsCommand's
         // VacatedAddressesForRelocatedFormulaCells yields every captured formula cell's original
         // Address unconditionally, which covers both cases (duplicates de-duped downstream).
+        // A What-If Data Table whose input cell was deleted shows #REF!, as in Excel.
+        _dataTableResults = CellShiftDataTables.ShowDeletedInputs(sheet);
         _affectedCells = _mutationSnapshot!.BuildAffectedCells(
             (affectedScope?.AllCells() ?? [])
                 .Concat(_movedDestinationCells ?? Enumerable.Empty<CellAddress>())
-                .Concat(InsertCellsCommand.VacatedAddressesForRelocatedFormulaCells(_capturedCells ?? [])));
+                .Concat(InsertCellsCommand.VacatedAddressesForRelocatedFormulaCells(_capturedCells ?? []))
+                .Concat(_dataTableResults?.Select(result => result.Address) ?? []));
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -2288,6 +2292,9 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     {
         if (_snapshot is null) return;
         var sheet = ctx.GetSheet(_sheetId);
+        // The last thing Apply did, so undone first, at the cells' post-delete addresses.
+        CellShiftDataTables.Restore(sheet, _dataTableResults);
+        _dataTableResults = null;
 
         // R96-commands-undo-affected-cells-2: see InsertCellsCommand.Revert above.
         // R98-commands-dependency-vacated-2: capture the CURRENT (post-Apply, pre-Revert) address of

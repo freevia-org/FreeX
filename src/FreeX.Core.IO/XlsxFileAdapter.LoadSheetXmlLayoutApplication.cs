@@ -27,6 +27,10 @@ public sealed partial class XlsxFileAdapter
             sheet.AllowEditRangePasswords[new GridRange(
                 new CellAddress(sheet.Id, range.Start.Row, range.Start.Col),
                 new CellAddress(sheet.Id, range.End.Row, range.End.Col))] = password;
+        foreach (var (range, info) in layout.AllowEditRangeInfo)
+            sheet.AllowEditRangeInfo[new GridRange(
+                new CellAddress(sheet.Id, range.Start.Row, range.Start.Col),
+                new CellAddress(sheet.Id, range.End.Row, range.End.Col))] = info;
         foreach (var range in layout.MergedRegions)
             sheet.AddMergedRegion(new GridRange(
                 new CellAddress(sheet.Id, range.Start.Row, range.Start.Col),

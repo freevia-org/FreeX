@@ -458,8 +458,17 @@ public static class CommandGuards
             if (!range.Contains(address))
                 continue;
 
-            if (!IsPasswordProtected(sheet, range) || sheet.UnlockedAllowEditRanges.Contains(range))
+            if (sheet.UnlockedAllowEditRanges.Contains(range))
                 return true;
+            if (!IsPasswordProtected(sheet, range))
+            {
+                // A range that only listed users may edit, with no password: FreeX cannot tell
+                // whether the person editing is on the list, so it stays locked, as it is in
+                // Excel for anyone who is not.
+                if (sheet.AllowEditRangeInfo.GetValueOrDefault(range) is { HasUsers: true })
+                    continue;
+                return true;
+            }
         }
 
         var styleId = sheet.GetEffectiveStyleId(address.Row, address.Col);

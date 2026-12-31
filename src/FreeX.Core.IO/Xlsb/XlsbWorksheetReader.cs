@@ -53,7 +53,8 @@ internal sealed class XlsbWorksheetReader
     {
         var records = XlsbRecordReader.ReadAll(_bytes).ToList();
         XElement? sheetViews = null, currentView = null, cols = null, sheetData = null, currentRow = null;
-        XElement? merges = null, validations = null, hyperlinks = null;
+        XElement? merges = null, validations = null, hyperlinks = null, protectedRanges = null;
+        XAttribute[]? strongPassword = null;
         XElement? rowBreaks = null, colBreaks = null, currentBreaks = null, tableParts = null;
         var row = -1;
 
@@ -131,6 +132,15 @@ internal sealed class XlsbWorksheetReader
                     break;
                 case XlsbRecordType.SheetProtection:
                     _elements.Add(ReadSheetProtection(r));
+                    break;
+                case XlsbRecordType.RangeProtectionIso:
+                    strongPassword = ReadStrongRangePassword(r);
+                    break;
+                case XlsbRecordType.RangeProtection:
+                    protectedRanges ??= AddElement(new XElement(M("protectedRanges")));
+                    if (ReadRangeProtection(r, strongPassword) is { } protectedRange)
+                        protectedRanges.Add(protectedRange);
+                    strongPassword = null;
                     break;
                 case XlsbRecordType.BeginAFilter:
                     _elements.Add(XlsbAutoFilterCodec.Read(records, ref i));
@@ -452,15 +462,9 @@ internal sealed class XlsbWorksheetReader
         var first = (Row: r.I32(), Column: r.I32());
         var second = (Row: r.I32(), Column: r.I32());
         var flags = r.U8();
-        // As Excel 365 writes them: fRw 0x01, fTbl2 0x02, fDeleted1 0x04 and fDeleted2 0x08 (an
-        // input cell that was deleted, which FreeX does not keep), fAlwaysCalc 0x10 (the next bit;
-        // Excel's own tables did not set it).
-        if ((flags & 0x0C) != 0)
-        {
-            _warnings.AddCell("[xlsb]: What-if data tables are kept as their current values only", _sheetName, range.FirstRow, range.FirstColumn);
-            return null;
-        }
-
+        // As Excel 365 writes them: fRw 0x01, fTbl2 0x02, and fDeleted1 0x04 and fDeleted2 0x08
+        // for an input cell that was deleted, whose old address Excel keeps (as del1 and del2 with
+        // r1 and r2 in an .xlsx). Excel's own tables set no other bit.
         var twoInputs = (flags & 0x02) != 0;
         var formula = new XElement(M("f"),
             new XAttribute("t", "dataTable"),
@@ -470,8 +474,10 @@ internal sealed class XlsbWorksheetReader
             new XAttribute("r1", XlsbCellRange.CellName(first.Row, first.Column)));
         if (twoInputs)
             formula.SetAttributeValue("r2", XlsbCellRange.CellName(second.Row, second.Column));
-        if ((flags & 0x10) != 0)
-            formula.SetAttributeValue("ca", "1");
+        if ((flags & 0x04) != 0)
+            formula.SetAttributeValue("del1", "1");
+        if ((flags & 0x08) != 0)
+            formula.SetAttributeValue("del2", "1");
         return (range.FirstRow, range.FirstColumn, formula);
     }
 
@@ -652,6 +658,66 @@ internal sealed class XlsbWorksheetReader
             value = BitConverter.Int64BitsToDouble((long)bits);
         }
         return (rk & 0x1) != 0 ? value / 100 : value;
+    }
+
+    // BrtRangeProtectionIso: the password of the range in the BrtRangeProtection after it, which
+    // repeats the cells and the title, with protPwd 0 (MS-XLSB 2.4.767).
+    private static XAttribute[]? ReadStrongRangePassword(XlsbPayloadReader r)
+    {
+        var spinCount = r.U32();
+        r.RangeList();
+        r.WideString();
+        r.Skip(r.I32());
+        var hash = r.Bytes(r.I32()).ToArray();
+        var salt = r.Bytes(r.I32()).ToArray();
+        var algorithm = r.NullableWideString();
+        return hash.Length == 0 || string.IsNullOrEmpty(algorithm)
+            ? null
+            :
+            [
+                new XAttribute("algorithmName", algorithm),
+                new XAttribute("hashValue", Convert.ToBase64String(hash)),
+                new XAttribute("saltValue", Convert.ToBase64String(salt)),
+                new XAttribute("spinCount", spinCount.ToString(CultureInfo.InvariantCulture)),
+            ];
+    }
+
+    // BrtRangeProtection (MS-XLSB 2.4.765): a range of Allow Users to Edit Ranges, with its
+    // password's 16-bit verifier, its cells, its title and the users who may edit it without the
+    // password (a Windows security descriptor). The users are kept as the .xlsx keeps them, as
+    // SDDL text (securityDescriptor). When they cannot be converted (off Windows, or a descriptor
+    // that is not valid), a range only they could edit would be open to everyone; one with no
+    // password of its own is left out, so its cells stay locked by the sheet's protection.
+    private XElement? ReadRangeProtection(XlsbPayloadReader r, XAttribute[]? strongPassword)
+    {
+        var password = r.U16();
+        var cells = r.RangeList();
+        var title = r.WideString();
+        var usersLength = r.Remaining >= 4 ? r.I32() : 0;
+        var users = usersLength > 0 && usersLength <= r.Remaining ? r.Bytes(usersLength).ToArray() : [];
+        var hasUsers = usersLength > 0;
+        if (cells.Count == 0)
+            return null;
+        var usersSddl = users.Length > 0 ? AllowEditRangeGroups.SddlFromBinary(users) : null;
+        if (hasUsers && usersSddl is null)
+        {
+            if (password == 0 && strongPassword is null)
+            {
+                _warnings.Add($"[xlsb]: Range \"{title}\" on sheet \"{_sheetName}\" can be edited only by the users listed for it, which FreeX could not read; it was left out, so its cells stay locked while the sheet is protected.");
+                return null;
+            }
+            _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password could not be read; everyone now needs the range's password.");
+        }
+        var range = new XElement(M("protectedRange"),
+            new XAttribute("sqref", XlsbCellRange.ToSqref(cells)),
+            new XAttribute("name", title));
+        if (password != 0)
+            range.SetAttributeValue("password", password.ToString("X4", CultureInfo.InvariantCulture));
+        if (strongPassword is not null)
+            range.Add(strongPassword);
+        if (usersSddl is not null)
+            range.SetAttributeValue("securityDescriptor", usersSddl);
+        return range;
     }
 
     private static XElement ReadSheetProtection(XlsbPayloadReader r)

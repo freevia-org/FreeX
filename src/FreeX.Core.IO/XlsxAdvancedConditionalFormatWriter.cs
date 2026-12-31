@@ -599,7 +599,7 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
     /// what to highlight -- it evaluates this formula, so a rule saved without one is inert on
     /// reopen even though it round-trips through FreeX's own (attribute-driven) evaluator fine.
     /// </summary>
-    private static string BuildSynthesizedTextRuleFormula(CfRuleType type, string? text, string topLeftReference)
+    internal static string BuildSynthesizedTextRuleFormula(CfRuleType type, string? text, string topLeftReference)
     {
         var quotedText = QuoteFormulaTextLiteral(text);
         return type switch
@@ -618,7 +618,7 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
     /// <see cref="BuildSynthesizedTextRuleFormula"/> above -- FreeX's rule-creation path never
     /// populates <see cref="ConditionalFormat.FormulaText"/> for these types either.
     /// </summary>
-    private static string BuildSynthesizedBlankOrErrorRuleFormula(CfRuleType type, string topLeftReference) => type switch
+    internal static string BuildSynthesizedBlankOrErrorRuleFormula(CfRuleType type, string topLeftReference) => type switch
     {
         CfRuleType.Blanks => $"LEN(TRIM({topLeftReference}))=0",
         CfRuleType.NoBlanks => $"LEN(TRIM({topLeftReference}))<>0",
@@ -638,7 +638,7 @@ internal static partial class XlsxAdvancedConditionalFormatWriter
     /// <paramref name="period"/> is expected to already be normalized (see
     /// <see cref="XlsxAdvancedConditionalFormatMetadata.NormalizeDateOccurringPeriod"/>).
     /// </summary>
-    private static string BuildSynthesizedDateOccurringRuleFormula(string period, string topLeftReference) => period switch
+    internal static string BuildSynthesizedDateOccurringRuleFormula(string period, string topLeftReference) => period switch
     {
         "yesterday" => $"FLOOR({topLeftReference},1)=TODAY()-1",
         "today" => $"FLOOR({topLeftReference},1)=TODAY()",
