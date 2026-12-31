@@ -117,6 +117,11 @@ internal static class XlsxNamedRangeMapper
         }
     }
 
+    // A reference to a linked workbook ([1]Data!$A$1, '[1]My Data'!$A$1), which is no range of this
+    // workbook: kept as a formula, which evaluates from the link's cached values.
+    private static bool IsLinkedWorkbookRefersTo(string refersTo) =>
+        refersTo.StartsWith('[') || refersTo.StartsWith("'[", StringComparison.Ordinal);
+
     private static void LoadDefinedNames(
         IXLDefinedNames namedRanges,
         Workbook workbook,
@@ -147,6 +152,7 @@ internal static class XlsxNamedRangeMapper
                 if (IsFormulaExpression(refersToBody) || IsSheetSpanRefersTo(refersToBody) ||
                     IsBareDefinedNameAliasRefersTo(workbook, refersToBody) ||
                     IsConstantLiteralRefersTo(refersToBody) ||
+                    IsLinkedWorkbookRefersTo(refersToBody) ||
                     refersToBody.Contains("#REF!", StringComparison.OrdinalIgnoreCase))
                 {
                     // Named formula, a 3-D sheet-span reference (e.g. Sheet1:Sheet3!$A$1), a bare
