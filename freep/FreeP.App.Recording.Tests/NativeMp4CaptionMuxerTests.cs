@@ -44,7 +44,10 @@ public sealed class NativeMp4CaptionMuxerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("WEBVTT\n\n00:00.100 --> 00:00.500\n<b>Hello</b>")]
+    [InlineData("WEBVTT\n\n00:00.100 --> 00:00.500\n<v Speaker>Hello</v>")]
+    [InlineData("WEBVTT\n\n00:00.100 --> 00:00.500 position:20%\nHello")]
+    [InlineData("WEBVTT\n\nSTYLE\n::cue { color: red }\n\n00:00.100 --> 00:00.500\nHello")]
+    [InlineData("WEBVTT\n\n00:00.100 --> 00:00.500\n<b><i>Hello</b></i>")]
     [InlineData("WEBVTT\n\n00:00.100 --> 00:00.500\nA\n\n00:00.300 --> 00:00.600\nB")]
     public void Prepare_RejectsUnsupportedCaptions(string text)
     {
@@ -52,6 +55,35 @@ public sealed class NativeMp4CaptionMuxerTests : IDisposable
         File.WriteAllText(path, text);
         NativeMp4CaptionMuxer.CanPrepare(Plan(path), out var reason).Should().BeFalse();
         reason.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void Mux_PreservesInlineStylesAndDecodedText()
+    {
+        var path = Path.Combine(_directory, "video.mp4");
+        var captions = Path.Combine(_directory, "captions.vtt");
+        File.WriteAllText(captions, "WEBVTT\n\n00:00.000 --> 00:00.900\nA<b>B<i>é</i></b><u>&amp;</u>\nZ\n");
+        var mvhd = new byte[100];
+        BinaryPrimitives.WriteUInt32BigEndian(mvhd.AsSpan(12), 1000);
+        File.WriteAllBytes(path, Box("moov", Box("mvhd", mvhd)));
+        NativeMp4CaptionMuxer.CanPrepare(Plan(captions), out var reason).Should().BeTrue(reason);
+        NativeMp4CaptionMuxer.Mux(path, Plan(captions), CancellationToken.None);
+        var output = File.ReadAllBytes(path);
+        var stbl = FindBox(FindBox(FindBox(FindBox(FindBox(output, "moov"), "trak"), "mdia"), "minf"), "stbl");
+        var offset = checked((int)BinaryPrimitives.ReadUInt64BigEndian(FindBox(stbl, "co64").AsSpan(8)));
+        var length = BinaryPrimitives.ReadUInt16BigEndian(output.AsSpan(offset));
+        Encoding.UTF8.GetString(output, offset + 2, length).Should().Be("ABé&\nZ");
+        var styl = output.AsSpan(offset + 2 + length);
+        Encoding.ASCII.GetString(styl.Slice(4, 4)).Should().Be("styl");
+        BinaryPrimitives.ReadUInt16BigEndian(styl[8..]).Should().Be(3);
+        var expected = new[] { (1, 2, 1), (2, 3, 3), (3, 4, 4) };
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var record = styl.Slice(10 + 12 * i, 12);
+            BinaryPrimitives.ReadUInt16BigEndian(record).Should().Be((ushort)expected[i].Item1);
+            BinaryPrimitives.ReadUInt16BigEndian(record[2..]).Should().Be((ushort)expected[i].Item2);
+            record[6].Should().Be((byte)expected[i].Item3);
+        }
     }
 
     private static PresentationVideoMediaMuxPlan Plan(string path) => new([], [],

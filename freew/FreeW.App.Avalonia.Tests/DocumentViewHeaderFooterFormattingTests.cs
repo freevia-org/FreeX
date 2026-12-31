@@ -10,6 +10,70 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewHeaderFooterFormattingTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tabbed_story_starts_at_the_authored_indent(bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            (double First, double Second, double PdfFirst) Measure(double indent, double firstIndent)
+            {
+                var doc = TextDocument.CreateEmpty();
+                var story = new HeaderFooter("Left\tRight");
+                story.Paragraphs[0].Formatting = ParagraphFormatting.Default with
+                {
+                    IndentLeftPt = indent, FirstLineIndentPt = firstIndent
+                };
+                if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+                else doc.FinalSectionHeadersFooters.Header = story;
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                var items = view.HeaderFooterItemsFull;
+                var pdf = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+                    .Single(op => op.Text == "Left");
+                return (items.Single(item => item.Text == "Left").X,
+                    items.Single(item => item.Text == "Right").X, pdf.X);
+            }
+            var baseline = Measure(0, 0);
+            var indented = Measure(12, 6);
+            (indented.First - baseline.First).Should().BeApproximately(24, 0.1);
+            (indented.Second - baseline.Second).Should().BeApproximately(0, 0.1);
+            (indented.PdfFirst - baseline.PdfFirst).Should().BeApproximately(18, 0.1);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Story_paragraph_indents_apply_to_screen_and_pdf(bool footer)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("First\nSecond");
+            story.Paragraphs[0].Formatting = ParagraphFormatting.Default with
+            {
+                IndentLeftPt = 24, IndentRightPt = 12, FirstLineIndentPt = 18
+            };
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var items = view.HeaderFooterItemsFull.Where(item => item.Text is "First" or "Second").ToArray();
+            items.Should().HaveCount(2);
+            (items[0].X - items[1].X).Should().BeApproximately(24, 0.1);
+            var pdf = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+                .Where(op => op.Text is "First" or "Second").ToArray();
+            pdf.Should().HaveCount(2);
+            (pdf[0].X - pdf[1].X).Should().BeApproximately(18, 0.1);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(false, VerticalAlign.Superscript)]
     [InlineData(false, VerticalAlign.Subscript)]
     [InlineData(true, VerticalAlign.Superscript)]
