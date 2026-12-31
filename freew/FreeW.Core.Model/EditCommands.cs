@@ -201,9 +201,11 @@ public sealed class SetParagraphFormattingCommand(int index, ParagraphFormatting
 public sealed class SetParagraphStyleCommand(int index, string? styleId) : IDocumentCommand
 {
     private string? _previous;
+    private ParagraphFormatRevision? _previousRevision;
     private bool _applied;
 
     public string Label => "Apply Style";
+    public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
 
     // r205 census, fixed r206: an equal-value setter -- see SetCellShadingCommand.HasEffect.
     public bool HasEffect(IDocumentCommandContext context) =>
@@ -213,14 +215,19 @@ public sealed class SetParagraphStyleCommand(int index, string? styleId) : IDocu
     {
         if (!TryGetParagraph(context, index, out var paragraph)) return;
         _previous = paragraph.StyleId;
-        paragraph.StyleId = styleId;
+        _previousRevision = paragraph.ParagraphFormatRevision;
+        StyleFormattingRevisionPlanner.ApplyParagraphStyle(paragraph, styleId, context.Document,
+            context.RevisionAuthor, TrackedFormattingRevisionFactory.CurrentDateXml());
         _applied = true;
     }
 
     public void Revert(IDocumentCommandContext context)
     {
         if (_applied && TryGetParagraph(context, index, out var styleTarget))
+        {
             styleTarget.StyleId = _previous;
+            styleTarget.ParagraphFormatRevision = _previousRevision;
+        }
     }
 
     // r521: sibling of r520's TryGetTable. Same unchecked cast, and worse placed -- HasEffect

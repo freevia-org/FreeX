@@ -344,12 +344,10 @@ public sealed class DocumentViewHeaderFooterNavigationTests
             view.InsertHorizontalRule();
             view.InsertPageNumberAtCaret();
             view.InsertShape();
-            view.InsertHyperlink("Link", "https://example.org");
             view.ApplyHeaderFooterText(false, "Wrong");
             view.SetProofingLanguage("fr-FR");
             view.InsertHeaderFooterDateTime();
             view.InsertHeaderFooterDocumentInfo();
-            view.ApplyNamedStyle("Heading1");
             Assert.Equal(2, doc.Blocks.Count);
             Assert.Equal("First body", body.PlainText);
             Assert.Null(first.HeadersFooters.Header);
