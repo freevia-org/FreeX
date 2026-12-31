@@ -38,6 +38,59 @@ public sealed class XlsbDataTableTests
         saved.GetCell(4, 3)!.FormulaText.Should().Be("A2*10");
     }
 
+    [Fact]
+    public void DataTables_AreWrittenWithTheFlagsExcelWrites()
+    {
+        // Excel 365 writes 0x00 for a table down a column, 0x01 along a row and 0x03 with two inputs.
+        TableFlags(Save(CreateTables())).Should().Equal(0x00, 0x03, 0x01);
+    }
+
+    [Fact]
+    public void ATableWithTwoInputsFromExcel_IsReadWithBothInputs()
+    {
+        var bytes = Save(CreateTables());
+        TableFlags(bytes).Should().Contain(0x03);
+
+        // The bytes Excel writes for E3:G5 (inputs A1 and B1) read back as that table, not as one
+        // along a row with a single input.
+        Tables(Load(bytes).Sheets[0]).Should().Contain("E3:G5 E3 A1 B1 two");
+    }
+
+    // The last byte of each BrtTable (0x01AC) in the first sheet, in file order.
+    private static List<byte> TableFlags(byte[] file)
+    {
+        using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(file));
+        using var stream = new MemoryStream();
+        archive.GetEntry("xl/worksheets/sheet1.bin")!.Open().CopyTo(stream);
+        var bytes = stream.ToArray();
+        var flags = new List<byte>();
+        var position = 0;
+        int Read(int most)
+        {
+            int value = 0, shift = 0;
+            for (var index = 0; index < most; index++)
+            {
+                var b = bytes[position++];
+                value |= (b & 0x7F) << shift;
+                shift += 7;
+                if (b < 0x80)
+                    break;
+            }
+            return value;
+        }
+
+        while (position < bytes.Length)
+        {
+            var type = Read(2);
+            var size = Read(4);
+            if (type == 0x01AC)
+                flags.Add(bytes[position + size - 1]);
+            position += size;
+        }
+
+        return flags;
+    }
+
     private static IEnumerable<string> Tables(Sheet sheet) =>
         sheet.DataTableRegistrations.Select(table =>
             $"{Name(table.TableRange.Start)}:{Name(table.TableRange.End)} {Name(table.FormulaCell)} {Name(table.InputCell)} " +

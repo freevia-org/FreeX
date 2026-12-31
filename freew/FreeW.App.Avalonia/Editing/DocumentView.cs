@@ -30332,6 +30332,12 @@ public sealed partial class DocumentView : Control
     public void ApplyMultiLevelListDefinition(MultilevelListDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        if (IsEditingLocked) return;
+        if (_hfCaret is not null)
+        {
+            ApplyHeaderFooterMultilevelListDefinition(definition);
+            return;
+        }
         if (_shapeCaret is not null)
         {
             var ownsGroup = !_bus.IsUndoGroupOpen;
