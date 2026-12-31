@@ -205,6 +205,12 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
             throw new InvalidOperationException("The semantic node is no longer an invokable hyperlink.");
     }
 
+    internal void InvokeNoteNode(DocumentAccessibilityNode node)
+    {
+        if (!_owner.TryActivateAutomationNote(node))
+            throw new InvalidOperationException("The note is no longer available for activation.");
+    }
+
     internal bool IsNodeSelected(DocumentAccessibilityNode node) =>
         node.Id == DocumentView.AutomationTextSelectionId ? UnrepresentedTextSelection() is not null
         : node.IsFloatingObject ? _owner.AutomationNodeIsSelected(node) : _owner.IsAutomationTextNodeSelected(node);
@@ -308,7 +314,7 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
             DocumentAccessibilityNodeKind.HeaderFooterStory =>
                 new DocumentValueAutomationPeer(this, node.Id),
             DocumentAccessibilityNodeKind.Footnote or DocumentAccessibilityNodeKind.Endnote =>
-                new DocumentValueAutomationPeer(this, node.Id),
+                new DocumentNoteAutomationPeer(this, node.Id),
             DocumentAccessibilityNodeKind.ListItem =>
                 new DocumentValueAutomationPeer(this, node.Id),
             DocumentAccessibilityNodeKind.TextRun =>
@@ -654,4 +660,14 @@ internal sealed class DocumentHyperlinkAutomationPeer : DocumentValueAutomationP
     }
 
     public void Invoke() => _root.InvokeNode(Node);
+}
+
+internal sealed class DocumentNoteAutomationPeer : DocumentValueAutomationPeer, IInvokeProvider
+{
+    private readonly DocumentViewAutomationPeer _root;
+
+    public DocumentNoteAutomationPeer(DocumentViewAutomationPeer root, string nodeId)
+        : base(root, nodeId) => _root = root;
+
+    public void Invoke() => _root.InvokeNoteNode(Node);
 }
