@@ -17,6 +17,9 @@ internal sealed class XlsbSharedStringTable
 
     public int TotalReferences { get; set; }
 
+    /// <summary>The text of the string at <paramref name="index"/>; empty when there is none.</summary>
+    public string Text(int index) => index >= 0 && index < _items.Count ? _items[index].Text : string.Empty;
+
     public static XlsbSharedStringTable FromXml(XDocument? document, XlsbStylesWriter styles)
     {
         var table = new XlsbSharedStringTable();

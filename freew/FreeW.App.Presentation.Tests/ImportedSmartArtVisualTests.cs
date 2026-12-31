@@ -123,6 +123,31 @@ public sealed class ImportedSmartArtVisualTests
     }
 
     [Theory]
+    [InlineData("rightArrow", 20d, 20d)]
+    [InlineData("leftArrow", 100d, 20d)]
+    [InlineData("upArrow", 40d, 50d)]
+    [InlineData("downArrow", 40d, 10d)]
+    [InlineData("leftRightArrow", 20d, 30d)]
+    [InlineData("upDownArrow", 60d, 10d)]
+    public void ImportedArrowPreservesDirectionAndAdjustment(string preset, double firstX, double firstY)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>",
+            $"<a:prstGeom prst=\"{preset}\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 50000\"/>"
+            + "<a:gd name=\"adj2\" fmla=\"val 50000\"/></a:avLst></a:prstGeom>");
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var points = plan.LayoutGeometry!.Nodes.Single().PolygonPoints;
+        points.Should().HaveCount(preset is "leftRightArrow" or "upDownArrow" ? 10 : 7);
+        points[0].Should().Be(new SmartArtLayoutPoint(firstX, firstY));
+        points.All(p => p.X >= 20 && p.X <= 100 && p.Y >= 10 && p.Y <= 50).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("lgDashDot", true)]
     [InlineData("unknownDash", false)]
     public void ImportedOutlineDash_PreservesSupportedPresets(string dash, bool supported)
@@ -315,6 +340,32 @@ public sealed class ImportedSmartArtVisualTests
         path.Commands[2].ControlPoint1!.Value.Y.Should().BeApproximately(50 - 20 * 2d / 3, 0.00001);
         path.Commands[2].ControlPoint2!.Value.Y.Should().BeApproximately(10 + 20 * 2d / 3, 0.00001);
         path.Commands[2].Point.Should().Be(path.Start);
+    }
+
+    [Theory]
+    [InlineData(5400000, 60d, 50d)]
+    [InlineData(-5400000, 60d, 10d)]
+    [InlineData(21600000, 100d, 30d)]
+    public void ImportedCustomArc_ProjectsSignedSweep(int sweep, double endX, double endY)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        var custom = "<a:custGeom><a:pathLst><a:path w=\"100\" h=\"100\">"
+            + "<a:moveTo><a:pt x=\"100\" y=\"50\"/></a:moveTo>"
+            + $"<a:arcTo wR=\"50\" hR=\"50\" stAng=\"0\" swAng=\"{sweep}\"/>"
+            + "<a:lnTo><a:pt x=\"0\" y=\"0\"/></a:lnTo><a:close/>"
+            + "</a:path></a:pathLst></a:custGeom>";
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>", custom);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var commands = plan.LayoutGeometry!.Nodes.Single().CustomPath!.Commands;
+        var arc = commands.Take(commands.Count - 1).ToList();
+        arc.Should().HaveCount(sweep == 21600000 ? 4 : 1);
+        arc.Should().OnlyContain(c => c.Kind == CustomShapePathCommandKind.CubicBezierTo);
+        arc[^1].Point.X.Should().BeApproximately(endX, 0.00001);
+        arc[^1].Point.Y.Should().BeApproximately(endY, 0.00001);
     }
 
     [Theory]

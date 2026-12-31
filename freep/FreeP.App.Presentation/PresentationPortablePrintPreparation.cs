@@ -32,8 +32,7 @@ public static class PresentationPortablePrintPreparation
             selection.Sides != PrintSides.PrinterDefault ||
             selection.PrinterOptions is not null)
             throw new NotSupportedException("The PDF print handoff does not support additional printer overrides.");
-        if (request.ColorMode != PresentationPrintColorMode.Color ||
-            (request.FrameSlides && request.Layout != PresentationPrintLayoutKind.Handouts))
+        if (request.ColorMode != PresentationPrintColorMode.Color)
             throw new NotSupportedException("The selected color or frame setting is not supported by this PDF print layout.");
 
         var plan = PresentationPrintOutputPackageExecutor.BuildPackagePlan(request, presentation);
@@ -44,7 +43,7 @@ public static class PresentationPortablePrintPreparation
         var prepared = request with { Copies = selection.Copies, Collate = selection.Collate,
             Orientation = selection.Orientation == PrintOrientation.Document ? request.Orientation : selection.Orientation,
             Paper = selection.Paper is { } paper ? new(paper.WidthPoints, paper.HeightPoints) : request.Paper,
-            Scaling = selection.Scaling == PrintPageScaling.ActualSize ? PresentationPrintScaling.ActualSize : request.Scaling };
+            Scaling = selection.Scaling == PrintPageScaling.ActualSize ? PresentationPrintScaling.ActualSize : PresentationPrintScaling.Fit };
         if (selection.EffectivePageRange.Kind == PrintPageRangeKind.All)
             return prepared;
 

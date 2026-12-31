@@ -380,8 +380,10 @@ public static class PresentationPrintOutputPackageExecutor
         PresentationSlideImageRendererWithPrintMarkup? markup)
     {
         var document = PresentationRasterPdfExporter.BuildDocument(presentation, rasterRequest, render, markup);
+        if (request.FrameSlides)
+            return WriteSelectedDocument(PresentationPrintSlideFrames.Compose(document), request, vectorWriter, "FreeP slides PDF");
         if (request.Paper is null && request.Orientation == Free.Shared.AppServices.Printing.PrintOrientation.Document)
-            return rasterWriter(document);
+            return rasterWriter(PresentationPrintOutputPages.Select(document, request.OutputPageRange));
 
         var pages = document.Pages.Select(page => new PdfContentPage(page.WidthPoints, page.HeightPoints,
             [new PdfImage(0, 0, page.WidthPoints, page.HeightPoints, page.ImageBytes, "image/png")],

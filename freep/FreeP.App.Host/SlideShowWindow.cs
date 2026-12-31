@@ -767,7 +767,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _slideCanvas.BeginAnimation(OpacityProperty, anim);
     }
 
-    private void PlayFlashTransition(Slide slide, int durationMs)
+    private void PlayFlashTransition(Slide slide, int durationMs, bool throughBlack = false)
     {
         var snapshot = CaptureCurrentSlide();
 
@@ -788,6 +788,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             Grid.SetZIndex(_transitionBackImage, 2);
         }
 
+        _transitionFlashOverlay.Fill = throughBlack ? Brushes.Black : Brushes.White;
         _transitionFlashOverlay.Visibility = Visibility.Visible;
         _transitionFlashOverlay.Opacity = 0;
         Grid.SetZIndex(_transitionFlashOverlay, 3);
@@ -798,11 +799,20 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
         };
         var flash = new DoubleAnimationUsingKeyFrames();
-        flash.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(0)));
-        flash.KeyFrames.Add(new SplineDoubleKeyFrame(
-            1, KeyTime.FromPercent(0.45), new KeySpline(0.2, 0, 0.8, 1)));
-        flash.KeyFrames.Add(new SplineDoubleKeyFrame(
-            0, KeyTime.FromPercent(1), new KeySpline(0.2, 0, 0.8, 1)));
+        if (throughBlack)
+        {
+            flash.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(0)));
+            flash.KeyFrames.Add(new LinearDoubleKeyFrame(SlideShowBlackFadePlanner.BlackOpacity(SlideShowBlackFadePlanner.PeakProgress), KeyTime.FromPercent(SlideShowBlackFadePlanner.PeakProgress)));
+            flash.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+        }
+        else
+        {
+            flash.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(0)));
+            flash.KeyFrames.Add(new SplineDoubleKeyFrame(
+                1, KeyTime.FromPercent(0.45), new KeySpline(0.2, 0, 0.8, 1)));
+            flash.KeyFrames.Add(new SplineDoubleKeyFrame(
+                0, KeyTime.FromPercent(1), new KeySpline(0.2, 0, 0.8, 1)));
+        }
         flash.Duration = duration;
         var transitionCompleted = CaptureTransitionCompletion();
         flash.Completed += (_, _) =>
@@ -818,7 +828,17 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         };
 
         if (snapshot is not null)
-            _transitionBackImage.BeginAnimation(UIElement.OpacityProperty, outgoing);
+        {
+            if (throughBlack)
+            {
+                var switchSlide = new DoubleAnimationUsingKeyFrames { Duration = duration };
+                switchSlide.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromPercent(0)));
+                switchSlide.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromPercent(SlideShowBlackFadePlanner.PeakProgress)));
+                _transitionBackImage.BeginAnimation(UIElement.OpacityProperty, switchSlide);
+            }
+            else
+                _transitionBackImage.BeginAnimation(UIElement.OpacityProperty, outgoing);
+        }
         _transitionFlashOverlay.BeginAnimation(UIElement.OpacityProperty, flash);
     }
 

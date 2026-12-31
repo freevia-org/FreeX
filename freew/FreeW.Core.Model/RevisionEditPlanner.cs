@@ -43,6 +43,27 @@ public static class RevisionEditPlanner
         if (string.IsNullOrEmpty(text))
             return target;
 
+        // A cross-reference is one field, not two fields surrounding newly typed text.
+        // Only coalesce ordinary typing whose formatting and revision state can be represented by that run.
+        if (options == default)
+        {
+            var start = 0;
+            for (var index = 0; index < paragraph.Runs.Count; index++)
+            {
+                var source = paragraph.Runs[index];
+                var local = target - start;
+                if (local > 0 && local < source.Text.Length && source.CrossReference is not null
+                    && source.Revision == RevisionKind.None && source.Formatting == formatting)
+                {
+                    paragraph.Runs[index] = CloneRunWithText(source, source.Text.Insert(local, text));
+                    return target + text.Length;
+                }
+                start += source.Text.Length;
+                if (start >= target)
+                    break;
+            }
+        }
+
         var insertion = new Run(text, formatting)
         {
             Revision = options.Revision,

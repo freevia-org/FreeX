@@ -126,13 +126,18 @@ public sealed partial class XlsxFileAdapter
 
         if (modelUnchanged && !mustDropVbaProject)
         {
-            if (mustRetypeWorkbook)
+            // Links kept relative to the opened file are rewritten when it is saved to another folder.
+            var rebaseLinks = workbook.ExternalLinks.Count > 0 && ExternalLinkPathRebase.Folders(workbook) is not null;
+            if (mustRetypeWorkbook || rebaseLinks)
             {
-                // Retype a copy: the target may be write-only or unseekable (a plain copy of the
+                // Change a copy: the target may be write-only or unseekable (a plain copy of the
                 // source never needed more), and a zip can only be updated in a seekable, readable stream.
                 using var copy = new MemoryStream();
                 sourcePackage!.CopyTo(copy);
-                SetPlainWorkbookContentType(copy);
+                if (mustRetypeWorkbook)
+                    SetPlainWorkbookContentType(copy);
+                if (rebaseLinks)
+                    XlsxExternalLinkPathRebaser.Apply(copy, workbook);
                 copy.Position = 0;
                 copy.CopyTo(stream);
             }
@@ -408,7 +413,12 @@ public sealed partial class XlsxFileAdapter
                                 }
                         }
                     }
+                    // A one-cell Ctrl+Shift+Enter array (from an .xls, or an .xlsx not yet recalculated)
+                    // has no array extent registered, since nothing spills from it; it is still an
+                    // array, and written as a plain formula SUM(IFERROR(B1:B4,0)) would give 1 instead
+                    // of 6 in Excel.
                     else if (hasExtent || staleBlockedExtent ||
+                             (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows > 0 && cell.LegacyArrayCols > 0) ||
                              (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.Value is ErrorValue { Code: "#SPILL!" }) ||
                              (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0 && CallsAUserFunction(cell.FormulaText!)))
                     {
@@ -899,6 +909,7 @@ public sealed partial class XlsxFileAdapter
         {
             ApplyDynamicArrayCollapsedMetadataMarkers(package, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
             RestoreUnparsedFormulaText(package, unparsedFormulasBySheet);
+            XlsxExternalLinkPathRebaser.Apply(package, workbook);
             sourcePackage?.RestoreWorkbookDefinedNames(package, workbook);
             // The source's template type is merged back like any other part's; a plain target
             // must not keep it (or a macroEnabled one), or Excel will not open the .xlsx.
@@ -1037,6 +1048,10 @@ public sealed partial class XlsxFileAdapter
             if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, worksheetPath, worksheetXml);
         }
+
+        // A formula ClosedXML could not parse comes back with its linked workbooks spelled out
+        // ('[Book.xlsx]Sheet1'!A1); they are written as the externalReference numbers Excel expects.
+        XlsxExternalLinkAuthoringWriter.RewriteBookReferences(archive);
     }
 
     private static void ApplyDynamicArrayCollapsedMetadataMarkers(

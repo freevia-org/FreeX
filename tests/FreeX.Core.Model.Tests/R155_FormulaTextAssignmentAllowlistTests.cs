@@ -47,6 +47,7 @@ public sealed class R155_FormulaTextAssignmentAllowlistTests
         ["Sheet.Clone.cs"] = "clone: saves and restores the array fields around the assignment",
         ["RowColumnShiftHelpers.Formulas.cs"] = "the preserving helper itself",
         ["XlsxFileAdapter.SourcePackageSnapshot.cs"] = "patch-save revert: restores the extent it captured",
+        ["LegacyXlsFileAdapter.ExternalLinks.cs"] = "load: respells a linked name's formula, saving and restoring the array fields around the assignment",
         ["PasteCommandFactory.cs"] = "clear-to-literal: assigns null when a paste computes a value",
         ["PasteSpecialCommand.cs"] = "clear-to-literal: assigns null when an operation computes a value",
         ["ConsolidateCommand.cs"] = "authoring: writes fresh consolidation formulas into new cells",

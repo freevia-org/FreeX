@@ -7,6 +7,22 @@ namespace FreeX.App.Presentation.Tests.ConditionalFormatting;
 public sealed class ConditionalFormatRenderEvaluatorTests
 {
     [Fact]
+    public void Evaluate_StacksDiagonalBordersByDirectionAndPriority()
+    {
+        var sheet = CreateSheet(out var workbook);
+        var target = At(sheet, 1, 1);
+        sheet.SetCell(target, new NumberValue(10));
+        var red = new CellBorder(BorderStyle.Thin, new CellColor(220, 20, 20));
+        var blue = new CellBorder(BorderStyle.Thick, new CellColor(20, 40, 220));
+        sheet.ConditionalFormats.Add(CellValueRule(target, 1, new CellStyle { BorderDiagonalDown = red }));
+        sheet.ConditionalFormats.Add(CellValueRule(target, 2, new CellStyle { BorderDiagonalDown = blue, BorderDiagonalUp = blue }));
+
+        var style = new ConditionalFormatRenderEvaluator(sheet, workbook).Evaluate(target, sheet.GetValue(target)).Style!.Value;
+        style.BorderDiagonalDown.Should().Be(red);
+        style.BorderDiagonalUp.Should().Be(blue);
+    }
+
+    [Fact]
     public void Evaluate_OrdersApplicableRulesByPriorityThenInsertionOrder()
     {
         var sheet = CreateSheet(out var workbook);

@@ -15,8 +15,8 @@ public sealed partial class ManageConditionalFormatsDialogTests
 
         source.Should().Contain("typeof(TextBox)");
         source.Should().Contain("typeof(Button)");
-        source.Should().Contain("new Binding(nameof(ConditionalFormat.AppliesTo))");
-        source.Should().Contain("new AppliesToRangeConverter(_sheet.Id)");
+        source.Should().Contain("new Binding(\".\")");
+        source.Should().Contain("new AppliesToRangeConverter()");
         source.Should().Contain("ToolTipProperty, UiText.Get(\"ManageConditionalFormats_CollapseDialogAndSelectAppliesToRange\")");
         source.Should().Contain("AutomationProperties.NameProperty, UiText.Get(\"ManageConditionalFormats_SelectAppliesToRange\")");
         source.Should().Contain("AutomationProperties.HelpTextProperty, UiText.Get(\"ManageConditionalFormats_SelectAppliesToRangeHelpText\")");
@@ -50,8 +50,7 @@ public sealed partial class ManageConditionalFormatsDialogTests
     [Fact]
     public void AppliesToRangeConverter_InvalidTextRejectsEditInsteadOfFallingBackToA1()
     {
-        var sheetId = SheetId.New();
-        var converter = new AppliesToRangeConverter(sheetId);
+        var converter = new AppliesToRangeConverter();
 
         converter.ConvertBack("not a range", typeof(GridRange), parameter: null!, System.Globalization.CultureInfo.InvariantCulture)
             .Should().BeSameAs(Binding.DoNothing);

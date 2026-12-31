@@ -45,27 +45,37 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 var areas = sourceSqref.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (areas.Length > 1)
                 {
-                    // A multi-area sqref (e.g. "B2:B10 D2:D10") is represented by several separate
-                    // rebuilt target elements (one per area, each auto-named "FreeXAllowEditRange{n}"
-                    // by XlsxAllowEditRangeMapper.BuildProtectedRangeElement) with no single element
-                    // to merge full native metadata onto. Still restore the original multi-area NAME
-                    // (e.g. a VBA-visible "PayrollCells") onto every rebuilt area-element belonging to
-                    // this source range, matched by per-area sqref, so it survives resave instead of
-                    // being silently replaced by the auto-generated placeholder name.
-                    var sourceName = sourceRange.Attribute("name")?.Value;
-                    if (!string.IsNullOrWhiteSpace(sourceName))
+                    // A multi-area sqref (e.g. "B2:B10 D2:D10") was rebuilt as one element per area
+                    // (XlsxAllowEditRangeMapper models each area as its own AllowEditRange). Join them
+                    // back into the one element Excel wrote, with its name and other attributes: Excel
+                    // repairs a workbook with two ranges of the same name by removing the sheet's
+                    // protection. When an area's password no longer matches the others (changed in
+                    // FreeX), the areas stay separate under their own unique names.
+                    var areaElements = new List<XElement>();
+                    foreach (var area in areas)
                     {
-                        foreach (var area in areas)
-                        {
-                            if (targetBySqref.TryGetValue(area, out var targetArea) &&
-                                !string.Equals(targetArea.Attribute("name")?.Value, sourceName, StringComparison.Ordinal))
-                            {
-                                targetArea.SetAttributeValue("name", sourceName);
-                                changed = true;
-                            }
-                        }
+                        if (targetBySqref.TryGetValue(area, out var targetArea) && !areaElements.Contains(targetArea))
+                            areaElements.Add(targetArea);
                     }
 
+                    if (areaElements.Count != areas.Length ||
+                        areaElements.Select(ProtectedRangePasswordKey).Distinct(StringComparer.Ordinal).Count() != 1)
+                    {
+                        continue;
+                    }
+
+                    var joined = areaElements[0];
+                    joined.SetAttributeValue("sqref", sourceSqref);
+                    foreach (var other in areaElements.Skip(1))
+                        other.Remove();
+                    // Only the attributes Excel defines for a range besides its password and areas:
+                    // the final normalizer leaves a multi-area element as it is.
+                    foreach (var attributeName in new[] { "name", "securityDescriptor" })
+                    {
+                        if (sourceRange.Attribute(attributeName)?.Value is { Length: > 0 } value)
+                            joined.SetAttributeValue(attributeName, value);
+                    }
+                    changed = true;
                     continue;
                 }
 
@@ -165,6 +175,12 @@ internal static partial class XlsxWorksheetMetadataPreserver
         "saltValue",
         "spinCount",
     };
+
+    private static string ProtectedRangePasswordKey(XElement protectedRange) =>
+        string.Join('|', ModeledProtectedRangePasswordAttributes
+            .Where(name => name != "sqref")
+            .Order(StringComparer.Ordinal)
+            .Select(name => protectedRange.Attribute(name)?.Value ?? ""));
 
     private static bool MergeProtectedRangeMetadata(XElement sourceRange, XElement targetRange)
     {

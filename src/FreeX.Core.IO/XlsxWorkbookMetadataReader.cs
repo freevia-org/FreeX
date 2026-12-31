@@ -232,7 +232,8 @@ internal static class XlsxWorkbookMetadataReader
             {
                 ReadOnlyRecommended = XlsxXmlAttributeReader.ReadNullableBoolAttribute(fileSharing, "readOnlyRecommended"),
                 UserName = fileSharing.Attribute("userName")?.Value,
-                ReservationPassword = fileSharing.Attribute("reservationPassword")?.Value
+                ReservationPassword = fileSharing.Attribute("reservationPassword")?.Value,
+            NativeAttributes = ReadModernReservationHash(fileSharing)
             };
         }
         catch
@@ -541,6 +542,19 @@ internal static class XlsxWorkbookMetadataReader
         return null;
     }
 
+    // The modern hash of the password to modify, which only .xlsx can hold.
+    private static Dictionary<string, string> ReadModernReservationHash(XElement fileSharing)
+    {
+        var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in new[] { "algorithmName", "hashValue", "saltValue", "spinCount" })
+        {
+            if (fileSharing.Attribute(name)?.Value is { Length: > 0 } value)
+                attributes[name] = value;
+        }
+
+        return attributes;
+    }
+
     private static WorkbookFileSharingModel? LoadFileSharing(XDocument workbookXml)
     {
         var fileSharing = workbookXml.Root?.Element(WorkbookNs + "fileSharing");
@@ -551,7 +565,8 @@ internal static class XlsxWorkbookMetadataReader
         {
             ReadOnlyRecommended = XlsxXmlAttributeReader.ReadNullableBoolAttribute(fileSharing, "readOnlyRecommended"),
             UserName = fileSharing.Attribute("userName")?.Value,
-            ReservationPassword = fileSharing.Attribute("reservationPassword")?.Value
+            ReservationPassword = fileSharing.Attribute("reservationPassword")?.Value,
+            NativeAttributes = ReadModernReservationHash(fileSharing)
         };
     }
 

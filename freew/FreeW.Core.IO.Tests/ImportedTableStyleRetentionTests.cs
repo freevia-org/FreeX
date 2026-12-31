@@ -9,6 +9,47 @@ public class ImportedTableStyleRetentionTests
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
     [Fact]
+    public void MixedTableBorders_PreserveRemovedEdgesAcrossSave()
+    {
+        using var source = BuildPackage(partialBorders: true);
+        var document = DocxReader.Read(source);
+        var table = document.Blocks[0].Should().BeOfType<Table>().Which;
+        table.Formatting.Borders.Should().BeTrue();
+        table.Borders!.NoTop.Should().BeTrue();
+        table.Borders.Bottom!.ColorToken.Should().Be("123456");
+        using var saved = new MemoryStream(Write(document));
+        using (var zip = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var borders = ReadXml(zip, "word/document.xml").Descendants(W + "tblBorders").Single();
+            borders.Element(W + "top")!.Attribute(W + "val")!.Value.Should().Be("nil");
+            borders.Element(W + "bottom")!.Attribute(W + "color")!.Value.Should().Be("123456");
+            borders.Element(W + "left").Should().BeNull();
+        }
+        saved.Position = 0;
+        var reopened = DocxReader.Read(saved).Blocks[0].Should().BeOfType<Table>().Which;
+        reopened.Borders!.NoTop.Should().BeTrue();
+        reopened.Borders.Bottom!.ColorToken.Should().Be("123456");
+    }
+
+    [Fact]
+    public void ExplicitlyRemovedTableBorders_OverrideStyledBordersAcrossSave()
+    {
+        using var source = BuildPackage(removeBorders: true);
+        var document = DocxReader.Read(source);
+        var table = document.Blocks[0].Should().BeOfType<Table>().Which;
+        table.TableStyleId.Should().Be("CustomBlueGrid");
+        table.Formatting.Borders.Should().BeFalse();
+        using var saved = new MemoryStream(Write(document));
+        using (var zip = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var borders = ReadXml(zip, "word/document.xml").Descendants(W + "tblBorders").Single();
+            borders.Elements().Should().HaveCount(6).And.OnlyContain(edge => edge.Attribute(W + "val")!.Value == "none");
+        }
+        saved.Position = 0;
+        DocxReader.Read(saved).Blocks[0].Should().BeOfType<Table>().Which.Formatting.Borders.Should().BeFalse();
+    }
+
+    [Fact]
     public void CustomTableStyle_PreservesReferenceAndConditionalBandsAcrossOutsideEdit()
     {
         using var source = BuildPackage();
@@ -76,7 +117,7 @@ public class ImportedTableStyleRetentionTests
         return stream.ToArray();
     }
 
-    private static MemoryStream BuildPackage()
+    private static MemoryStream BuildPackage(bool removeBorders = false, bool partialBorders = false)
     {
         var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -99,12 +140,19 @@ public class ImportedTableStyleRetentionTests
                   <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
                 </Relationships>
                 """);
-            Add(zip, "word/document.xml", """
+            var borderOverride = partialBorders
+                ? "<w:tblBorders><w:top w:val=\"nil\"/><w:bottom w:val=\"single\" w:sz=\"8\" w:color=\"123456\"/></w:tblBorders>"
+                : removeBorders
+                ? "<w:tblBorders>" + string.Concat(new[] { "top", "left", "bottom", "right", "insideH", "insideV" }
+                    .Select(name => $"<w:{name} w:val=\"none\"/>")) + "</w:tblBorders>"
+                : string.Empty;
+            Add(zip, "word/document.xml", $"""
                 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
                   <w:body>
                     <w:tbl>
                       <w:tblPr>
                         <w:tblStyle w:val="CustomBlueGrid"/>
+                        {borderOverride}
                         <w:tblLook w:firstRow="1" w:noHBand="0"/>
                       </w:tblPr>
                       <w:tr><w:tc><w:p><w:r><w:t>Styled cell</w:t></w:r></w:p></w:tc></w:tr>

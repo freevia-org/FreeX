@@ -68,9 +68,14 @@ internal static class XlsxExternalLinkAuthoringWriter
     // escaped apostrophe is a rare edge case this best-effort scan leaves unsynthesized rather than
     // mis-splitting (matches the class of heuristic RecalcEngine.ExternalWorkbookReferencePattern
     // already uses for the sibling "is this even shaped like an external reference" check).
+    // A workbook and sheet name that need no quotes are written bare: [Src.xlsx]Sheet1!A1, as an
+    // .xls's formulas read back. The second alternative takes that form (never after a name, a
+    // quote or a bracket, so a table's Table1[Column] is not one). Both give the book as group 1 and
+    // the sheet as group 2; a rewritten reference is quoted either way, which Excel reads the same.
     private static readonly Regex QuotedExternalReferencePattern = new(
-        @"'\[([^\[\]']+)\]((?:[^']|'')*)'!",
-        RegexOptions.Compiled);
+        @"'\[(?<book>(?:[^\[\]']|'')+)\](?<sheet>(?:[^']|'')*)'!" +
+        @"|(?<![\w.'\]])\[(?<book>[^\[\]'""!(),;\s]+)\](?<sheet>[A-Za-z_\u00C0-\uFFFF][\w.\u00C0-\uFFFF]*)!",
+        RegexOptions.Compiled | RegexOptions.ExplicitCapture);
 
     // R108-io-external-link-string-literal-false-positive-1: QuotedExternalReferencePattern is a raw-text
     // regex with no notion of Excel's actual token grammar -- it cannot tell a genuine bracketed external
@@ -257,6 +262,23 @@ internal static class XlsxExternalLinkAuthoringWriter
         }
     }
 
+    // Rewrites worksheet formulas that still name a linked workbook to that workbook's
+    // externalReference number, for formulas written into the package after Save ran.
+    internal static void RewriteBookReferences(ZipArchive archive)
+    {
+        var workbookEntry = archive.GetEntry("xl/workbook.xml");
+        var workbookRelsEntry = archive.GetEntry("xl/_rels/workbook.xml.rels");
+        if (workbookEntry is null || workbookRelsEntry is null)
+            return;
+
+        var externalReferences = XlsxPackageXmlEditor.LoadXml(workbookEntry).Root?.Element(WorkbookNs + "externalReferences");
+        if (externalReferences is null)
+            return;
+
+        var workbookRelsXml = XlsxPackageXmlEditor.LoadXml(workbookRelsEntry);
+        RewriteFormulaBookReferences(archive, BuildBookKeyOrdinals(archive, workbookRelsXml, externalReferences));
+    }
+
     // Resolves the final 1-based ordinal (matching Excel's '[n]' formula addressing, and
     // ExternalSheetReferenceResolver/Workbook.ExternalLinks' own 1-based indexing on load) for every
     // book backed by an <externalReference> element in the given (already-finalized-for-this-save)
@@ -363,7 +385,7 @@ internal static class XlsxExternalLinkAuthoringWriter
                     if (IsIndexInsideAnySpan(stringLiteralSpans, match.Index))
                         return match.Value; // sits inside a string literal -- not a real reference, leave verbatim.
 
-                    var book = match.Groups[1].Value;
+                    var book = match.Groups[1].Value.Replace("''", "'");
                     if (book.Length == 0 || book.All(char.IsAsciiDigit))
                         return match.Value; // already the numeric-ordinal form -- leave untouched.
 
@@ -383,6 +405,48 @@ internal static class XlsxExternalLinkAuthoringWriter
             if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, entry.FullName, worksheetXml);
         }
+
+        // The workbook's names that refer to a linked workbook ('[C:\Data\Book.xlsx]Data'!$A$1 from
+        // an .xls) number it the same way.
+        if (archive.GetEntry("xl/workbook.xml") is { } workbookEntry)
+        {
+            var workbookXml = XlsxPackageXmlEditor.LoadXml(workbookEntry);
+            var namesChanged = false;
+            foreach (var definedName in workbookXml.Root?.Element(WorkbookNs + "definedNames")?.Elements(WorkbookNs + "definedName") ?? [])
+            {
+                var rewritten = RewriteBookReferences(definedName.Value, bookKeyToOrdinal);
+                if (!string.Equals(rewritten, definedName.Value, StringComparison.Ordinal))
+                {
+                    definedName.Value = rewritten;
+                    namesChanged = true;
+                }
+            }
+
+            if (namesChanged)
+                XlsxPackageXmlEditor.ReplaceXml(archive, "xl/workbook.xml", workbookXml);
+        }
+    }
+
+    private static string RewriteBookReferences(string text, IReadOnlyDictionary<string, int> bookKeyToOrdinal)
+    {
+        if (string.IsNullOrEmpty(text) || !QuotedExternalReferencePattern.IsMatch(text))
+            return text;
+
+        var stringLiteralSpans = FindDoubleQuotedStringLiteralSpans(text);
+        return QuotedExternalReferencePattern.Replace(text, match =>
+        {
+            if (IsIndexInsideAnySpan(stringLiteralSpans, match.Index))
+                return match.Value;
+
+            var book = match.Groups[1].Value.Replace("''", "'");
+            if (book.Length == 0 || book.All(char.IsAsciiDigit) ||
+                !bookKeyToOrdinal.TryGetValue(NormalizeBookKey(book), out var ordinal))
+            {
+                return match.Value;
+            }
+
+            return $"'[{ordinal}]{match.Groups[2].Value}'!";
+        });
     }
 
     private static void WriteExternalLinkPart(ZipArchive archive, string partPath, ExternalReferenceGroup reference)
@@ -401,6 +465,12 @@ internal static class XlsxExternalLinkAuthoringWriter
                     new XAttribute("val", name)))));
         }
 
+        if (reference.CachedLink is { DefinedNames.Count: > 0 } named)
+            externalBook.Add(DefinedNames(named));
+
+        if (reference.CachedLink is { CachedSheetData.Count: > 0 } link)
+            externalBook.Add(CachedValues(link));
+
         var externalLinkXml = new XDocument(
             new XDeclaration("1.0", "UTF-8", "yes"),
             new XElement(
@@ -418,9 +488,64 @@ internal static class XlsxExternalLinkAuthoringWriter
                     PackageRelNs + "Relationship",
                     new XAttribute("Id", bookRelId),
                     new XAttribute("Type", ExternalLinkPathRelationshipType),
-                    new XAttribute("Target", reference.Book),
+                    new XAttribute("Target", ToRelationshipTarget(reference.Book)),
                     new XAttribute("TargetMode", "External"))));
         XlsxPackageXmlEditor.ReplaceXml(archive, relsPath, relsXml);
+    }
+
+    // The linked workbook's names its formulas use, as Excel writes them: refersTo with its "=",
+    // and sheetId for a name that belongs to one of the linked sheets.
+    private static XElement DefinedNames(ExternalLinkModel link) =>
+        new(
+            WorkbookNs + "definedNames",
+            link.DefinedNames.Select(name => new XElement(
+                WorkbookNs + "definedName",
+                new XAttribute("name", name.Name),
+                name.RefersTo is { Length: > 0 } refersTo
+                    ? new XAttribute("refersTo", refersTo.StartsWith('=') || refersTo.StartsWith('#') ? refersTo : "=" + refersTo)
+                    : null,
+                name.SheetId is { } sheetId
+                    ? new XAttribute("sheetId", sheetId.ToString(CultureInfo.InvariantCulture))
+                    : null)));
+
+    private static XElement CachedValues(ExternalLinkModel link) =>
+        new(
+            WorkbookNs + "sheetDataSet",
+            link.CachedSheetData
+                .OrderBy(sheet => sheet.SheetId)
+                .Select(sheet => new XElement(
+                    WorkbookNs + "sheetData",
+                    new XAttribute("sheetId", sheet.SheetId),
+                    sheet.Values
+                        .GroupBy(entry => entry.Key.Row)
+                        .OrderBy(row => row.Key)
+                        .Select(row => new XElement(
+                            WorkbookNs + "row",
+                            new XAttribute("r", row.Key),
+                            row.OrderBy(entry => entry.Key.Col).Select(entry => CachedCell(entry.Key.Row, entry.Key.Col, entry.Value)))))));
+
+    private static XElement CachedCell(uint row, uint column, ScalarValue value)
+    {
+        var cell = new XElement(
+            WorkbookNs + "cell",
+            new XAttribute("r", CellAddress.NumberToColumnName(column) + row.ToString(CultureInfo.InvariantCulture)));
+        switch (value)
+        {
+            case NumberValue number:
+                cell.Add(new XElement(WorkbookNs + "v", number.Value.ToString("R", CultureInfo.InvariantCulture)));
+                break;
+            case TextValue text:
+                cell.Add(new XAttribute("t", "str"), new XElement(WorkbookNs + "v", text.Value));
+                break;
+            case BoolValue boolean:
+                cell.Add(new XAttribute("t", "b"), new XElement(WorkbookNs + "v", boolean.Value ? "1" : "0"));
+                break;
+            case ErrorValue error:
+                cell.Add(new XAttribute("t", "e"), new XElement(WorkbookNs + "v", error.Code));
+                break;
+        }
+
+        return cell;
     }
 
     // Returns every book already backed by an existing <externalReference>'s part, keyed by
@@ -540,6 +665,19 @@ internal static class XlsxExternalLinkAuthoringWriter
         var order = new List<string>();
         var groups = new Dictionary<string, (string Book, List<string> SheetNames)>(StringComparer.OrdinalIgnoreCase);
 
+        // The links read from an .xls come first, in the file's order, so a formula that numbers a
+        // link ([1]!Total, for a name in a linked workbook) names the same workbook here, and a link
+        // no formula uses is kept, as Excel keeps it.
+        foreach (var link in workbook.ExternalLinks)
+        {
+            if (link.PackagePart != LegacyXlsFileAdapter.XlsExternalBookPart || link.TargetUri is not { Length: > 0 } target)
+                continue;
+
+            var linkKey = NormalizeBookKey(target);
+            if (groups.TryAdd(linkKey, (target, [])))
+                order.Add(linkKey);
+        }
+
         foreach (var sheet in workbook.Sheets)
         {
             foreach (var pair in sheet.GetOccupiedCellMap())
@@ -557,7 +695,7 @@ internal static class XlsxExternalLinkAuthoringWriter
                     if (IsIndexInsideAnySpan(stringLiteralSpans, match.Index))
                         continue;
 
-                    var book = match.Groups[1].Value;
+                    var book = match.Groups[1].Value.Replace("''", "'");
                     var sheetName = match.Groups[2].Value.Replace("''", "'");
                     if (book.Length == 0 || sheetName.Length == 0)
                         continue;
@@ -577,15 +715,39 @@ internal static class XlsxExternalLinkAuthoringWriter
                         order.Add(key);
                     }
 
-                    if (!group.SheetNames.Contains(sheetName, StringComparer.OrdinalIgnoreCase))
-                        group.SheetNames.Add(sheetName);
+                    // A 3-D reference ('[Book.xlsx]Jan:Mar'!A1) names its first and last sheet.
+                    foreach (var name in sheetName.Split(':'))
+                    {
+                        if (!group.SheetNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+                            group.SheetNames.Add(name);
+                    }
                 }
             }
         }
 
         return order
-            .Select(key => new ExternalReferenceGroup(key, groups[key].Book, groups[key].SheetNames))
+            .Select(key => WithCachedLink(workbook, new ExternalReferenceGroup(key, groups[key].Book, groups[key].SheetNames)))
             .ToList();
+    }
+
+    // A book whose link was read from an .xls keeps that link's sheet names, in their order, and
+    // its cached values, so Excel can show the values without updating the link.
+    private static ExternalReferenceGroup WithCachedLink(Workbook workbook, ExternalReferenceGroup reference)
+    {
+        var link = workbook.ExternalLinks.FirstOrDefault(candidate =>
+            candidate.TargetUri is { } target &&
+            string.Equals(NormalizeBookKey(target), reference.BookKey, StringComparison.OrdinalIgnoreCase));
+        if (link is null || link.SheetNames.Count == 0)
+            return reference;
+
+        var sheetNames = new List<string>(link.SheetNames);
+        foreach (var sheetName in reference.SheetNames)
+        {
+            if (!sheetNames.Contains(sheetName, StringComparer.OrdinalIgnoreCase))
+                sheetNames.Add(sheetName);
+        }
+
+        return reference with { SheetNames = sheetNames, CachedLink = link };
     }
 
     // R143-io-external-link-authoring-path-collision-1: this key MUST distinguish two different
@@ -596,7 +758,49 @@ internal static class XlsxExternalLinkAuthoringWriter
     // one group/one part, silently repointing one book's formulas at the other book's cached data.
     // Keep the FULL book text (case-insensitive, matching every dictionary/HashSet this key feeds
     // into), only trimming incidental whitespace -- never trim away the directory.
-    private static string NormalizeBookKey(string book) => book.Trim();
+    // A book path from a formula ("C:\\Data\\[Book.xlsx]" style, as "C:\\Data\\Book.xlsx") as the
+    // externalLinkPath target Excel writes: a full path as a file:/// address, a relative one with
+    // forward slashes, and spaces escaped. A web address keeps its slashes.
+    private static string ToRelationshipTarget(string book)
+    {
+        var escaped = book.Replace("%", "%25").Replace(" ", "%20");
+        if (IsWebAddress(book))
+            return escaped;
 
-    private readonly record struct ExternalReferenceGroup(string BookKey, string Book, List<string> SheetNames);
+        escaped = ToWindowsPath(escaped);
+        var absolute = escaped.StartsWith(@"\\", StringComparison.Ordinal) ||
+                       escaped.Length >= 2 && escaped[1] == ':' && char.IsAsciiLetter(escaped[0]);
+        return absolute ? "file:///" + escaped : escaped.Replace('\\', '/');
+    }
+
+    private static bool IsWebAddress(string book) => book.Contains("://", StringComparison.Ordinal);
+
+    // A file path with backslashes. An .xls stores a path from the root of its drive, and NPOI
+    // shows it as "C:Data/Book.xls"; that is "C:\\Data\\Book.xls", not a path relative to the
+    // drive's current folder.
+    private static string ToWindowsPath(string path)
+    {
+        path = path.Replace('/', '\\');
+        return path.Length > 2 && path[1] == ':' && char.IsAsciiLetter(path[0]) && path[2] != '\\'
+            ? path[..2] + "\\" + path[2..]
+            : path;
+    }
+
+    // Book paths compare the same whether they come from a formula or a relationship target.
+    private static string NormalizeBookKey(string book)
+    {
+        var key = book.Trim();
+        if (key.StartsWith("file:///", StringComparison.OrdinalIgnoreCase))
+            key = key["file:///".Length..];
+
+        if (key.Contains('%'))
+        {
+            try { key = Uri.UnescapeDataString(key); }
+            catch (UriFormatException) { }
+        }
+
+        return IsWebAddress(key) ? key.Replace('/', '\\') : ToWindowsPath(key);
+    }
+
+    private readonly record struct ExternalReferenceGroup(string BookKey, string Book, List<string> SheetNames, ExternalLinkModel? CachedLink = null);
 }
