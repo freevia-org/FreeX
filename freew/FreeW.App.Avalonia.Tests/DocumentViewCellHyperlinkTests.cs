@@ -7,6 +7,41 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewCellHyperlinkTests
 {
     [Theory]
+    [InlineData(ContentControlLockMode.ContentLocked)]
+    [InlineData(ContentControlLockMode.ControlAndContentLocked)]
+    public async Task Locked_table_rejects_link_insertion_and_existing_link_changes(ContentControlLockMode lockMode)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, table) = CreateView();
+            var locked = new BlockContentControl(BlockContentControlKind.Group, LockMode: lockMode);
+            table.BlockContentControl = new(BlockContentControlKind.Group, Parent: locked);
+            view.SetCellTextSelectionForTest(0, 0, 0, 0, 1, 0, 0, 0, 4);
+            view.InsertHyperlink("bcd", "https://example.test/");
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            Assert.Equal("abcdef", paragraph.PlainText);
+            Assert.DoesNotContain(paragraph.Runs, run => run.HyperlinkUrl is not null);
+            Assert.False(view.CanUndo);
+
+            table.BlockContentControl = null;
+            view.InsertHyperlink("bcd", "https://example.test/");
+            table.BlockContentControl = new(BlockContentControlKind.Group, Parent: locked);
+            view.SetCellTextSelectionForTest(0, 0, 0, 0, 2, 0, 0, 0, 2);
+            view.EditHyperlink("https://other.test/", "changed");
+            view.SetHyperlinkTooltip("changed tip");
+            view.RemoveHyperlink();
+            Assert.Equal("abcdef", paragraph.PlainText);
+            var link = Assert.Single(paragraph.Runs, run => run.HyperlinkUrl is not null);
+            Assert.Equal("https://example.test/", link.HyperlinkUrl);
+            Assert.Null(link.HyperlinkTooltip);
+            table.BlockContentControl = null;
+            view.Undo();
+            Assert.False(view.CanUndo);
+            Assert.DoesNotContain(paragraph.Runs, run => run.HyperlinkUrl is not null);
+        }));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

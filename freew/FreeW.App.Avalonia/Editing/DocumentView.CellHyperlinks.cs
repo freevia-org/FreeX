@@ -1,9 +1,14 @@
 using FreeW.Core.Model;
+using FreeW.App.Presentation.DocumentView;
 
 namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private bool IsCellHyperlinkTableEditable(int block) => block >= 0 && block < _doc.Blocks.Count
+        && _doc.Blocks[block] is Table table
+        && !ContentControlInteractionPlanner.IsBlockContentControlLocked(table.BlockContentControl);
+
     private sealed record CellHyperlinkSpan(
         int TableBlock, int Row, int Col, int ParagraphIndex,
         List<Cell> Cells, int Start, int End, LinkInfo Link);
@@ -66,7 +71,7 @@ public sealed partial class DocumentView
         var paragraph = GetCellParagraph(span.TableBlock, span.Row, span.Col, span.ParagraphIndex);
         // SetRuns rebuilds the whole paragraph. Refuse structures whose ownership cannot
         // survive the character projection, including metadata outside the linked span.
-        if (paragraph is null || !IsEditableCellParagraph(paragraph)
+        if (!IsCellHyperlinkTableEditable(span.TableBlock) || paragraph is null || !IsEditableCellParagraph(paragraph)
             || paragraph.Runs.Any(run => run.Shape is not null || run.Chart is not null
                 || run.WordArt is not null || run.SmartArt is not null || run.DrawingGroup is not null
                 || run.EmbeddedObject is not null || run.Equation is not null
