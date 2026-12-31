@@ -132,6 +132,27 @@ public sealed class XlsArrayLinkedFormulaTests
         ((AttrPtg)tokens[ifIndex]).Data.Should().Be((short)branch);
     }
 
+    // A linked name the parser reads as one end of a range cannot be put back; the formula keeps
+    // its value, with a warning, instead of naming the cell that stood in for it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALinkedNameThatCannotBePutBack_KeepsItsValueWithAWarning(bool array)
+    {
+        var loaded = Load(WithLinkedNames());
+        var sheet = loaded.Sheets[0];
+        if (array)
+            SetArray(sheet, "SUM([1]!Total:$B$2)", 1);
+        else
+            sheet.SetCell(new CellAddress(sheet.Id, 5, 4), new Cell { FormulaText = "SUM([1]!Total:$B$2)", Value = new NumberValue(7) });
+
+        var (saved, warnings) = Save(loaded);
+
+        warnings.Should().ContainSingle(warning => warning.StartsWith("[formulas]", StringComparison.Ordinal));
+        saved.Sheets[0].GetCell(5, 4)!.HasFormula.Should().BeFalse();
+        saved.Sheets[0].GetValue(5, 4).Should().Be(new NumberValue(7));
+    }
+
     // An array that cannot be written keeps the values it shows, with a warning: as an ordinary
     // formula Excel would work it out for its own row only.
     [Fact]

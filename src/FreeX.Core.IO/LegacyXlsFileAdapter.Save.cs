@@ -1610,7 +1610,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 return false;
 
             var tokens = formula.FormulaTokens;
-            SwapLinkedNames(tokens, linked.Swaps);
+            if (!SwapLinkedNames(tokens, linked.Swaps))
+            {
+                // The formula keeps its value, with the warning.
+                cell.SetCellType(NPOI.SS.UserModel.CellType.Blank);
+                throw new InvalidOperationException("A name in a linked workbook could not be written.");
+            }
 
             // Ranges and linked names passed to a function called by name (_xlfn.SUMIFS) are
             // references, as in any other formula.
@@ -1669,21 +1674,22 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // reference (0x39) for a range argument.
         private static bool SwapLinkedNames(NPOI.SS.Formula.PTG.Ptg[] tokens, List<(int Row, int ExternSheet, int Name)> swaps)
         {
-            var swapped = 0;
+            var swapped = new HashSet<int>();
             for (var index = 0; index < tokens.Length; index++)
             {
                 if (tokens[index] is NPOI.SS.Formula.PTG.Ref3DPtg { Column: PlaceholderColumn, IsRowRelative: false, IsColRelative: false } placeholder &&
-                    placeholder.Size == 7 &&
                     swaps.FindIndex(item => item.Row == placeholder.Row) is >= 0 and var found)
                 {
                     var nameX = new NPOI.SS.Formula.PTG.NameXPtg(swaps[found].ExternSheet, swaps[found].Name);
                     nameX.PtgClass = placeholder.PtgClass;
                     tokens[index] = nameX;
-                    swapped++;
+                    swapped.Add(found);
                 }
             }
 
-            return swapped > 0;
+            // False when a stand-in was read as part of something else (one end of a range,
+            // $IV$65536:$B$2), which would be saved as a reference to that cell.
+            return swapped.Count == swaps.Count;
         }
 
         // The EXTERNSHEET entry and EXTERNNAME index of a name in the model's linked workbook
