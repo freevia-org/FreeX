@@ -12,10 +12,15 @@ public sealed partial class LegacyXlsFileAdapter
     private sealed record LegacyAnnotationSnapshot(
         Dictionary<(int Row, int Col), HSSFComment> Comments,
         List<LegacyLink> Links,
-        HashSet<(int Row, int Col)> ObservedCells);
+        HashSet<(int Row, int Col)> ObservedCells,
+        bool DrawingKept = false);
 
-    private static LegacyAnnotationSnapshot CaptureLegacyAnnotations(HSSFSheet sheet)
+    private static LegacyAnnotationSnapshot CaptureLegacyAnnotations(HSSFSheet sheet, bool drawingKept = false)
     {
+        // The drawing is not read at all: reading it is what makes NPOI rewrite it.
+        if (drawingKept)
+            return new([], ReadLegacyLinks(sheet), [], DrawingKept: true);
+
         var comments = new Dictionary<(int, int), HSSFComment>();
         var observed = new HashSet<(int, int)>();
         void Observe(int row, int col)
@@ -44,7 +49,7 @@ public sealed partial class LegacyXlsFileAdapter
         var lost = new List<string>();
         var protectedComments = new HashSet<(int Row, int Col)>();
         var comments = new Dictionary<(int Row, int Col), (string Text, string Author, bool Visible)>();
-        foreach (var (address, text) in model.Comments)
+        foreach (var (address, text) in source.DrawingKept ? [] : model.Comments)
         {
             if (address.Row is < 1 or > BiffMaxRows || address.Col is < 1 or > BiffMaxColumns)
             {
