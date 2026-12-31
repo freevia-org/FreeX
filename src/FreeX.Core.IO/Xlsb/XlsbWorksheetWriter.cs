@@ -832,10 +832,11 @@ internal sealed class XlsbWorksheetWriter
 
     // Allow Users to Edit Ranges as Excel writes them: BrtRangeProtection for each range, after a
     // BrtRangeProtectionIso with the password's hash when the range has a modern one (MS-XLSB
-    // 2.4.765, 2.4.767). The users allowed to edit without the password, an SDDL string in the
-    // .xlsx and a binary security descriptor in the .xlsb, are not written: a range that has them
-    // and no password, or a password hash that cannot be written, is left out, so its cells stay
-    // locked while the sheet is protected rather than open to everyone.
+    // 2.4.765, 2.4.767). The users allowed to edit without the password, SDDL text here, are
+    // written in both records as the binary security descriptor the .xlsb holds. When they cannot
+    // be converted (off Windows, or SDDL that is not valid), a range that has them and no
+    // password, or a password hash that cannot be written, is left out, so its cells stay locked
+    // while the sheet is protected rather than open to everyone.
     private void WriteProtectedRanges(XElement protectedRanges)
     {
         var index = 0;
@@ -876,24 +877,30 @@ internal sealed class XlsbWorksheetWriter
                 continue;
             }
 
-            if (protectedRange.Attr("securityDescriptor") is { Length: > 0 })
+            byte[] users = [];
+            if (protectedRange.Attr("securityDescriptor") is { Length: > 0 } sddl &&
+                AllowEditRangeGroups.BinaryFromSddl(sddl) is { } binary)
+            {
+                users = binary;
+            }
+            else if (protectedRange.Attr("securityDescriptor") is { Length: > 0 })
             {
                 if (hash is null && verifier == 0)
                 {
-                    _warnings.Add($"[xlsb]: Range \"{title}\" on sheet \"{_sheetName}\" can be edited only by the users listed for it, which .xlsb files from FreeX cannot hold; it was left out, so its cells stay locked while the sheet is protected.");
+                    _warnings.Add($"[xlsb]: Range \"{title}\" on sheet \"{_sheetName}\" can be edited only by the users listed for it, which FreeX could not write to the .xlsb file; it was left out, so its cells stay locked while the sheet is protected.");
                     continue;
                 }
-                _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password are not saved in .xlsb; everyone will need the range's password.");
+                _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password could not be written to the .xlsb file; everyone will need the range's password.");
             }
 
             if (hash is not null)
             {
                 var spinCount = uint.TryParse(protectedRange.Attr("spinCount"), NumberStyles.None, CultureInfo.InvariantCulture, out var spins) ? spins : 0;
                 _writer.Write(XlsbRecordType.RangeProtectionIso, B
-                    .U32(spinCount).RangeList(cells).WideString(title).I32(0)
+                    .U32(spinCount).RangeList(cells).WideString(title).I32(users.Length).Bytes(users)
                     .I32(hash.Length).Bytes(hash).I32(salt!.Length).Bytes(salt).NullableWideString(algorithm));
             }
-            _writer.Write(XlsbRecordType.RangeProtection, B.U16(verifier).RangeList(cells).WideString(title).I32(0));
+            _writer.Write(XlsbRecordType.RangeProtection, B.U16(verifier).RangeList(cells).WideString(title).I32(users.Length).Bytes(users));
         }
     }
 

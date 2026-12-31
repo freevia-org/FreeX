@@ -58,17 +58,18 @@ public sealed class XlsbEditRangeTests
     }
 
     [Fact]
-    public void ARangeOnlyListedUsersMayEdit_IsLeftOut_AndStaysLocked()
+    public void ListedUsers_AreWrittenToTheXlsb_AsExcelWritesThem()
     {
+        if (!OperatingSystem.IsWindows())
+            return; // users are converted between SDDL and binary with Windows' own conversion
         // An .xlsx from Excel: B2:C3 only listed users may edit, E2 has a password and listed
-        // users, G2 has a password hash that is not base64. The users cannot be written, so B2:C3
-        // and G2 would be open to everyone; they are left out instead.
+        // users, G2 has a password hash that is not base64 and is left out.
         var workbook = new Workbook("Book1");
         var sheet = workbook.AddSheet("Sheet1");
         sheet.AllowEditRanges.AddRange([Range(sheet, 2, 2, 3, 3), Range(sheet, 2, 5, 2, 5), Range(sheet, 2, 7, 2, 7)]);
         sheet.IsProtected = true;
         var xlsx = WithProtectedRanges(SaveXlsx(workbook),
-            """<protectedRange sqref="B2:C3" name="Users only" securityDescriptor="O:WDG:WDD:(A;;CC;;;WD)"/>""" +
+            $"""<protectedRange sqref="B2:C3" name="Users only" securityDescriptor="{Everyone}"/>""" +
             """<protectedRange sqref="E2" name="Users and pw" password="83AF" securityDescriptor="O:WDG:WDD:(A;;CC;;;BA)"/>""" +
             """<protectedRange sqref="G2" name="Bad hash" algorithmName="SHA-512" hashValue="not base64!" saltValue="" spinCount="100000"/>""");
         var fromExcel = new XlsxFileAdapter().Load(new MemoryStream(xlsx));
@@ -77,22 +78,59 @@ public sealed class XlsbEditRangeTests
         var warnings = new XlsbFileAdapter().SaveWithWarnings(fromExcel, stream).Warnings;
 
         var loaded = Load(stream.ToArray()).Sheets[0];
-        loaded.AllowEditRanges.Should().Equal(Range(loaded, 2, 5, 2, 5));
-        // The password the .xlsx gave it (verifier 83AF).
+        loaded.AllowEditRanges.Should().Equal(Range(loaded, 2, 2, 3, 3), Range(loaded, 2, 5, 2, 5));
+        loaded.AllowEditRangeInfo[Range(loaded, 2, 2, 3, 3)].UsersSddl.Should().Be(Everyone);
+        loaded.AllowEditRangeInfo[Range(loaded, 2, 5, 2, 5)].UsersSddl.Should().Be("O:WDG:WDD:(A;;CC;;;BA)");
         loaded.AllowEditRangePasswords[Range(loaded, 2, 5, 2, 5)].Should().Be("83AF");
-        warnings.Should().Contain(warning => warning.Contains("\"Users only\"") && warning.Contains("left out"));
-        warnings.Should().Contain(warning => warning.Contains("\"Users and pw\"") && warning.Contains("everyone will need the range's password"));
-        warnings.Should().Contain(warning => warning.Contains("\"Bad hash\"") && warning.Contains("left out"));
+        warnings.Should().ContainSingle().Which.Should().Contain("\"Bad hash\"").And.Contain("left out");
+
     }
 
     [Fact]
-    public void ARangeWithListedUsersInAnXlsb_IsReadWithoutThem_AndOnlyWithItsPassword()
+    public void ListedUsersInAnXlsb_AreKept_AfterARowInsert()
+    {
+        if (!OperatingSystem.IsWindows())
+            return; // users are converted between SDDL and binary with Windows' own conversion
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.IsProtected = true;
+        // Excel's record for B2:C3 that only Everyone may edit.
+        var bytes = WithSheetRecords(Save(workbook), 0x0217,
+            (0x0218, RangeRecord(0, 1, 2, 1, 2, "Users only", EveryoneBinary)));
+        var opened = new XlsbFileAdapter().LoadWithWarnings(new MemoryStream(bytes));
+        var openedSheet = opened.Workbook.Sheets[0];
+        opened.Warnings.Should().BeEmpty();
+        openedSheet.AllowEditRangeInfo[Range(openedSheet, 2, 2, 3, 3)].UsersSddl.Should().Be(Everyone);
+        openedSheet.IsProtected = false;
+        new FreeX.Core.Commands.InsertRowsCommand(openedSheet.Id, beforeRow: 1, count: 1).Apply(new TestCommandContext(opened.Workbook)).Success.Should().BeTrue();
+        openedSheet.IsProtected = true;
+
+        var saved = Save(opened.Workbook);
+
+        var loaded = Load(saved).Sheets[0];
+        loaded.AllowEditRanges.Should().Equal(Range(loaded, 3, 2, 4, 3));
+        loaded.AllowEditRangeInfo[Range(loaded, 3, 2, 4, 3)].Should().Be(new AllowEditRangeInfo("Users only", Everyone));
+        // Windows writes the descriptor's parts in another order than Excel does; it reads the same.
+        var written = Records(saved).Single(record => record.Type == 0x0218).Payload;
+        var expected = RangeRecord(0, 2, 3, 1, 2, "Users only", EveryoneBinary);
+        written[..(expected.Length - EveryoneBinary.Length)].Should().Equal(expected[..(expected.Length - EveryoneBinary.Length)]);
+        AllowEditRangeGroups.SddlFromBinary(written[(expected.Length - EveryoneBinary.Length)..]).Should().Be(Everyone);
+    }
+
+    private const string Everyone = "O:WDG:WDD:(A;;CC;;;WD)";
+
+    // The security descriptor Excel writes for Everyone.
+    private static readonly byte[] EveryoneBinary = Convert.FromHexString(
+        "01000480300000003C000000000000001400000002001C00010000000000140001000000010100000000000100000000010100000000000100000000010100000000000100000000");
+
+    [Fact]
+    public void ARangeWithListedUsersThatCannotBeRead_IsReadWithoutThem_AndOnlyWithItsPassword()
     {
         var workbook = new Workbook("Book1");
         var sheet = workbook.AddSheet("Sheet1");
         sheet.IsProtected = true;
         // Excel's records for B2:C3 that only listed users may edit, and E2 with a password and
-        // listed users, each with its security descriptor (here 4 bytes standing in for one).
+        // listed users, each with a security descriptor that is not valid.
         var bytes = WithSheetRecords(Save(workbook), 0x0217,
             (0x0218, RangeRecord(0, 1, 2, 1, 2, "Users only", [1, 0, 4, 0x80])),
             (0x0218, RangeRecord(0x83AF, 1, 1, 4, 4, "Users and pw", [1, 0, 4, 0x80])));
@@ -103,7 +141,7 @@ public sealed class XlsbEditRangeTests
         loaded.AllowEditRanges.Should().Equal(Range(loaded, 2, 5, 2, 5));
         loaded.AllowEditRangePasswords.Should().ContainKey(Range(loaded, 2, 5, 2, 5));
         result.Warnings.Should().Contain(warning => warning.Contains("\"Users only\"") && warning.Contains("left out"));
-        result.Warnings.Should().Contain(warning => warning.Contains("\"Users and pw\"") && warning.Contains("everyone now needs the range's password"));
+        result.Warnings.Should().Contain(warning => warning.Contains("\"Users and pw\"") && warning.Contains("could not be read; everyone now needs the range's password"));
     }
 
     private static GridRange Range(Sheet sheet, uint firstRow, uint firstColumn, uint lastRow, uint lastColumn) =>
