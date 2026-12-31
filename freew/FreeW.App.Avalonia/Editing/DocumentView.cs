@@ -16275,7 +16275,6 @@ public sealed partial class DocumentView : Control
 
         if (floatingVisualYOffsetDip is > 0)
             _layoutContentY += floatingVisualYOffsetDip.Value;
-        _layoutContentY += 8;
     }
 
     private static InlineImage? InlineDisplayImage(Run run) =>
