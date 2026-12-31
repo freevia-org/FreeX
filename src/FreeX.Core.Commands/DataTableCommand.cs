@@ -831,6 +831,11 @@ internal sealed class DataTableBodyRefreshCommand : IWorkbookCommand
     {
         var sheet = ctx.GetSheet(_registration.TableRange.Start.Sheet);
 
+        // A table whose input cell was deleted has nothing to substitute into: its results stay
+        // #REF!, as in Excel, whatever is recalculated.
+        if (_registration.HasDeletedInput)
+            return new CommandOutcome(false, "The Data Table's input cell was deleted.");
+
         if (sheet.IsProtected)
         {
             // DataTableInputOrientation is irrelevant to this check (RejectIfAnyOutputCellUneditable
