@@ -36131,7 +36131,7 @@ public sealed partial class DocumentView : Control
         // read-only path it was on before, while its unlocked neighbours became editable.
         !HasLockedContentControl(paragraph)
         && paragraph.Runs.All(r => r.Image is null && r.Equation is null && r.FieldKind == RunFieldKind.None && !r.FieldCodeVisible
-            && r.ComplexField is null && r.FootnoteId is null && r.EndnoteId is null
+            && r.ComplexField is null && r.CrossReference is null && r.FootnoteId is null && r.EndnoteId is null
             && !IsFloatingDrawingRun(r));
 
     /// <summary>
