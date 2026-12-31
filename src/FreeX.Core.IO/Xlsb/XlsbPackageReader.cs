@@ -61,8 +61,33 @@ internal static class XlsbPackageReader
             converted[path] = (Serialize(XlsbSharedPartsReader.ReadSharedStrings(package.ReadBytes(sstRel.TargetPath), styles)), SharedStringsContentType);
         }
 
-        var workbookReader = new XlsbWorkbookPartReader(warnings);
+        // Linked workbooks: names and formulas in the workbook part already refer to them.
+        var externalParts = new Dictionary<string, string>(StringComparer.Ordinal);
+        var workbookReader = new XlsbWorkbookPartReader(warnings, relId =>
+        {
+            var rel = workbookRels.FirstOrDefault(r => r.Id == relId && !r.IsExternal && r.Type == RelTypeBase + "externalLink");
+            if (rel is null || !package.Exists(rel.TargetPath))
+                return null;
+            try
+            {
+                var book = XlsbExternalLinkPart.Read(package.ReadBytes(rel.TargetPath));
+                if (book is not null)
+                    externalParts[relId] = rel.TargetPath;
+                return book;
+            }
+            catch (InvalidDataException)
+            {
+                // A damaged link part is left out like one this reader does not decode.
+                return null;
+            }
+        });
         var workbookXml = workbookReader.Read(package.ReadBytes(workbookPath));
+        foreach (var (relId, book) in workbookReader.ExternalBooks)
+        {
+            var path = XlsbPackageWriter.ChangeExtension(externalParts[relId], ".xml");
+            renamed[externalParts[relId]] = path;
+            converted[path] = (Serialize(book.Xml), XlsbExternalBook.XmlContentType);
+        }
         var formulas = workbookReader.Formulas;
 
         // PivotCaches, then the PivotTables on each sheet. One that cannot be read is left out with a warning.
