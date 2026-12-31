@@ -803,14 +803,15 @@ public sealed partial class DocumentView : Control
     public bool CanRedo => _bus.CanRedo && _bus.CanRedoAuthorized(AuthorizeHistoryRedo);
 
     private bool AuthorizeHistoryUndo(IDocumentCommand command, IDocumentCommandContext context) =>
-        command is PermissionRangeTextCommand edit
+        InsertCrossReferenceCommand.AllowsHistory(command, context) && (command is PermissionRangeTextCommand edit
             ? !TrackChangesEnabled && edit.CanUndo(context.Document)
-            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryUndo, command.MutationKind);
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryUndo, command.MutationKind));
 
     private bool AuthorizeHistoryRedo(IDocumentCommand command, IDocumentCommandContext context) =>
-        command is PermissionRangeTextCommand edit
+        InsertCrossReferenceCommand.AllowsHistory(command, context, allowReference: !TrackChangesEnabled)
+        && (command is PermissionRangeTextCommand edit
             ? !TrackChangesEnabled && edit.CanRedo(context.Document)
-            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryRedo, command.MutationKind);
+            : AllowsRestrictEditingHistoryOperation(RestrictEditingOperationKind.HistoryRedo, command.MutationKind));
 
     public RestrictEditingEnforcementDecision GetRestrictEditingHistoryDecision(
         RestrictEditingOperationKind historyOperation,
@@ -31363,9 +31364,43 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertCrossReference(CrossRefType type, CrossRefTarget target, CrossRefInsertAs insertAs, bool hyperlink)
     {
-        var hostIndex = ResolveReferenceHostBlock();
-        if (hostIndex < 0)
+        var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
+        // The cross-reference command appends a field and may create a bookmark. It does
+        // not yet record either operation as a tracked insertion.
+        if (!permission.IsAllowed || permission.RequiresTrackedChanges || TrackChangesEnabled
+            || _hfCaret is not null || _shapeCaret is not null || _cellCaret is not null
+            || _nestedCaret is not null || SelectedCellRange is not null)
             return;
+
+        // The caret can outlive a protection or content-control change. Resolve and
+        // validate both mutation owners before creating any command or fallback block.
+        var hostIndex = _caret.Block;
+        if (hostIndex < 0 || hostIndex >= _doc.Blocks.Count
+            || _doc.Blocks[hostIndex] is not Paragraph host
+            || ContentControlInteractionPlanner.IsBlockContentControlLocked(host.BlockContentControl)
+            || HasLockedContentControl(host)
+            || NormalizedSelection() is { } selection
+                && (selection.Start.Block != hostIndex || selection.End.Block != hostIndex))
+            return;
+
+        var plan = CrossReferences.PlanInsertion(_doc, type, target, insertAs, hyperlink, _caret.Block);
+        if (plan.BookmarkNameToAdd is not null)
+        {
+            Paragraph? bookmarkOwner;
+            if (plan.TargetNoteId is { } noteId && plan.TargetIsFootnote is { } footnote)
+                bookmarkOwner = TextDocumentStoryTraversal.EnumerateBlockParagraphs(_doc.Blocks,
+                        TextDocumentStoryTraversalOptions.IncludeNestedTables
+                        | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
+                    .FirstOrDefault(p => p.Runs.Any(r => (footnote ? r.FootnoteId : r.EndnoteId) == noteId));
+            else
+                bookmarkOwner = plan.Target.BlockIndex is { } index && index >= 0 && index < _doc.Blocks.Count
+                    ? _doc.Blocks[index] as Paragraph : null;
+
+            if (bookmarkOwner is null
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
+                || HasLockedContentControl(bookmarkOwner))
+                return;
+        }
 
         var result = MutationReferences.InsertCrossReference(
             _caret.Block,
