@@ -14,8 +14,8 @@ using ModelCellStyle = FreeX.Core.Model.CellStyle;
 namespace FreeX.Core.IO;
 
 /// <summary>
-/// Saving conditional formats to the Excel 97-2003 format, as Excel writes them: one CF block for
-/// each rule, in the rules' order. A cell value or formula rule, and each kind Excel 2007 added
+/// Saving conditional formats to the Excel 97-2003 format, as Excel writes them: the rules for the
+/// same cells share a CF block, up to the three a block holds, in the rules' order. A cell value or formula rule, and each kind Excel 2007 added
 /// (top 10, above average, unique and duplicate values, text, blanks, errors, dates), is a CF
 /// record whose relative references are offsets, with a CFEx record giving its place in the order,
 /// Stop If True, its kind and its full colors; for an Excel 2007 kind the CF record holds the
@@ -50,7 +50,9 @@ public sealed partial class LegacyXlsFileAdapter
                 headers.Clear();
             for (var index = records.Count - 1; index >= 0; index--)
             {
-                if (records[index] is UnknownRecord { Sid: CfExSid })
+                // CFEx records, and the CF12 records Excel writes after them for a block's fourth
+                // rule and later ones; the rules are all written again below.
+                if (records[index] is UnknownRecord { Sid: CfExSid } or CFRule12Record)
                     records.RemoveAt(index);
             }
             if (sheet.ConditionalFormats.Count == 0)
@@ -58,12 +60,13 @@ public sealed partial class LegacyXlsFileAdapter
 
             var formats = (HSSFSheetConditionalFormatting)target.SheetConditionalFormatting;
             var extensions = new List<UnknownRecord>();
+            var blocks = new Dictionary<string, (int Index, int Rules)>(StringComparer.Ordinal);
             var priority = 0;
             foreach (var format in sheet.ConditionalFormats.OrderBy(format => format.Priority))
             {
                 try
                 {
-                    if (WriteConditionalFormat(target, formats, format, sheetIndex, priority + 1) is not { } written)
+                    if (WriteConditionalFormat(target, formats, format, sheetIndex, priority + 1, blocks) is not { } written)
                     {
                         _conditionalFormatsNotSaved++;
                         continue;
@@ -88,10 +91,13 @@ public sealed partial class LegacyXlsFileAdapter
                 records.Insert(at++, record);
         }
 
-        // Adds the rule as a block of its own; returns its CFEx record, NoExtension for a CF12 rule,
-        // or null when the rule cannot be written.
+        // Adds the rule to the open block for the same cells, or to a block of its own; returns its
+        // CFEx record, NoExtension for a CF12 rule, or null when the rule cannot be written. Blocks
+        // are numbered in order from 1, as Excel numbers them; a CF rule's CFEx names its block and
+        // its place there.
         private UnknownRecord? WriteConditionalFormat(
-            HSSFSheet target, HSSFSheetConditionalFormatting formats, ConditionalFormat format, int sheetIndex, int priority)
+            HSSFSheet target, HSSFSheetConditionalFormatting formats, ConditionalFormat format, int sheetIndex, int priority,
+            Dictionary<string, (int Index, int Rules)> blocks)
         {
             var regions = Regions(format);
             if (regions.Length == 0)
@@ -115,7 +121,7 @@ public sealed partial class LegacyXlsFileAdapter
                 Cf12OptionsField?.SetValue(record12, (byte)(0x01 | (format.StopIfTrue ? 0x02 : 0)));
                 var index12 = formats.AddConditionalFormatting(regions, rule12);
                 var header12 = target.Sheet.ConditionalFormattingTable.Get(index12).Header;
-                header12.ID = priority;
+                header12.ID = index12 + 1;
                 // Excel refuses the file unless the CF12 header says its range is the block's (fRef).
                 if (Cf12HeaderFutureField?.GetValue(header12) is NPOI.HSSF.Record.Common.FtrHeader future)
                     future.GrbitFrt = 1;
@@ -126,11 +132,27 @@ public sealed partial class LegacyXlsFileAdapter
             if (rule is null)
                 return null;
             var colors = ApplyDxf(rule, format.FormatIfTrue);
-            var index = formats.AddConditionalFormatting(regions, rule);
+            var cells = string.Join(",", regions.Select(region => region.FormatAsString()));
+            int index, place;
+            if (blocks.TryGetValue(cells, out var open) && open.Rules < MaxRulesPerBlock)
+            {
+                index = open.Index;
+                place = open.Rules;
+                formats.GetConditionalFormattingAt(index).AddRule(rule);
+            }
+            else
+            {
+                index = formats.AddConditionalFormatting(regions, rule);
+                place = 0;
+            }
+            blocks[cells] = (index, place + 1);
             var header = target.Sheet.ConditionalFormattingTable.Get(index).Header;
-            header.ID = priority;
-            return CfExRecord(header, (CFRuleRecord)rule.CfRuleRecord, priority, format.StopIfTrue, template, parameters, colors);
+            header.ID = index + 1;
+            return CfExRecord(header, (CFRuleRecord)rule.CfRuleRecord, place, priority, format.StopIfTrue, template, parameters, colors);
         }
+
+        // A CF block (CFHeader) holds at most three CF records.
+        private const int MaxRulesPerBlock = 3;
 
         // Stands for "written, with no CFEx record"; never added to the sheet.
         private static readonly UnknownRecord NoExtension = new(0, []);
@@ -617,7 +639,7 @@ public sealed partial class LegacyXlsFileAdapter
         // CFEx (MS-XLS 2.4.42) for a CF rule: its place in the order, Stop If True, its kind and,
         // when it has colors, the rule's DXFN again with the full colors after it, as Excel writes.
         private static UnknownRecord CfExRecord(
-            CFHeaderBase header, CFRuleRecord rule, int priority, bool stopIfTrue, int template,
+            CFHeaderBase header, CFRuleRecord rule, int place, int priority, bool stopIfTrue, int template,
             byte[] parameters, Dictionary<int, CellColor> colors)
         {
             var data = new List<byte>();
@@ -631,7 +653,7 @@ public sealed partial class LegacyXlsFileAdapter
             U16(bounds.LastColumn);
             data.AddRange(new byte[4]);
             U16(header.ID);
-            U16(0);
+            U16(place);
             data.Add(rule.ComparisonOperation);
             data.Add((byte)template);
             U16(priority);
