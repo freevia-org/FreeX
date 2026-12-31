@@ -1293,7 +1293,7 @@ public static class ChartFormatPanePlanner
         rows.Add(Toggle(RowShowValue, "ChartFormatPane_LabelValue", series?.ShowValue ?? chart.ShowDataLabelValue));
         rows.Add(Toggle(RowShowCategory, "ChartFormatPane_LabelCategory", series?.ShowCategoryName ?? chart.ShowDataLabelCategoryName));
         rows.Add(Toggle(RowShowSeries, "ChartFormatPane_LabelSeries", series?.ShowSeriesName ?? chart.ShowDataLabelSeriesName));
-        if (ChartTypeSupport.SupportsPercentageDataLabels(chart.Type))
+        if (ChartTypeSupport.SupportsPercentageDataLabels(chart))
             rows.Add(Toggle(RowShowPercentage, "ChartFormatPane_LabelPercentage", series?.ShowPercentage ?? chart.ShowDataLabelPercentage));
         rows.Add(new ChartFormatPaneRow(RowLabelPosition, "ChartFormatPane_LabelPosition", ChartFormatRowKind.Choice,
             (series?.Position ?? chart.DataLabelPosition).ToString(), LabelPositionChoices));
@@ -1342,7 +1342,7 @@ public static class ChartFormatPanePlanner
             RowShowValue when isBoolean => current with { ShowValue = on },
             RowShowCategory when isBoolean => current with { ShowCategoryName = on },
             RowShowSeries when isBoolean => current with { ShowSeriesName = on },
-            RowShowPercentage when isBoolean && ChartTypeSupport.SupportsPercentageDataLabels(chart.Type) => current with { ShowPercentage = on },
+            RowShowPercentage when isBoolean && ChartTypeSupport.SupportsPercentageDataLabels(chart) => current with { ShowPercentage = on },
             RowLabelPosition when Enum.TryParse<ChartDataLabelPosition>(value, out var position) &&
                 LabelPositionChoices.Any(choice => choice.Id == position.ToString()) => current with { Position = position },
             RowLabelFontSize when TryNumber(value, 6, 72, out var size) => current with { FontSize = size },
@@ -1367,7 +1367,7 @@ public static class ChartFormatPanePlanner
         rows.Add(Toggle(RowShowValue, "ChartFormatPane_LabelValue", point?.ShowValue ?? series?.ShowValue ?? chart.ShowDataLabelValue));
         rows.Add(Toggle(RowShowCategory, "ChartFormatPane_LabelCategory", point?.ShowCategoryName ?? series?.ShowCategoryName ?? chart.ShowDataLabelCategoryName));
         rows.Add(Toggle(RowShowSeries, "ChartFormatPane_LabelSeries", point?.ShowSeriesName ?? series?.ShowSeriesName ?? chart.ShowDataLabelSeriesName));
-        if (ChartTypeSupport.SupportsPercentageDataLabels(chart.Type))
+        if (ChartTypeSupport.SupportsPercentageDataLabels(chart))
             rows.Add(Toggle(RowShowPercentage, "ChartFormatPane_LabelPercentage", point?.ShowPercentage ?? series?.ShowPercentage ?? chart.ShowDataLabelPercentage));
         rows.Add(new ChartFormatPaneRow(RowLabelPosition, "ChartFormatPane_LabelPosition", ChartFormatRowKind.Choice,
             ChartDataLabelTextPlanner.ResolvePosition(chart, element.SeriesIndex, element.PointIndex).ToString(), LabelPositionChoices));
@@ -1387,7 +1387,7 @@ public static class ChartFormatPanePlanner
             RowShowValue when isBoolean => current with { IsDeleted = false, ShowValue = on },
             RowShowCategory when isBoolean => current with { IsDeleted = false, ShowCategoryName = on },
             RowShowSeries when isBoolean => current with { IsDeleted = false, ShowSeriesName = on },
-            RowShowPercentage when isBoolean && ChartTypeSupport.SupportsPercentageDataLabels(chart.Type) =>
+            RowShowPercentage when isBoolean && ChartTypeSupport.SupportsPercentageDataLabels(chart) =>
                 current with { IsDeleted = false, ShowPercentage = on },
             RowLabelPosition when Enum.TryParse<ChartDataLabelPosition>(value, out var position) &&
                 LabelPositionChoices.Any(choice => choice.Id == position.ToString()) =>
@@ -1410,7 +1410,7 @@ public static class ChartFormatPanePlanner
         rows.Add(Toggle(RowShowValue, "ChartFormatPane_LabelValue", chart.ShowDataLabelValue));
         rows.Add(Toggle(RowShowCategory, "ChartFormatPane_LabelCategory", chart.ShowDataLabelCategoryName));
         rows.Add(Toggle(RowShowSeries, "ChartFormatPane_LabelSeries", chart.ShowDataLabelSeriesName));
-        if (ChartTypeSupport.SupportsPercentageDataLabels(chart.Type))
+        if (ChartTypeSupport.SupportsPercentageDataLabels(chart))
             rows.Add(Toggle(RowShowPercentage, "ChartFormatPane_LabelPercentage", chart.ShowDataLabelPercentage));
         rows.Add(new ChartFormatPaneRow(
             RowLabelPosition,
