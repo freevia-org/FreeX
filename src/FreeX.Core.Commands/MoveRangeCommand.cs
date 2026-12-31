@@ -554,7 +554,12 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
             }
         }
 
-        if (movingDataTables.Count > 0)
+        // A table whose input cell is moved on its own reads it at its new address, as the
+        // formulas that use it do (Excel's TABLE(,P1) after B1 is cut to P1).
+        if (!isCrossSheet && sourceSheet.DataTableRegistrations.Any(table =>
+                movingDataTables.Contains(table) ||
+                _sourceRange.Contains(table.InputCell) ||
+                table.SecondInputCell is { } second && _sourceRange.Contains(second)))
         {
             _dataTablesSnapshot = [.. sourceSheet.DataTableRegistrations];
             var rows = (long)targetRange.Start.Row - _sourceRange.Start.Row;
@@ -562,15 +567,15 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
             CellAddress Move(CellAddress address) => _sourceRange.Contains(address)
                 ? new CellAddress(address.Sheet, (uint)(address.Row + rows), (uint)(address.Col + columns))
                 : address;
-            sourceSheet.ReplaceDataTableRanges(sourceSheet.DataTableRegistrations.Select(table => movingDataTables.Contains(table)
-                ? table with
-                {
-                    TableRange = new GridRange(Move(table.TableRange.Start), Move(table.TableRange.End)),
-                    FormulaCell = Move(table.FormulaCell),
-                    InputCell = Move(table.InputCell),
-                    SecondInputCell = table.SecondInputCell is { } second ? Move(second) : null,
-                }
-                : table));
+            // A table the cut does not take whole lies wholly outside it (one it takes part of
+            // was refused above), so only its input cells can move.
+            sourceSheet.ReplaceDataTableRanges(sourceSheet.DataTableRegistrations.Select(table => table with
+            {
+                TableRange = new GridRange(Move(table.TableRange.Start), Move(table.TableRange.End)),
+                FormulaCell = Move(table.FormulaCell),
+                InputCell = Move(table.InputCell),
+                SecondInputCell = table.SecondInputCell is { } second ? Move(second) : null,
+            }));
         }
 
         try { _headerRename?.Apply(ctx); }

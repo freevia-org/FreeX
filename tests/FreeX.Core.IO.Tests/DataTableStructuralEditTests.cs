@@ -106,6 +106,39 @@ public sealed class DataTableStructuralEditTests
             .Should().BeEquivalentTo("B3:C5", "E3:G5");
     }
 
+    // An input cell cut and pasted on its own: the tables read it at its new address, as Excel's
+    // TABLE(,J1) does, and the formulas that use it follow it. Undo and redo.
+    [Theory]
+    [InlineData("A1", "A1", "J1", "J1", "B1")]
+    [InlineData("A1", "B1", "J1", "J1", "K1")]
+    [InlineData("B1", "B1", "J1", "A1", "J1")]
+    public void AnInputCellMovedOnItsOwn_IsReadAtItsNewAddress(string from, string to, string destination, string rowInput, string columnInput)
+    {
+        var workbook = Load(Save(CreateTables()));
+        var sheet = workbook.Sheets[0];
+        var ctx = new TestCommandContext(workbook);
+        var move = new MoveRangeCommand(sheet.Id, new GridRange(CellAddress.Parse(from, sheet.Id), CellAddress.Parse(to, sheet.Id)), CellAddress.Parse(destination, sheet.Id));
+
+        move.Apply(ctx).Success.Should().BeTrue();
+        Inputs(sheet).Should().BeEquivalentTo($"B3:C5 {rowInput}", $"E3:G5 {rowInput} {columnInput}");
+        var saved = DataTableFormulas(Save(workbook));
+        saved.Should().Contain(table => (string?)table.Attribute("ref") == "C4:C5" && (string?)table.Attribute("r1") == rowInput);
+        saved.Should().Contain(table => (string?)table.Attribute("ref") == "F4:G5" &&
+            (string?)table.Attribute("r1") == rowInput && (string?)table.Attribute("r2") == columnInput);
+
+        move.Revert(ctx);
+        Inputs(sheet).Should().BeEquivalentTo("B3:C5 A1", "E3:G5 A1 B1");
+        sheet.GetCell(3, 3)!.FormulaText.Should().Be("A1*10");
+
+        move.Apply(ctx).Success.Should().BeTrue();
+        Inputs(sheet).Should().BeEquivalentTo($"B3:C5 {rowInput}", $"E3:G5 {rowInput} {columnInput}");
+    }
+
+    private static IEnumerable<string> Inputs(Sheet sheet) =>
+        sheet.DataTableRegistrations.Select(table =>
+            table.TableRange.ToString().Split('!').Last() + " " + table.InputCell.ToA1() +
+            (table.SecondInputCell is { } second ? " " + second.ToA1() : ""));
+
     // Undo puts the tables back where they were.
     [Fact]
     public void UndoPutsTheTableBack()
