@@ -511,6 +511,12 @@ internal sealed class XlsbWorksheetWriter
                         formulaRange = XlsbCellRange.Cell(row, column);
                     arrayFormula = XlsbFormulaCompiler.Compile(text, _formulas, XlsbFormulaKind.Array, _sheetIndex, row, column);
                     (tokens, extra) = ExpToken(row, column);
+
+                    // A spilled formula (a dynamic array) needs the cell metadata part this writer
+                    // does not write yet; without it Excel reads the formula as a fixed array. One
+                    // that fills a single cell reads the same either way, so only a spill warns.
+                    if (cell.Attribute("cm") is not null && (formulaRange.FirstRow != formulaRange.LastRow || formulaRange.FirstColumn != formulaRange.LastColumn))
+                        _warnings.AddCell("[xlsb]: Spilled formulas are saved to .xlsb as fixed array formulas, so their results no longer grow or shrink with their data", _sheetName, row, column);
                     break;
                 }
                 case "shared":
@@ -549,7 +555,7 @@ internal sealed class XlsbWorksheetWriter
         }
         catch (XlsbFormulaException ex)
         {
-            _warnings.Add($"[xlsb]: Some formulas could not be stored in the .xlsb format and were saved as their current values (for example {_sheetName}!{XlsbCellRange.CellName(row, column)}: {ex.Message})");
+            _warnings.AddCell("[xlsb]: Some formulas could not be stored in the .xlsb format and were saved as their current values", _sheetName, row, column, ex.Message);
             return false;
         }
 
@@ -978,21 +984,60 @@ internal sealed class XlsbWorksheetWriter
     }
 }
 
-/// <summary>Collects save/load warnings once each.</summary>
+/// <summary>
+/// Collects save/load warnings once each. A warning about cells names the cells, so the user can
+/// find them: the first <see cref="MaxCellsNamed"/>, then how many more there are.
+/// </summary>
 internal sealed class XlsbWarnings
 {
-    private readonly List<string> _items = [];
-    private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
+    internal const int MaxCellsNamed = 10;
 
-    public IReadOnlyList<string> Items => _items;
+    // Each warning in the order it was first added: plain text, or the cells of one kind.
+    private readonly List<object> _items = [];
+    private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<string>> _cells = new(StringComparer.Ordinal);
+
+    public IReadOnlyList<string> Items => _items.Select(item => item as string ?? CellWarning((string)((object[])item)[0])).ToList();
 
     public void Add(string warning)
     {
-        // Formula warnings carry an example cell; keep only the first of each kind.
-        var key = warning.Contains("(for example", StringComparison.Ordinal)
-            ? warning[..warning.IndexOf("(for example", StringComparison.Ordinal)]
-            : warning;
-        if (_keys.Add(key))
+        if (_keys.Add(warning))
             _items.Add(warning);
+    }
+
+    /// <summary>
+    /// A warning about a cell: "<paramref name="message"/>: Sheet1!A1 (why), Sheet1!B2 (why)...".
+    /// Warnings with the same message are one warning that lists every cell.
+    /// </summary>
+    public void AddCell(string message, string sheetName, int row, int column, string? reason = null)
+    {
+        if (!_cells.TryGetValue(message, out var cells))
+        {
+            _cells[message] = cells = [];
+            _items.Add(new object[] { message });
+        }
+
+        var cell = XlsbFormulaWriterText.QualifiedCell(sheetName, row, column);
+        cells.Add(string.IsNullOrEmpty(reason) ? cell : $"{cell} ({reason.TrimEnd('.')})");
+    }
+
+    private string CellWarning(string message)
+    {
+        var cells = _cells[message];
+        var named = string.Join(", ", cells.Take(MaxCellsNamed));
+        return cells.Count > MaxCellsNamed
+            ? $"{message}: {named} and {cells.Count - MaxCellsNamed} more."
+            : $"{message}: {named}.";
+    }
+}
+
+internal static class XlsbFormulaWriterText
+{
+    /// <summary>Sheet1!A1, or 'My Sheet'!A1 when the sheet's name needs quotes.</summary>
+    public static string QualifiedCell(string sheetName, int row, int column)
+    {
+        var plain = sheetName.Length > 0 && sheetName.All(ch => char.IsLetterOrDigit(ch) || ch is '_' or '.') && !char.IsDigit(sheetName[0]);
+        var sheet = plain ? sheetName : "'" + sheetName.Replace("'", "''", StringComparison.Ordinal) + "'";
+        return $"{sheet}!{XlsbCellRange.CellName(row, column)}";
     }
 }
