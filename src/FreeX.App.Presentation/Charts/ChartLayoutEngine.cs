@@ -1503,7 +1503,8 @@ public static class ChartLayoutEngine
                 }
                 var pos = new LayoutPoint(x, valueScale.Transform(stacked));
                 points.Add(new SeriesPoint(i, i, stacked, pos));
-                AddCartesianDataLabel(request, dataLabels, series, i, raw, pos, valueScale, valueAxisPosition: stacked);
+                AddCartesianDataLabel(request, dataLabels, series, i, raw, pos, valueScale,
+                    valueAxisPosition: stacked, percentageFraction: isPercent ? display / 100 : null);
             }
 
             seriesLayouts.Add(new SeriesLayout
