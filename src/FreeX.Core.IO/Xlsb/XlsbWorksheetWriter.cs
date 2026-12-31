@@ -74,6 +74,9 @@ internal sealed class XlsbWorksheetWriter
                 case "sheetProtection":
                     WriteSheetProtection(element);
                     break;
+                case "protectedRanges":
+                    WriteProtectedRanges(element);
+                    break;
                 case "autoFilter":
                     WriteAutoFilter(element);
                     break;
@@ -824,6 +827,55 @@ internal sealed class XlsbWorksheetWriter
         foreach (var (name, fallback) in permissions)
             b.I32(protection.BoolAttr(name, fallback) ? 0 : 1);
         _writer.Write(XlsbRecordType.SheetProtection, b);
+    }
+
+    // Allow Users to Edit Ranges as Excel writes them: BrtRangeProtection for each range, after a
+    // BrtRangeProtectionIso with the password's hash when the range has a modern one (MS-XLSB
+    // 2.4.765, 2.4.767). The users allowed to edit without the password, an SDDL string in the
+    // .xlsx and a binary security descriptor in the .xlsb, are not written.
+    private void WriteProtectedRanges(XElement protectedRanges)
+    {
+        var index = 0;
+        foreach (var protectedRange in protectedRanges.Elements(M("protectedRange")))
+        {
+            index++;
+            var cells = XlsbCellRange.ParseList(protectedRange.Attr("sqref"));
+            if (cells.Count == 0)
+                continue;
+            var title = protectedRange.Attr("name") is { Length: > 0 } name ? name : $"Range{index}";
+            if (protectedRange.Attr("securityDescriptor") is { Length: > 0 })
+                _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password are not saved in .xlsb; the range still asks for its password.");
+
+            byte[]? hash = null, salt = null;
+            if (protectedRange.Attr("hashValue") is { } hashText && protectedRange.Attr("algorithmName") is { Length: > 0 } algorithm)
+            {
+                try
+                {
+                    hash = Convert.FromBase64String(hashText);
+                    salt = Convert.FromBase64String(protectedRange.Attr("saltValue") ?? "");
+                }
+                catch (FormatException)
+                {
+                    // A hash that is not base64 cannot be checked by Excel either: the range is
+                    // written without it, as one Excel would open with no password.
+                    hash = null;
+                }
+                if (hash is { Length: > 0 })
+                {
+                    var spinCount = uint.TryParse(protectedRange.Attr("spinCount"), NumberStyles.None, CultureInfo.InvariantCulture, out var spins) ? spins : 0;
+                    _writer.Write(XlsbRecordType.RangeProtectionIso, B
+                        .U32(spinCount).RangeList(cells).WideString(title).I32(0)
+                        .I32(hash.Length).Bytes(hash).I32(salt!.Length).Bytes(salt).NullableWideString(algorithm));
+                }
+            }
+
+            var password = hash is { Length: > 0 } ||
+                           protectedRange.Attr("password") is not { } hex ||
+                           !ushort.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var verifier)
+                ? (ushort)0
+                : verifier;
+            _writer.Write(XlsbRecordType.RangeProtection, B.U16(password).RangeList(cells).WideString(title).I32(0));
+        }
     }
 
     private void WriteAutoFilter(XElement autoFilter) => XlsbAutoFilterCodec.Write(_writer, autoFilter, _warnings);
