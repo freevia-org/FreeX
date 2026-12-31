@@ -21735,17 +21735,21 @@ public sealed partial class DocumentView : Control
                     || hitRun.Shape is not { } hitShape || LinkedTextBoxStory.Resolve(_doc, hitShape) is not { } chain
                     || chain[0].BlockIndex != active.BlockIndex || chain[0].RunIndex != active.RunIndex)
                     return false;
-                localPoint = point;
+                localPoint = UntransformPoint(point, floatHit.Rect, hitShape.RotationAngle, hitShape.FlipH, hitShape.FlipV);
                 var frameStops = _shapeTextCaretStops.Where(s => s.BlockIndex == active.BlockIndex
                     && s.RunIndex == active.RunIndex && s.FrameBlockIndex == floatHit.BlockIndex
                     && s.FrameRunIndex == floatHit.RunIndex).ToArray();
                 if (frameStops.Length == 0) return false;
-                var nearest = frameStops.OrderBy(s => VerticalDistance(point.Y, s.Y, s.Height))
-                    .ThenBy(s => Math.Abs(point.X - s.X)).First();
+                var first = frameStops[0];
+                localPoint = RotateAround(localPoint, new Point(first.RotationCenterX, first.RotationCenterY), -first.RotationRadians);
+                var nearest = frameStops.OrderBy(s => VerticalDistance(localPoint.Y, s.Y, s.Height))
+                    .ThenBy(s => Math.Abs(localPoint.X - s.X)).First();
                 resolved = (nearest.BlockIndex, nearest.RunIndex, nearest.TextParagraphIndex, nearest.TextRunIndex, nearest.Offset);
                 return true;
             }
-            localPoint = point;
+            localPoint = TryGetRun(floatHit.BlockIndex, floatHit.RunIndex, out var directRun) && directRun.Shape is { } directShape
+                ? UntransformPoint(point, floatHit.Rect, directShape.RotationAngle, directShape.FlipH, directShape.FlipV)
+                : point;
         }
 
         var stops = _shapeTextCaretStops
