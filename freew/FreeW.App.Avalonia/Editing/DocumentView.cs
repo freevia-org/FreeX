@@ -30554,13 +30554,19 @@ public sealed partial class DocumentView : Control
     // ── AV-INSERT: Insert-tab inserts (page break / picture / shape / text box / symbol) ──────────
 
     /// <summary>
-    /// Insert an inline page break at the body caret, replacing the selection as one undoable edit.
+    /// Insert an inline page break at the body caret, or a page break after the containing
+    /// top-level table when the caret is in a cell.
     /// </summary>
     public void InsertPageBreak()
     {
-        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
-            || _cellCaret is not null || _nestedCaret is not null)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null)
             return;
+
+        if (_cellCaret is not null || _nestedCaret is not null)
+        {
+            InsertPageBreakAfterCaretTable();
+            return;
+        }
 
         InsertRunAtActiveCaret(Run.PageBreak(), "Insert Page Break");
     }
