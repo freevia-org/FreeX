@@ -14,8 +14,7 @@ namespace FreeW.App.Avalonia.Tests;
 /// <summary>
 /// Find Next / single Replace reach text in a table nested in a table cell through the shared body planner
 /// (FindNextNested / PlanReplaceNested), walking it like the WPF host does: the body from the caret, the
-/// nested tables, the other stories, then the body again from its top. This surface does not lay a nested
-/// table out, so the match is reported in the status line and the cell that holds the table is shaded.
+/// nested tables, the other stories, then the body again from its top.
 /// </summary>
 public sealed class FindReplaceNestedTableTests
 {
@@ -208,12 +207,13 @@ public sealed class FindReplaceNestedTableTests
     }
 
     [Fact]
-    public async Task FindNext_InANestedTable_ShadesAndScrollsToTheCellHoldingIt_UntilTheCaretMoves()
+    public async Task FindNext_InANestedTable_HighlightsAndScrollsToTheMatch_UntilTheCaretMoves()
     {
         Rect? cue = null;
         double scrollTop = -1;
         Rect? cellRect = null;
         Rect? afterMove = null;
+        Rect[] matchRects = [];
         var scrollRequests = 0;
         var ran = await OnUiThread(() =>
         {
@@ -222,6 +222,7 @@ public sealed class FindReplaceNestedTableTests
 
             view.FindNext("cat");
             cue = view.FindNestedCueRect();
+            matchRects = view.FindNestedMatchRects().ToArray();
             scrollTop = view.ScrollTargetTop;
             cellRect = cue;
 
@@ -230,9 +231,11 @@ public sealed class FindReplaceNestedTableTests
         });
         ran.Should().BeTrue();
 
-        cue.Should().NotBeNull("the cell that holds the nested table is shaded");
+        matchRects.Should().NotBeEmpty("the matching nested text has painted bounds");
+        cue.Should().NotBeNull();
+        cue.Should().Be(matchRects[0]);
         cue!.Value.Height.Should().BeGreaterThan(0);
-        scrollTop.Should().Be(cellRect!.Value.Y, "the view is scrolled to the cell, not to the caret");
+        scrollTop.Should().Be(cellRect!.Value.Y, "the view is scrolled to the match");
         scrollRequests.Should().BeGreaterThan(0);
         afterMove.Should().BeNull("a caret move ends the cue");
     }
