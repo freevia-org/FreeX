@@ -85,6 +85,57 @@ public sealed class ExcelFunctionPrefixTests
         new LegacyXlsFileAdapter().Load(new MemoryStream(bytes)).Sheets[0].GetCell(1, 1)!.FormulaText.Should().Be(formula);
     }
 
+    // A function called by name takes the references passed to it as references, as Excel stores
+    // them; NPOI made them values, which Excel showed as SUMIFS(@B1:B3,...) and #VALUE!.
+    [Theory]
+    [InlineData("SUMIFS(B1:B3,B1:B3,\">1\")")]
+    [InlineData("XLOOKUP(2,B1:B3,B1:B3)")]
+    [InlineData("SUM(IFS(B1>0,B1:B3,TRUE,0))")]
+    public void Xls_PassesReferencesToANamedCallAsReferences(string formula)
+    {
+        var bytes = Save(new LegacyXlsFileAdapter(), Workbook(formula));
+
+        var cell = (HSSFCell)new HSSFWorkbook(new MemoryStream(bytes)).GetSheetAt(0).GetRow(0).GetCell(0);
+        var tokens = ((NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate)cell.CellValueRecord).FormulaTokens;
+        tokens.OfType<NPOI.SS.Formula.PTG.AreaPtg>().Should().OnlyContain(area => area.PtgClass == NPOI.SS.Formula.PTG.Ptg.CLASS_REF);
+        tokens.OfType<NPOI.SS.Formula.PTG.NamePtg>().Should().OnlyContain(name => name.PtgClass == NPOI.SS.Formula.PTG.Ptg.CLASS_REF);
+        if (formula.StartsWith("SUM(", StringComparison.Ordinal))
+            tokens.OfType<NPOI.SS.Formula.PTG.FuncVarPtg>().Single(call => call.FunctionIndex == 255)
+                .PtgClass.Should().Be(NPOI.SS.Formula.PTG.Ptg.CLASS_REF, "SUM takes a reference");
+    }
+
+    [Fact]
+    public void Xls_NamedCallInADefinedName_PassesReferences()
+    {
+        var workbook = Workbook("Twice");
+        workbook.NamedFormulas["Twice"] = "SUMIFS(Sheet1!$B$1:$B$3,Sheet1!$B$1:$B$3,\">1\")*2";
+
+        var hssf = new HSSFWorkbook(new MemoryStream(Save(new LegacyXlsFileAdapter(), workbook)));
+        var record = (NPOI.HSSF.Record.NameRecord)typeof(HSSFName)
+            .GetField("_definedNameRec", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(hssf.GetName("Twice"))!;
+
+        record.NameDefinition.OfType<NPOI.SS.Formula.PTG.Area3DPtg>()
+            .Should().HaveCount(2).And.OnlyContain(area => area.PtgClass == NPOI.SS.Formula.PTG.Ptg.CLASS_REF);
+    }
+
+    // Excel stores a formula that spills as an array formula over the cells it fills. As a one-cell
+    // formula, Excel took FILTER(B1:B3,B1:B3>1) for its own row only and showed #CALC!.
+    [Fact]
+    public void Xls_StoresASpillingFormulaAsAnArrayFormulaOverItsCells()
+    {
+        var workbook = Workbook("FILTER(B1:B3,B1:B3>1)");
+
+        var bytes = Save(new LegacyXlsFileAdapter(), workbook);
+
+        var cell = (HSSFCell)new HSSFWorkbook(new MemoryStream(bytes)).GetSheetAt(0).GetRow(0).GetCell(0);
+        cell.IsPartOfArrayFormulaGroup.Should().BeTrue();
+        cell.ArrayFormulaRange.FormatAsString().Should().Be("A1:A2");
+        var reloaded = new LegacyXlsFileAdapter().Load(new MemoryStream(bytes)).Sheets[0];
+        reloaded.GetCell(1, 1)!.FormulaText.Should().Be("FILTER(B1:B3,B1:B3>1)");
+        reloaded.GetValue(2, 1).Should().Be(new NumberValue(3));
+    }
+
     // =LAMBDA(x,x*2)(3) calls the LAMBDA directly. The .xlsb writer could not parse the second
     // argument list and saved the value.
     [Theory]

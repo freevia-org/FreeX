@@ -659,6 +659,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 try
                 {
                     definedName.RefersToFormula = refersTo;
+                ExcelNamedCallArguments.UseReferenceClass(NameRecordField.GetValue(definedName) as NPOI.HSSF.Record.NameRecord);
                     // A name deleted in an earlier FreeX save and defined again is shown again.
                     if (FindNameRecord(definedName) is { IsHiddenName: true } record &&
                         string.Equals(NormalizeFormula(previous ?? "").Trim(), "#NAME?", StringComparison.Ordinal))
@@ -683,6 +684,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     created.SheetIndex = scope;
                 created.NameName = name;
                 created.RefersToFormula = refersTo;
+                ExcelNamedCallArguments.UseReferenceClass(NameRecordField.GetValue(created) as NPOI.HSSF.Record.NameRecord);
             }
             catch (Exception exception) when (IsNameWriteFailure(exception))
             {
@@ -1245,7 +1247,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     continue;
 
                 if (modelCell.HasFormula && modelCell.LegacyArrayRows > 0 && modelCell.LegacyArrayCols > 0 &&
-                    TryWriteArrayFormula(modelSheet, target, address, modelCell, arrayMembers))
+                    TryWriteArrayFormula(modelSheet, target, address, modelCell, modelCell.LegacyArrayRows, modelCell.LegacyArrayCols, arrayMembers))
+                {
+                    continue;
+                }
+
+                // A formula that spills is stored as Excel stores it in an .xls: an array formula over
+                // the cells it fills. As a one-cell formula Excel takes only its first value, and
+                // evaluates a range inside it, as in FILTER(B1:B3,B1:B3>1), for its own row only.
+                if (modelCell.HasFormula && modelSheet.TryGetSpillExtent(address, out var spillRows, out var spillCols) &&
+                    spillRows * (ulong)spillCols > 1 &&
+                    TryWriteArrayFormula(modelSheet, target, address, modelCell, spillRows, spillCols, arrayMembers))
                 {
                     continue;
                 }
@@ -1283,10 +1295,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             HSSFSheet target,
             CellAddress anchor,
             Cell modelCell,
+            uint rows,
+            uint cols,
             HashSet<(uint Row, uint Col)> arrayMembers)
         {
-            var lastRow = anchor.Row + modelCell.LegacyArrayRows - 1;
-            var lastCol = anchor.Col + modelCell.LegacyArrayCols - 1;
+            var lastRow = anchor.Row + rows - 1;
+            var lastCol = anchor.Col + cols - 1;
             if (lastRow > BiffMaxRows || lastCol > BiffMaxColumns)
                 return false;
 
@@ -1305,6 +1319,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
+                ExcelNamedCallArguments.UseReferenceClass((HSSFCell)target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1));
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
@@ -1338,6 +1353,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 cell.SetCellFormula(ToBiffFormula(formulaText));
+                if (((HSSFCell)cell).CellValueRecord is NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
+                {
+                    var tokens = formula.FormulaTokens;
+                    if (ExcelNamedCallArguments.UseReferenceClass(tokens))
+                        formula.SetParsedExpression(tokens);
+                }
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
