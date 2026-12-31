@@ -48,6 +48,9 @@ internal sealed record XlsbStructuredRefExpr(string TableName, string Specifier)
 
 internal sealed record XlsbFunctionExpr(string Name, IReadOnlyList<XlsbExpr> Arguments) : XlsbExpr;
 
+/// <summary>A call of the function another call returns: LAMBDA(x,x*2)(3).</summary>
+internal sealed record XlsbCallExpr(XlsbExpr Callee, IReadOnlyList<XlsbExpr> Arguments) : XlsbExpr;
+
 internal enum XlsbBinaryOperator
 {
     Add = 0x03, Subtract = 0x04, Multiply = 0x05, Divide = 0x06, Power = 0x07, Concat = 0x08,
@@ -550,7 +553,14 @@ internal sealed class XlsbFormulaTextParser
         if (Peek() == '(')
         {
             _pos++;
-            return new XlsbFunctionExpr(word, ParseArguments());
+            XlsbExpr call = new XlsbFunctionExpr(word, ParseArguments());
+            // LAMBDA(x,x*2)(3) calls the function the first call returns.
+            while (Peek() == '(')
+            {
+                _pos++;
+                call = new XlsbCallExpr(call, ParseArguments());
+            }
+            return call;
         }
 
         // Structured reference: Table1[Column] / Table1[[#This Row],[Column]]

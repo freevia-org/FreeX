@@ -633,6 +633,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (IsExcelReservedDefinedName(name) || scope < -1)
                 return null;
 
+            // Function names made for a formula that cannot be written are removed with it.
+            var namesBeforeFormula = _hssf.NumberOfNames;
             string refersTo;
             if (range is { } target)
             {
@@ -653,10 +655,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (definedName.IsFunctionName || IsUnchanged(definedName, range, refersTo))
                     return null;
                 var previous = definedName.RefersToFormula;
-                var namesBefore = _hssf.NumberOfNames;
+                var namesBefore = namesBeforeFormula;
                 try
                 {
                     definedName.RefersToFormula = refersTo;
+                    ExcelNamedCallArguments.UseReferenceClass(NameRecordField.GetValue(definedName) as NPOI.HSSF.Record.NameRecord);
                     // A name deleted in an earlier FreeX save and defined again is shown again.
                     if (FindNameRecord(definedName) is { IsHiddenName: true } record &&
                         string.Equals(NormalizeFormula(previous ?? "").Trim(), "#NAME?", StringComparison.Ordinal))
@@ -673,7 +676,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 return null;
             }
 
-            var countBefore = _hssf.NumberOfNames;
+            var countBefore = namesBeforeFormula;
             try
             {
                 var created = _hssf.CreateName();
@@ -681,6 +684,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     created.SheetIndex = scope;
                 created.NameName = name;
                 created.RefersToFormula = refersTo;
+                ExcelNamedCallArguments.UseReferenceClass(NameRecordField.GetValue(created) as NPOI.HSSF.Record.NameRecord);
             }
             catch (Exception exception) when (IsNameWriteFailure(exception))
             {
@@ -1246,7 +1250,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     continue;
 
                 if (modelCell.HasFormula && modelCell.LegacyArrayRows > 0 && modelCell.LegacyArrayCols > 0 &&
-                    TryWriteArrayFormula(modelSheet, target, address, modelCell, arrayMembers))
+                    TryWriteArrayFormula(modelSheet, target, address, modelCell, modelCell.LegacyArrayRows, modelCell.LegacyArrayCols, arrayMembers))
+                {
+                    continue;
+                }
+
+                // A formula that spills is stored as Excel stores it in an .xls: an array formula over
+                // the cells it fills. As a one-cell formula Excel takes only its first value, and
+                // evaluates a range inside it, as in FILTER(B1:B3,B1:B3>1), for its own row only.
+                if (modelCell.HasFormula && modelSheet.TryGetSpillExtent(address, out var spillRows, out var spillCols) &&
+                    spillRows * (ulong)spillCols > 1 &&
+                    TryWriteArrayFormula(modelSheet, target, address, modelCell, spillRows, spillCols, arrayMembers))
                 {
                     continue;
                 }
@@ -1284,10 +1298,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             HSSFSheet target,
             CellAddress anchor,
             Cell modelCell,
+            uint rows,
+            uint cols,
             HashSet<(uint Row, uint Col)> arrayMembers)
         {
-            var lastRow = anchor.Row + modelCell.LegacyArrayRows - 1;
-            var lastCol = anchor.Col + modelCell.LegacyArrayCols - 1;
+            var lastRow = anchor.Row + rows - 1;
+            var lastCol = anchor.Col + cols - 1;
             if (lastRow > BiffMaxRows || lastCol > BiffMaxColumns)
                 return false;
 
@@ -1302,12 +1318,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             var range = new CellRangeAddress((int)anchor.Row - 1, (int)lastRow - 1, (int)anchor.Col - 1, (int)lastCol - 1);
+            var namesBefore = _hssf.NumberOfNames;
             try
             {
                 target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
+                ExcelNamedCallArguments.UseReferenceClass((HSSFCell)target.GetRow((int)anchor.Row - 1).GetCell((int)anchor.Col - 1));
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
+                RemoveNamesFrom(namesBefore);
                 return false;
             }
 
@@ -1333,13 +1352,24 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         private void WriteFormula(ICell cell, string formulaText, ScalarValue cachedValue)
         {
+            var namesBefore = _hssf.NumberOfNames;
             try
             {
                 if (!TryWriteLinkedNameFormula(cell, formulaText))
+                {
                     cell.SetCellFormula(ToBiffFormula(formulaText));
+                    if (((HSSFCell)cell).CellValueRecord is NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
+                    {
+                        var tokens = formula.FormulaTokens;
+                        if (ExcelNamedCallArguments.UseReferenceClass(tokens))
+                            formula.SetParsedExpression(tokens);
+                    }
+                }
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
+                // The function names made for it are not needed.
+                RemoveNamesFrom(namesBefore);
                 // The formula uses something BIFF8 cannot store (a newer function, a structured
                 // reference, a too-long formula...). Keep the value the user sees instead.
                 _formulasStoredAsValues++;
@@ -1455,6 +1485,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 }
             }
 
+            // Ranges and linked names passed to a function called by name (_xlfn.SUMIFS) are
+            // references, as in any other formula.
+            ExcelNamedCallArguments.UseReferenceClass(tokens);
             formula.SetParsedExpression(tokens);
             return true;
         }
@@ -1813,9 +1846,33 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         // The formula as NPOI parses it: no leading "=", and [n] external workbook indexes as the
         // workbook names the SUPBOOK records hold.
+        // Excel calls a prefixed function through a hidden NAME of the workbook (flags: hidden,
+        // function, macro, procedure, as Excel writes them). Without one NPOI stores the call as an
+        // add-in function, which Excel shows as @@_xlfn.DAYS(...) and #NAME?.
+        private static readonly System.Reflection.FieldInfo NameRecordField =
+            typeof(HSSFName).GetField("_definedNameRec", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+        private void AddFunctionNames(string formula)
+        {
+            foreach (var name in ExcelFunctionPrefixes.PrefixedCalls(formula))
+            {
+                if (_hssf.GetName(name) is not null)
+                    continue;
+                var created = (HSSFName)_hssf.CreateName();
+                created.NameName = name;
+                if (NameRecordField.GetValue(created) is NPOI.HSSF.Record.NameRecord record)
+                    record.OptionFlag = 0x000B;
+                else
+                    created.SetFunction(true);
+            }
+        }
+
         private string ToBiffFormula(string formula)
         {
-            formula = NormalizeFormula(formula);
+            // Functions newer than the format are stored as names with Excel's prefix
+            // (_xlfn.CONCAT); a bare name is an unknown function to Excel, which shows #NAME?.
+            formula = ExcelFunctionPrefixes.AddToBiff8Calls(NormalizeFormula(formula));
+            AddFunctionNames(formula);
             if (formula.Contains("'[", StringComparison.Ordinal))
                 formula = ToNpoiSheetSpans(WithFileBookNames(formula));
             if (_externalBookNames.Count == 0 || !formula.Contains('['))
