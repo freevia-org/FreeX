@@ -410,6 +410,7 @@ public sealed partial class DocumentView : Control
     // AV-SHAPETEXTSEL: the fixed end of a drag selection inside the active text box. This is deliberately
     // separate from the body _selectionAnchor so a shape-text selection can never leak into document text.
     private (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset)? _shapeSelectionAnchor;
+    private (int BlockIndex, int RunIndex)? _shapeCaretFrameAffinity;
     private double? _shapePreferredX;
     private (Point PointerDown, IPointer? Pointer)? _shapeTextSelectionDragState;
     // Multi-select set for object arrange and nested-group commands. Valid DrawingGroups are
@@ -19777,6 +19778,7 @@ public sealed partial class DocumentView : Control
         if (_shapeCaret is not { } caret)
             return false;
 
+        ShapeTextCaretStop? fallback = null;
         foreach (var candidate in _shapeTextCaretStops)
         {
             if (candidate.BlockIndex != caret.BlockIndex
@@ -19787,10 +19789,17 @@ public sealed partial class DocumentView : Control
                 || !ShapeChildPathsEqual(candidate.ChildPath, _activeShapeTextChildPath))
                 continue;
 
-            stop = candidate;
-            return true;
+            fallback ??= candidate;
+            if (_shapeCaretFrameAffinity == (candidate.FrameBlockIndex, candidate.FrameRunIndex))
+            {
+                stop = candidate;
+                return true;
+            }
         }
-        return false;
+        if (fallback is null)
+            return false;
+        stop = fallback;
+        return true;
     }
 
 
@@ -21665,6 +21674,7 @@ public sealed partial class DocumentView : Control
             return false;
         }
 
+        _shapeCaretFrameAffinity = (blockIndex, runIndex);
         if (childPath is null && LinkedTextBoxStory.Resolve(_doc, shape) is { } chain)
         {
             var owner = chain[0];
@@ -21747,6 +21757,7 @@ public sealed partial class DocumentView : Control
                 localPoint = RotateAround(localPoint, new Point(first.RotationCenterX, first.RotationCenterY), -first.RotationRadians);
                 var nearest = frameStops.OrderBy(s => VerticalDistance(localPoint.Y, s.Y, s.Height))
                     .ThenBy(s => Math.Abs(localPoint.X - s.X)).First();
+                _shapeCaretFrameAffinity = (nearest.FrameBlockIndex, nearest.FrameRunIndex);
                 resolved = (nearest.BlockIndex, nearest.RunIndex, nearest.TextParagraphIndex, nearest.TextRunIndex, nearest.Offset);
                 return true;
             }
@@ -21778,6 +21789,8 @@ public sealed partial class DocumentView : Control
             .OrderBy(candidate => VerticalDistance(localPoint.Y, candidate.Y, candidate.Height))
             .ThenBy(candidate => Math.Abs(localPoint.X - candidate.X))
             .First();
+
+        _shapeCaretFrameAffinity = (stop.FrameBlockIndex, stop.FrameRunIndex);
 
         resolved = (
             stop.BlockIndex,
