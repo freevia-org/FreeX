@@ -184,7 +184,10 @@ internal sealed class XlsbWorkbookPartReader
         {
             var isSelf = supBook >= 0 && supBook < supBookIsSelf.Count && supBookIsSelf[supBook];
             // -2 marks another workbook; such references are not resolved.
-            Formulas.AddExternSheet(isSelf ? first : -2, isSelf ? last : -2);
+            if (isSelf)
+                Formulas.AddExternSheet(first, last);
+            else
+                Formulas.AddOtherWorkbookSheet();
         }
         foreach (var (name, _, _) in nameRecords)
             Formulas.AddName(name);
@@ -211,6 +214,11 @@ internal sealed class XlsbWorkbookPartReader
                 _warnings.Add($"[xlsb]: The defined name \"{name.Name}\" could not be read from the .xlsb file and was left out.");
                 continue;
             }
+            // A name with no formula is one a formula calls as a function the workbook does not
+            // define (a user-defined or add-in function, =MyUdf(1)). Excel's .xlsx leaves it out,
+            // and an empty definedName cannot be read back.
+            if (formula.Length == 0)
+                continue;
             string? comment = null;
             try
             {

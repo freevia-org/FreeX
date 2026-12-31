@@ -34,6 +34,9 @@ internal interface IXlsbFormulaWorkbook
     /// <summary>The sheet span an extern-sheet index refers to; false when it is not a sheet of this workbook.</summary>
     bool TryGetExternSheet(int externSheetIndex, out int firstSheet, out int lastSheet);
 
+    /// <summary>True when an extern-sheet index refers to another workbook or an add-in, not this workbook.</summary>
+    bool IsOtherWorkbook(int externSheetIndex) => false;
+
     /// <summary>
     /// 1-based index of a defined name (sheet-scoped first, then workbook-scoped). When the name is not
     /// defined, adds it so the formula can still refer to it, as Excel does.
