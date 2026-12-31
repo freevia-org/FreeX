@@ -30,6 +30,41 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task NotePageReferences_FollowBookmarkWithoutChangingCachedOrLockedText(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            var reference = Run.ComplexFieldRun(" PAGEREF target ", "old");
+            var locked = Run.ComplexFieldRun(" PAGEREF target ", "locked",
+                sequence: new ComplexFieldSequenceMetadata(IsLocked: true));
+            content[0].Runs.Clear();
+            content[0].Runs.Add(reference);
+            content[0].Runs.Add(new Run("/"));
+            content[0].Runs.Add(locked);
+            content[0].Runs.Add(new Run("/"));
+            content[0].Runs.Add(Run.ComplexFieldRun(" PAGEREF missing ", "missing"));
+            var target = new Paragraph("Target")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            target.BookmarkNames.Add("target");
+            doc.Blocks.Add(target);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<PdfText>().Select(op => op.Text));
+            Assert.Contains("2/locked/missing", text);
+            Assert.Equal("old", reference.Text);
+            Assert.Equal("locked", locked.Text);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task NoteTablePdf_UsesAuthoredBordersAndCellOverrides(bool endnote)
     {
         var ran = await OnUiThread(() =>
