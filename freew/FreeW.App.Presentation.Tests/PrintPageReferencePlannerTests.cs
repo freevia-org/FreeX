@@ -27,6 +27,22 @@ public sealed class PrintPageReferencePlannerTests
     }
 
     [Fact]
+    public void Numeric_pictures_use_the_section_logical_page_number()
+    {
+        var source = new Paragraph();
+        var field = Run.ComplexFieldRun(" PAGEREF target \\p \\* ROMAN ", "cached");
+        source.Runs.Add(field);
+        var document = DocumentWith(source, new Paragraph("Target") { BookmarkName = "target" });
+        document.Page.PageNumberStartAt = 7;
+        document.Page.PageNumberFormat = PageNumberFormat.LowerRoman;
+        var resolve = PrintPageReferencePlanner.Build(document, [0, 2], 3);
+        var marker = PrintPageReferencePlanner.MarkerFor(field.ComplexField!, document, field, 0);
+        resolve(" PAGEREF target \\* ROMAN ", "cached").Should().Be("IX");
+        resolve(" PAGEREF target \\p \\* ROMAN ", "cached", PrintPageReferencePlanner.SourceOf(marker))
+            .Should().Be("on page IX");
+    }
+
+    [Fact]
     public void Relative_references_use_the_source_location_and_keep_unknown_sources_cached()
     {
         var source = new Paragraph();

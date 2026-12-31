@@ -357,6 +357,14 @@ public static class PageNumberFormatDialogPlanner
         TextDocument document,
         Func<int, int?> physicalPageOf)
     {
+        var planOf = BuildBlockPageReferencePlanResolver(document, physicalPageOf);
+        return block => planOf(block) is { } plan ? new IndexPageReferenceAddress(plan.PageIndex, plan.Text) : null;
+    }
+
+    public static Func<int, PageNumberDisplayPlan?> BuildBlockPageReferencePlanResolver(
+        TextDocument document,
+        Func<int, int?> physicalPageOf)
+    {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(physicalPageOf);
 
@@ -377,16 +385,16 @@ public static class PageNumberFormatDialogPlanner
 
         var pageSections = HeaderFooterPagePlanner.MapPagesToSections(document, assignments, pageCount);
         var displayPlans = BuildDisplayPlans(pageSections, document, assignments);
-        var addressByBlock = new IndexPageReferenceAddress?[document.Blocks.Count];
+        var planByBlock = new PageNumberDisplayPlan?[document.Blocks.Count];
         for (var blockIndex = 0; blockIndex < assignments.Length; blockIndex++)
         {
             var pageIndex = assignments[blockIndex];
             if (pageIndex >= 0 && pageIndex < displayPlans.Count)
-                addressByBlock[blockIndex] = new IndexPageReferenceAddress(pageIndex, displayPlans[pageIndex].Text);
+                planByBlock[blockIndex] = displayPlans[pageIndex];
         }
 
-        return blockIndex => blockIndex >= 0 && blockIndex < addressByBlock.Length
-            ? addressByBlock[blockIndex]
+        return blockIndex => blockIndex >= 0 && blockIndex < planByBlock.Length
+            ? planByBlock[blockIndex]
             : null;
     }
 
