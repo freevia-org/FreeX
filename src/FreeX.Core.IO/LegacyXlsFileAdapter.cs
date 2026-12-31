@@ -527,9 +527,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         if (FindCalculationRecord<CalcModeRecord>(sourceWorkbook, CalcModeRecord.sid) is { } calcMode)
         {
-            workbook.CalculationMode = calcMode.GetCalcMode() == CalcModeRecord.MANUAL
-                ? WorkbookCalculationMode.Manual
-                : WorkbookCalculationMode.Automatic;
+            workbook.CalculationMode = ReadCalculationMode(calcMode);
         }
 
         if (FindCalculationRecord<IterationRecord>(sourceWorkbook, IterationRecord.sid) is { } iteration)
@@ -723,6 +721,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         LoadPageLayout(sourceSheet, sheet);
         LoadSheetView(sourceSheet, sheet, palette);
         LoadSheetProtection(sourceSheet, sheet);
+        if (sourceSheet is HSSFSheet protectedSource)
+            LoadProtectionOptions(protectedSource, sheet);
         LoadAllowEditRanges(sourceSheet, sheet);
         if (sourceSheet is HSSFSheet tableSheet)
             LegacyXlsStructuredTables.Load(tableSheet, sheet);
@@ -853,9 +853,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         // "allowed") when the source sheet did NOT protect it. Without this, a .xls whose Protect
         // Sheet dialog left Objects/Scenarios editable would always re-save as .xlsx with them
         // denied (Sheet.ProtectionPermissions defaults to just the two Select* entries).
-        if (!isObjectProtected)
+        // An unprotected sheet keeps the model's defaults, the options Excel's Protect Sheet dialog
+        // starts with, as XlsxSheetProtectionPermissionMapper.Read does for a sheet with no
+        // sheetProtection.
+        if (sheet.IsProtected && !isObjectProtected)
             sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditObjects);
-        if (!isScenarioProtected)
+        if (sheet.IsProtected && !isScenarioProtected)
             sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditScenarios);
 
         var nativeAttributes = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1244,6 +1247,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.AutoPageBreaks = sourceSheet.Autobreaks;
         sheet.PageHeader = ToWorksheetHeaderFooter(sourceSheet.Header);
         sheet.PageFooter = ToWorksheetHeaderFooter(sourceSheet.Footer);
+        LoadHeaderFooterOptions(sourceSheet, sheet);
 
         LoadManualPageBreaks(sourceSheet, sheet);
         LoadPrintSetup(sourceSheet.PrintSetup, sheet);
@@ -1544,7 +1548,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.PageOrientation = printSetup.Landscape
             ? WorksheetPageOrientation.Landscape
             : WorksheetPageOrientation.Portrait;
-        sheet.PaperSize = MapPaperSize(printSetup.PaperSize);
+        // An exotic paper size keeps its code, as on opening an .xlsx.
+        sheet.PaperSizeCode = printSetup.PaperSize > 0 ? printSetup.PaperSize : PaperSizeCodes.DefaultCode;
+        sheet.PaperSize = PaperSizeCodes.TryGetEnum(sheet.PaperSizeCode, out var paperSize) ? paperSize : MapPaperSize(printSetup.PaperSize);
         sheet.HeaderMargin = ValidMarginOrDefault(printSetup.HeaderMargin, sheet.HeaderMargin);
         sheet.FooterMargin = ValidMarginOrDefault(printSetup.FooterMargin, sheet.FooterMargin);
         sheet.PageOrder = printSetup.LeftToRight
@@ -1560,9 +1566,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.PrintQualityVerticalDpi = printSetup.VResolution > 0 && printSetup.VResolution != printSetup.HResolution
             ? printSetup.VResolution
             : null;
-        sheet.PrintComments = printSetup.Notes
-            ? WorksheetPrintComments.AtEnd
-            : WorksheetPrintComments.None;
+        sheet.PrintComments = ReadPrintComments(printSetup);
 
         // The fit sizes count only when the sheet is set to fit to pages: Excel keeps 1 by 1 in
         // every sheet's setup, and a sheet that doesn't fit prints at its scale.
@@ -1609,6 +1613,14 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         for (var index = 0; index < rawText.Length; index++)
         {
+            if (rawText[index] == '&' && index + 1 < rawText.Length && rawText[index + 1] == '&')
+            {
+                // A literal ampersand, written twice.
+                current.Append("&&");
+                index++;
+                continue;
+            }
+
             if (rawText[index] == '&' && index + 1 < rawText.Length)
             {
                 current = rawText[index + 1] switch
@@ -1629,7 +1641,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             current.Append(rawText[index]);
         }
 
-        return new WorksheetHeaderFooter(left.ToString(), center.ToString(), right.ToString());
+        // The model writes the codes as Excel shows them in its dialog (&[Page] for &P), as on
+        // opening an .xlsx.
+        return new WorksheetHeaderFooter(
+            XlsxWorksheetPageSetupMapper.FromHeaderFooterText(left.ToString()),
+            XlsxWorksheetPageSetupMapper.FromHeaderFooterText(center.ToString()),
+            XlsxWorksheetPageSetupMapper.FromHeaderFooterText(right.ToString()));
     }
 
     private static void LoadMergedRegions(ISheet sourceSheet, Sheet sheet)
@@ -2959,8 +2976,39 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var code => new ErrorValue(code)
         };
 
-    private static string NormalizeFormula(string formula) =>
-        formula.StartsWith('=') ? formula[1..] : formula;
+    private static string NormalizeFormula(string formula)
+    {
+        formula = formula.StartsWith('=') ? formula[1..] : formula;
+        return formula.Contains("://", StringComparison.Ordinal) ? WithoutWebAddressLength(formula) : formula;
+    }
+
+    // An .xls keeps a linked workbook's web address as 0x05, the address's length and the address.
+    // NPOI shows the length as a character in front of the address ("[&https://...]"); it is dropped.
+    private static string WithoutWebAddressLength(string formula)
+    {
+        var result = new StringBuilder(formula.Length);
+        for (var index = 0; index < formula.Length; index++)
+        {
+            result.Append(formula[index]);
+            if (formula[index] != '[' || index + 2 >= formula.Length)
+                continue;
+
+            var end = formula.IndexOf(']', index + 2);
+            if (end < 0)
+                continue;
+
+            var address = formula.AsSpan(index + 2, end - index - 2);
+            if (formula[index + 1] == address.ToString().Replace("''", "'").Length &&
+                (address.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                 address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                 address.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)))
+            {
+                index++;
+            }
+        }
+
+        return result.ToString();
+    }
 
     private static uint ToModelIndex(int zeroBasedIndex) => (uint)zeroBasedIndex + 1;
 

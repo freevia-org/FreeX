@@ -50,6 +50,35 @@ public sealed class StockLayoutTests
     }
 
     [Fact]
+    public void Incomplete_stock_points_do_not_extend_the_price_axis()
+    {
+        var chart = Chart(ChartType.Stock);
+        var baseline = StockSeries(0, high: [20, 22], low: [10, 11], close: [15, 16], open: [12, 14]);
+        var incomplete = StockSeries(0, high: [20, 22, 1000, null], low: [10, 11, null, -1000],
+            close: [15, 16, 500, 300], open: [12, 14, -900, 900]);
+        var expected = ChartLayoutEngine.Layout(Request(chart, ["A", "B"], [baseline]));
+        var actual = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C", "D"], [incomplete]));
+
+        actual.ValueAxis!.Scale.Minimum.Should().Be(expected.ValueAxis!.Scale.Minimum);
+        actual.ValueAxis.Scale.Maximum.Should().Be(expected.ValueAxis.Scale.Maximum);
+        actual.Series[0].StockElements.Select(e => e.PointIndex).Should().Equal(0, 1);
+    }
+
+    [Fact]
+    public void Nonfinite_stock_values_are_not_rendered_and_invalid_open_uses_close()
+    {
+        var chart = Chart(ChartType.Stock);
+        var series = StockSeries(0, high: [20, double.PositiveInfinity, 22], low: [10, 11, 12],
+            close: [15, 16, double.NaN], open: [double.NaN, 14, 14]);
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"], [series]));
+        var element = layout.Series[0].StockElements.Should().ContainSingle().Subject;
+        element.HasOpen.Should().BeFalse();
+        element.OpenValue.Should().Be(15);
+        double.IsFinite(layout.ValueAxis!.Scale.Minimum).Should().BeTrue();
+        double.IsFinite(layout.ValueAxis.Scale.Maximum).Should().BeTrue();
+    }
+
+    [Fact]
     public void High_is_above_low_on_screen()
     {
         var chart = Chart(ChartType.Stock);

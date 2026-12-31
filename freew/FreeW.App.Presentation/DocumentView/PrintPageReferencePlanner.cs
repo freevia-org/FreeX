@@ -39,11 +39,27 @@ public static class PrintPageReferencePlanner
             pageCount,
             allowUnobservedFirstPageFallback: false);
         var pageOf = resolution.PageNumberAtBlock;
-        var pageTextOf = pageOf is null ? null : PageNumberFormatDialogPlanner.BuildBlockPageReferenceResolver(document, pageOf);
+        var planOf = pageOf is null ? null : PageNumberFormatDialogPlanner.BuildBlockPageReferencePlanResolver(document, pageOf);
+        Func<int, string?>? pageTextOf = planOf is null ? null : block => planOf(block)?.Text;
         return (instruction, cached, source) =>
         {
+            string? Label(BookmarkPageResolution.Target target)
+            {
+                if (!ComplexFieldEngine.HasIntegerFieldPicture(instruction))
+                    return BookmarkPageResolution.ResolvePageText(document, target, pageOf, pageTextOf);
+                if (planOf?.Invoke(target.BlockIndex) is not { } plan) return null;
+                var number = plan.LogicalPageNumber;
+                if (target.TableRowIndex is { } row && document.Blocks[target.BlockIndex] is Table table)
+                    number += BookmarkPageResolution.PageBreaksBeforeTableRow(table, row);
+                return ComplexFieldEngine.FormatIntegerFieldValue(number, instruction);
+            }
+
             if (!ComplexFieldEngine.HasSwitch(instruction, 'p'))
+            {
+                if (ComplexFieldEngine.HasIntegerFieldPicture(instruction))
+                    return ComplexFieldEngine.ResolvePageRefDisplayForTarget(document, instruction, cached, Label);
                 return ComplexFieldEngine.ResolvePageRefDisplay(document, instruction, cached, pageOf, pageTextOf);
+            }
             if (source is null || pageOf is null || source.Block < 0 || source.Block >= document.Blocks.Count)
                 return cached;
             var stories = DocumentFieldStories.Enumerate(document).Where(s => s.BodyBlockIndex == source.Block).ToArray();
@@ -56,7 +72,7 @@ public static class PrintPageReferencePlanner
             var to = Page(target.BlockIndex, target.TableRowIndex);
             if (from is null || to is null) return cached;
             if (from != to)
-                return "on page " + BookmarkPageResolution.ResolvePageText(document, target, pageOf, pageTextOf);
+                return Label(target) is { } label ? "on page " + label : cached;
             return CrossReferences.ResolveField(document,
                 new CrossReferenceField(CrossRefFieldKind.Ref, name, CrossRefInsertAs.AboveBelow, false),
                 cached, source.Block, sourceRunIndex: source.Run, sourceParagraph: origin.Paragraph);

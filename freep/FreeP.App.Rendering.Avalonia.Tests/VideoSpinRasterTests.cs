@@ -32,6 +32,18 @@ public sealed class VideoSpinRasterTests
             var initial = SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540, plan.SampleAt(0));
             var rotated = SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540, plan.SampleAt(200));
             Assert.False(initial.SequenceEqual(rotated));
+            slide.Animations.Add(new ShapeAnimation
+            {
+                ShapeId = 7, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Zoom,
+                Trigger = AnimationTrigger.WithPrevious, DurationMs = 400
+            });
+            var mixed = PresentationVideoShapeAnimationPlanner.Plan(slide, 1000, 960, 540, 20);
+            Assert.True(mixed.CanRender);
+            var scaledAndRotated = SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540, mixed.SampleAt(200));
+            Assert.False(rotated.SequenceEqual(scaledAndRotated));
+            var withoutRotation = mixed.SampleAt(200).Select(s => s with { RotationDegrees = 0 }).ToArray();
+            var scaled = SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540, withoutRotation);
+            Assert.False(scaled.SequenceEqual(scaledAndRotated));
         }, CancellationToken.None);
     }
 }
