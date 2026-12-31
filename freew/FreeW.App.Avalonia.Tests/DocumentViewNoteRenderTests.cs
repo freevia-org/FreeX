@@ -28,6 +28,29 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoteTablePdf_UsesAuthoredBordersAndCellOverrides(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            var blocks = endnote ? doc.Endnotes[1].StoryBlocks : doc.Footnotes[1].StoryBlocks;
+            var table = Table.Create(1, 1);
+            table.Borders = new TableBorders { Top = new(ColorToken: "123456", WidthPt: 2) };
+            table.Rows[0].Cells[0].Borders = new CellBorders { Bottom = new(ColorHex: "ABCDEF", WidthPt: 1) };
+            NoteStory.SetBlocks(content, blocks, [table]);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var lines = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfLine>().ToArray();
+            Assert.Contains(lines, line => line.Color == new PdfColor(0x12, 0x34, 0x56) && Math.Abs(line.LineWidth - 2) < 0.01);
+            Assert.Contains(lines, line => line.Color == new PdfColor(0xAB, 0xCD, 0xEF));
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
     [InlineData(VerticalAlign.Superscript, -1.6)]
     [InlineData(VerticalAlign.Subscript, 5.28)]
     [InlineData(VerticalAlign.Baseline, 0)]
