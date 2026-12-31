@@ -82,6 +82,44 @@ public sealed class CommentsPaneActiveSheetTests
     }
 
     [Fact]
+    public async Task GoToRespectsProtectedSheetSelectionPermissions()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var original = window.Session.ActiveCell;
+                var commentAddress = new CellAddress(sheet.Id, 2, 2);
+                sheet.ThreadedComments[commentAddress] = new ThreadedComment("Comment");
+                sheet.ProtectionPermissions.Clear();
+                sheet.IsProtected = true;
+                window.Session.UpdateViewportSize(880, 1440);
+                window.Show();
+                ((Task)Invoke(window, "ShowCommentsListAsync")!).GetAwaiter().GetResult();
+                window.UpdateLayout();
+                var pane = (Border)typeof(MainWindow).GetField("_commentsPaneHost", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+                var goTo = Find<Button>(pane, "ReviewCommentListOpenButton");
+
+                goTo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.Session.ActiveCell.Should().Be(original);
+
+                sheet.ProtectionPermissions.Add(SheetProtectionPermission.SelectLockedCells);
+                goTo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.Session.ActiveCell.Should().Be(commentAddress);
+            }
+            finally
+            {
+                window.CloseCommentsPane(restoreGridFocus: false);
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task StaleRowCannotNavigateOrModifyAnotherSheet()
     {
         await Session.Dispatch(() =>

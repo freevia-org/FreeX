@@ -684,25 +684,29 @@ internal sealed class XlsbWorksheetReader
 
     // BrtRangeProtection (MS-XLSB 2.4.765): a range of Allow Users to Edit Ranges, with its
     // password's 16-bit verifier, its cells, its title and the users who may edit it without the
-    // password (a Windows security descriptor, which FreeX does not keep). Without its users, a
-    // range only they could edit would be open to everyone; one with no password of its own is
-    // left out, so its cells stay locked by the sheet's protection.
+    // password (a Windows security descriptor). The users are kept as the .xlsx keeps them, as
+    // SDDL text (securityDescriptor). When they cannot be converted (off Windows, or a descriptor
+    // that is not valid), a range only they could edit would be open to everyone; one with no
+    // password of its own is left out, so its cells stay locked by the sheet's protection.
     private XElement? ReadRangeProtection(XlsbPayloadReader r, XAttribute[]? strongPassword)
     {
         var password = r.U16();
         var cells = r.RangeList();
         var title = r.WideString();
-        var hasUsers = r.Remaining >= 4 && r.I32() > 0;
+        var usersLength = r.Remaining >= 4 ? r.I32() : 0;
+        var users = usersLength > 0 && usersLength <= r.Remaining ? r.Bytes(usersLength).ToArray() : [];
+        var hasUsers = usersLength > 0;
         if (cells.Count == 0)
             return null;
-        if (hasUsers)
+        var usersSddl = users.Length > 0 ? AllowEditRangeGroups.SddlFromBinary(users) : null;
+        if (hasUsers && usersSddl is null)
         {
             if (password == 0 && strongPassword is null)
             {
-                _warnings.Add($"[xlsb]: Range \"{title}\" on sheet \"{_sheetName}\" can be edited only by the users listed for it, which FreeX cannot keep; it was left out, so its cells stay locked while the sheet is protected.");
+                _warnings.Add($"[xlsb]: Range \"{title}\" on sheet \"{_sheetName}\" can be edited only by the users listed for it, which FreeX could not read; it was left out, so its cells stay locked while the sheet is protected.");
                 return null;
             }
-            _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password are not kept; everyone now needs the range's password.");
+            _warnings.Add($"[xlsb]: The users allowed to edit range \"{title}\" on sheet \"{_sheetName}\" without its password could not be read; everyone now needs the range's password.");
         }
         var range = new XElement(M("protectedRange"),
             new XAttribute("sqref", XlsbCellRange.ToSqref(cells)),
@@ -711,6 +715,8 @@ internal sealed class XlsbWorksheetReader
             range.SetAttributeValue("password", password.ToString("X4", CultureInfo.InvariantCulture));
         if (strongPassword is not null)
             range.Add(strongPassword);
+        if (usersSddl is not null)
+            range.SetAttributeValue("securityDescriptor", usersSddl);
         return range;
     }
 

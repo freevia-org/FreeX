@@ -13,6 +13,42 @@ namespace FreeX.App.Presentation.Tests.Charts;
 /// </summary>
 public sealed class StackedAreaLayoutTests
 {
+    [Theory]
+    [InlineData(ChartType.PercentStackedArea)]
+    [InlineData(ChartType.PercentStackedColumn)]
+    [InlineData(ChartType.PercentStackedBar)]
+    public void Percent_stacks_exclude_nonfinite_values_from_totals(ChartType type)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.ShowDataLabels = true;
+            c.ShowDataLabelValue = false;
+            c.ShowDataLabelPercentage = true;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Lower", 10, 10), Series(1, "Invalid", double.NaN, double.PositiveInfinity),
+             Series(2, "Upper", 30, 30)]));
+
+        foreach (var point in new[] { 0, 1 })
+        {
+            layout.DataLabels.Single(label => label.SeriesIndex == 0 && label.PointIndex == point).Text.Should().Be("25%");
+            layout.DataLabels.Single(label => label.SeriesIndex == 2 && label.PointIndex == point).Text.Should().Be("75%");
+        }
+    }
+
+    [Theory]
+    [InlineData(ChartType.StackedArea)]
+    [InlineData(ChartType.StackedColumn)]
+    [InlineData(ChartType.StackedBar)]
+    public void Stacked_axis_includes_later_values_after_nonfinite_values(ChartType type)
+    {
+        var layout = ChartLayoutEngine.Layout(Request(Chart(type), ["A", "B"],
+            [Series(0, "Lower", 10, 10), Series(1, "Invalid", double.NaN, double.PositiveInfinity),
+             Series(2, "Upper", 990, 990)]));
+
+        layout.ValueAxis!.Scale.Maximum.Should().BeGreaterThanOrEqualTo(1000);
+    }
+
     [Fact]
     public void Log_stacked_area_breaks_at_nonpositive_totals_and_recovers_on_later_layers()
     {

@@ -410,6 +410,7 @@ public sealed partial class DocumentView : Control
     // AV-SHAPETEXTSEL: the fixed end of a drag selection inside the active text box. This is deliberately
     // separate from the body _selectionAnchor so a shape-text selection can never leak into document text.
     private (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset)? _shapeSelectionAnchor;
+    private (int BlockIndex, int RunIndex)? _shapeCaretFrameAffinity;
     private double? _shapePreferredX;
     private (Point PointerDown, IPointer? Pointer)? _shapeTextSelectionDragState;
     // Multi-select set for object arrange and nested-group commands. Valid DrawingGroups are
@@ -11789,22 +11790,20 @@ public sealed partial class DocumentView : Control
                     var pad = NoteTableLayoutPlanner.ResolvePadding(table, box.Cell);
                     if (emit)
                     {
-                        var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
-                        var tableBorders = table.Formatting.Borders ? table.Borders ?? new TableBorders
-                        {
-                            Top = defaultEdge, Bottom = defaultEdge, Left = defaultEdge, Right = defaultEdge,
-                            InsideHorizontal = defaultEdge, InsideVertical = defaultEdge
-                        } : null;
                         var startColumn = TableGridProjection.ProjectRow(table.Rows[box.Row])
                             .First(projected => ReferenceEquals(projected.Cell, box.Cell)).StartColumn;
                         var columns = TableColumnLayoutPlanner.ResolveGridColumnCount(table);
-                        var plan = tableBorders is not null
-                            ? TableCellBorderVisualPlanner.BuildForTableCell(tableBorders, box.Cell.Borders,
-                                box.Row, box.Row + box.RowSpan - 1, startColumn,
-                                Math.Min(columns - 1, startColumn + TableGridProjection.NormalizeSpan(box.Cell.GridSpan) - 1),
-                                table.Rows.Count, columns, table.RightToLeft, PxPerPoint)
-                            : TableCellBorderVisualPlanner.Build(box.Cell.Borders, PxPerPoint);
-                        if (plan.HasVisibleEdges || plan.HasVisibleDiagonals)
+                        var defaultEdge = new TableBorderEdge(ColorToken: "707070", WidthPt: 0.5);
+                        var fallbackBorders = new TableBorders
+                        {
+                            Top = defaultEdge, Bottom = defaultEdge, Left = defaultEdge, Right = defaultEdge,
+                            InsideHorizontal = defaultEdge, InsideVertical = defaultEdge
+                        };
+                        var plan = TableCellBorderVisualPlanner.BuildForStyledTableCell(table, ResolveImportedTableStyle(table),
+                            box.Cell.Borders, box.Row, box.Row + box.RowSpan - 1, startColumn,
+                            Math.Min(columns - 1, startColumn + TableGridProjection.NormalizeSpan(box.Cell.GridSpan) - 1),
+                            columns, PxPerPoint, fallbackBorders);
+                        if (plan.HasVisibleEdges || plan.HasVisibleDiagonals || plan.HasExplicitBorders)
                             _noteTableEdges.Add((new Rect(bx, by, box.Width, box.Height), plan));
                         LayoutNoteStory(string.Empty, NoteCellBlocks(box.Cell), bx + pad.Left,
                             by + pad.Top + NoteTableLayoutPlanner.ResolveContentOffset(table, box),
@@ -15997,10 +15996,9 @@ public sealed partial class DocumentView : Control
                     r,
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
-                var cellBorderPlan = hasTableBorders
-                    ? TableCellBorderVisualPlanner.BuildForTableCell(table.Borders!, cellModel.Borders,
-                        r, mergedEndRow, startCol, startCol + span - 1, table.Rows.Count, cols, table.RightToLeft, PxPerPoint)
-                    : TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
+                var cellBorderPlan = TableCellBorderVisualPlanner.BuildForStyledTableCell(
+                    table, importedStyle, cellModel.Borders, r, mergedEndRow, startCol, startCol + span - 1, cols, PxPerPoint);
+                var cellBordersFallback = borders && !cellBorderPlan.HasExplicitBorders;
                 var mergedSegments = new List<(double Start, double Height)>();
                 if (mergedRowStarts is not null && mergedEndRow > r)
                 {
@@ -16022,15 +16020,15 @@ public sealed partial class DocumentView : Control
                     {
                         var segmentRect = new Rect(cellX + ColumnLeftFor(segment.Start) - ColumnLeftFor(rowContentY),
                             ContentYToPageSpaceY(segment.Start), cellWidth, segment.Height);
-                        _rects.Add((segmentRect, fill, borders,
-                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                        _rects.Add((segmentRect, fill, cellBordersFallback,
+                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals || cellBorderPlan.HasExplicitBorders ? cellBorderPlan : null));
                         _cellHits.Add((segmentRect, blockIndex, r, startCol));
                     }
                 }
                 else if (fragments is null)
                 {
-                    _rects.Add((rect, fill, borders,
-                        cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                    _rects.Add((rect, fill, cellBordersFallback,
+                        cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals || cellBorderPlan.HasExplicitBorders ? cellBorderPlan : null));
                     _cellHits.Add((rect, blockIndex, r, startCol));
                 }
                 else
@@ -16042,8 +16040,8 @@ public sealed partial class DocumentView : Control
                         var fragmentRect = new Rect(
                             cellX + ColumnLeftFor(fragmentStarts[index]) - ColumnLeftFor(rowContentY),
                             ContentYToPageSpaceY(fragmentStarts[index]), cellWidth, fragments.FragmentHeights[index]);
-                        _rects.Add((fragmentRect, fill, borders,
-                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                        _rects.Add((fragmentRect, fill, cellBordersFallback,
+                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals || cellBorderPlan.HasExplicitBorders ? cellBorderPlan : null));
                         _cellHits.Add((fragmentRect, blockIndex, r, startCol));
                     }
                 }
@@ -19777,6 +19775,7 @@ public sealed partial class DocumentView : Control
         if (_shapeCaret is not { } caret)
             return false;
 
+        ShapeTextCaretStop? fallback = null;
         foreach (var candidate in _shapeTextCaretStops)
         {
             if (candidate.BlockIndex != caret.BlockIndex
@@ -19787,10 +19786,17 @@ public sealed partial class DocumentView : Control
                 || !ShapeChildPathsEqual(candidate.ChildPath, _activeShapeTextChildPath))
                 continue;
 
-            stop = candidate;
-            return true;
+            fallback ??= candidate;
+            if (_shapeCaretFrameAffinity == (candidate.FrameBlockIndex, candidate.FrameRunIndex))
+            {
+                stop = candidate;
+                return true;
+            }
         }
-        return false;
+        if (fallback is null)
+            return false;
+        stop = fallback;
+        return true;
     }
 
 
@@ -21665,6 +21671,7 @@ public sealed partial class DocumentView : Control
             return false;
         }
 
+        _shapeCaretFrameAffinity = (blockIndex, runIndex);
         if (childPath is null && LinkedTextBoxStory.Resolve(_doc, shape) is { } chain)
         {
             var owner = chain[0];
@@ -21747,6 +21754,7 @@ public sealed partial class DocumentView : Control
                 localPoint = RotateAround(localPoint, new Point(first.RotationCenterX, first.RotationCenterY), -first.RotationRadians);
                 var nearest = frameStops.OrderBy(s => VerticalDistance(localPoint.Y, s.Y, s.Height))
                     .ThenBy(s => Math.Abs(localPoint.X - s.X)).First();
+                _shapeCaretFrameAffinity = (nearest.FrameBlockIndex, nearest.FrameRunIndex);
                 resolved = (nearest.BlockIndex, nearest.RunIndex, nearest.TextParagraphIndex, nearest.TextRunIndex, nearest.Offset);
                 return true;
             }
@@ -21778,6 +21786,8 @@ public sealed partial class DocumentView : Control
             .OrderBy(candidate => VerticalDistance(localPoint.Y, candidate.Y, candidate.Height))
             .ThenBy(candidate => Math.Abs(localPoint.X - candidate.X))
             .First();
+
+        _shapeCaretFrameAffinity = (stop.FrameBlockIndex, stop.FrameRunIndex);
 
         resolved = (
             stop.BlockIndex,
