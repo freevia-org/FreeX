@@ -49,6 +49,70 @@ public sealed class DocumentViewTablePageBreakTests
         Assert.True(ran);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Page_break_from_table_is_rejected_when_tracking_is_enabled_or_forced(bool forced, bool nested)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var (document, table, view) = CreateTableDocument(nested);
+            PlaceInTable(view, nested);
+            if (forced)
+                view.SetProtection(ProtectionMode.TrackChangesOnly);
+            else
+                Assert.True(view.ToggleTrackChanges());
+
+            view.InsertPageBreak();
+            var inserted = Assert.IsType<Paragraph>(document.Blocks[2]);
+            Assert.True(inserted.Formatting.PageBreakBefore);
+            Assert.Equal(RevisionKind.Inserted, inserted.MarkRevision);
+            Assert.Same(table, document.Blocks[1]);
+
+            if (forced)
+                view.SetProtection(ProtectionMode.None);
+            Assert.True(view.RejectAllRevisions());
+            Assert.Equal(3, document.Blocks.Count);
+            Assert.Same(table, document.Blocks[1]);
+            Assert.Equal("following", Assert.IsType<Paragraph>(document.Blocks[2]).PlainText);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Undo_restores_cell_caret_at_document_end_or_before_another_table(bool nested, bool adjacentTable)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var (document, table, view) = CreateTableDocument(nested);
+            document.Blocks.RemoveAt(2);
+            if (adjacentTable)
+                document.Blocks.Add(Table.Create(1, 1));
+            PlaceInTable(view, nested);
+            view.InsertPageBreak();
+            var inserted = Assert.IsType<Paragraph>(document.Blocks[2]);
+            view.Undo();
+            Assert.Same(table, document.Blocks[1]);
+            view.Redo();
+            Assert.Same(inserted, document.Blocks[2]);
+            view.Undo();
+            view.InsertText("X");
+            var cell = table.Rows[0].Cells[0];
+            Assert.Equal("Xtarget",
+                nested ? cell.NestedTables[0].Rows[0].Cells[0].Paragraphs[0].PlainText
+                    : cell.Paragraphs[0].PlainText);
+            if (adjacentTable)
+                Assert.IsType<Table>(document.Blocks[2]);
+        });
+        Assert.True(ran);
+    }
+
     private static (TextDocument Document, Table Table, DocumentView View) CreateTableDocument(bool nested)
     {
         var table = Table.Create(1, 1);

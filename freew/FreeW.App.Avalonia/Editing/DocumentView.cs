@@ -975,12 +975,19 @@ public sealed partial class DocumentView : Control
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (MutationBus.TryUndoAuthorized(AuthorizeHistoryUndo))
+        TablePageBreakHistory? pageBreak = null;
+        if (MutationBus.TryUndoAuthorized((command, context) =>
+            {
+                if (!AuthorizeHistoryUndo(command, context)) return false;
+                _tablePageBreakHistory.TryGetValue(command, out pageBreak);
+                return true;
+            }))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
             ClampCaret();
             ClampNestedCaret();
+            RestoreTablePageBreakCaret(pageBreak, undo: true);
         }
     }
 
@@ -990,12 +997,19 @@ public sealed partial class DocumentView : Control
         EndTypingUndoGroup();
         var selectedChild = SelectedFloatingGroupChildObject();
         var selectedImage = SelectedFloatingImage();
-        if (MutationBus.TryRedoAuthorized(AuthorizeHistoryRedo))
+        TablePageBreakHistory? pageBreak = null;
+        if (MutationBus.TryRedoAuthorized((command, context) =>
+            {
+                if (!AuthorizeHistoryRedo(command, context)) return false;
+                _tablePageBreakHistory.TryGetValue(command, out pageBreak);
+                return true;
+            }))
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             RestoreImageSelectionAfterHistory(selectedImage);
             ClampCaret();
             ClampNestedCaret();
+            RestoreTablePageBreakCaret(pageBreak, undo: false);
         }
     }
 
