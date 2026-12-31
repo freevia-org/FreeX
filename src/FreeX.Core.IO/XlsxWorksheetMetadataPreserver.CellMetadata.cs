@@ -748,7 +748,8 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 // The model's own array range wins: a spill that was blocked (ref="A1") and spills
                 // again after a recalculation is written over its new extent, and putting the old
                 // ref back left its results as plain values that block it in Excel.
-                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is not null)
+                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is { } own &&
+                    !IsSameOneCellRange(own.Value, attribute.Value))
                     continue;
 
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);
@@ -1091,7 +1092,8 @@ internal static partial class XlsxWorksheetMetadataPreserver
                 // The model's own array range wins: a spill that was blocked (ref="A1") and spills
                 // again after a recalculation is written over its new extent, and putting the old
                 // ref back left its results as plain values that block it in Excel.
-                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is not null)
+                if (attribute.Name.LocalName is "ref" or "t" && targetFormula.Attribute(attribute.Name) is { } own &&
+                    !IsSameOneCellRange(own.Value, attribute.Value))
                     continue;
 
                 targetFormula.SetAttributeValue(attribute.Name, attribute.Value);
@@ -1222,13 +1224,23 @@ internal static partial class XlsxWorksheetMetadataPreserver
         return true;
     }
 
+    // "D1:D1", as a one-cell array is written, and "D1", as Excel writes it.
+    private static bool IsSameOneCellRange(string written, string source) =>
+        written.Split(':') is [var first, var last] &&
+        string.Equals(first, source, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(last, source, StringComparison.OrdinalIgnoreCase);
+
     private static bool SameArrayFormula(XElement sourceCell, XElement targetCell, XNamespace workbookNs)
     {
         var sourceFormula = sourceCell.Element(workbookNs + "f");
         var targetFormula = targetCell.Element(workbookNs + "f");
         return sourceFormula is not null && targetFormula is not null &&
             (string?)sourceFormula.Attribute("t") == "array" &&
-            (string?)targetFormula.Attribute("t") == "array" &&
+            // A one-cell dynamic array whose result is #CALC! (FILTER with no match) has no extent
+            // in the model and is written as a plain formula; the formula's attributes are copied
+            // back from the source below, which makes it this array again, so its cm must stay too:
+            // without it Excel reads a Ctrl+Shift+Enter array that never spills.
+            (string?)targetFormula.Attribute("t") is "array" or null &&
             string.Equals(
                 NormalizeFormulaXmlText(sourceFormula.Value),
                 NormalizeFormulaXmlText(targetFormula.Value),
