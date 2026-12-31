@@ -123,6 +123,28 @@ public sealed class ImportedSmartArtVisualTests
     }
 
     [Theory]
+    [InlineData("rtTriangle", 3, 20d, 10d)]
+    [InlineData("hexagon", 6, 30d, 10d)]
+    [InlineData("octagon", 8, 30d, 10d)]
+    [InlineData("plus", 12, 50d, 10d)]
+    public void ImportedPolygon_ProjectsAuthoredAdjustment(string preset, int count, double firstX, double firstY)
+    {
+        var art = SmartArt.Create(SmartArtKind.List, ["Original"]);
+        art.WidthPt = 150;
+        art.HeightPt = 75;
+        var geometry = preset == "rtTriangle" ? "<a:prstGeom prst=\"rtTriangle\"/>"
+            : $"<a:prstGeom prst=\"{preset}\"><a:avLst><a:gd name=\"adj\" fmla=\"val 25000\"/></a:avLst></a:prstGeom>";
+        var drawing = Drawing.Replace("<a:prstGeom prst=\"rect\"/>", geometry);
+        art.ImportedDrawing = new SmartArtImportedDrawing("", drawing, art.DrawingSignature()!);
+        var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+        plan.UsesImportedDrawing.Should().BeTrue();
+        var points = plan.LayoutGeometry!.Nodes.Single().PolygonPoints;
+        points.Should().HaveCount(count);
+        points[0].Should().Be(new SmartArtLayoutPoint(firstX, firstY));
+        points.All(p => p.X >= 20 && p.X <= 100 && p.Y >= 10 && p.Y <= 50).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("rightArrow", 20d, 20d)]
     [InlineData("leftArrow", 100d, 20d)]
     [InlineData("upArrow", 40d, 50d)]
