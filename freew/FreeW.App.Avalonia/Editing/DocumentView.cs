@@ -11575,16 +11575,20 @@ public sealed partial class DocumentView : Control
         foreach (var para in content)
         {
             var pf = ResolveParagraphFmt(para);
-            var naturalHeight = Math.Max(1, Build("Ag", noteFmt).Height);
             var spans = NoteSpans(para);
+            var naturalHeight = 1.0;
+            var hasTextMetrics = false;
             foreach (var span in spans)
             {
                 if (span.Source?.Image is not null)
                     continue;
+                hasTextMetrics = true;
                 naturalHeight = Math.Max(naturalHeight, span.Equation is { } equation
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
                     : Build("Ag", span.Format).Height);
             }
+            if (!hasTextMetrics)
+                naturalHeight = Math.Max(1, Build("Ag", noteFmt).Height);
             var baseLineHeight = ApplyLineSpacing(naturalHeight, pf, useApplicationDefault: false);
             lineH = baseLineHeight;
             var lineRubyInset = 0.0;
