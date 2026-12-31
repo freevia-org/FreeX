@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Fișierele {0} nu acceptă caracteristici ale registrului de lucru precum mai multe foi de lucru sau diagrame. Dacă continuați, se vor salva doar datele foii de lucru curente, iar celelalte foi de lucru, diagrame și formatări se vor pierde. Păstrați acest format?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Verificator de compatibilitate</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Următoarele caracteristici din acest registru de lucru nu sunt acceptate de formatul Excel 97-2003 și vor fi pierdute sau modificate dacă îl salvați în acest format:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Continuați salvarea în acest format?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Avertisment de sortare</value>
   </data>

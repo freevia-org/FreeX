@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Datoteke {0} ne podpirajo funkcij delovnega zvezka, kot so več delovnih listov ali grafikoni. Če nadaljujete, bodo shranjeni samo podatki trenutnega delovnega lista, drugi delovni listi, grafikoni in oblikovanje pa bodo izgubljeni. Želite ohraniti to obliko?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Preverjevalnik združljivosti</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Naslednje funkcije v tem delovnem zvezku niso podprte v obliki zapisa Excel 97-2003 in bodo izgubljene ali spremenjene, če ga shranite v tej obliki:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Želite nadaljevati shranjevanje v tej obliki?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Opozorilo o razvrščanju</value>
   </data>

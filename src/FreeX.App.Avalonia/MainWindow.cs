@@ -33444,7 +33444,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     invocation.Workbook,
                     progress,
                     invocation.CancellationToken,
-                    invocation.ExpectedLastWriteTimeUtc),
+                    invocation.ExpectedLastWriteTimeUtc,
+                    losses => Dispatcher.UIThread.InvokeAsync(
+                        () => ResolveLegacyFormatSaveLossConfirm(losses) == UserMessageResult.Ok).GetTask()),
                 PrepareAsync: async _ =>
                 {
                     fileAccessIdentity ??= await _workbookFileAccessService.CreateIdentityAsync(
@@ -33603,6 +33605,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     partial void ResolveLossyFormatFeatureLossConfirmHandler(
         ref Func<string, UserMessageResult>? handler);
+
+    // Excel's Compatibility Checker before an Excel 97-2003 save; see LegacyFormatSaveLossGate.
+    private UserMessageResult ResolveLegacyFormatSaveLossConfirm(IReadOnlyList<string> losses)
+    {
+        Func<IReadOnlyList<string>, UserMessageResult>? handler = null;
+        ResolveLegacyFormatSaveLossConfirmHandler(ref handler);
+        return handler?.Invoke(losses)
+            ?? ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForLegacyFormatSaveLoss(losses));
+    }
+
+    partial void ResolveLegacyFormatSaveLossConfirmHandler(
+        ref Func<IReadOnlyList<string>, UserMessageResult>? handler);
 
     private void ShowSaveIssue(string message)
     {

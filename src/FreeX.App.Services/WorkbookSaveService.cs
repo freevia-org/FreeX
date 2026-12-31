@@ -50,7 +50,8 @@ public sealed class WorkbookSaveService
         Workbook workbook,
         IProgress<WorkbookSaveProgressUpdate>? progress = null,
         CancellationToken cancellationToken = default,
-        DateTime? expectedLastWriteTimeUtc = null)
+        DateTime? expectedLastWriteTimeUtc = null,
+        Func<IReadOnlyList<string>, Task<bool>>? confirmLegacyFormatLosses = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(adapter);
@@ -186,6 +187,25 @@ public sealed class WorkbookSaveService
                     return writtenWarnings;
                 },
                 CreateProgressUpdate).ConfigureAwait(false);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Excel's Compatibility Checker: what an Excel 97-2003 save loses is shown before the
+            // file is replaced, with the writer's own list from this save, and Cancel leaves the
+            // file on disk as it was. Losses the user already agreed to are not asked again, and
+            // are not reported a second time after the save.
+            if (confirmLegacyFormatLosses is not null && LegacyFormatSaveLossGate.Applies(path) && saveWarnings.Count > 0)
+            {
+                var unacknowledged = LegacyFormatSaveLossGate.Unacknowledged(workbook, path, saveWarnings);
+                if (unacknowledged.Count > 0)
+                {
+                    if (!await confirmLegacyFormatLosses(unacknowledged).ConfigureAwait(false))
+                        throw new WorkbookSaveDeclinedException();
+                    LegacyFormatSaveLossGate.Acknowledge(workbook, path, unacknowledged);
+                }
+
+                saveWarnings = [];
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
             if (transaction is null)

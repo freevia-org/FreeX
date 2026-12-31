@@ -20001,6 +20001,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Il-fajls {0} ma jappoġġjawx karatteristiċi tal-workbook bħal worksheets multipli jew ċarts. Jekk tkompli, tiġi ssejvjata biss id-dejta tal-worksheet kurrenti, u worksheets oħra, ċarts u formattjar jintilfu. Iżżomm dan il-format?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Kontrollur tal-Kompatibbiltà</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Il-karatteristiċi li ġejjin f'dan il-workbook mhumiex appoġġjati mill-format Excel 97-2003 u se jintilfu jew jinbidlu jekk tissejvjah f'dan il-format:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Tkompli tissejvja f'dan il-format?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Twissija dwar l-Issortjar</value>
   </data>

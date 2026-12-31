@@ -20868,6 +20868,16 @@ and {0} more.</value>
   <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
     <value>Arquivos {0} não dão suporte a recursos de pasta de trabalho, como várias planilhas ou gráficos. Se você continuar, somente os dados da planilha atual serão salvos, e as outras planilhas, gráficos e formatações serão perdidos. Manter este formato?</value>
   </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossTitle" xml:space="preserve">
+    <value>Verificador de Compatibilidade</value>
+  </data>
+  <data name="MainWindowMessage_LegacyFormatSaveLossBodyFormat" xml:space="preserve">
+    <value>Os recursos a seguir nesta pasta de trabalho não têm suporte no formato Excel 97-2003 e serão perdidos ou alterados se você salvá-la neste formato:&#xD;
+&#xD;
+{0}&#xD;
+&#xD;
+Continuar salvando neste formato?</value>
+  </data>
   <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
     <value>Aviso de Classificação</value>
   </data>
