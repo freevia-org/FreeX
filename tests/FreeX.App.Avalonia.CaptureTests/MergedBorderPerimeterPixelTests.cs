@@ -90,7 +90,7 @@ public sealed class MergedBorderPerimeterPixelTests
                 var merge = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 3));
                 var canvas = (Canvas)method.Invoke(window, [merge,
                     new RowMetric[] { new(2, 20, 0), new(3, 20, 20) },
-                    new ColMetric[] { new(2, 60, 0), new(3, 60, 60) }, 0, 0, 2, 2, 1.0])!;
+                    new ColMetric[] { new(2, 60, 0), new(3, 60, 60) }, 0, 0, 2, 2, 1.0, null])!;
                 canvas.Width = 120;
                 canvas.Height = 40;
                 canvas.Measure(new Size(120, 40));
