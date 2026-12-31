@@ -10873,9 +10873,13 @@ public sealed partial class DocumentView : Control
             FlushText(includeEmpty: segments.Count == 0);
             lines.Add((segments, tabFormats));
 
+            var firstVisualLine = true;
             foreach (var (lineSegments, lineTabFormats) in lines)
             {
                 segments = lineSegments;
+                var paragraphOffset = (pf.IndentLeftPt + (firstVisualLine ? pf.FirstLineIndentPt : 0)) * PxPerPoint;
+                var paragraphLeft = _contentLeft + paragraphOffset;
+                var paragraphWidth = Math.Max(1, availWidth - paragraphOffset - pf.IndentRightPt * PxPerPoint);
                 // Whether the paragraph contains any tab characters at all.
                 var hasAnyTab = lineTabFormats.Count > 0;
                 var hasVisualObjects = segments.Any(s => s.IsVisual);
@@ -10976,9 +10980,9 @@ public sealed partial class DocumentView : Control
                         Link             = seg.Link,
                         Fmt              = seg.Fmt,
                         Slot             = slot,
-                        X                = _contentLeft,
+                        X                = paragraphLeft,
                         Y                = y,
-                        AvailableWidth   = availWidth,
+                        AvailableWidth   = paragraphWidth,
                         Alignment        = pf.Alignment,
                         Target           = paraTarget,
                         LineHeight       = lineH,
@@ -10996,9 +11000,9 @@ public sealed partial class DocumentView : Control
                         _headerFooterItems.Add(new HfRenderItem
                         {
                             Slot             = slot,
-                            X                = _contentLeft,
+                            X                = paragraphLeft,
                             Y                = y,
-                            AvailableWidth   = availWidth,
+                            AvailableWidth   = paragraphWidth,
                             Alignment        = pf.Alignment,
                             Target           = paraTarget,
                             LineHeight       = lineH,
@@ -11008,8 +11012,8 @@ public sealed partial class DocumentView : Control
                     else
                     {
                         var totalWidth = visible.Sum(SegmentWidth);
-                        var cursor = _contentLeft + AlignmentOffset(pf.Alignment, availWidth, totalWidth, isLast: true);
-                        cursor = Math.Max(_contentLeft, Math.Min(_contentLeft + Math.Max(0, availWidth - totalWidth), cursor));
+                        var cursor = paragraphLeft + AlignmentOffset(pf.Alignment, paragraphWidth, totalWidth, isLast: true);
+                        cursor = Math.Max(paragraphLeft, Math.Min(paragraphLeft + Math.Max(0, paragraphWidth - totalWidth), cursor));
                         foreach (var segment in visible)
                         {
                             AddSegmentItem(segment, cursor);
@@ -11054,6 +11058,7 @@ public sealed partial class DocumentView : Control
                     }
                 }
                 y += lineH;
+                firstVisualLine = false;
             }
             previousAfter = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
         }
