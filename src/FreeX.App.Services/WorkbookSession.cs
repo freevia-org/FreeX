@@ -5697,6 +5697,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(result.AffectedCells);
         CancelPendingCutAfterMutatingEdit();
         return result;
     }
@@ -5741,6 +5743,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         FormulaEditAddress = null;
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(result.AffectedCells);
         RefreshLinkedPicturesForEditedCells(result);
         MarkDirty();
         RefreshViewport();
@@ -5778,6 +5782,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(result.AffectedCells);
         return result;
     }
 
@@ -5823,6 +5829,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(result.AffectedCells);
         return result;
     }
 
