@@ -394,10 +394,11 @@ public static class ChartQuickCommandPlanner
         if (!IsSeriesIndexInRange(chart, seriesIndex))
             throw new ArgumentOutOfRangeException(nameof(seriesIndex));
 
-        var indexes = chart.SecondaryAxisSeriesIndexes
-            .Where(index => IsSeriesIndexInRange(chart, index)).ToHashSet();
-        if (!chart.ShowSecondaryAxis)
-            indexes.Clear();
+        // An enabled axis with no explicit assignments uses every series after
+        // the first. Materialize that rendered state before toggling one series.
+        var indexes = Enumerable.Range(0, ChartTypeSupport.GetDataSeriesCount(chart))
+            .Where(index => ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, index))
+            .ToHashSet();
         if (!indexes.Remove(seriesIndex))
             indexes.Add(seriesIndex);
 
