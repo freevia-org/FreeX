@@ -9415,8 +9415,6 @@ public static partial class DocxWriter
             return null;
 
         var offsetFrom = border.OffsetFrom == PageBorderOffsetFrom.Text ? "text" : "page";
-        var space = Math.Max(0, (int)Math.Round(border.SpacePt, MidpointRounding.AwayFromZero));
-
         XElement Frame(params XElement[] edges)
         {
             var frame = new XElement(W + "pgBorders",
@@ -9432,27 +9430,26 @@ public static partial class DocxWriter
             return frame;
         }
 
-        if (border.ArtId > 0)
+        XElement Edge(string name, PageBorderEdge edge)
         {
-            var artToken = PageBorderArtStyles.TryGetById(border.ArtId, out var artStyle)
-                ? artStyle.Token
-                : "single";
-            XElement ArtEdge(string name) => new(W + name,
-                new XAttribute(W + "val", artToken),
-                new XAttribute(W + "sz", PointsToEighthPoints(border.WidthPt)),
-                new XAttribute(W + "space", space),
-                new XAttribute(W + "color", border.ColorHex.TrimStart('#')));
-            return Frame(ArtEdge("top"), ArtEdge("left"), ArtEdge("bottom"), ArtEdge("right"));
+            var token = edge.ArtId > 0
+                ? (PageBorderArtStyles.TryGetById(edge.ArtId, out var artStyle) ? artStyle.Token : "single")
+                : BorderLineStyles.ToToken(edge.LineStyle);
+            return new XElement(W + name,
+                new XAttribute(W + "val", token),
+                new XAttribute(W + "sz", PointsToEighthPoints(edge.WidthPt)),
+                new XAttribute(W + "space", Math.Max(0, (int)Math.Round(edge.SpacePt, MidpointRounding.AwayFromZero))),
+                new XAttribute(W + "color", edge.ColorHex.TrimStart('#')));
         }
 
-        var styleToken = BorderLineStyles.ToToken(border.LineStyle);
-        XElement Edge(string name) => new(W + name,
-            new XAttribute(W + "val", styleToken),
-            new XAttribute(W + "sz", PointsToEighthPoints(border.WidthPt)),
-            new XAttribute(W + "space", space),
-            new XAttribute(W + "color", border.ColorHex.TrimStart('#')));
-
-        return Frame(Edge("top"), Edge("left"), Edge("bottom"), Edge("right"));
+        var uniform = new PageBorderEdge(border.ColorHex, border.WidthPt)
+        {
+            SpacePt = border.SpacePt, LineStyle = border.LineStyle, ArtId = border.ArtId,
+        };
+        var edges = border.Edges ?? new PageBorderEdges(uniform, uniform, uniform, uniform);
+        return Frame(new[] { ("top", edges.Top), ("left", edges.Left), ("bottom", edges.Bottom), ("right", edges.Right) }
+            .Where(pair => pair.Item2 is not null)
+            .Select(pair => Edge(pair.Item1, pair.Item2!)).ToArray());
     }
 
     // Preserved-numbering merge plan: the smallest disjoint id above FreeW's fixed reservations. FreeW's own

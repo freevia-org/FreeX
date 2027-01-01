@@ -8717,24 +8717,14 @@ public static partial class DocxReader
     {
         if (pgBorders is null)
             return null;
-        // Take the first drawn edge (val not none/nil) for colour/width — page borders are a uniform box.
-        var edge = pgBorders.Elements().FirstOrDefault(e =>
-            (e.Attribute(W + "val")?.Value ?? "single") is not ("none" or "nil"));
-        if (edge is null)
+        var edges = new PageBorderEdges(
+            ReadPageBorderEdge(pgBorders.Element(W + "top")),
+            ReadPageBorderEdge(pgBorders.Element(W + "left")),
+            ReadPageBorderEdge(pgBorders.Element(W + "bottom")),
+            ReadPageBorderEdge(pgBorders.Element(W + "right")));
+        var first = edges.Top ?? edges.Left ?? edges.Bottom ?? edges.Right;
+        if (first is null)
             return null;
-
-        var color = edge.Attribute(W + "color")?.Value;
-        var width = EighthPointsToPoints(edge.Attribute(W + "sz")?.Value);
-        var styleToken = edge.Attribute(W + "val")?.Value;
-        var hasCanonicalArt = PageBorderArtStyles.TryGetByToken(styleToken, out var artStyle);
-        var lineStyle = hasCanonicalArt
-            ? BorderLineStyle.Single
-            : BorderLineStyles.FromToken(styleToken);
-        var space = double.TryParse(edge.Attribute(W + "space")?.Value,
-            System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out var parsedSpace)
-            ? parsedSpace
-            : 24.0;
         var offsetFrom = string.Equals(pgBorders.Attribute(W + "offsetFrom")?.Value, "text",
             StringComparison.OrdinalIgnoreCase)
             ? PageBorderOffsetFrom.Text
@@ -8750,23 +8740,39 @@ public static partial class DocxReader
             ? PageBorderZOrder.Behind
             : PageBorderZOrder.Front;
 
-        // Older FreeW packages used a non-schema @w:art attribute. Read it as a compatibility fallback,
-        // while canonical WordprocessingML stores the decorative design directly in @w:val.
-        var artStr = edge.Attribute(W + "art")?.Value;
-        var legacyArtId = int.TryParse(artStr, System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
-        var artId = hasCanonicalArt ? artStyle.ArtId : legacyArtId;
-
-        return new PageBorder(
-            color is null or "auto" ? "#000000" : "#" + color.TrimStart('#'),
-            width > 0 ? width : 1.0)
+        var uniform = edges.Top == first && edges.Left == first && edges.Bottom == first && edges.Right == first;
+        return new PageBorder(first.ColorHex, first.WidthPt)
         {
             OffsetFrom = offsetFrom,
-            SpacePt = Math.Max(0, space),
-            LineStyle = lineStyle,
-            ArtId = artId,
+            SpacePt = first.SpacePt,
+            LineStyle = first.LineStyle,
+            ArtId = first.ArtId,
             Display = display,
             ZOrder = zOrder,
+            Edges = uniform ? null : edges,
+        };
+    }
+
+    private static PageBorderEdge? ReadPageBorderEdge(XElement? edge)
+    {
+        var token = edge?.Attribute(W + "val")?.Value ?? "single";
+        if (edge is null || token is "none" or "nil")
+            return null;
+
+        var color = edge.Attribute(W + "color")?.Value;
+        var width = EighthPointsToPoints(edge.Attribute(W + "sz")?.Value);
+        var hasArt = PageBorderArtStyles.TryGetByToken(token, out var art);
+        var space = double.TryParse(edge.Attribute(W + "space")?.Value,
+            System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedSpace)
+            ? Math.Max(0, parsedSpace) : 24;
+        var legacyArt = int.TryParse(edge.Attribute(W + "art")?.Value,
+            System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedArt)
+            ? parsedArt : 0;
+        return new PageBorderEdge(color is null or "auto" ? "#000000" : "#" + color.TrimStart('#'), width > 0 ? width : 1)
+        {
+            SpacePt = space,
+            LineStyle = hasArt ? BorderLineStyle.Single : BorderLineStyles.FromToken(token),
+            ArtId = hasArt ? art.ArtId : legacyArt,
         };
     }
 
