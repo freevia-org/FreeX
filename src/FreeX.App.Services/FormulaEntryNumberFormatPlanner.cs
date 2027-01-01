@@ -35,7 +35,7 @@ public static class FormulaEntryNumberFormatPlanner
                 return FromReference(FormatOf(workbook, sheetId, cell.SheetName, cell.ColumnNumber, cell.Row));
             case RangeRefNode { SpanKind: SpanReferenceKind.CellRange, EndSheetName: null } range:
                 return FromReference(FormatOf(workbook, sheetId, range.SheetName ?? range.Start.SheetName, range.Start.ColumnNumber, range.Start.Row));
-            case UnaryOpNode { Operator: UnaryOperator.Negate } unary:
+            case UnaryOpNode { Operator: UnaryOperator.Negate or UnaryOperator.Plus } unary:
                 return InferCore(unary.Operand, workbook, sheetId, depth + 1);
             case UnaryOpNode { Operator: UnaryOperator.Percent }:
                 return new InferredFormat("0%", false);

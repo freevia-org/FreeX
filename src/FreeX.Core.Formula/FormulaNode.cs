@@ -180,4 +180,6 @@ public enum BinaryOperator
 }
 
 /// <summary>Unary operators.</summary>
-public enum UnaryOperator { Negate, Percent, ImplicitIntersection }
+// Plus is Excel's unary +: the operand's value, unchanged, but never a reference (=N(+A1:A3) takes
+// the three values one by one, where N(A1:A3) reads A1). Excel keeps it in the formula text.
+public enum UnaryOperator { Negate, Percent, ImplicitIntersection, Plus }

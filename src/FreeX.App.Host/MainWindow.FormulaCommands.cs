@@ -275,7 +275,7 @@ public partial class MainWindow
     {
         if (SheetGrid.SelectedRange is not { } range) return;
 
-        TracePrecedentsForCell(range.Start, "Trace Precedents");
+        TracePrecedentsForCell(SheetGrid.ActiveCell ?? range.Start, "Trace Precedents");
     }
 
     private void TracePrecedentsForCell(CellAddress activeCell, string title)
@@ -315,7 +315,7 @@ public partial class MainWindow
     {
         if (SheetGrid.SelectedRange is not { } range) return;
 
-        var activeCell = range.Start;
+        var activeCell = SheetGrid.ActiveCell ?? range.Start;
         var arrows = FormulaTraceArrowPlanner.GetNextDependentTraceArrows(_workbook, activeCell, _formulaTraceArrows);
         if (arrows.Count == 0)
         {
