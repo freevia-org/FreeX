@@ -31142,6 +31142,7 @@ public sealed partial class DocumentView : Control
         {
             FieldKind = RunFieldKind.PageNumber
         });
+        MarkTrackedGalleryParagraph(paragraph);
         _editingSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
@@ -31153,7 +31154,26 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked || _hfCaret is not null)
             return;
 
-        MutationSession.InsertBlockAfter(_caret.Block, DocumentOps.CreateHorizontalRule());
+        var paragraph = DocumentOps.CreateHorizontalRule();
+        MarkTrackedGalleryParagraph(paragraph);
+        MutationSession.InsertBlockAfter(_caret.Block, paragraph);
+    }
+
+    private void MarkTrackedGalleryParagraph(Paragraph paragraph)
+    {
+        if (!TrackChangesEnabled)
+            return;
+
+        var date = _editingSession.RevisionDateXmlForEdit();
+        paragraph.MarkRevision = RevisionKind.Inserted;
+        paragraph.MarkRevisionAuthor = RevisionAuthor;
+        paragraph.MarkRevisionDateXml = date;
+        foreach (var run in paragraph.Runs)
+        {
+            run.Revision = RevisionKind.Inserted;
+            run.RevisionAuthor = RevisionAuthor;
+            run.RevisionDateXml = date;
+        }
     }
 
     /// <summary>

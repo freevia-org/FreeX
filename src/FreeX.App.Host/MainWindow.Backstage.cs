@@ -1481,7 +1481,19 @@ public partial class MainWindow
             }
 
             if (workflowResult.Outcome == WorkbookFileOperationOutcome.Rejected)
+            {
+                // A refused target (an Excel 5.0/95 original FreeX opened without some of its
+                // contents) says why; a cancel needs no note.
+                if (!string.IsNullOrWhiteSpace(workflowResult.Message) &&
+                    !string.Equals(workflowResult.Message, WorkbookFileWorkflowMessages.SaveCanceled, StringComparison.Ordinal))
+                {
+                    ShowOwnedMessage(
+                        workflowResult.Message,
+                        UiText.Get("MainWindowMessage_SaveErrorTitle"),
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
                 return false;
+            }
 
             if (workflowResult.Outcome == WorkbookFileOperationOutcome.ExternalWriteConflict)
             {

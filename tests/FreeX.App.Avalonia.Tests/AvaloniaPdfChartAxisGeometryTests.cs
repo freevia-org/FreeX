@@ -377,6 +377,8 @@ public sealed class AvaloniaPdfChartAxisGeometryTests
             YAxisMajorTickStyle = ChartAxisTickStyle.Outside,
             ShowYAxisMinorGridlines = true,
             YAxisMinorUnit = 1,
+            YAxisGridlineThickness = 1,
+            YAxisMinorGridlineThickness = 4,
         });
 
         var printPlan = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(
@@ -423,6 +425,8 @@ public sealed class AvaloniaPdfChartAxisGeometryTests
             .Where(line => line.Color == minorGridlineColor)
             .ToArray();
         minorGridlineSegments.Should().NotBeEmpty("minor gridlines should be present when enabled");
+        minorGridlineSegments.Should().OnlyContain(line => line.LineWidth > 1.5,
+            "the authored minor gridline width is independent of the major width");
         minorGridlineSegments.Should().OnlyContain(line =>
             Math.Sqrt(Math.Pow(line.X2 - line.X1, 2) + Math.Pow(line.Y2 - line.Y1, 2)) < 5,
             "minor gridlines should be emitted as dots instead of a single solid line");

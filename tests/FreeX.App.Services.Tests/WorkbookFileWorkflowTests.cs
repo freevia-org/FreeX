@@ -173,6 +173,35 @@ public sealed class WorkbookFileWorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveTargetAsync_RefusesToWriteOverAnExcel95OriginalWithContentsFreeXLeftOut()
+    {
+        // Save, and Save As onto the same path, in either host: the original keeps its charts.
+        var original = Path.Combine(_tempDirectory.Path, "Excel95.xls");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Excel95Objects.xls"), original);
+        var before = File.ReadAllBytes(original);
+        var adapter = new LegacyXlsFileAdapter();
+        var workbook = adapter.Load(new MemoryStream(before));
+        workbook.Sheets[0].SetCell(new CellAddress(workbook.Sheets[0].Id, 20, 1), new NumberValue(1));
+        var workflow = new WorkbookFileWorkflow([adapter]);
+
+        var result = await workflow.SaveTargetAsync(new WorkbookSaveWorkflowRequest(
+            IsDirty: true,
+            CurrentFilePath: original,
+            new FileSaveTarget(original, adapter),
+            ExpectedLastWriteTimeUtc: null,
+            GetCurrentWorkbook: () => workbook,
+            GetDirtyGeneration: () => 1,
+            ConfirmExternallyModifiedOverwrite: _ => true,
+            ProjectViewStateForSave: () => { },
+            SaveAsync: _ => throw new InvalidOperationException("The original must not be written."),
+            ApplyCompletion: _ => throw new InvalidOperationException("The original must not be written.")));
+
+        result.Outcome.Should().Be(WorkbookFileOperationOutcome.Rejected);
+        result.Message.Should().Contain("embedded charts").And.Contain("Use Save As");
+        File.ReadAllBytes(original).Should().Equal(before);
+    }
+
+    [Fact]
     public async Task SaveTargetAsync_ExecutionHooksBracketWriteAndCompletion()
     {
         var events = new List<string>();
