@@ -1071,7 +1071,7 @@ public sealed class ChartRenderCommandPlannerTests
         dash.End.Should().Be(new ChartPlanPoint(16, 20));
         dash.Stroke.Should().Be(new ChartStrokePlan(fill.Color, fill.Alpha, 2));
 
-        foreach (var symbol in new[] { ChartMarkerPrimitiveSymbol.Plus, ChartMarkerPrimitiveSymbol.Star })
+        foreach (var symbol in new[] { ChartMarkerPrimitiveSymbol.Plus })
         {
             var lines = ChartRenderCommandPlanner
                 .PlanMarker(Marker(symbol, fill, authoredStroke))

@@ -221,6 +221,19 @@ public readonly record struct SparklineAxisOptions(SparklineAxisScaling MinimumT
         (MinimumType != SparklineAxisScaling.Custom || Minimum is { } min && double.IsFinite(min)) &&
         (MaximumType != SparklineAxisScaling.Custom || Maximum is { } max && double.IsFinite(max)) &&
         (MinimumType != SparklineAxisScaling.Custom || MaximumType != SparklineAxisScaling.Custom || Minimum < Maximum);
+
+    /// <summary>The date axis must be a single row or column matching every group member's source length.</summary>
+    public bool HasValidDateRange(Workbook workbook, IEnumerable<GridRange> dataRanges)
+    {
+        if (DateRange is not { } dates)
+            return true;
+
+        return dates.Start.Sheet == dates.End.Sheet &&
+            workbook.GetSheet(dates.Start.Sheet) is not null &&
+            SparklineRangeLimits.IsSupportedDataRange(dates) &&
+            (dates.Start.Row == dates.End.Row || dates.Start.Col == dates.End.Col) &&
+            dataRanges.All(range => range.CellCount == dates.CellCount);
+    }
 }
 
 /// <summary>Changes axis settings for the selected sparkline group with per-member undo.</summary>
@@ -242,11 +255,7 @@ public sealed class SetSparklineAxisOptionsCommand(SheetId sheetId, Guid sparkli
             return new CommandOutcome(false, "The sparkline to edit was not found.");
         var group = sheet.Sparklines.Where(item => item.Id == sparklineId ||
             selected.GroupId != 0 && item.GroupId == selected.GroupId).ToArray();
-        if (options.DateRange is { } dates &&
-            (dates.Start.Sheet != dates.End.Sheet || ctx.Workbook.GetSheet(dates.Start.Sheet) is null ||
-             !SparklineRangeLimits.IsSupportedDataRange(dates) ||
-             dates.Start.Row != dates.End.Row && dates.Start.Col != dates.End.Col ||
-             group.Any(item => item.DataRange.CellCount != dates.CellCount)))
+        if (!options.HasValidDateRange(ctx.Workbook, group.Select(item => item.DataRange)))
             return new CommandOutcome(false, "The date axis must be a single row or column matching each sparkline's data length.");
         var changed = group.Where(item => SparklineAxisOptions.Capture(item) != options).ToArray();
         if (changed.Length == 0)
@@ -308,17 +317,15 @@ public sealed class SetSparklineDisplayOptionsCommand(SheetId sheetId, Guid spar
 }
 
 /// <summary>
-/// Changes the type / marker / point-emphasis / color options of an existing sparkline (identified by
-/// its id) in place, snapshotting the previous settings so the edit undoes cleanly. The data range and
-/// location are left untouched — those are set at insert time.
+/// Changes the type, marker, point-emphasis and color options of the selected sparkline group.
+/// Each member's previous settings are retained for undo. Data ranges and locations are unchanged.
 /// </summary>
 public sealed class ConfigureSparklineCommand : IWorkbookCommand
 {
     private readonly SheetId _sheetId;
     private readonly Guid _sparklineId;
     private readonly SparklineSettings _settings;
-    private SparklineSettings _previous;
-    private bool _applied;
+    private Dictionary<Guid, SparklineSettings>? _previous;
 
     public string Label => "Edit Sparkline";
 
@@ -342,30 +349,27 @@ public sealed class ConfigureSparklineCommand : IWorkbookCommand
         if (sparkline is null)
             return new CommandOutcome(false, "The sparkline to edit was not found.");
 
-        // r219: the strongest form this guard can take. SparklineSettings is a readonly record
-        // struct and Capture/ApplyTo are visibly inverse over the same eight members, so comparing a
-        // fresh Capture against the request is a COMPLETE mirror by construction -- it cannot drift
-        // out of step with what ApplyTo writes the way a hand-listed field comparison can. The Format
-        // Sparkline dialog pre-fills every one of those controls, so OK-without-editing lands here.
-        var current = SparklineSettings.Capture(sparkline);
-        if (current == _settings)
+        var changed = sheet.Sparklines.Where(item =>
+            (item.Id == _sparklineId || sparkline.GroupId != 0 && item.GroupId == sparkline.GroupId) &&
+            SparklineSettings.Capture(item) != _settings).ToArray();
+        if (changed.Length == 0)
             return new CommandOutcome(true, IsNoOp: true);
 
-        _previous = current;
-        _settings.ApplyTo(sparkline);
-        _applied = true;
-        return new CommandOutcome(true, AffectedCells: [sparkline.Location]);
+        _previous = changed.ToDictionary(item => item.Id, SparklineSettings.Capture);
+        foreach (var item in changed)
+            _settings.ApplyTo(item);
+        return new CommandOutcome(true, AffectedCells: changed.Select(item => item.Location).ToArray());
     }
 
     public void Revert(ICommandContext ctx)
     {
-        if (!_applied)
+        if (_previous is null)
             return;
 
-        var sparkline = ctx.GetSheet(_sheetId).Sparklines.FirstOrDefault(s => s.Id == _sparklineId);
-        if (sparkline is not null)
-            _previous.ApplyTo(sparkline);
-        _applied = false;
+        foreach (var item in ctx.GetSheet(_sheetId).Sparklines)
+            if (_previous.TryGetValue(item.Id, out var previous))
+                previous.ApplyTo(item);
+        _previous = null;
     }
 }
 

@@ -22690,10 +22690,19 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Align the paragraph containing the selected floating image, matching the WPF command behavior.
+    /// Align the paragraph containing the selected image, including an inline image.
     /// </summary>
-    public void SetSelectedImageAlignment(TextAlignment alignment) =>
-        SetSelectedFloatingParagraphAlignment("Image", alignment);
+    public void SetSelectedImageAlignment(TextAlignment alignment)
+    {
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
+            return;
+
+        InvalidateObjectEdit(
+            MutationObjects.SetImageAlignment(
+                ObjectTarget(selected.BlockIndex, selected.RunIndex),
+                alignment),
+            selected.Kind);
+    }
 
     /// <summary>
     /// Align the paragraph containing the selected floating shape, matching the WPF command behavior.
@@ -22832,7 +22841,11 @@ public sealed partial class DocumentView : Control
     public void SetFloatingPosition(double hOffsetPt, double vOffsetPt,
         HorizontalAnchor hAnchor, VerticalAnchor vAnchor)
     {
-        if (_selectedFloating is not { } sel) return;
+        // Inline pictures retain position settings for when their wrapping becomes floating.
+        var selected = _selectedFloating;
+        if (selected is null && _selectedInlineObject is { Kind: "Image" } inline)
+            selected = inline;
+        if (selected is not { } sel) return;
         InvalidateObjectEdit(
             MutationObjects.SetPosition(
                 ObjectTarget(sel.BlockIndex, sel.RunIndex),
@@ -22880,8 +22893,17 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (SelectedFloatingShapeLocation() is not null)
-            SetFloatingPosition(hOffsetPt, vOffsetPt, hAnchor, vAnchor);
+        if (SelectedFloatingShapeLocation() is { } direct)
+        {
+            InvalidateObjectEdit(
+                MutationObjects.SetShapePosition(
+                    ObjectTarget(direct.BlockIndex, direct.RunIndex),
+                    hOffsetPt,
+                    vOffsetPt,
+                    hAnchor,
+                    vAnchor),
+                direct.Kind);
+        }
     }
 
     /// <summary>
@@ -31208,7 +31230,7 @@ public sealed partial class DocumentView : Control
         {
             FieldKind = RunFieldKind.PageNumber
         });
-        MarkTrackedGalleryParagraph(paragraph);
+        MarkTrackedInsertedParagraph(paragraph);
         _editingSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
@@ -31221,11 +31243,11 @@ public sealed partial class DocumentView : Control
             return;
 
         var paragraph = DocumentOps.CreateHorizontalRule();
-        MarkTrackedGalleryParagraph(paragraph);
+        MarkTrackedInsertedParagraph(paragraph);
         MutationSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
-    private void MarkTrackedGalleryParagraph(Paragraph paragraph)
+    private void MarkTrackedInsertedParagraph(Paragraph paragraph)
     {
         if (!TrackChangesEnabled)
             return;
@@ -31645,6 +31667,12 @@ public sealed partial class DocumentView : Control
         var replacing = selectedRange is not null;
         if (replacing && bus.IsUndoGroupOpen)
             return;
+        var initialOwner = MutationReferences.CrossReferenceBookmarkOwner(
+            hostIndex, type, target, insertAs, hyperlink, out var initialNeedsBookmark);
+        if (initialNeedsBookmark
+            && (initialOwner is null
+                || InsertCrossReferenceCommand.IsParagraphLocked(_doc, initialOwner)))
+            return;
         var previousCaret = _caret;
         var previousAnchor = _selectionAnchor;
         var previousBlockCount = _doc.Blocks.Count;
@@ -31653,7 +31681,7 @@ public sealed partial class DocumentView : Control
         {
             if (replacing)
             {
-                DeleteSelection();
+                DeleteSelection(pruneAnchors: false);
                 if (_caret.Block != hostIndex || NormalizedSelection() is not null)
                     return;
 
@@ -31683,8 +31711,7 @@ public sealed partial class DocumentView : Control
                 _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
             if (needsBookmark
                 && (bookmarkOwner is null
-                    || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
-                    || HasLockedContentControl(bookmarkOwner)))
+                    || InsertCrossReferenceCommand.IsParagraphLocked(_doc, bookmarkOwner)))
                 return;
 
             var result = MutationReferences.InsertCrossReference(
@@ -31692,6 +31719,11 @@ public sealed partial class DocumentView : Control
                 TrackChangesEnabled ? RevisionAuthor : null,
                 TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
                 _caret.Offset, replacing ? host : null);
+            if (!result.Applied)
+                return;
+
+            if (replacing && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
+                bus.Execute(new PruneOrphanedNoteAndCommentAnchorsCommand());
 
             _cellCaret = null;
             _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
@@ -34006,41 +34038,88 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Append an object-carrying run to the caret's paragraph (or the nearest editable body paragraph),
-    /// routed through the undo/redo bus. Shared by the picture/shape/text-box inserts. Updates the caret
-    /// to sit just after the host paragraph's text so subsequent typing lands sensibly.
+    /// Insert an object at the active body or cell caret as one undoable edit.
     /// </summary>
     private void InsertObjectRun(Run run)
     {
-        if (IsEditingLocked || _hfCaret is not null)
+        var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
+        if (IsEditingLocked || !permission.IsAllowed || permission.RequiresTrackedChanges && !TrackChangesEnabled
+            || _hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null)
             return;
+
+        if (TrackChangesEnabled && run.Revision == RevisionKind.None)
+        {
+            run.Revision = RevisionKind.Inserted;
+            run.RevisionAuthor = RevisionAuthor;
+            run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+        }
 
         if (_cellCaret is not null)
         {
-            if (run.Image is not null)
-                InsertCellPicture(run);
+            InsertCellObjectRun(run);
             return;
         }
 
-        // Resolve a body paragraph to host the object. Prefer the caret's block; otherwise the first
-        // editable body paragraph; otherwise append a fresh empty paragraph and target that.
-        var index = _caret.Block;
-        if (index < 0 || index >= _doc.Blocks.Count || _doc.Blocks[index] is not Paragraph p || !IsEditable(p))
+        if (_bus.IsUndoGroupOpen)
+            return;
+        if (NormalizedSelection() is { } selection
+            && (SelectionReachesLockedContentControl(selection)
+                || selection.Start.Block < 0 || selection.End.Block >= _doc.Blocks.Count
+                || _doc.Blocks.Skip(selection.Start.Block).Take(selection.End.Block - selection.Start.Block + 1)
+                    .Any(block => block is not Paragraph paragraph || !IsTextReplaceable(paragraph))))
+            return;
+
+        var caret = _caret;
+        var anchor = _selectionAnchor;
+        var bus = MutationBus;
+        bus.BeginUndoGroup();
+        try
         {
-            index = FirstEditableBlock();
-            if (index < 0)
+            if (NormalizedSelection() is not null)
+                DeleteSelection();
+            var index = _caret.Block;
+            if (NormalizedSelection() is not null || index < 0 || index >= _doc.Blocks.Count
+                || _doc.Blocks[index] is not Paragraph paragraph || HasLockedContentControl(paragraph)
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
             {
-                index = _doc.Blocks.Count;
-                MutationBus.Execute(new InsertBlockCommand(index, new Paragraph()));
+                bus.RollbackUndoGroup();
+                _caret = caret;
+                _selectionAnchor = anchor;
+                return;
             }
-        }
 
-        if (!MutationObjects.InsertObjectRun(index, run))
-            return;
-        // Park the caret at the end of the host paragraph's text (object runs carry no text offset).
-        _cellCaret = null;
-        _caret = new DocPosition(index, BlockLength(index));
-        _selectionAnchor = _caret;
+            var offset = _caret.Offset;
+            var consumed = 0;
+            foreach (var existing in paragraph.Runs)
+            {
+                var end = consumed + existing.Text.Length;
+                if (offset > consumed && offset < end && RevisionEditPlanner.RunCarriesNonTextContent(existing))
+                {
+                    offset = end;
+                    break;
+                }
+                consumed = end;
+            }
+            if (MutationObjects.InsertObjectRunAtOffset(index, offset, run) is not { } effectiveOffset)
+            {
+                bus.RollbackUndoGroup();
+                _caret = caret;
+                _selectionAnchor = anchor;
+                return;
+            }
+            _caret = new DocPosition(index, effectiveOffset + run.Text.Length);
+            _selectionAnchor = _caret;
+            bus.CommitUndoGroup("Insert Object");
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+        }
+        catch
+        {
+            if (bus.IsUndoGroupOpen) bus.RollbackUndoGroup();
+            _caret = caret;
+            _selectionAnchor = anchor;
+            throw;
+        }
     }
 
     /// <summary>Toggle bullet/number formatting over every paragraph spanned by the selection.</summary>

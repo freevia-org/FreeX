@@ -354,7 +354,7 @@ public partial class MainWindow
         BeginDialogRangeSelection(
             dialog,
             request.CollapseDialog,
-            selectedRange => dialog.ApplyRangeSelection(selectedRange.Start));
+            selectedRange => dialog.ApplyRangeSelection(SheetGrid.ActiveCell is { } active && selectedRange.Contains(active) ? active : selectedRange.Start));
     }
 
     private IWorkbookCommand CreateTextToColumnsCommand(
@@ -1060,6 +1060,6 @@ public partial class MainWindow
         BeginDialogRangeSelection(
             dialog,
             request.CollapseDialog,
-            selectedRange => dialog.ApplyRangeSelection(request.Target, selectedRange.Start));
+            selectedRange => dialog.ApplyRangeSelection(request.Target, SheetGrid.ActiveCell is { } active && selectedRange.Contains(active) ? active : selectedRange.Start));
     }
 }

@@ -372,6 +372,15 @@ public static class RevisionEditPlanner
         return paragraph.Runs.LastOrDefault();
     }
 
+    public static int InsertRunWithBoundaries(Paragraph paragraph, int offset, Run insertedRun)
+    {
+        var boundaries = BookmarkBoundaryMapper.Capture(paragraph);
+        var actualOffset = InsertRunAtOffset(paragraph, offset, insertedRun);
+        BookmarkBoundaryMapper.Restore(paragraph, boundaries,
+            position => position > actualOffset ? position + insertedRun.Text.Length : position);
+        return actualOffset;
+    }
+
     public static int InsertRunAtOffset(Paragraph paragraph, int offset, Run insertedRun)
     {
         var targetOffset = Math.Clamp(offset, 0, paragraph.PlainText.Length);

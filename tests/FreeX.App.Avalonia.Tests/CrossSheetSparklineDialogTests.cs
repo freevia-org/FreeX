@@ -18,6 +18,112 @@ public sealed class CrossSheetSparklineDialogTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task EditingSparklineStyleUpdatesGroupButUnchangedDialogPreservesMembers()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var first = new SparklineModel { GroupId = 7, Location = new(sheet.Id, 1, 4), DataRange = GridRange.Parse("A1:C1", sheet.Id) };
+                var second = new SparklineModel { GroupId = 7, Location = new(sheet.Id, 2, 4), DataRange = GridRange.Parse("A2:C2", sheet.Id), ShowHighPoint = true };
+                sheet.Sparklines.AddRange([first, second]);
+                var edit = typeof(MainWindow).GetMethod("ShowEditSparklineDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                async Task Edit(bool change)
+                {
+                    var flow = (Task)edit.Invoke(window, [second])!;
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
+                    var dialog = window.OwnedWindows.OfType<Window>().Single();
+                    T Find<T>(string id) where T : Control => dialog.GetVisualDescendants().OfType<T>()
+                        .Single(control => AutomationProperties.GetAutomationId(control) == id);
+                    if (change)
+                        Find<ComboBox>("SparklineEditTypeBox").SelectedIndex = (int)SparklineKind.Column;
+                    Find<Button>("EditSparklineOkButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await flow.WaitAsync(TimeSpan.FromSeconds(10));
+                }
+
+                await Edit(false);
+                Assert.False(first.ShowHighPoint);
+                Assert.True(second.ShowHighPoint);
+                await Edit(true);
+                Assert.Equal(SparklineKind.Column, first.Kind);
+                Assert.Equal(SparklineKind.Column, second.Kind);
+                Assert.True(first.ShowHighPoint && second.ShowHighPoint);
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task InvalidDateAxisKeepsEditorOpenUntilItMatchesTheProposedGroupSource()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var session = window.Session;
+                var sheet = session.ActiveSheet;
+                var group = Enumerable.Range(1, 2).Select(row => new SparklineModel
+                {
+                    GroupId = 7,
+                    Location = CellAddress.Parse($"E{row}", sheet.Id),
+                    DataRange = GridRange.Parse($"A{row}:C{row}", sheet.Id)
+                }).ToArray();
+                sheet.Sparklines.AddRange(group);
+                var flow = (Task)typeof(MainWindow).GetMethod("ShowEditSparklineDialogAsync",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [group[0]])!;
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
+                var dialog = window.OwnedWindows.OfType<Window>().Single();
+                T Find<T>(string id) where T : Control => dialog.GetVisualDescendants().OfType<T>()
+                    .Single(control => AutomationProperties.GetAutomationId(control) == id);
+                Find<CheckBox>("SparklineEditApplySourceToGroup").IsChecked = true;
+                Find<TextBox>("SparklineEditDataRangeBox").Text = "A1:D2";
+                Find<Expander>("SparklineEditAxisOptions").IsExpanded = true;
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
+                var dates = Find<TextBox>("SparklineEditDateAxisBox");
+                foreach (var invalid in new[] { "A1:B2", "A1:C1" })
+                {
+                    dates.Text = invalid;
+                    Find<Button>("EditSparklineOkButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
+                    Assert.False(flow.IsCompleted);
+                    Assert.True(dialog.IsVisible);
+                    var warning = dialog.OwnedWindows.OfType<Window>().Single();
+                    warning.Close();
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
+                    Assert.All(group, item => Assert.Null(item.DateAxisRange));
+                }
+                dates.Text = "A1:D1";
+                Find<Button>("EditSparklineOkButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await flow.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.All(group, item => Assert.Equal(GridRange.Parse("A1:D1", sheet.Id), item.DateAxisRange));
+                Assert.Equal(GridRange.Parse("A2:D2", sheet.Id), group[1].DataRange);
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray())
+                {
+                    foreach (var child in dialog.OwnedWindows.ToArray()) child.Close();
+                    if (dialog.IsVisible) dialog.Close();
+                }
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task EditGroupSourceFromAnotherSheetPreservesLocations()
     {
         await Session.Dispatch(async () =>

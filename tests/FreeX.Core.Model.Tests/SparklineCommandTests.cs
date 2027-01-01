@@ -216,6 +216,29 @@ public sealed class SparklineCommandTests
     }
 
     [Fact]
+    public void ConfigureSparklineCommand_UpdatesGroupAndRestoresEachMember()
+    {
+        var workbook = new Workbook("Test");
+        var sheet = workbook.AddSheet("Host");
+        var first = new SparklineModel { GroupId = 3, Location = new(sheet.Id, 1, 4), Kind = SparklineKind.Line };
+        var second = new SparklineModel { GroupId = 3, Location = new(sheet.Id, 2, 4), ShowHighPoint = true };
+        var other = new SparklineModel { GroupId = 4, Location = new(sheet.Id, 3, 4) };
+        sheet.Sparklines.AddRange([first, second, other]);
+        var before = sheet.Sparklines.Select(SparklineSettings.Capture).ToArray();
+        var settings = before[1] with { Kind = SparklineKind.Column, SeriesColor = new CellColor(12, 34, 56) };
+        var command = new ConfigureSparklineCommand(sheet.Id, second.Id, settings);
+        var ctx = new TestCommandContext(workbook);
+
+        var result = command.Apply(ctx);
+        Assert.True(result.Success);
+        Assert.Equal(settings, SparklineSettings.Capture(first));
+        Assert.Equal(settings, SparklineSettings.Capture(second));
+        Assert.Equal(before[2], SparklineSettings.Capture(other));
+        command.Revert(ctx);
+        Assert.Equal(before, sheet.Sparklines.Select(SparklineSettings.Capture));
+    }
+
+    [Fact]
     public void ConfigureSparklineCommand_AppliesSettingsAndUndoRestoresThem()
     {
         var wb = new Workbook("test");

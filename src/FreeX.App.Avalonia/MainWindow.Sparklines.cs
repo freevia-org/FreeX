@@ -432,6 +432,11 @@ public sealed partial class MainWindow
         };
         AutomationProperties.SetAutomationId(axisExpander, "SparklineEditAxisOptions");
         SparklineAxisOptions? axisChanges = null;
+        bool NeedsAxisUpdate(SparklineAxisOptions options) =>
+            options != originalAxis ||
+            options.DateRange is not null && sourceChanges?.Any(pair =>
+                _session.ActiveSheet.Sparklines.Any(item => item.Id == pair.Key && item.DataRange != pair.Value)) == true;
+
         bool TryReadAxisOptions(out SparklineAxisOptions options)
         {
             options = default;
@@ -451,7 +456,15 @@ public sealed partial class MainWindow
             }
             options = new(minimumType, ReadBound(minValue, minimumType, originalAxis.MinimumType, originalAxis.Minimum),
                 maximumType, ReadBound(maxValue, maximumType, originalAxis.MaximumType, originalAxis.Maximum), dateRange);
-            return options.HasValidBounds;
+            if (!options.HasValidBounds)
+                return false;
+            if (!NeedsAxisUpdate(options))
+                return true;
+
+            var groupRanges = _session.ActiveSheet.Sparklines
+                .Where(item => item.Id == sparkline.Id || sparkline.GroupId != 0 && item.GroupId == sparkline.GroupId)
+                .Select(item => sourceChanges?.GetValueOrDefault(item.Id, item.DataRange) ?? item.DataRange);
+            return options.HasValidDateRange(_session.Workbook, groupRanges);
         }
 
         var ok = new Button { Content = UiText.Get("Common_Ok"), IsDefault = true, MinWidth = 80 };
@@ -574,11 +587,10 @@ public sealed partial class MainWindow
         };
         if (displayOptions != originalDisplayOptions)
             commands.Add(new SetSparklineDisplayOptionsCommand(sheetId, sparkline.Id, displayOptions));
-        if (axisChanges is { } axis && (axis != originalAxis ||
-            axis.DateRange is not null && sourceChanges?.Any(pair =>
-                _session.ActiveSheet.Sparklines.Any(item => item.Id == pair.Key && item.DataRange != pair.Value)) == true))
+        if (axisChanges is { } axis && NeedsAxisUpdate(axis))
             commands.Add(new SetSparklineAxisOptionsCommand(sheetId, sparkline.Id, axis));
-        commands.Add(new ConfigureSparklineCommand(sheetId, sparkline.Id, settings));
+        if (settings != current)
+            commands.Add(new ConfigureSparklineCommand(sheetId, sparkline.Id, settings));
         var result = _session.ExecuteReviewCommand(new CompositeWorkbookCommand("Edit Sparkline", commands));
         if (!result.Success)
         {

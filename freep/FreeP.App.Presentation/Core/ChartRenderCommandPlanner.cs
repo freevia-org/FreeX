@@ -950,7 +950,21 @@ public static class ChartRenderCommandPlanner
             ChartMarkerPrimitiveSymbol.Dash => MarkerLines(
                 lineStroke,
                 (new ChartPlanPoint(center.X - radius, center.Y), new ChartPlanPoint(center.X + radius, center.Y))),
-            ChartMarkerPrimitiveSymbol.Plus or ChartMarkerPrimitiveSymbol.Star => MarkerLines(
+            ChartMarkerPrimitiveSymbol.Star =>
+            [
+                new ChartMarkerRenderPrimitive.Path(
+                    new ChartPathPrimitive(
+                        Enumerable.Range(0, 10).Select(index =>
+                        {
+                            double angle = -Math.PI / 2 + index * Math.PI / 5;
+                            double distance = index % 2 == 0 ? radius : radius * 0.382;
+                            return new ChartPlanPoint(center.X + distance * Math.Cos(angle),
+                                center.Y + distance * Math.Sin(angle));
+                        }).ToArray(),
+                        IsClosed: true, marker.Fill),
+                    marker.Stroke)
+            ],
+            ChartMarkerPrimitiveSymbol.Plus => MarkerLines(
                 lineStroke,
                 (new ChartPlanPoint(center.X - radius, center.Y), new ChartPlanPoint(center.X + radius, center.Y)),
                 (new ChartPlanPoint(center.X, center.Y - radius), new ChartPlanPoint(center.X, center.Y + radius))),
