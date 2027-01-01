@@ -45,6 +45,9 @@ public sealed partial class SlideCanvas : Control
         var decorations = new TextDecorationCollection();
         if (run.Underline) decorations.Add(new TextDecoration { Location = TextDecorationLocation.Underline });
         if (run.Strikethrough) decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
+        if (run.Strikethrough && run.DoubleStrikethrough)
+            decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough,
+                PenOffset = 0.12, PenOffsetUnit = TextDecorationUnit.FontRenderingEmSize });
         return decorations;
     }
 
