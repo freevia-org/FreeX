@@ -5524,7 +5524,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     public void FindIssues_DoesNotMatchFormulaConditionalFormatFinancialBillDiscountUnsupportedShapesArityAndComparisons()
     {
         AssertFormulaFinancialBillDiscountFunctionContrastLocations("DISC($A$1:$A$2,$C1,$E1,$G1)>0");
-        AssertFormulaFinancialBillDiscountFunctionContrastLocations("ISERROR(DISC($A$1:$A$2,$C1,$E1,$G1))");
+        AssertFormulaFinancialBillDiscountFunctionContrastLocations("ISERROR(DISC($A$1:$A$2,$C1,$E1,$G1))", "B1", "B2", "B3", "B4", "B5", "B6");
         AssertFormulaFinancialBillDiscountFunctionContrastLocations("INTRATE($A1,$C1,$F1)>0");
         AssertFormulaFinancialBillDiscountFunctionContrastLocations("RECEIVED($A1,$C1,$F1,$H1,$K1,$M1)>0");
         AssertFormulaFinancialBillDiscountFunctionContrastLocations("TBILLPRICE($A1,$L$1:$L$2,$H1)>0");
@@ -5609,7 +5609,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     public void FindIssues_DoesNotMatchFormulaConditionalFormatFinancialOddCouponUnsupportedShapesArityAndComparisons()
     {
         AssertFormulaFinancialOddCouponFunctionContrastLocations("ODDFPRICE($A$1:$A$2,$C1,$D1,$E1,$F1,$G1,$I1,$J1,$K1)>0");
-        AssertFormulaFinancialOddCouponFunctionContrastLocations("ISERROR(ODDFPRICE($A$1:$A$2,$C1,$D1,$E1,$F1,$G1,$I1,$J1,$K1))");
+        AssertFormulaFinancialOddCouponFunctionContrastLocations("ISERROR(ODDFPRICE($A$1:$A$2,$C1,$D1,$E1,$F1,$G1,$I1,$J1,$K1))", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9");
         AssertFormulaFinancialOddCouponFunctionContrastLocations("ODDFYIELD($A1,$C1,$D1,$E1,$F1,$H1,$I1)>0");
         AssertFormulaFinancialOddCouponFunctionContrastLocations("ODDLPRICE($A1,$L1,$D1,$F1,$G1,$I1,$J1,$K1,$M1)>0");
         AssertFormulaFinancialOddCouponFunctionContrastLocations("ODDLYIELD($A1,$L1,$D1,$F1,$H1,$I1,$J$1:$J$2,$K1)>0");
