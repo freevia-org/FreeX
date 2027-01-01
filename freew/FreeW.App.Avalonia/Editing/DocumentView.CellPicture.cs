@@ -39,7 +39,7 @@ public sealed partial class DocumentView
             var nextOffset = offset;
             bus.Execute(new ReplaceCellParagraphRunsCommand(
                 current.TableBlock, current.Row, current.Col, current.ParaIdx,
-                p => nextOffset = RevisionEditPlanner.InsertRunAtOffset(p, offset, run)));
+                p => nextOffset = RevisionEditPlanner.InsertRunWithBoundaries(p, offset, run)));
             completed = true;
             if (!IsCellCaretWitnessCurrent(witness))
                 return;

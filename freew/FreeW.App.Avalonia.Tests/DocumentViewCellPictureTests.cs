@@ -9,6 +9,55 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewCellPictureTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Object_insertion_preserves_bookmark_boundaries_and_undo(bool inCell)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, table) = Create();
+            var paragraph = inCell ? table.Rows[0].Cells[0].Paragraphs[0] : (Paragraph)document.Blocks[0];
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 0, "Target"));
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.End, 1));
+            if (inCell) view.PlaceCaretInCell(1, 0, 0, 0, 2);
+            else view.SetBodySelectionForTest(0, 2, 0, 2);
+            view.InsertInlineImage(Picture());
+            var end = paragraph.BookmarkBoundaries.Single(boundary => boundary.Kind == BookmarkBoundaryKind.End);
+            Assert.Equal(paragraph.PlainText.Length, paragraph.Runs.Take(end.RunIndex).Sum(run => run.Text.Length));
+            Assert.Contains(paragraph.Runs.Take(end.RunIndex), run => run.Image is not null);
+            view.Undo();
+            Assert.Equal(1, paragraph.BookmarkBoundaries.Single(boundary => boundary.Kind == BookmarkBoundaryKind.End).RunIndex);
+            Assert.Single(paragraph.Runs);
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Body_picture_uses_caret_and_replaces_selection_as_one_undo(bool selection, bool reverse)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, _) = Create();
+            view.SetBodySelectionForTest(0, selection ? (reverse ? 3 : 1) : 2,
+                0, selection ? (reverse ? 1 : 3) : 2);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            var paragraph = (Paragraph)document.Blocks[0];
+            var index = paragraph.Runs.FindIndex(run => ReferenceEquals(run.Image, image));
+            Assert.True(index >= 0);
+            Assert.Equal(selection ? "b" : "bo", string.Concat(paragraph.Runs.Take(index).Select(run => run.Text)));
+            Assert.Equal(selection ? "by" : "body", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("body", ((Paragraph)document.Blocks[0]).PlainText);
+            Assert.DoesNotContain(((Paragraph)document.Blocks[0]).Runs, run => run.Image is not null);
+            view.Redo();
+            Assert.Contains(((Paragraph)document.Blocks[0]).Runs, run => ReferenceEquals(run.Image, image));
+        }));
+    }
+
+    [Theory]
     [InlineData("picture", false)]
     [InlineData("shape", false)]
     [InlineData("wordart", false)]
