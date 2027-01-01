@@ -555,6 +555,36 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task FootnoteSpacing_UsesSharedFallbackAndHonorsAuthoredAfterSpacing()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            double Gap(double? after)
+            {
+                var doc = DocWithFootnote(1, "Firstnote");
+                doc.Footnotes[2] = new Footnote(2, "Secondnote");
+                var paragraph = (Paragraph)doc.Blocks[0];
+                paragraph.Runs.Add(Run.FootnoteReference(2));
+                if (after is { } points)
+                    doc.Footnotes[1].Content[0].Formatting = doc.Footnotes[1].Content[0].Formatting with
+                    {
+                        SpaceAfterPt = points, SpaceAfterIsSet = true
+                    };
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                var first = view.NoteRenderItems.Single(item => item.Text == "Firstnote");
+                var second = view.NoteRenderItems.Single(item => item.Text == "Secondnote");
+                return second.Y - first.Y;
+            }
+
+            var zero = Gap(0);
+            Assert.Equal(DocumentNoteRegionPlanner.DefaultRowGapDip, Gap(null) - zero, 2);
+            Assert.Equal(12 * 96.0 / 72.0, Gap(12) - zero, 2);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task FootnoteSeparator_UsesSharedTwoInchWidth()
     {
         var ran = await OnUiThread(() =>
