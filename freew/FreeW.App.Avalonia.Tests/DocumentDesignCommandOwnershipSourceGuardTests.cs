@@ -20,8 +20,8 @@ public sealed class DocumentDesignCommandOwnershipSourceGuardTests
         source.Should().Contain("MutationDesign.SetWatermarkText(text, CurrentPageSettingsSectionIndex())");
         source.Should().Contain("PageSettingsSectionResolver.ResolveSectionIndex(_doc, _caret.Block)");
         source.Should().Contain("DocumentObjectEditingCoordinator.PlanWordArtInsertion(wordArt)");
-        source.Should().Contain("MutationObjects.InsertObjectRun(index, run)");
-        source.Should().Contain("_caret = new DocPosition(index, BlockLength(index))");
+        source.Should().Contain("MutationObjects.InsertObjectRunAtOffset(index, offset, run)");
+        source.Should().Contain("_caret = new DocPosition(index, effectiveOffset + run.Text.Length)");
         source.Should().NotContain("new DesignCatalogCommand(");
         source.Should().NotContain("new SetPageSettingsCommand(");
         source.Should().NotContain("new ApplyDocumentPropertiesCommand(");

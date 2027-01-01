@@ -620,6 +620,37 @@ public sealed class ReferencesTabTests
         host.PlainText.Should().Be("See Intro tail");
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void InsertCrossReference_replacing_note_restores_its_record_on_undo(bool endnote, bool multipleParagraphs)
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See ");
+        host.Runs.Add(endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1));
+        host.Runs.Add(new Run(" tail"));
+        var view = multipleParagraphs ? ViewWith(target, host, new Paragraph(" tail")) : ViewWith(target, host);
+        if (endnote)
+            view.Document.Endnotes[1] = new Endnote(1, "note");
+        else
+            view.Document.Footnotes[1] = new Footnote(1, "note");
+        if (multipleParagraphs)
+            view.SetBodySelectionForTest(1, 4, 2, 1);
+        else
+            view.SetBodySelectionForTest(1, 4, 1, 5);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        (endnote ? view.Document.Endnotes.ContainsKey(1) : view.Document.Footnotes.ContainsKey(1)).Should().BeFalse();
+        view.Undo();
+        (endnote ? view.Document.Endnotes.ContainsKey(1) : view.Document.Footnotes.ContainsKey(1)).Should().BeTrue();
+        host.Runs.Should().Contain(run => endnote ? run.EndnoteId == 1 : run.FootnoteId == 1);
+        view.Redo();
+        (endnote ? view.Document.Endnotes.ContainsKey(1) : view.Document.Footnotes.ContainsKey(1)).Should().BeFalse();
+    }
+
     [Fact]
     public void InsertCrossReference_replaces_selection_with_tracked_revisions()
     {
@@ -798,6 +829,60 @@ public sealed class ReferencesTabTests
             .SelectMany(paragraph => paragraph.Runs)
             .Single(run => run.CrossReference is not null)
             .CrossReference!.Target.Should().Be("_Ref1");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InsertCrossReference_nested_table_note_respects_enclosing_locks_and_history(bool lockOuter)
+    {
+        var marker = new Paragraph("Cell");
+        marker.Runs.Add(Run.FootnoteReference(1));
+        var innerCell = new TableCell();
+        innerCell.Paragraphs.Add(marker);
+        var innerRow = new TableRow();
+        innerRow.Cells.Add(innerCell);
+        var inner = new Table();
+        inner.Rows.Add(innerRow);
+        var outerCell = new TableCell("Outer");
+        outerCell.NestedTables.Add(inner);
+        var outerRow = new TableRow();
+        outerRow.Cells.Add(outerCell);
+        var outer = new Table();
+        outer.Rows.Add(outerRow);
+        var host = new Paragraph("See ");
+        var view = ViewWith(outer, host);
+        view.Document.Footnotes[1] = new Footnote(1, "note");
+        view.MoveCaretToBlockForTest(1, host.PlainText.Length);
+        var target = CrossReferences.Targets(view.Document, CrossRefType.Footnote).Single();
+        var locked = lockOuter ? outer : inner;
+        var control = BlockContentControl.GroupRegion() with { LockMode = ContentControlLockMode.ContentLocked };
+        locked.BlockContentControl = control;
+        view.SetBodySelectionForTest(1, 0, 1, 3);
+
+        view.InsertCrossReference(CrossRefType.Footnote, target, CrossRefInsertAs.Text, hyperlink: true);
+        marker.BookmarkNames.Should().BeEmpty();
+        host.PlainText.Should().Be("See ");
+        view.CanUndo.Should().BeFalse();
+
+        locked.BlockContentControl = null;
+        view.MoveCaretToBlockForTest(1, host.PlainText.Length);
+        view.InsertCrossReference(CrossRefType.Footnote, target, CrossRefInsertAs.Text, hyperlink: true);
+        marker.BookmarkNames.Should().NotBeEmpty();
+        locked.BlockContentControl = control;
+        view.CanUndo.Should().BeFalse();
+        view.Undo();
+        marker.BookmarkNames.Should().NotBeEmpty();
+        locked.BlockContentControl = null;
+        view.Undo();
+        marker.BookmarkNames.Should().BeEmpty();
+        locked.BlockContentControl = control;
+        view.CanRedo.Should().BeFalse();
+        view.Redo();
+        marker.BookmarkNames.Should().BeEmpty();
+        locked.BlockContentControl = null;
+        view.Redo();
+        marker.BookmarkNames.Should().NotBeEmpty();
     }
 
     [Fact]

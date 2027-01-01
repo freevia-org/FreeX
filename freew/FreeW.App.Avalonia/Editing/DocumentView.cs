@@ -31601,6 +31601,12 @@ public sealed partial class DocumentView : Control
         var replacing = selectedRange is not null;
         if (replacing && bus.IsUndoGroupOpen)
             return;
+        var initialOwner = MutationReferences.CrossReferenceBookmarkOwner(
+            hostIndex, type, target, insertAs, hyperlink, out var initialNeedsBookmark);
+        if (initialNeedsBookmark
+            && (initialOwner is null
+                || InsertCrossReferenceCommand.IsParagraphLocked(_doc, initialOwner)))
+            return;
         var previousCaret = _caret;
         var previousAnchor = _selectionAnchor;
         var previousBlockCount = _doc.Blocks.Count;
@@ -31609,7 +31615,7 @@ public sealed partial class DocumentView : Control
         {
             if (replacing)
             {
-                DeleteSelection();
+                DeleteSelection(pruneAnchors: false);
                 if (_caret.Block != hostIndex || NormalizedSelection() is not null)
                     return;
 
@@ -31639,8 +31645,7 @@ public sealed partial class DocumentView : Control
                 _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
             if (needsBookmark
                 && (bookmarkOwner is null
-                    || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
-                    || HasLockedContentControl(bookmarkOwner)))
+                    || InsertCrossReferenceCommand.IsParagraphLocked(_doc, bookmarkOwner)))
                 return;
 
             var result = MutationReferences.InsertCrossReference(
@@ -31648,6 +31653,11 @@ public sealed partial class DocumentView : Control
                 TrackChangesEnabled ? RevisionAuthor : null,
                 TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
                 _caret.Offset, replacing ? host : null);
+            if (!result.Applied)
+                return;
+
+            if (replacing && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
+                bus.Execute(new PruneOrphanedNoteAndCommentAnchorsCommand());
 
             _cellCaret = null;
             _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
@@ -33962,15 +33972,13 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Append an object-carrying run to the caret's paragraph (or the nearest editable body paragraph),
-    /// routed through the undo/redo bus. Shared by the picture/shape/text-box inserts. Updates the caret
-    /// to sit just after the host paragraph's text so subsequent typing lands sensibly.
+    /// Insert an object at the active body or cell caret as one undoable edit.
     /// </summary>
     private void InsertObjectRun(Run run)
     {
         var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
         if (IsEditingLocked || !permission.IsAllowed || permission.RequiresTrackedChanges && !TrackChangesEnabled
-            || _hfCaret is not null)
+            || _hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null)
             return;
 
         if (TrackChangesEnabled && run.Revision == RevisionKind.None)
@@ -33986,27 +33994,66 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        // Resolve a body paragraph to host the object. Prefer the caret's block; otherwise the first
-        // editable body paragraph; otherwise append a fresh empty paragraph and target that.
-        var index = _caret.Block;
-        if (index < 0 || index >= _doc.Blocks.Count || _doc.Blocks[index] is not Paragraph p || !IsEditable(p))
-        {
-            index = FirstEditableBlock();
-            if (index < 0)
-            {
-                index = _doc.Blocks.Count;
-                var paragraph = new Paragraph();
-                MarkTrackedInsertedParagraph(paragraph);
-                MutationBus.Execute(new InsertBlockCommand(index, paragraph));
-            }
-        }
-
-        if (!MutationObjects.InsertObjectRun(index, run))
+        if (_bus.IsUndoGroupOpen)
             return;
-        // Park the caret at the end of the host paragraph's text (object runs carry no text offset).
-        _cellCaret = null;
-        _caret = new DocPosition(index, BlockLength(index));
-        _selectionAnchor = _caret;
+        if (NormalizedSelection() is { } selection
+            && (SelectionReachesLockedContentControl(selection)
+                || selection.Start.Block < 0 || selection.End.Block >= _doc.Blocks.Count
+                || _doc.Blocks.Skip(selection.Start.Block).Take(selection.End.Block - selection.Start.Block + 1)
+                    .Any(block => block is not Paragraph paragraph || !IsTextReplaceable(paragraph))))
+            return;
+
+        var caret = _caret;
+        var anchor = _selectionAnchor;
+        var bus = MutationBus;
+        bus.BeginUndoGroup();
+        try
+        {
+            if (NormalizedSelection() is not null)
+                DeleteSelection();
+            var index = _caret.Block;
+            if (NormalizedSelection() is not null || index < 0 || index >= _doc.Blocks.Count
+                || _doc.Blocks[index] is not Paragraph paragraph || HasLockedContentControl(paragraph)
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
+            {
+                bus.RollbackUndoGroup();
+                _caret = caret;
+                _selectionAnchor = anchor;
+                return;
+            }
+
+            var offset = _caret.Offset;
+            var consumed = 0;
+            foreach (var existing in paragraph.Runs)
+            {
+                var end = consumed + existing.Text.Length;
+                if (offset > consumed && offset < end && RevisionEditPlanner.RunCarriesNonTextContent(existing))
+                {
+                    offset = end;
+                    break;
+                }
+                consumed = end;
+            }
+            if (MutationObjects.InsertObjectRunAtOffset(index, offset, run) is not { } effectiveOffset)
+            {
+                bus.RollbackUndoGroup();
+                _caret = caret;
+                _selectionAnchor = anchor;
+                return;
+            }
+            _caret = new DocPosition(index, effectiveOffset + run.Text.Length);
+            _selectionAnchor = _caret;
+            bus.CommitUndoGroup("Insert Object");
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+        }
+        catch
+        {
+            if (bus.IsUndoGroupOpen) bus.RollbackUndoGroup();
+            _caret = caret;
+            _selectionAnchor = anchor;
+            throw;
+        }
     }
 
     /// <summary>Toggle bullet/number formatting over every paragraph spanned by the selection.</summary>
