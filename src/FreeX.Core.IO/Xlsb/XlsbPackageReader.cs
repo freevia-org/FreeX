@@ -304,6 +304,8 @@ internal static class XlsbPackageReader
         description = type switch
         {
             var t when t.Contains("calcchain", StringComparison.Ordinal) => null, // Excel rebuilds it
+            // A list of the cells with volatile functions such as NOW or RAND, which Excel also rebuilds.
+            var t when t.Contains("volatiledependencies", StringComparison.Ordinal) => null,
             var t when t.Contains("sheetmetadata", StringComparison.Ordinal) || t.Contains("binindex", StringComparison.Ordinal) => null,
             var t when t.EndsWith(".chartsheet", StringComparison.Ordinal) ||
                        t.Contains("macrosheet", StringComparison.Ordinal) || t.EndsWith(".dialogsheet", StringComparison.Ordinal) => null,
