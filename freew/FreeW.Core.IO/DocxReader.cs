@@ -243,6 +243,7 @@ public static partial class DocxReader
             // the auto space only before the first and after the last. Track the flags across the body so
             // the between-space can be dropped; otherwise FreeW spaces every item and runs much looser than
             // Word down the page.
+            BodyCommentRangeMarkup.ExpandForParagraphReader(body);
             Paragraph? prevPara = null;
             var prevAfterAuto = false;
             int? prevListNumId = null;

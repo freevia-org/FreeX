@@ -7,6 +7,41 @@ namespace FreeW.Core.IO.Tests;
 public class DocxRoundTripTests
 {
     [Fact]
+    public void CommentAcrossBodyParagraphs_UsesOneWordRangeAndSurvivesRepeatedRoundTrip()
+    {
+        var doc = new TextDocument();
+        var first = new Paragraph();
+        first.Runs.Add(new Run("before "));
+        first.Runs.Add(new Run("start") { CommentId = 0 });
+        var middle = new Paragraph();
+        middle.Runs.Add(new Run("middle") { CommentId = 0 });
+        var last = new Paragraph();
+        last.Runs.Add(new Run("end") { CommentId = 0 });
+        last.Runs.Add(Run.CommentReference(0));
+        last.Runs.Add(new Run(" after"));
+        doc.Blocks.AddRange([first, middle, last]);
+        doc.Comments[0] = new Comment(0, "review", "A", "A");
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+        using (var xml = zip.GetEntry("word/document.xml")!.Open())
+        {
+            var root = XDocument.Load(xml);
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            root.Descendants(w + "commentRangeStart").Should().ContainSingle();
+            root.Descendants(w + "commentRangeEnd").Should().ContainSingle();
+            root.Descendants(w + "commentReference").Should().ContainSingle();
+        }
+        stream.Position = 0;
+        var copy = RoundTrip(DocxReader.Read(stream));
+        copy.Paragraphs.Select(p => string.Concat(p.Runs.Where(r => r.CommentId == 0 && !r.IsCommentReference)
+            .Select(r => r.Text))).Should().Equal("start", "middle", "end");
+        copy.Comments[0].PlainText.Should().Be("review");
+    }
+
+    [Fact]
     public void SuppressEndnotes_RoundTripsOnTheOwningSection()
     {
         var document = TextDocument.CreateEmpty();

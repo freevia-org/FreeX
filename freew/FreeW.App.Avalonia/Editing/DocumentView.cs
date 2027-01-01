@@ -2834,26 +2834,42 @@ public sealed partial class DocumentView : Control
         }
     }
 
-    private void FormatHfRuns(Func<RunFormatting, RunFormatting> transform, string? styleId = null)
+    private static bool NeedsClearRunFormatting(Paragraph paragraph, int start, int end)
+    {
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var next = offset + run.Text.Length;
+            if (next > start && offset < end
+                && (run.StyleId is not null || run.Formatting != RunFormatting.Default))
+                return true;
+            offset = next;
+        }
+        return false;
+    }
+
+    private void FormatHfRuns(Func<RunFormatting, RunFormatting> transform, string? styleId = null, bool clearStyle = false)
     {
         if (IsEditingLocked || _hfCaret is not { } caret)
             return;
-        if (NormalizedHfSelection() is not { } selection)
+        var selection = NormalizedHfSelection();
+        if (selection is null && !clearStyle)
         {
             var atoms = GetHfParagraph(caret.Target) is { } paragraph ? HfAtoms(paragraph) : [];
             _pendingHfRunFmt = transform(_pendingHfRunFmt ?? HfActiveFormatting(atoms, caret.Offset));
             return;
         }
-        var first = selection.Start.ParagraphIndex;
-        var last = selection.End.ParagraphIndex;
+        var first = selection?.Start.ParagraphIndex ?? caret.Target.ParaIdx;
+        var last = selection?.End.ParagraphIndex ?? first;
         var ranges = new Dictionary<int, (int Start, int End)>();
         for (var i = first; i <= last; i++)
         {
             var target = caret.Target with { ParaIdx = i };
             var end = GetHfParagraph(target)?.PlainText.Length ?? 0;
-            var lo = i == first ? selection.Start.Offset : 0;
-            var hi = i == last ? selection.End.Offset : end;
-            if (hi > lo && HfEditIsAllowed(target, lo, hi))
+            var lo = selection is not null && i == first ? selection.Value.Start.Offset : 0;
+            var hi = selection is not null && i == last ? selection.Value.End.Offset : end;
+            if (hi > lo && HfEditIsAllowed(target, lo, hi)
+                && (!clearStyle || GetHfParagraph(target) is { } p && NeedsClearRunFormatting(p, lo, hi)))
                 ranges[i] = (lo, hi);
         }
         if (ranges.Count == 0) return;
@@ -2867,7 +2883,8 @@ public sealed partial class DocumentView : Control
             if (ranges.TryGetValue(index, out var range))
             {
                 RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform,
-                    styleId is null ? null : _doc, RevisionAuthor, _editingSession.RevisionDateXmlForEdit(), styleId);
+                    styleId is null && !clearStyle ? null : _doc, RevisionAuthor,
+                    _editingSession.RevisionDateXmlForEdit(), styleId, clearStyle);
             }
         });
     }
@@ -22497,22 +22514,35 @@ public sealed partial class DocumentView : Control
         return true;
     }
 
-    private void ApplyShapeTextFormatting(Func<RunFormatting, RunFormatting> transform)
+    private void ApplyShapeTextFormatting(Func<RunFormatting, RunFormatting> transform, bool clearStyle = false)
     {
-        if (CurrentShapeTextSelection is not { } selection
-            || _shapeCaret is not { } current
+        if (_shapeCaret is not { } current
             || !TryGetShapeTextTarget(
                 current.BlockIndex, current.RunIndex, _activeShapeTextChildPath,
-                out _, out var shape)
-            || !IsValidShapeTextSelection(shape, selection, current.BlockIndex, current.RunIndex)
-            || !CanEditShapeTextSelection(shape, selection))
+                out _, out var shape))
             return;
 
-        var startParagraphIndex = selection.Start.TextParagraphIndex;
-        var endParagraphIndex = selection.End.TextParagraphIndex;
-        var startOffset = ShapeTextOffset(shape, selection.Start);
-        var endOffset = ShapeTextOffset(shape, selection.End);
+        var selection = CurrentShapeTextSelection;
+        if (selection is null && clearStyle && current.TextParagraphIndex >= 0
+            && current.TextParagraphIndex < shape.TextParagraphs.Count)
+        {
+            var index = current.TextParagraphIndex;
+            selection = (
+                ShapeTextPositionAtOffset(shape, current.BlockIndex, current.RunIndex, index, 0),
+                ShapeTextPositionAtOffset(shape, current.BlockIndex, current.RunIndex, index,
+                    shape.TextParagraphs[index].PlainText.Length));
+        }
+        if (selection is not { } range
+            || !IsValidShapeTextSelection(shape, range, current.BlockIndex, current.RunIndex)
+            || !CanEditShapeTextSelection(shape, range))
+            return;
+
+        var startParagraphIndex = range.Start.TextParagraphIndex;
+        var endParagraphIndex = range.End.TextParagraphIndex;
+        var startOffset = ShapeTextOffset(shape, range.Start);
+        var endOffset = ShapeTextOffset(shape, range.End);
         var paragraphs = new List<Paragraph>();
+        var changed = false;
         for (var index = 0; index < shape.TextParagraphs.Count; index++)
         {
             var source = shape.TextParagraphs[index];
@@ -22526,13 +22556,15 @@ public sealed partial class DocumentView : Control
             var to = index == endParagraphIndex ? endOffset : source.PlainText.Length;
             var paragraph = DocumentModelCloner.CloneParagraphTextRange(source, from, to,
                 RevisionClonePolicy.Preserve, preserveUnselectedText: true);
-            RevisionEditPlanner.ApplyFormattingRange(paragraph, from, to, transform,
+            changed |= RevisionEditPlanner.ApplyFormattingRange(paragraph, from, to, transform,
                 TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
                 TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
+                clearStyle: clearStyle,
                 forceTracking: TrackChangesEnabled);
             paragraphs.Add(paragraph);
         }
 
+        if (clearStyle && !changed) return;
         MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(
             current.BlockIndex, current.RunIndex, paragraphs, _activeShapeTextChildPath));
         var rebuiltShape = new Shape();
@@ -29974,6 +30006,15 @@ public sealed partial class DocumentView : Control
         // Resolve the anchor block + char range. A single-block non-empty selection anchors to that range;
         // an empty or cross-block selection anchors to the whole caret paragraph (mirrors WPF InsertComment).
         var sel = NormalizedSelection();
+        if (sel is { } multi && multi.Start.Block != multi.End.Block)
+        {
+            if (_cellCaret is not null || _hfCaret is not null || _shapeCaret is not null
+                || _nestedCaret is not null || SelectedCellRange is not null)
+                return null;
+            return MutationSession.Review.TryAddComment(
+                new DocumentTextRange(new DocumentTextPosition(multi.Start.Block, multi.Start.Offset),
+                    new DocumentTextPosition(multi.End.Block, multi.End.Offset)), text, author, initials);
+        }
         int block, startOffset, endOffset;
         if (sel is { } s && s.Start.Block == s.End.Block && s.Start.Offset != s.End.Offset)
         {
@@ -30582,13 +30623,43 @@ public sealed partial class DocumentView : Control
         {
             var indices = SelectedParagraphIndices()
                 .Where(index => _doc.Blocks[index] is Paragraph p
-                    && p.Runs.Any(run => run.Formatting != RunFormatting.Default))
+                    && p.Runs.Any(run => run.Formatting != RunFormatting.Default || run.StyleId is not null))
                 .ToArray();
             if (indices.Length > 0)
-                MutationSession.FormatParagraphRuns(indices, _ => RunFormatting.Default, "Clear Formatting");
+                MutationSession.FormatParagraphRuns(indices, _ => RunFormatting.Default, "Clear Formatting", clearStyle: true);
             _pendingRunFmt = null;
             return;
         }
+
+        if (_hfCaret is not null)
+        {
+            FormatHfRuns(_ => RunFormatting.Default, clearStyle: true);
+            _pendingHfRunFmt = null;
+            return;
+        }
+        if (_nestedCaret is not null)
+        {
+            ApplyNestedFormatting(_ => RunFormatting.Default, clearStyle: true);
+            _nestedPendingFormat = null;
+            return;
+        }
+        if (_cellCaret is not null || SelectedCellRange is not null)
+        {
+            ApplyCellRunFormatting(_ => RunFormatting.Default, clearStyle: true);
+            _pendingRunFmt = null;
+            return;
+        }
+        if (_shapeCaret is not null)
+        {
+            ApplyShapeTextFormatting(_ => RunFormatting.Default, clearStyle: true);
+            _pendingShapeRunFmt = null;
+            return;
+        }
+
+        if (_cellCaret is null && SelectedCellRange is null && _nestedCaret is null
+            && _hfCaret is null && _shapeCaret is null && NormalizedSelection() is { } selection
+            && MutationSession.TryClearRunFormatting(BodyTextRanges(selection)))
+            return;
 
         ApplyRunFormatting(_ => RunFormatting.Default);
     }

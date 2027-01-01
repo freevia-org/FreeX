@@ -655,7 +655,8 @@ public sealed class DocumentEditingSession
     public bool FormatParagraphRuns(
         IReadOnlyList<int> blockIndices,
         Func<RunFormatting, RunFormatting> transform,
-        string undoLabel = "Character Formatting")
+        string undoLabel = "Character Formatting",
+        bool clearStyle = false)
     {
         ArgumentNullException.ThrowIfNull(blockIndices);
         ArgumentNullException.ThrowIfNull(transform);
@@ -667,7 +668,7 @@ public sealed class DocumentEditingSession
         DocumentUndoGroupExecutor.Execute(
             _commands,
             targets
-                .Select(index => (IDocumentCommand)new FormatParagraphRunsCommand(index, transform))
+                .Select(index => (IDocumentCommand)new FormatParagraphRunsCommand(index, transform, clearStyle))
                 .ToArray(),
             undoLabel);
         return true;
@@ -690,6 +691,16 @@ public sealed class DocumentEditingSession
             return false;
 
         ExecuteRunFormatting(resolved, transform, undoLabel);
+        return true;
+    }
+
+    /// <summary>Clear direct formatting and the character-style link in exact body-text ranges.</summary>
+    public bool TryClearRunFormatting(IReadOnlyList<DocumentTextRange> ranges)
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+        var resolved = ResolveBodyTextRanges(ranges);
+        if (resolved.Count == 0) return false;
+        ExecuteRunFormatting(resolved, _ => RunFormatting.Default, "Clear Formatting", styleId: "");
         return true;
     }
 
@@ -2592,7 +2603,7 @@ public sealed class DocumentEditingSession
         return start <= controlStart && (controlEnd == controlStart ? end > controlEnd : end >= controlEnd);
     }
 
-    private static bool IsPortableBodyTextRun(Run run) => IsPortableBodyTextRunCore(run, allowFlowBreaks: false);
+    internal static bool IsPortableBodyTextRun(Run run) => IsPortableBodyTextRunCore(run, allowFlowBreaks: false);
 
     private static bool IsPortableBodyTextRunCore(Run run, bool allowFlowBreaks) =>
         run.Image is null
@@ -2742,7 +2753,7 @@ public sealed class DocumentEditingSession
             // manually bolded before "Strong" was applied) must still link the run to the style, so treat
             // an unset/different StyleId as a change too -- otherwise skipUnchangedRanges would silently
             // drop the one command that assigns it.
-            if (styleId is not null && !string.Equals(run.StyleId, styleId, StringComparison.Ordinal))
+            if (styleId is not null && !string.Equals(run.StyleId, styleId.Length == 0 ? null : styleId, StringComparison.Ordinal))
                 return true;
         }
         return false;
@@ -2777,13 +2788,15 @@ public sealed class DocumentEditingSession
     private void ExecuteRunFormatting(
         IReadOnlyList<DocumentTextRange> ranges,
         Func<RunFormatting, RunFormatting> transform,
-        string undoLabel)
+        string undoLabel,
+        string? styleId = null)
     {
         var commands = CreateRunFormattingCommands(
             ranges,
             transform,
             undoLabel,
-            skipUnchangedRanges: true);
+            skipUnchangedRanges: true,
+            styleId: styleId);
         if (commands.Count > 0)
             DocumentUndoGroupExecutor.Execute(_commands, commands, undoLabel);
     }
@@ -2848,7 +2861,10 @@ public sealed class DocumentEditingSession
                 annotated.Ruby = ruby;
                 annotated.Formatting = ruby.BaseFragments.FirstOrDefault()?.Formatting ?? source.Formatting;
                 if (styleId is not null && localStart == 0 && localEnd == length)
-                    annotated.StyleId = styleId;
+                    annotated.StyleId = styleId.Length == 0 ? null : styleId;
+                if (styleId == "" && source.StyleId != annotated.StyleId
+                    && annotated.FormatRevision is { HasPreviousStyleId: false } rubyRevision)
+                    annotated.FormatRevision = rubyRevision with { PreviousStyleId = source.StyleId, HasPreviousStyleId = true };
                 if (changed && document is { TrackRevisions: true, DoNotTrackFormatting: false }
                     && annotated.FormatRevision is null)
                     annotated.FormatRevision = new FormatRevision(source.Formatting,
@@ -2864,7 +2880,10 @@ public sealed class DocumentEditingSession
             var formatting = transform(source.Formatting);
             covered.Formatting = formatting;
             if (styleId is not null)
-                covered.StyleId = styleId;
+                covered.StyleId = styleId.Length == 0 ? null : styleId;
+            if (styleId == "" && source.StyleId != covered.StyleId
+                && covered.FormatRevision is { HasPreviousStyleId: false } existing)
+                covered.FormatRevision = existing with { PreviousStyleId = source.StyleId, HasPreviousStyleId = true };
             StyleFormattingRevisionPlanner.TrackRunChange(source, covered, document, revisionAuthor, revisionDateXml);
             rebuilt.Add(covered);
 

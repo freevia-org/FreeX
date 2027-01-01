@@ -29,6 +29,9 @@ public sealed class SmartArtNode
     /// <summary>Display text assembled from dgm:t/a:p/a:r/a:t, new-line per paragraph.</summary>
     public string Text { get; set; } = string.Empty;
 
+    /// <summary>Original authored text formatting, valid only while Text matches SourceText.</summary>
+    public SmartArtFormattedText? FormattedText { get; set; }
+
     /// <summary>Zero-based depth level (root = 0).</summary>
     public int Level { get; set; }
 
@@ -45,6 +48,8 @@ public sealed class SmartArtNode
     /// </summary>
     public ImagePart? Picture { get; set; }
 }
+
+public sealed record SmartArtFormattedText(string SourceText, TextBody Body);
 
 /// <summary>
 /// Parsed result of data1.xml + layout1.xml — the logical content the live layout engine

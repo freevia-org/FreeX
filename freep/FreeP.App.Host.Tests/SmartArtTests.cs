@@ -3796,6 +3796,39 @@ public sealed class SmartArtTests : IDisposable
     }
 
     [Fact]
+    public void Reader_ChevronProcess_PreservesAuthoredRunFormatting()
+    {
+        var path = MakeSmartArtPptxWithNodeTree(
+            layoutUniqueId: "urn:microsoft.com/office/officeart/2005/8/layout/chevronProcess",
+            nodes: [("id1", "Plan now"), ("id2", "Ship")],
+            parOfConnections: []);
+        var dgm = XNamespace.Get("http://schemas.openxmlformats.org/drawingml/2006/diagram");
+        var a = XNamespace.Get("http://schemas.openxmlformats.org/drawingml/2006/main");
+        RewriteSmartArtData(path, document =>
+        {
+            var point = document.Descendants(dgm + "pt").First(p => (string?)p.Attribute("modelId") == "id1");
+            point.Element(dgm + "t")!.ReplaceWith(new XElement(dgm + "t",
+                new XElement(a + "p",
+                    new XElement(a + "pPr", new XAttribute("algn", "l")),
+                    new XElement(a + "r", new XElement(a + "rPr", new XAttribute("b", "0"), new XAttribute("sz", "1800")),
+                        new XElement(a + "t", "Plan")),
+                    new XElement(a + "r", new XElement(a + "rPr", new XAttribute("i", "1")),
+                        new XElement(a + "t", " now")))));
+        });
+
+        var data = PptxPackageReader.Read(path).Slides[0].Shapes
+            .First(shape => shape.Kind == SlideShapeKind.SmartArt).SmartArt!.Data!;
+        var shapes = SmartArtLayoutEngine.Layout(data, 0, 0, 4_000_000, 2_000_000,
+            Presentation.CreateEmpty().Theme!)!;
+        var runs = shapes[0].TextBody!.Paragraphs[0].Runs;
+        runs.Select(run => run.Text).Should().Equal("Plan", " now");
+        runs[0].BoldSet.Should().BeTrue();
+        runs[0].Bold.Should().BeFalse();
+        runs[0].FontSizePt.Should().Be(18);
+        runs[1].Italic.Should().BeTrue();
+    }
+
+    [Fact]
     public void Reader_ParsesClosedChevronProcessAsLiveLayoutSupported()
     {
         var pptxPath = MakeSmartArtPptxWithNodeTree(

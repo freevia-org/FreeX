@@ -239,6 +239,7 @@ public static class RevisionEditPlanner
         string? revisionAuthor = null,
         string? revisionDateXml = null,
         string? styleId = null,
+        bool clearStyle = false,
         bool forceTracking = false)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
@@ -277,7 +278,13 @@ public static class RevisionEditPlanner
             var covered = CloneRunWithText(source, source.Text[localStart..localEnd]);
             var formatting = transform(source.Formatting);
             covered.Formatting = formatting;
-            if (styleId is not null) covered.StyleId = styleId;
+            if (clearStyle)
+            {
+                covered.StyleId = null;
+                if (source.StyleId is not null && covered.FormatRevision is { HasPreviousStyleId: false } existing)
+                    covered.FormatRevision = existing with { HasPreviousStyleId = true, PreviousStyleId = source.StyleId };
+            }
+            else if (styleId is not null) covered.StyleId = styleId;
             if (formatting != source.Formatting || covered.StyleId != source.StyleId)
             {
                 changed = true;

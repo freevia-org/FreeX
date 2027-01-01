@@ -1266,7 +1266,7 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private bool ApplyNestedFormatting(Func<RunFormatting, RunFormatting> transform)
+    private bool ApplyNestedFormatting(Func<RunFormatting, RunFormatting> transform, bool clearStyle = false)
     {
         if (_nestedCaret is not { } caret)
             return false;
@@ -1280,7 +1280,8 @@ public sealed partial class DocumentView
             if (ownsGroup) MutationBus.BeginUndoGroup();
             try
             {
-                foreach (var range in ranges.Where(range => range.End > range.Start))
+                foreach (var range in ranges.Where(range => range.End > range.Start
+                    && (!clearStyle || NeedsClearRunFormatting(range.Paragraph, range.Start, range.End))))
                     MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, range.Address, p =>
                     {
                         var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
@@ -1288,7 +1289,7 @@ public sealed partial class DocumentView
                         p.Runs.AddRange(clone.Runs);
                         RevisionEditPlanner.ApplyFormattingRange(p, range.Start, range.End, transform,
                             TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
-                            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+                            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: clearStyle);
                     }));
                 if (ownsGroup) MutationBus.CommitUndoGroup("Format table selection");
             }
@@ -1298,11 +1299,18 @@ public sealed partial class DocumentView
         }
         var start = Math.Min(_nestedAnchor, caret.Offset);
         var end = Math.Max(_nestedAnchor, caret.Offset);
-        if (start == end)
+        if (start == end && clearStyle)
+        {
+            start = 0;
+            end = paragraph.PlainText.Length;
+            if (end == 0) return true;
+        }
+        else if (start == end)
         {
             _nestedPendingFormat = transform(_nestedPendingFormat ?? ActiveFormatting(paragraph, start));
             return true;
         }
+        if (clearStyle && !NeedsClearRunFormatting(paragraph, start, end)) return true;
         MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(caret.Block, caret.Address, p =>
         {
             var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
@@ -1310,7 +1318,7 @@ public sealed partial class DocumentView
             p.Runs.AddRange(clone.Runs);
             RevisionEditPlanner.ApplyFormattingRange(p, start, end, transform,
                 TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
-                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: clearStyle);
         }));
         InvalidateLayoutAndVisual();
         return true;
