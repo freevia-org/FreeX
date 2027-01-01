@@ -87,6 +87,66 @@ internal static class ExcelFunctionPrefixes
             .Select(match => match.Groups[1].Value)
             .Distinct(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The names of the functions <paramref name="formula"/> calls, outside text, quoted sheet
+    /// names and brackets.
+    /// </summary>
+    public static IEnumerable<string> CalledNames(string formula)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < formula.Length; index++)
+        {
+            var ch = formula[index];
+            if (ch is '"' or '\'')
+            {
+                // A doubled quote is one inside the text.
+                var close = index + 1;
+                while (close < formula.Length)
+                {
+                    if (formula[close] == ch)
+                    {
+                        if (close + 1 < formula.Length && formula[close + 1] == ch)
+                        {
+                            close += 2;
+                            continue;
+                        }
+
+                        break;
+                    }
+
+                    close++;
+                }
+
+                index = close;
+                continue;
+            }
+
+            if (ch is '[' or '{')
+            {
+                var close = formula.IndexOf(ch == '[' ? ']' : '}', index);
+                if (close < 0)
+                    break;
+                index = close;
+                continue;
+            }
+
+            if (!(char.IsLetter(ch) || ch is '_' or '\\') ||
+                (index > 0 && (char.IsLetterOrDigit(formula[index - 1]) || formula[index - 1] is '_' or '.' or '\\' or '!' or '$')))
+            {
+                continue;
+            }
+
+            var end = index + 1;
+            while (end < formula.Length && (char.IsLetterOrDigit(formula[end]) || formula[end] is '_' or '.' or '\\'))
+                end++;
+            if (end < formula.Length && formula[end] == '(')
+                names.Add(formula[index..end]);
+            index = end - 1;
+        }
+
+        return names;
+    }
+
     private static string AddToCalls(string formula, Func<string, string> prefixFor)
     {
         if (string.IsNullOrEmpty(formula))

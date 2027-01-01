@@ -40,6 +40,14 @@ public sealed class LegacyXlsDynamicArrayFormulaTests
     [InlineData("XLOOKUP(2,A1:A3,B1:B3)", false)]
     [InlineData("N(A1:A3)", false)]
     [InlineData("MATCH(2,A1:A3,0)", false)]
+    // An intersection stays plain; a call to a function Excel does not have is an array, even of a
+    // cell or a number (isxl_xl.xls, saved by Excel 365).
+    [InlineData("SUM(B1:B2 B1:B3)", false)]
+    [InlineData("IF(B1>0,B1:B3 B2,0)", false)]
+    [InlineData("B1:B3 B2", false)]
+    [InlineData("1+MYUDF(B1:B3,\"x(\")", true)]
+    [InlineData("MYUDF(B1)", true)]
+    [InlineData("MYUDF(1)", true)]
     public void OneCellDynamicFormula_IsAnArrayWhereExcelMakesOne(string formula, bool array)
     {
         var workbook = WithData();

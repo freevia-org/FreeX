@@ -36,15 +36,19 @@ public static class QuickAnalysisSelectionReader
 
         var dateFormats = new Dictionary<StyleId, bool>();
         var columnKinds = new QuickAnalysisColumnKind[range.ColCount];
-        for (var i = 0u; i < range.ColCount; i++)
+        if (contentRange is { } content && UseSparseScan(sheet, content))
         {
-            columnKinds[i] = ClassifyColumn(
-                sheet,
-                contentRange,
-                range.Start.Col + i,
-                workbook,
-                dateFormats);
+            foreach (var address in sheet.EnumerateValueBearingCells().Where(content.Contains))
+            {
+                var index = address.Col - range.Start.Col;
+                var kind = ClassifyValue(sheet, address.Row, address.Col, workbook, dateFormats);
+                if (KindPriority(kind) > KindPriority(columnKinds[index]))
+                    columnKinds[index] = kind;
+            }
         }
+        else
+            for (var i = 0u; i < range.ColCount; i++)
+                columnKinds[i] = ClassifyColumn(sheet, contentRange, range.Start.Col + i, workbook, dateFormats);
 
         return new QuickAnalysisSelectionDescription(range, hasHeaderRow, columnKinds)
         {
@@ -106,39 +110,42 @@ public static class QuickAnalysisSelectionReader
         if (contentRange is not { } range || col < range.Start.Col || col > range.End.Col)
             return QuickAnalysisColumnKind.Empty;
 
-        var sawNumeric = false;
-        var sawDate = false;
-        var sawText = false;
-
+        var result = QuickAnalysisColumnKind.Empty;
         for (var row = range.Start.Row; row <= range.End.Row; row++)
         {
-            switch (sheet.GetValue(row, col))
-            {
-                case NumberValue when workbook is not null &&
-                    IsDateFormatted(workbook, sheet.GetEffectiveStyleId(row, col), dateFormats):
-                    sawDate = true;
-                    break;
-                case NumberValue:
-                case BoolValue:
-                    sawNumeric = true;
-                    break;
-                case DateTimeValue:
-                    sawDate = true;
-                    break;
-                case TextValue text when !string.IsNullOrEmpty(text.Value):
-                    sawText = true;
-                    break;
-            }
+            var kind = ClassifyValue(sheet, row, col, workbook, dateFormats);
+            if (kind == QuickAnalysisColumnKind.Numeric)
+                return kind;
+            if (KindPriority(kind) > KindPriority(result))
+                result = kind;
         }
+        return result;
+    }
 
-        if (sawNumeric)
-            return QuickAnalysisColumnKind.Numeric;
-        if (sawDate)
-            return QuickAnalysisColumnKind.Date;
-        if (sawText)
-            return QuickAnalysisColumnKind.Text;
+    private static int KindPriority(QuickAnalysisColumnKind kind) => kind switch
+    {
+        QuickAnalysisColumnKind.Numeric => 3,
+        QuickAnalysisColumnKind.Date => 2,
+        QuickAnalysisColumnKind.Text => 1,
+        _ => 0
+    };
 
-        return QuickAnalysisColumnKind.Empty;
+    private static QuickAnalysisColumnKind ClassifyValue(
+        Sheet sheet, uint row, uint col, Workbook? workbook, Dictionary<StyleId, bool> dateFormats) =>
+        sheet.GetValue(row, col) switch
+        {
+            NumberValue when workbook is not null &&
+                IsDateFormatted(workbook, sheet.GetEffectiveStyleId(row, col), dateFormats) => QuickAnalysisColumnKind.Date,
+            NumberValue or BoolValue => QuickAnalysisColumnKind.Numeric,
+            DateTimeValue => QuickAnalysisColumnKind.Date,
+            TextValue text when !string.IsNullOrEmpty(text.Value) => QuickAnalysisColumnKind.Text,
+            _ => QuickAnalysisColumnKind.Empty
+        };
+
+    private static bool UseSparseScan(Sheet sheet, GridRange range)
+    {
+        var area = (ulong)range.RowCount * range.ColCount;
+        return area > 65_536 && area > 4UL * ((ulong)sheet.CellCount + (ulong)sheet.SpillValueCount);
     }
 
     private static bool IsDateFormatted(Workbook workbook, StyleId styleId, Dictionary<StyleId, bool> cache)
@@ -172,6 +179,30 @@ public static class QuickAnalysisSelectionReader
             return false;
 
         var headerRow = range.Start.Row;
+        if (UseSparseScan(sheet, contentRange.Value))
+        {
+            var columns = new Dictionary<uint, (bool Numeric, bool NonText)>();
+            foreach (var address in sheet.EnumerateValueBearingCells().Where(contentRange.Value.Contains))
+            {
+                if (address.Row <= headerRow)
+                    continue;
+                var value = sheet.GetValue(address.Row, address.Col);
+                var flags = columns.GetValueOrDefault(address.Col);
+                columns[address.Col] = (flags.Numeric || value is NumberValue or DateTimeValue or BoolValue,
+                    flags.NonText || value is not TextValue);
+            }
+
+            var sawLabel = false;
+            foreach (var (col, flags) in columns)
+            {
+                if (sheet.GetValue(headerRow, col) is TextValue { Value.Length: > 0 })
+                    sawLabel |= flags.Numeric;
+                else if (!flags.NonText)
+                    return false;
+            }
+            return sawLabel;
+        }
+
         var sawLabelOverValueColumn = false;
 
         for (var col = contentRange.Value.Start.Col; col <= contentRange.Value.End.Col; col++)

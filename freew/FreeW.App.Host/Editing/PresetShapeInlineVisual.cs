@@ -18,7 +18,8 @@ internal static class PresetShapeInlineVisual
         double heightPx,
         Brush fill,
         Brush stroke,
-        double strokeThickness)
+        double strokeThickness,
+        FrameworkElement? textVisual = null)
     {
         var path = new System.Windows.Shapes.Path
         {
@@ -38,7 +39,7 @@ internal static class PresetShapeInlineVisual
         if (!shape.HasText)
             return path;
 
-        var text = new TextBlock
+        var text = textVisual ?? new TextBlock
         {
             Text = shape.PlainText,
             Margin = new Thickness(Math.Min(widthPx, heightPx) * 0.14),
@@ -47,9 +48,9 @@ internal static class PresetShapeInlineVisual
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        if (shape.TextDirection == ShapeTextDirection.Rotate90)
+        if (textVisual is null && shape.TextDirection == ShapeTextDirection.Rotate90)
             text.LayoutTransform = new RotateTransform(90);
-        else if (shape.TextDirection == ShapeTextDirection.Rotate270)
+        else if (textVisual is null && shape.TextDirection == ShapeTextDirection.Rotate270)
             text.LayoutTransform = new RotateTransform(270);
 
         var grid = new Grid { Width = widthPx, Height = heightPx };
