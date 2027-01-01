@@ -56,7 +56,8 @@ internal static partial class XlsxChartXmlWriter
                 verbatimTitle: TryParseVerbatimAxisTitleXml(chart.XAxisTitleVerbatimXml),
                 showDisplayUnitLabel: chart.ShowXAxisDisplayUnitLabel,
                 axisTitleRotation: chart.XAxisTitleRotation,
-                minorGridlineThickness: chart.XAxisMinorGridlineThickness);
+                minorGridlineThickness: chart.XAxisMinorGridlineThickness,
+                axisLineSuppressed: chart.XAxisLineSuppressed);
             yield return ToValueAxisXml(
                 chart.YAxisTitle,
                 chart.YAxisTitleLayout,
@@ -102,7 +103,8 @@ internal static partial class XlsxChartXmlWriter
                 verbatimTitle: TryParseVerbatimAxisTitleXml(chart.YAxisTitleVerbatimXml),
                 showDisplayUnitLabel: chart.ShowYAxisDisplayUnitLabel,
                 axisTitleRotation: chart.YAxisTitleRotation,
-                minorGridlineThickness: chart.YAxisMinorGridlineThickness);
+                minorGridlineThickness: chart.YAxisMinorGridlineThickness,
+                axisLineSuppressed: chart.YAxisLineSuppressed);
             var scatterSecondaryIndexes = GetSecondaryAxisSeriesIndexes(chart, ChartTypeSupport.GetDataSeriesCount(chart));
             if (chart.Type == ChartType.Scatter && scatterSecondaryIndexes.Count > 0)
             {
@@ -262,7 +264,8 @@ internal static partial class XlsxChartXmlWriter
             verbatimTitle: TryParseVerbatimAxisTitleXml(valueTitleVerbatimXml),
             showDisplayUnitLabel: valueAxisShowDisplayUnitLabel,
             axisTitleRotation: valueTitleRotation,
-            minorGridlineThickness: valueAxisOnX ? chart.XAxisMinorGridlineThickness : chart.YAxisMinorGridlineThickness);
+            minorGridlineThickness: valueAxisOnX ? chart.XAxisMinorGridlineThickness : chart.YAxisMinorGridlineThickness,
+            axisLineSuppressed: valueAxisOnX ? chart.XAxisLineSuppressed : chart.YAxisLineSuppressed);
 
         var secondaryIndexes = GetSecondaryAxisSeriesIndexes(chart, ChartTypeSupport.GetDataSeriesCount(chart));
         if (secondaryIndexes.Count > 0)
@@ -347,7 +350,8 @@ internal static partial class XlsxChartXmlWriter
                 drawingNs,
                 verbatimTitle: TryParseVerbatimAxisTitleXml(chart.SecondaryAxisTitleVerbatimXml),
                 showDisplayUnitLabel: secondaryAxisShowDisplayUnitLabel,
-                axisTitleRotation: chart.SecondaryAxisTitleRotation);
+                axisTitleRotation: chart.SecondaryAxisTitleRotation,
+                axisLineSuppressed: chart.SecondaryAxisLineSuppressed ?? chart.YAxisLineSuppressed);
 
             // Excel gives the secondary group its own (hidden) category axis; a secondary value
             // axis crossing the primary category axis is read back as part of the primary group.
@@ -436,7 +440,8 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartNs + "majorTickMark", new XAttribute("val", ToXlsxTickMark(ToEffectiveAxisMajorTickStyle(chart, categoryAxisMajorTickStyle)))),
             new XElement(chartNs + "minorTickMark", new XAttribute("val", ToXlsxTickMark(categoryAxisMinorTickStyle))),
             new XElement(chartNs + "tickLblPos", new XAttribute("val", ToXlsxTickLabelPosition(categoryAxisShowLabels, categoryAxisTickLabelPosition))),
-            ToAxisLineShapeProperties(categoryAxisLineColor, categoryAxisLineThickness, chartNs, drawingNs),
+            ToAxisLineShapeProperties(categoryAxisLineColor, categoryAxisLineThickness, chartNs, drawingNs,
+                categoryAxisIsOnY ? chart.YAxisLineSuppressed : chart.XAxisLineSuppressed),
             ToAxisLabelTextProperties(chart.XAxisLabelTextThemeColor, chart.XAxisLabelTextColor, chart.XAxisLabelFontSizeOverride, chart.XAxisLabelAngle, chartNs, drawingNs),
             new XElement(chartNs + "crossAx", new XAttribute("val", ValueAxisId)),
             ToAxisCrossesXml(categoryAxisCrosses, categoryAxisCrossesAt, chartNs),
@@ -498,7 +503,8 @@ internal static partial class XlsxChartXmlWriter
         XElement? verbatimTitle = null,
         bool showDisplayUnitLabel = false,
         double? axisTitleRotation = null,
-        double? minorGridlineThickness = null) =>
+        double? minorGridlineThickness = null,
+        bool axisLineSuppressed = false) =>
         new(chartNs + "valAx",
             new XElement(chartNs + "axId", new XAttribute("val", axisId)),
             new XElement(chartNs + "scaling",
@@ -517,7 +523,7 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartNs + "majorTickMark", new XAttribute("val", ToXlsxTickMark(majorTickStyle))),
             new XElement(chartNs + "minorTickMark", new XAttribute("val", ToXlsxTickMark(minorTickStyle))),
             new XElement(chartNs + "tickLblPos", new XAttribute("val", ToXlsxTickLabelPosition(showLabels, tickLabelPosition))),
-            ToAxisLineShapeProperties(lineColor, lineThickness, chartNs, drawingNs),
+            ToAxisLineShapeProperties(lineColor, lineThickness, chartNs, drawingNs, axisLineSuppressed),
             ToAxisLabelTextProperties(labelTextThemeColor, labelTextColor, labelFontSize, labelAngle, chartNs, drawingNs),
             new XElement(chartNs + "crossAx", new XAttribute("val", crossAxisId)),
             ToAxisCrossesXml(crosses, crossesAt, chartNs),
@@ -587,8 +593,11 @@ internal static partial class XlsxChartXmlWriter
         CellColor? lineColor,
         double lineThickness,
         XNamespace chartNs,
-        XNamespace drawingNs) =>
-        ToShapeProperties(
+        XNamespace drawingNs,
+        bool suppressed = false) =>
+        suppressed
+            ? new XElement(chartNs + "spPr", new XElement(drawingNs + "ln", new XElement(drawingNs + "noFill")))
+            : ToShapeProperties(
             chartNs,
             drawingNs,
             fillThemeColor: null,

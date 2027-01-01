@@ -162,6 +162,10 @@ public sealed partial class SetChartLayoutCommand
         if (options.ClearXAxisLineColor) chart.XAxisLineColor = null;
         if (options.ClearYAxisLineColor) chart.YAxisLineColor = null;
         if (options.ClearSecondaryAxisLineColor) chart.SecondaryAxisLineColor = null;
+        if (options.SecondaryAxisLineSuppressed is { } secondaryaxisSuppressed)
+            chart.SecondaryAxisLineSuppressed = secondaryaxisSuppressed;
+        else if (options.SecondaryAxisLineColor is not null || options.ClearSecondaryAxisLineColor)
+            chart.SecondaryAxisLineSuppressed = false;
         if (options.SecondaryAxisLineColor is not null) chart.SecondaryAxisLineColor = options.SecondaryAxisLineColor;
         if (options.SecondaryAxisLineThickness is { } secondaryLineWidth)
             chart.SecondaryAxisLineThickness = ClampFinite(secondaryLineWidth, 0.5, 10);
@@ -435,6 +439,10 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisLabelAlignment = alignment;
         if (options.XAxisLabelOffset is not null)
             chart.XAxisLabelOffset = Math.Clamp(options.XAxisLabelOffset.Value, 0, 1000);
+        if (options.XAxisLineSuppressed is { } xaxisSuppressed)
+            chart.XAxisLineSuppressed = xaxisSuppressed;
+        else if (options.XAxisLineColor is not null || options.ClearXAxisLineColor)
+            chart.XAxisLineSuppressed = false;
         if (options.XAxisLineColor is not null)
             chart.XAxisLineColor = options.XAxisLineColor;
         if (options.XAxisLineThickness is not null)
@@ -499,6 +507,10 @@ public sealed partial class SetChartLayoutCommand
             chart.YAxisLabelFontSize = ClampFinite(options.YAxisLabelFontSize.Value, 6, 72);
         if (options.YAxisLabelAngle is not null)
             chart.YAxisLabelAngle = ClampFinite(options.YAxisLabelAngle.Value, -90, 90);
+        if (options.YAxisLineSuppressed is { } yaxisSuppressed)
+            chart.YAxisLineSuppressed = yaxisSuppressed;
+        else if (options.YAxisLineColor is not null || options.ClearYAxisLineColor)
+            chart.YAxisLineSuppressed = false;
         if (options.YAxisLineColor is not null)
             chart.YAxisLineColor = options.YAxisLineColor;
         if (options.YAxisLineThickness is not null)
