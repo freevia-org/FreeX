@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Free.Shared.Ribbon;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation;
+using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
 
@@ -37,8 +38,28 @@ internal static class DocumentStylesGallery
             Margin = new Thickness(2, 1, 2, 0),
         };
         var swatches = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var entry in Entries)
-            swatches.Children.Add(BuildStyleButton(editor, registry, entry.Name, entry.Id));
+        string? signature = null;
+        void Refresh()
+        {
+            var next = StyleGalleryPlanner.Signature(editor.Document);
+            if (string.Equals(signature, next, StringComparison.Ordinal))
+                return;
+            swatches.Children.Clear();
+            foreach (var entry in GalleryEntries(editor.Document))
+                swatches.Children.Add(BuildStyleButton(editor, registry, entry.Name, entry.Id));
+            signature = next;
+        }
+        Refresh();
+
+        void OnStyleCatalogChanged() => Refresh();
+        root.AttachedToVisualTree += (_, _) =>
+        {
+            editor.StyleCatalogChanged -= OnStyleCatalogChanged;
+            editor.StyleCatalogChanged += OnStyleCatalogChanged;
+            Refresh();
+        };
+        root.DetachedFromVisualTree += (_, _) => editor.StyleCatalogChanged -= OnStyleCatalogChanged;
+        root.PointerEntered += (_, _) => Refresh();
 
         root.Children.Add(new Border
         {
@@ -58,6 +79,16 @@ internal static class DocumentStylesGallery
         return root;
     }
 
+    internal static IReadOnlyList<(string Name, string Id)> GalleryEntries(TextDocument document)
+    {
+        var entries = Entries.ToList();
+        var builtIns = entries.Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var style in StyleGalleryPlanner.CustomEntries(document))
+            if (builtIns.Add(style.Id))
+                entries.Add((style.Name, style.Id));
+        return entries;
+    }
+
     private static Button BuildMoreButton(DocumentView editor, IRibbonCommandRegistry registry)
     {
         var button = new Button
@@ -69,25 +100,71 @@ internal static class DocumentStylesGallery
         };
         ToolTip.SetTip(button, FreeWUiTextCatalog.MoreStylesToolTip);
         AutomationProperties.SetName(button, FreeWUiTextCatalog.MoreStylesToolTip);
-        var flyout = new MenuFlyout();
-        foreach (var entry in Entries)
-            flyout.Items.Add(BuildMenuItem(editor, registry, entry.Name, entry.Id));
-        flyout.Items.Add(new Separator());
-        AddAction(flyout, registry, "Clear Style", "freew.style-clear");
-        AddAction(flyout, registry, "New Style…", "freew.new-style");
-        AddAction(flyout, registry, "Manage Styles…", "freew.manage-styles");
-        button.Click += (_, _) => flyout.ShowAt(button);
+        button.Click += (_, _) =>
+        {
+            var flyout = new MenuFlyout();
+            foreach (var entry in GalleryEntries(editor.Document))
+                flyout.Items.Add(BuildMenuItem(editor, registry, entry.Name, entry.Id));
+            flyout.Items.Add(new Separator());
+            AddAction(flyout, registry, "Clear Style", "freew.style-clear");
+            AddAction(flyout, registry, "New Style…", "freew.new-style");
+            AddAction(flyout, registry, "Manage Styles…", "freew.manage-styles");
+            flyout.ShowAt(button);
+        };
         return button;
     }
 
     private static MenuItem BuildMenuItem(DocumentView editor, IRibbonCommandRegistry registry, string name, string id)
     {
-        var commandId = new RibbonCommandId(FormattingGalleryRibbonWorkflow.StyleCommandId(id));
-        var item = new MenuItem { Header = name };
-        item.PointerEntered += (_, _) => InvokePreview(commandId, registry, preview => preview.BeginPreview(RibbonCommandContext.Empty));
-        item.PointerExited += (_, _) => InvokePreview(commandId, registry, preview => preview.CancelPreview());
-        item.Click += (_, _) => Execute(commandId, registry);
+        var item = new MenuItem { Header = name, ContextMenu = BuildStyleContextMenu(editor, id) };
+        item.PointerEntered += (_, _) => BeginPreview(editor, registry, id);
+        item.PointerExited += (_, _) => CancelPreview(editor, registry, id);
+        item.Click += (_, _) => ApplyStyle(editor, registry, id);
         return item;
+    }
+
+    private static ContextMenu BuildStyleContextMenu(DocumentView editor, string styleId)
+    {
+        var menu = new ContextMenu();
+        foreach (var planned in StyleGalleryPlanner.BuildContextMenu(editor.Document, styleId))
+        {
+            var item = new MenuItem { Header = planned.Label, IsEnabled = planned.IsEnabled };
+            AutomationProperties.SetAutomationId(item, planned.AutomationId);
+            var command = planned.Command;
+            item.Click += async (_, _) => await RunStyleCommand(editor, styleId, command);
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
+
+    internal static async Task RunStyleCommand(DocumentView editor, string styleId, StyleGalleryContextCommand command)
+    {
+        editor.CancelParagraphStylePreview();
+        switch (command)
+        {
+            case StyleGalleryContextCommand.UpdateToMatchSelection:
+                editor.UpdateStyleToMatchSelection(styleId);
+                break;
+            case StyleGalleryContextCommand.Modify:
+                if (editor.Document.Styles.TryGetValue(styleId, out var existing)
+                    && global::Avalonia.Controls.TopLevel.GetTopLevel(editor) is Window owner
+                    && await StyleDialog.AskModifyAsync(owner, editor.Document, existing) is { } definition)
+                {
+                    var kind = existing.Type == StyleType.Character ? StyleDefinitionKind.Character
+                        : existing.LinkedStyleId is not null ? StyleDefinitionKind.Linked : StyleDefinitionKind.Paragraph;
+                    editor.ModifyGalleryStyle(styleId, new StyleDefinition(
+                        definition.Name, kind, definition.BasedOnId, definition.NextStyleId,
+                        definition.Run, definition.Paragraph, existing.QuickFormat));
+                }
+                break;
+            case StyleGalleryContextCommand.RemoveFromGallery:
+                editor.SetStyleGalleryVisibility(styleId, false);
+                break;
+            case StyleGalleryContextCommand.Delete:
+                editor.DeleteParagraphStyle(styleId);
+                break;
+        }
+        editor.Focus();
     }
 
     private static void AddAction(MenuFlyout flyout, IRibbonCommandRegistry registry, string label, string command)
@@ -121,7 +198,6 @@ internal static class DocumentStylesGallery
         if (run.Underline)
             label.TextDecorations = TextDecorations.Underline;
 
-        var commandId = new RibbonCommandId(FormattingGalleryRibbonWorkflow.StyleCommandId(id));
         var button = new Button
         {
             Content = label,
@@ -139,28 +215,48 @@ internal static class DocumentStylesGallery
         {
             button.Background = Brush("#EAF1FB");
             button.BorderBrush = Brush("#2B579A");
-            InvokePreview(commandId, registry, preview => preview.BeginPreview(RibbonCommandContext.Empty));
+            BeginPreview(editor, registry, id);
         };
         button.PointerExited += (_, _) =>
         {
             button.Background = Brushes.Transparent;
             button.BorderBrush = Brushes.Transparent;
-            InvokePreview(commandId, registry, preview => preview.CancelPreview());
+            CancelPreview(editor, registry, id);
         };
-        button.Click += (_, _) => Execute(commandId, registry);
+        button.ContextMenu = BuildStyleContextMenu(editor, id);
+        button.Click += (_, _) => ApplyStyle(editor, registry, id);
         return button;
     }
 
-    private static void Execute(RibbonCommandId id, IRibbonCommandRegistry registry)
+    private static void ApplyStyle(DocumentView editor, IRibbonCommandRegistry registry, string styleId)
     {
+        var id = new RibbonCommandId(FormattingGalleryRibbonWorkflow.StyleCommandId(styleId));
         if (registry.TryGet(id, out var command) && command is not null)
             command.Execute(RibbonCommandContext.Empty);
+        else if (editor.Document.Styles.TryGetValue(styleId, out var style) && style.Type == StyleType.Character)
+            editor.ApplyNamedStyle(styleId);
+        else
+            editor.CommitParagraphStylePreview(styleId);
     }
 
-    private static void InvokePreview(RibbonCommandId id, IRibbonCommandRegistry registry, Action<IRibbonPreviewCommand> action)
+    private static void BeginPreview(DocumentView editor, IRibbonCommandRegistry registry, string styleId)
     {
+        var id = new RibbonCommandId(FormattingGalleryRibbonWorkflow.StyleCommandId(styleId));
         if (registry.TryGet(id, out var command) && command is IRibbonPreviewCommand preview)
-            action(preview);
+            preview.BeginPreview(RibbonCommandContext.Empty);
+        else if (!registry.TryGet(id, out _)
+            && editor.Document.Styles.TryGetValue(styleId, out var style) && style.Type == StyleType.Paragraph)
+            editor.PreviewParagraphStyle(styleId);
+    }
+
+    private static void CancelPreview(DocumentView editor, IRibbonCommandRegistry registry, string styleId)
+    {
+        var id = new RibbonCommandId(FormattingGalleryRibbonWorkflow.StyleCommandId(styleId));
+        if (registry.TryGet(id, out var command) && command is IRibbonPreviewCommand preview)
+            preview.CancelPreview();
+        else if (!registry.TryGet(id, out _)
+            && editor.Document.Styles.TryGetValue(styleId, out var style) && style.Type == StyleType.Paragraph)
+            editor.CancelParagraphStylePreview();
     }
 
     private static RunFormatting ResolveRun(TextDocument document, string id)
