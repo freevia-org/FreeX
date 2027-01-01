@@ -65,18 +65,22 @@ public sealed class QuickAnalysisMenuPlacementPlannerTests
     }
 
     [Fact]
-    public void BuildAnchor_UsesIndexedMetricScans()
+    public void BuildAnchor_ScansTheMetricsInDisplayOrderWithoutLinq()
     {
+        // Split panes repeat addresses and can show a higher-numbered pinned band before the
+        // scrollable band, so the metrics are in display order, not address order, and a binary
+        // search by address could find the wrong band (8e677703f6). The anchor walks back from the
+        // last metric shown, with no LINQ sorting or filtering.
         var source = DialogSourceTestSupport.ReadPresentationSources("QuickAnalysis", "QuickAnalysisMenuPlacementPlanner.cs");
 
         var method = source[
-            source.IndexOf("public static QuickAnalysisMenuAnchor BuildAnchor", StringComparison.Ordinal)..
-            source.IndexOf("private static RowMetric?", StringComparison.Ordinal)];
+            source.IndexOf("public static QuickAnalysisMenuAnchor BuildAnchor", StringComparison.Ordinal)..];
         method.Should().NotContain(".Where(");
         method.Should().NotContain(".OrderByDescending(");
-        source.Should().Contain("private static int FindLastRowIndexAtOrBefore");
-        source.Should().Contain("private static int FindLastColumnIndexAtOrBefore");
-        source.Should().Contain("while (low <= high)");
+        method.Should().NotContain("while (low <= high)");
+        source.Should().Contain("private static RowMetric? FindLastVisibleRowInSelection");
+        source.Should().Contain("private static ColMetric? FindLastVisibleColumnInSelection");
+        source.Should().Contain("for (var i = metrics.Count - 1; i >= 0; i--)");
     }
 
     [BenchmarkFact]
