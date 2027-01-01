@@ -177,15 +177,25 @@ public static class DrawingObjectTextLayoutPlanner
         var paragraphs = shape.TextParagraphs
             .Select((paragraph, paragraphIndex) =>
             {
-                var paragraphFormat = document is null ? paragraph.Formatting
-                    : DocumentParagraphFormattingResolver.Resolve(document, paragraph);
+                // Project the old paragraph properties and style together in Original view. The
+                // source paragraph remains authoritative for edits and serialization.
+                var displayParagraph = review?.DisplayMode == ReviewDisplayMode.Original
+                    && paragraph.ParagraphFormatRevision is { } change
+                    ? new Paragraph
+                    {
+                        Formatting = change.PreviousParagraphFormatting,
+                        StyleId = change.HasPreviousStyleId ? change.PreviousStyleId : paragraph.StyleId
+                    }
+                    : paragraph;
+                var paragraphFormat = document is null ? displayParagraph.Formatting
+                    : DocumentParagraphFormattingResolver.Resolve(document, displayParagraph);
                 return new DrawingObjectTextParagraphPlan(
                     paragraphFormat.Alignment,
                     paragraph.Runs
                         .Select((run, runIndex) => new DrawingObjectTextRunPlan(
                             review is { } policy && !policy.IsRevisionTextVisible(run.Revision)
                                 ? string.Empty : run.Text ?? string.Empty,
-                            ReviewFormatting(run, review, authorColors, document, paragraph),
+                            ReviewFormatting(run, review, authorColors, document, displayParagraph),
                             paragraphIndex,
                             runIndex))
                         .ToArray(),
