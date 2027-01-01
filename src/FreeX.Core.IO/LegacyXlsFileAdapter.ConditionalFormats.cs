@@ -481,7 +481,10 @@ public sealed partial class LegacyXlsFileAdapter
             if (font.IsFontStyleModified)
                 style.DxfItalic = style.Italic = font.IsItalic;
             if (font.IsUnderlineTypeModified)
+            {
                 style.DxfUnderline = style.Underline = font.UnderlineType != FontUnderlineType.None;
+                style.DoubleUnderline = font.UnderlineType is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting;
+            }
             if (font.IsFontCancellationModified)
                 style.DxfStrikethrough = style.Strikethrough = font.IsStruckout;
             if (font.FontHeight > 0)
