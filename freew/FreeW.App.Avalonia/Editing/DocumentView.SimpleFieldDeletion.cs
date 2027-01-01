@@ -51,7 +51,7 @@ public sealed partial class DocumentView
                 touchesField = true;
             if (Math.Min(end, next) > Math.Max(start, displayPosition))
             {
-                if (isField || run.MoveRevisionId is not null || run.Revision == RevisionKind.Deleted)
+                if (isField || run.PositionalTab is not null || run.MoveRevisionId is not null || run.Revision == RevisionKind.Deleted)
                     return false;
                 if (modelStart < 0)
                     modelStart = modelPosition + Math.Max(start, displayPosition) - displayPosition;
@@ -65,30 +65,19 @@ public sealed partial class DocumentView
             return false;
 
         var block = _caret.Block;
-        var removed = modelEnd - modelStart;
-        if (TrackChangesEnabled)
+        var removed = 0;
+        var trackChanges = TrackChangesEnabled;
+        var edit = new ReplaceParagraphRunsCommand(block, p =>
         {
-            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
-            {
-                var oldLength = p.PlainText.Length;
-                RevisionEditPlanner.DeleteRangeAsRevision(
-                    p, modelStart, modelEnd, RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
-                removed = oldLength - p.PlainText.Length;
-            }));
-        }
+            var oldLength = p.PlainText.Length;
+            RevisionEditPlanner.DeleteLiteralRangePreservingBoundaries(p, modelStart, modelEnd,
+                trackChanges, RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
+            removed = oldLength - p.PlainText.Length;
+        });
+        if (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0)
+            MutationBus.Execute(new CompositeDocumentCommand("Delete", [edit, new PruneOrphanedNoteAndCommentAnchorsCommand()]));
         else
-        {
-            MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
-            {
-                // The command snapshots run references for undo. The range
-                // replacer mutates covered runs, so detach them first.
-                var copies = p.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)).ToList();
-                p.Runs.Clear();
-                p.Runs.AddRange(copies);
-                RevisionEditPlanner.TryReplacePlainTextRange(p, modelStart, modelEnd - modelStart, string.Empty);
-            }));
-            PruneOrphanedCommentAndNoteAnchorsIfAny();
-        }
+            MutationBus.Execute(edit);
 
         // A tracked forward delete advances over retained revision text.
         var nextCaret = !backward && TrackChangesEnabled ? end - removed : start;

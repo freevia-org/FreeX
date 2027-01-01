@@ -151,6 +151,83 @@ public sealed class DocumentViewSimpleFieldDeletionTests
         }));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deleting_final_comment_anchor_restores_metadata_with_history(bool trackOwnInsertion)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (document, view) = CreateDocument();
+            var paragraph = Assert.IsType<Paragraph>(document.Blocks[0]);
+            paragraph.Runs[0].CommentId = 7;
+            document.Comments[7] = new Comment(7, "comment", "Author");
+            if (trackOwnInsertion)
+            {
+                view.SetProtection(ProtectionMode.TrackChangesOnly);
+                paragraph.Runs[0].Revision = RevisionKind.Inserted;
+                paragraph.Runs[0].RevisionAuthor = view.RevisionAuthor;
+            }
+            view.MoveCaretToBlock(0, 1);
+            view.Backspace();
+            Assert.False(document.Comments.ContainsKey(7));
+            Assert.Equal("1B", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("comment", document.Comments[7].Content.Single().PlainText);
+            Assert.Equal(7, paragraph.Runs[0].CommentId);
+            view.Redo();
+            Assert.False(document.Comments.ContainsKey(7));
+            Assert.Equal("1B", paragraph.PlainText);
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deleting_before_field_preserves_boundary_affinity_and_unrelated_runs(bool trackOwnInsertion)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (document, view) = CreateDocument();
+            var paragraph = Assert.IsType<Paragraph>(document.Blocks[0]);
+            paragraph.Runs[1].Text = "cached-source";
+            var tail = paragraph.Runs[2];
+            tail.PositionalTab = new PositionalTab(PositionalTabAlignment.Right, PositionalTabRelativeTo.Margin);
+            tail.NestedRevision = new NestedRevisionInfo(RevisionKind.Inserted, "Other", null);
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("b", BookmarkBoundaryKind.Start, 1, "field"));
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("b", BookmarkBoundaryKind.End, 2));
+            paragraph.PermissionBoundaries.Add(new PermissionBoundary(BookmarkBoundaryKind.Start, 1, []));
+            paragraph.PermissionBoundaries.Add(new PermissionBoundary(BookmarkBoundaryKind.End, 2, []));
+            if (trackOwnInsertion)
+            {
+                view.SetProtection(ProtectionMode.TrackChangesOnly);
+                paragraph.Runs[0].Revision = RevisionKind.Inserted;
+                paragraph.Runs[0].RevisionAuthor = view.RevisionAuthor;
+            }
+            view.MoveCaretToBlock(0, 1);
+            view.Backspace();
+
+            void CheckField(int index)
+            {
+                var field = Assert.Single(paragraph.Runs, run => run.FieldKind == RunFieldKind.PageNumber);
+                Assert.Same(field, paragraph.Runs[index]);
+                Assert.Equal("cached-source", field.Text);
+                Assert.Equal(index, paragraph.BookmarkBoundaries[0].RunIndex);
+                Assert.Equal(index + 1, paragraph.BookmarkBoundaries[1].RunIndex);
+                Assert.Equal(index, paragraph.PermissionBoundaries[0].RunIndex);
+                Assert.Equal(index + 1, paragraph.PermissionBoundaries[1].RunIndex);
+                Assert.Same(tail, paragraph.Runs[index + 1]);
+                Assert.NotNull(tail.PositionalTab);
+                Assert.NotNull(tail.NestedRevision);
+            }
+            CheckField(0);
+            view.Undo();
+            CheckField(1);
+            view.Redo();
+            CheckField(0);
+        }));
+    }
+
     private static (TextDocument Document, DocumentView View) CreateDocument()
     {
         var document = TextDocument.CreateEmpty();
