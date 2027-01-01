@@ -1263,13 +1263,13 @@ public sealed class AvaloniaChartRenderer
         // Excel draws ordinary High-Low-Close wicks in tx1 65% gray. Candlesticks have a separate
         // default black outline and use authored Up/Down Bar border colors when present.
         CellColor? Resolve(WorkbookThemeColorReference? themed, CellColor? plain) => themed?.Resolve(_theme) ?? plain;
-        var usesCandlestickBorders = _chart.ShowUpDownBars && series.StockElements.Any(element => element.HasOpen);
-        var strokeColor = usesCandlestickBorders
-            ? Resolve(_chart.UpBarBorderThemeColor, _chart.UpBarBorderColor)
-              ?? Resolve(_chart.DownBarBorderThemeColor, _chart.DownBarBorderColor)
-              ?? CellColor.Black
-            : new CellColor(0x59, 0x59, 0x59);
-        var stroke = SolidBrush(strokeColor);
+        var wickStroke = SolidBrush(0x59, 0x59, 0x59);
+        var upBorder = SolidBrush(Resolve(_chart.UpBarBorderThemeColor, _chart.UpBarBorderColor) ?? CellColor.Black);
+        var downBorder = SolidBrush(Resolve(_chart.DownBarBorderThemeColor, _chart.DownBarBorderColor) ?? CellColor.Black);
+        static double BorderThickness(double? value) =>
+            value is { } thickness && double.IsFinite(thickness) ? Math.Clamp(thickness, 1, 20) : 1.5;
+        var upBorderThickness = BorderThickness(_chart.UpBarBorderThickness);
+        var downBorderThickness = BorderThickness(_chart.DownBarBorderThickness);
         var upFill = SolidBrush(Resolve(_chart.UpBarFillThemeColor, _chart.UpBarFillColor) ?? new CellColor(0xFF, 0xFF, 0xFF));
         var downFill = SolidBrush(Resolve(_chart.DownBarFillThemeColor, _chart.DownBarFillColor) ?? new CellColor(0, 0, 0));
         const double tickLength = 4;
@@ -1285,11 +1285,6 @@ public sealed class AvaloniaChartRenderer
         var candleHalfWidth = categorySpan > 0 && double.IsFinite(categorySpan) && double.IsFinite(plotSpan)
             ? Math.Max(0.5, Math.Abs(plotSpan / categorySpan) * candleWidthRatio / 2)
             : Math.Max(0.5, _plotArea.Width * candleWidthRatio / Math.Max(1, series.StockElements.Count - 1) / 2);
-        var candleBorderThickness = Math.Max(_chart.UpBarBorderThickness ?? 1.5, _chart.DownBarBorderThickness ?? 1.5);
-        candleBorderThickness = double.IsFinite(candleBorderThickness)
-            ? Math.Clamp(candleBorderThickness, 1, 20)
-            : 1.5;
-
         if (_chart.ShowDropLines && _stockPriceScale is { } priceScale)
         {
             var thickness = double.IsFinite(_chart.DropLineThickness)
@@ -1315,6 +1310,9 @@ public sealed class AvaloniaChartRenderer
 
         foreach (var element in series.StockElements)
         {
+            var candle = _chart.ShowUpDownBars && element.HasOpen;
+            var stroke = candle ? (element.IsUp ? upBorder : downBorder) : wickStroke;
+            var candleBorderThickness = element.IsUp ? upBorderThickness : downBorderThickness;
             // High-low vertical line for every category.
             canvas.Children.Add(new Line
             {
