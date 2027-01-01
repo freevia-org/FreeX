@@ -9,6 +9,52 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewCellPictureTests
 {
     [Theory]
+    [InlineData("picture", false)]
+    [InlineData("shape", false)]
+    [InlineData("wordart", false)]
+    [InlineData("chart", false)]
+    [InlineData("smartart", false)]
+    [InlineData("embedded", false)]
+    [InlineData("picture", true)]
+    [InlineData("shape", true)]
+    [InlineData("wordart", true)]
+    [InlineData("chart", true)]
+    [InlineData("smartart", true)]
+    [InlineData("embedded", true)]
+    public async Task Enforced_tracking_records_object_insertions(string kind, bool inCell)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, table) = Create();
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            if (inCell) view.PlaceCaretInCell(1, 0, 0, 0, 2);
+            switch (kind)
+            {
+                case "picture": view.InsertInlineImage(Picture()); break;
+                case "shape": view.InsertShape(); break;
+                case "wordart": view.InsertWordArt(); break;
+                case "chart": view.InsertChart(); break;
+                case "smartart": view.InsertSmartArt(); break;
+                case "embedded": view.InsertEmbeddedObject(); break;
+            }
+            var paragraph = inCell ? table.Rows[0].Cells[0].Paragraphs[0] : (Paragraph)document.Blocks[0];
+            var inserted = Assert.Single(paragraph.Runs, run => run.Revision == RevisionKind.Inserted);
+            Assert.False(string.IsNullOrEmpty(inserted.RevisionAuthor));
+            Assert.False(string.IsNullOrEmpty(inserted.RevisionDateXml));
+            view.Undo();
+            Assert.DoesNotContain(paragraph.Runs, run => run.Revision == RevisionKind.Inserted);
+            view.Redo();
+            view.SetProtection(ProtectionMode.None);
+            view.RejectAllRevisions();
+            var restored = inCell ? ((Table)document.Blocks[1]).Rows[0].Cells[0].Paragraphs[0]
+                : (Paragraph)document.Blocks[0];
+            Assert.DoesNotContain(restored.Runs, run => run.Revision == RevisionKind.Inserted
+                || run.Image is not null || run.Shape is not null || run.WordArt is not null
+                || run.Chart is not null || run.SmartArt is not null || run.EmbeddedObject is not null);
+        }));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Locked_table_control_blocks_picture_and_text_mutations(bool inherited)
