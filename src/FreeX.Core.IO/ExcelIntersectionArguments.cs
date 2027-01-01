@@ -201,7 +201,16 @@ internal static class ExcelIntersectionArguments
             }
         }
 
+        // The token that marks the whole formula's reference expression (=B1:B3 B2) takes the
+        // formula's value class, as Excel writes it; inside a call it stays a reference.
         var changed = false;
+        if (tokens[0] is MemAreaPtg or MemFuncPtg && tokens[^1] is IntersectionPtg or UnionPtg or RangePtg &&
+            tokens[0].PtgClass != Ptg.CLASS_VALUE)
+        {
+            tokens[0].PtgClass = Ptg.CLASS_VALUE;
+            changed = true;
+        }
+
         foreach (var operand in operands)
         {
             if (tokens[operand].IsBaseToken || tokens[operand].PtgClass == Ptg.CLASS_REF)

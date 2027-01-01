@@ -95,7 +95,9 @@ internal static class ExcelValueParameters
     /// a linked workbook. True also for a formula whose tokens cannot be read, which an array keeps as it is.
     /// </summary>
     public static bool NeedsArray(Ptg[] tokens, Func<Ptg, string?> calledName, Func<Ptg, bool> isRange) =>
-        BuildTree(tokens) is not { } root || TakesArray(root, Context.Value, calledName, isRange);
+        // The token that marks a reference subexpression (B1:B2 B1:B3) has no operand of its own.
+        BuildTree(tokens.Where(token => token is not (MemAreaPtg or MemErrPtg or MemFuncPtg)).ToArray()) is not { } root ||
+        TakesArray(root, Context.Value, calledName, isRange);
 
     private enum Context { Value, Reference, Array }
 
@@ -107,8 +109,12 @@ internal static class ExcelValueParameters
                 return context == Context.Value;
             case NamePtg or NameXPtg or Ref3DPtg:
                 return context == Context.Value && isRange(node.Token);
-            case RangePtg or UnionPtg or IntersectionPtg:
-                // A range made by an operator (A1:B1 C1:C3) is taken as a reference.
+            case IntersectionPtg:
+                // Excel keeps an intersection plain (=B1:B3 B2, =IF(B1>0,B1:B3 B2,0)): it is
+                // one cell wherever a value is taken.
+                return node.Arguments.Any(argument => TakesArray(argument, Context.Reference, calledName, isRange));
+            case RangePtg or UnionPtg:
+                // A range made by an operator (A1:B1:C3) is taken as a reference.
                 return context == Context.Value ||
                     node.Arguments.Any(argument => TakesArray(argument, Context.Reference, calledName, isRange));
             case ParenthesisPtg:
@@ -119,6 +125,16 @@ internal static class ExcelValueParameters
             case AbstractFunctionPtg function:
             {
                 var byName = function.FunctionIndex == 255;
+                // A function neither Excel nor the workbook defines (=MYUDF(B1), =1+MYUDF(1)): Excel
+                // cannot know what it takes or gives, and makes the formula an array. An add-in's
+                // function (EOMONTH in an .xls) is a name in a linked workbook, not one of these.
+                if (byName && node.Arguments.Length > 0 && node.Arguments[0].Token is NamePtg &&
+                    calledName(node.Arguments[0].Token) is { } called &&
+                    !called.StartsWith("_xl", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
                 var name = FunctionName(node, calledName);
                 if (name is "ROW" or "COLUMN" && node.Arguments.Length == 1 &&
                     node.Arguments[0].Token is AreaPtgBase or Area3DPtg or NamePtg or NameXPtg)
