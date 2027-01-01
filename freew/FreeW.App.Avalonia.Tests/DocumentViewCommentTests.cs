@@ -47,6 +47,25 @@ public sealed class DocumentViewCommentTests
     // ── Insert ────────────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task AddComment_across_paragraphs_preserves_both_end_offsets()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith("first");
+            doc.Blocks.Add(new Paragraph("second"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.SetSelectionRangePublic(0, 2, 1, 3);
+            var id = view.AddComment("review", "A", "A");
+            id.Should().NotBeNull();
+            doc.Blocks.OfType<Paragraph>().Select(p => string.Concat(p.Runs
+                .Where(r => r.CommentId == id && !r.IsCommentReference).Select(r => r.Text)))
+                .Should().Equal("rst", "sec");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task AddComment_over_selection_anchors_to_that_range()
     {
         int? id = null;

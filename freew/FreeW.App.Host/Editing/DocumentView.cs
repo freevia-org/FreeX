@@ -19565,6 +19565,23 @@ public sealed partial class DocumentView : RichTextBox
 
         Focus();
 
+        if (!Selection.IsEmpty && !ReferenceEquals(Selection.Start.Paragraph, Selection.End.Paragraph))
+        {
+            // Only direct body paragraphs have a portable multi-paragraph anchor. In particular,
+            // a table cell's leaf ordinal must never be treated as a body block index.
+            var first = Selection.Start.Paragraph;
+            var last = Selection.End.Paragraph;
+            if (first is null || last is null || first.Parent != Document || last.Parent != Document
+                || !TryGetCurrentBodyTextRange(out var range))
+                return;
+            var paragraphs = Document.Blocks.OfType<WpfParagraph>().ToList();
+            if (paragraphs.IndexOf(last) - paragraphs.IndexOf(first) != range.End.BlockIndex - range.Start.BlockIndex)
+                return; // Hidden/collapsed paragraphs are not part of the visible selection.
+            CommitToModel();
+            _editingSession.Review.TryAddComment(range, text, author, initials);
+            return;
+        }
+
         // Capture the selection geometry (start paragraph + char offsets within it) before committing,
         // since committing rebuilds the model. We support a selection inside one paragraph (the common
         // case); a wider or empty selection falls back to covering the start paragraph in full.

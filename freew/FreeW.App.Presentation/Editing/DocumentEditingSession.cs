@@ -2592,7 +2592,7 @@ public sealed class DocumentEditingSession
         return start <= controlStart && (controlEnd == controlStart ? end > controlEnd : end >= controlEnd);
     }
 
-    private static bool IsPortableBodyTextRun(Run run) => IsPortableBodyTextRunCore(run, allowFlowBreaks: false);
+    internal static bool IsPortableBodyTextRun(Run run) => IsPortableBodyTextRunCore(run, allowFlowBreaks: false);
 
     private static bool IsPortableBodyTextRunCore(Run run, bool allowFlowBreaks) =>
         run.Image is null

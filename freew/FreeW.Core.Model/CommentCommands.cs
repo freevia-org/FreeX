@@ -1,5 +1,50 @@
 namespace FreeW.Core.Model;
 
+/// <summary>One comment over consecutive body paragraphs. The caller validates the range before execution.</summary>
+public sealed class AddCommentAcrossParagraphsCommand(
+    int firstBlock, int lastBlock, int startOffset, int endOffset, int commentId, Comment comment) : IDocumentCommand
+{
+    private readonly List<(Paragraph Paragraph, List<Run> Runs)> _before = [];
+
+    public string Label => "Insert Comment";
+    public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.Comment;
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        _before.Clear();
+        for (var index = firstBlock; index <= lastBlock; index++)
+        {
+            if (context.Document.Blocks.ElementAtOrDefault(index) is not Paragraph paragraph)
+                return;
+            _before.Add((paragraph, paragraph.Runs.Select(run =>
+                DocumentModelCloner.CloneRun(run, RevisionClonePolicy.Preserve)).ToList()));
+        }
+
+        for (var index = 0; index < _before.Count; index++)
+        {
+            var paragraph = _before[index].Paragraph;
+            AddCommentCommand.MarkCommentRange(paragraph, index == 0 ? startOffset : 0,
+                index == _before.Count - 1 ? endOffset : int.MaxValue, commentId);
+            if (index != _before.Count - 1)
+                paragraph.Runs.RemoveAll(run => run.IsCommentReference && run.CommentId == commentId);
+        }
+        context.Document.Comments[commentId] = comment;
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_before.Count == 0)
+            return;
+        context.Document.Comments.Remove(commentId);
+        foreach (var (paragraph, runs) in _before)
+        {
+            paragraph.Runs.Clear();
+            paragraph.Runs.AddRange(runs);
+        }
+        _before.Clear();
+    }
+}
+
 /// <summary>Anchors a new review comment over a character range of a body paragraph.</summary>
 public sealed class AddCommentCommand(
     int blockIndex,
