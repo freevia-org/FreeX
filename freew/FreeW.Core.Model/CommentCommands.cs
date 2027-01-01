@@ -9,8 +9,26 @@ public sealed class AddCommentAcrossParagraphsCommand(
     public string Label => "Insert Comment";
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.Comment;
 
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        var document = context.Document;
+        if (firstBlock < 0 || lastBlock >= document.Blocks.Count || firstBlock >= lastBlock
+            || document.Comments.ContainsKey(commentId))
+            return false;
+        for (var index = firstBlock; index <= lastBlock; index++)
+        {
+            if (document.Blocks[index] is not Paragraph paragraph
+                || !AddCommentCommand.HasCommentableRange(paragraph, index == firstBlock ? startOffset : 0,
+                    index == lastBlock ? endOffset : int.MaxValue))
+                return false;
+        }
+        return true;
+    }
+
     public void Apply(IDocumentCommandContext context)
     {
+        if (!HasEffect(context))
+            return;
         _before.Clear();
         for (var index = firstBlock; index <= lastBlock; index++)
         {
