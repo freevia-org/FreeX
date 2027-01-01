@@ -3150,8 +3150,8 @@ public sealed partial class DocumentView : Control
             if (atomIndex >= 0 && atomIndex < atoms.Count
                 && (atoms[atomIndex].AtomicRun ?? atoms[atomIndex].LiteralSource)?.Revision == RevisionKind.Deleted)
             {
-                var start = atoms.Take(atomIndex).Sum(atom => atom.ModelLength);
-                _hfCaret = (target, backward ? start : start + atoms[atomIndex].ModelLength);
+                var atomStart = atoms.Take(atomIndex).Sum(atom => atom.ModelLength);
+                _hfCaret = (target, backward ? atomStart : atomStart + atoms[atomIndex].ModelLength);
                 CaretMoved?.Invoke();
                 return;
             }
