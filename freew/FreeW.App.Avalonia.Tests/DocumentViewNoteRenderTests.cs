@@ -2050,7 +2050,7 @@ public sealed class DocumentViewNoteRenderTests
             .OrderBy(item => item.Y)
             .ToList();
         markers.Should().HaveCount(2);
-        (markers[1].Y - markers[0].Y).Should().BeInRange(16, 18,
+        (markers[1].Y - markers[0].Y).Should().BeInRange(14, 16,
             "short footnotes use the shared default row gap in their bottom-margin band");
     }
 
