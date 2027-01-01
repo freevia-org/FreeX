@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../TestSupport/ChartStarMarkerParityTests.cs" Link="TestSupport/ChartStarMarkerParityTests.cs" />
     <Compile Include="../TestSupport/PictureColorEffectParityFixture.cs"
              Link="TestSupport/PictureColorEffectParityFixture.cs" />
     <Compile Include="../TestSupport/ShippingTestHookOwnershipAssertions.cs"
