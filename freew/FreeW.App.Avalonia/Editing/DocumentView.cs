@@ -2877,6 +2877,34 @@ public sealed partial class DocumentView : Control
     {
         if (string.IsNullOrEmpty(text) || _hfCaret is not { } hc)
             return;
+        if (TrackChangesEnabled && NormalizedHfSelection() is { } trackedSelection)
+        {
+            if (_bus.IsUndoGroupOpen) return;
+            var anchor = _hfSelectionAnchor;
+            var bus = MutationBus;
+            bus.BeginUndoGroup();
+            try
+            {
+                if (!TryDeleteTrackedHfSelection(hc.Target, trackedSelection)
+                    || _hfCaret is not { } insertionCaret || !HfTypingIsAllowed(insertionCaret.Target, insertionCaret.Offset))
+                {
+                    bus.RollbackUndoGroup();
+                    _hfCaret = hc;
+                    _hfSelectionAnchor = anchor;
+                    return;
+                }
+                HfInsertText(text);
+                bus.CommitUndoGroup("Replace header/footer selection");
+            }
+            catch
+            {
+                if (bus.IsUndoGroupOpen) bus.RollbackUndoGroup();
+                _hfCaret = hc;
+                _hfSelectionAnchor = anchor;
+                throw;
+            }
+            return;
+        }
         var ownsUndoGroup = NormalizedHfSelection() is not null && !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
             MutationBus.BeginUndoGroup();
@@ -2942,6 +2970,13 @@ public sealed partial class DocumentView : Control
             else if (idx < atoms.Count && !atoms[idx].IsAtomic && atoms[idx].Fmt.Equals(fmt)
                 && SameContentControl(atoms[idx].Control, control) && atoms[idx].Link == link)
                 literalSource = atoms[idx].LiteralSource;
+            if (TrackChangesEnabled)
+                literalSource = new Run(text, fmt)
+                {
+                    Revision = RevisionKind.Inserted,
+                    RevisionAuthor = RevisionAuthor,
+                    RevisionDateXml = _editingSession.RevisionDateXmlForEdit()
+                };
             var at = idx;
             foreach (var ch in text)
                 atoms.Insert(at++, new HfAtom(ch, fmt, null, control, link, literalSource));
@@ -34136,12 +34171,6 @@ public sealed partial class DocumentView : Control
         if (_hfCaret is not { } caret || _bus.IsUndoGroupOpen || !HfTypingIsAllowed(caret.Target, caret.Offset))
             return;
         var selection = NormalizedHfSelection();
-        if (selection is { } range && TrackChangesEnabled
-            && (range.Start.ParagraphIndex != range.End.ParagraphIndex
-                || !HfEditIsAllowed(caret.Target with { ParaIdx = range.Start.ParagraphIndex },
-                    range.Start.Offset, range.End.Offset)))
-            return;
-
         var anchor = _hfSelectionAnchor;
         var bus = MutationBus;
         bus.BeginUndoGroup();
@@ -34153,22 +34182,15 @@ public sealed partial class DocumentView : Control
             {
                 if (TrackChangesEnabled)
                 {
-                    target = target with { ParaIdx = selected.Start.ParagraphIndex };
-                    offset = selected.Start.Offset;
-                    var start = offset;
-                    var end = selected.End.Offset;
-                    var author = RevisionAuthor;
-                    var date = _editingSession.RevisionDateXmlForEdit();
-                    var beforeLength = GetHfParagraph(target)?.PlainText.Length;
-                    if (beforeLength is null)
+                    if (!TryDeleteTrackedHfSelection(target, selected) || _hfCaret is not { } collapsed)
                     {
                         bus.RollbackUndoGroup();
+                        _hfCaret = caret;
+                        _hfSelectionAnchor = anchor;
                         return;
                     }
-                    HfEditParagraphModel(target, paragraph => RevisionEditPlanner.DeleteRangeAsRevision(
-                        paragraph, start, end, author, date), start);
-                    var afterLength = GetHfParagraph(target)?.PlainText.Length ?? beforeLength.Value;
-                    offset += end - offset - (beforeLength.Value - afterLength);
+                    target = collapsed.Target;
+                    offset = collapsed.Offset;
                 }
                 else
                 {
@@ -34196,6 +34218,52 @@ public sealed partial class DocumentView : Control
             _hfSelectionAnchor = anchor;
             throw;
         }
+    }
+
+    private bool TryDeleteTrackedHfSelection(HfTarget target, HeaderFooterTextRange range)
+    {
+        if (ResolveHfStore(target) is not { } store
+            || HeaderFooterDialogPlanner.GetSlot(store, target.Slot) is not { } story
+            || range.Start.ParagraphIndex < 0 || range.End.ParagraphIndex >= story.Paragraphs.Count
+            || story.Table is not null && !HeaderFooterTableParagraphMap.AreInSameCell(
+                story, range.Start.ParagraphIndex, range.End.ParagraphIndex))
+            return false;
+        for (var index = range.Start.ParagraphIndex; index <= range.End.ParagraphIndex; index++)
+        {
+            var paragraph = story.Paragraphs[index];
+            var from = index == range.Start.ParagraphIndex ? range.Start.Offset : 0;
+            var to = index == range.End.ParagraphIndex ? range.End.Offset : paragraph.PlainText.Length;
+            if (!HfEditIsAllowed(target with { ParaIdx = index }, from, to)
+                || index < range.End.ParagraphIndex && paragraph.MarkRevision != RevisionKind.None)
+                return false;
+        }
+
+        var author = RevisionAuthor;
+        var date = _editingSession.RevisionDateXmlForEdit();
+        var insertionOffset = range.Start.Offset;
+        for (var index = range.Start.ParagraphIndex; index <= range.End.ParagraphIndex; index++)
+        {
+            var paragraphTarget = target with { ParaIdx = index };
+            var length = story.Paragraphs[index].PlainText.Length;
+            var start = index == range.Start.ParagraphIndex ? range.Start.Offset : 0;
+            var end = index == range.End.ParagraphIndex ? range.End.Offset : length;
+            var deleteMark = index < range.End.ParagraphIndex;
+            HfEditParagraphModel(paragraphTarget, paragraph =>
+            {
+                RevisionEditPlanner.DeleteRangeAsRevision(paragraph, start, end, author, date);
+                if (deleteMark)
+                {
+                    paragraph.MarkRevision = RevisionKind.Deleted;
+                    paragraph.MarkRevisionAuthor = author;
+                    paragraph.MarkRevisionDateXml = date;
+                }
+            }, start);
+            if (index == range.Start.ParagraphIndex)
+                insertionOffset = start + (end - start) - (length - story.Paragraphs[index].PlainText.Length);
+        }
+        _hfCaret = (target with { ParaIdx = range.Start.ParagraphIndex }, insertionOffset);
+        _hfSelectionAnchor = null;
+        return true;
     }
 
     /// <summary>Toggle bullet/number formatting over every paragraph spanned by the selection.</summary>

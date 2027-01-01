@@ -164,6 +164,27 @@ public sealed partial class MainWindow
                     _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
                     ChartWorkflowTargetPolicy.SelectedOrFirst, command.Command, labels.SeriesIndex, _session.Workbook.Theme);
             }
+            if (ChartQuickCommandPlanner.IsSeriesDataLabelCommand(command.Command) &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } seriesChart &&
+                GetSelectedChartElement(seriesChart) is { Kind: ChartElementKind.Series, SeriesIndex: >= 0 } selectedSeries &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(seriesChart, selectedSeries.SeriesIndex))
+            {
+                return ChartCommandWorkflowPlanner.PlanDataLabelsForSeries(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst, command.Command, selectedSeries.SeriesIndex,
+                    _session.Workbook.Theme);
+            }
+            if (ChartQuickCommandPlanner.IsSeriesDataLabelCommand(command.Command) &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } dataPointChart &&
+                GetSelectedChartElement(dataPointChart) is { Kind: ChartElementKind.DataPoint, PointIndex: >= 0 } dataPoint &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(dataPointChart, dataPoint.SeriesIndex) &&
+                dataPoint.PointIndex < ChartTypeSupport.GetDataPointCount(dataPointChart))
+            {
+                return ChartCommandWorkflowPlanner.PlanDataLabelForPoint(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst, command.Command, dataPoint.SeriesIndex,
+                    dataPoint.PointIndex, _session.Workbook.Theme);
+            }
             if (command.Command == ChartQuickCommand.PointDataLabel &&
                 _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } pointChart &&
                 GetSelectedChartElement(pointChart) is { Kind: ChartElementKind.DataPoint, PointIndex: >= 0 } point &&

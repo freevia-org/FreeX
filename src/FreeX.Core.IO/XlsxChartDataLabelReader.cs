@@ -241,7 +241,21 @@ internal static class XlsxChartDataLabelReader
                 continue;
 
             chart.SeriesDataLabelFormats.RemoveAll(f => f.SeriesIndex == index);
-            chart.SeriesDataLabelFormats.Add((existing ?? new ChartSeriesDataLabelFormat(index)) with { IsDeleted = true });
+            // A series can carry formatting while its labels are hidden. Preserve that
+            // formatting with explicit visibility flags, since a delete-only dLbls
+            // element cannot also contain text or shape properties on save.
+            chart.SeriesDataLabelFormats.Add(existing is null || existing.IsDeleted == true
+                ? (existing ?? new ChartSeriesDataLabelFormat(index)) with { IsDeleted = true }
+                : existing with
+                {
+                    IsDeleted = null,
+                    ShowValue = false,
+                    ShowCategoryName = false,
+                    ShowSeriesName = false,
+                    ShowPercentage = false,
+                    ShowBubbleSize = false,
+                    ShowLegendKey = false
+                });
         }
     }
 
