@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Xml.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,6 +10,7 @@ using Avalonia.Headless;
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.Charts;
 using FreeX.Core.Model;
+using FreeX.Core.IO;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -339,6 +342,77 @@ public sealed class AvaloniaChartLineAreaDefaultsTests
                 Math.Abs(Math.Abs(line.EndPoint.X - line.StartPoint.X) - 2.4) < 0.01 &&
                 Math.Abs(line.EndPoint.Y - line.StartPoint.Y) < 0.01,
                 "minor tick marks remain visible independently of gridlines");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ImportedNoFillGridlinesRemainHidden()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Hidden gridlines");
+            var sheet = workbook.AddSheet("Data");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Value"));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("A"));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+            sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("B"));
+            sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = ChartType.Column,
+                DataRange = GridRange.Parse("A1:B3", sheet.Id),
+                ShowXAxisMajorGridlines = true,
+                ShowYAxisMajorGridlines = true,
+                ShowYAxisMinorGridlines = true
+            });
+
+            using var stream = new MemoryStream();
+            new XlsxFileAdapter().Save(workbook, stream);
+            stream.Position = 0;
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+            {
+                var entry = zip.GetEntry("xl/charts/chart1.xml")!;
+                XDocument xml;
+                using (var input = entry.Open())
+                    xml = XDocument.Load(input);
+                XNamespace chartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+                XNamespace drawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
+                var valueAxis = xml.Descendants(chartNs + "valAx").Single();
+                foreach (var gridline in new[] { "majorGridlines", "minorGridlines" })
+                {
+                    var line = valueAxis.Element(chartNs + gridline)!.Element(chartNs + "spPr")!
+                        .Element(drawingNs + "ln")!;
+                    line.RemoveNodes();
+                    line.Add(new XElement(drawingNs + "noFill"));
+                }
+                entry.Delete();
+                using var output = zip.CreateEntry("xl/charts/chart1.xml").Open();
+                xml.Save(output);
+            }
+
+            stream.Position = 0;
+            var loadedWorkbook = new XlsxFileAdapter().Load(stream);
+            var chart = loadedWorkbook.GetSheetAt(0).Charts.Single();
+            chart.ShowXAxisMajorGridlines.Should().BeTrue();
+            chart.ShowYAxisMajorGridlines.Should().BeFalse();
+            chart.ShowYAxisMinorGridlines.Should().BeFalse();
+            var layout = ChartLayoutEngine.Layout(BuildRequest(chart, ["A", "B"], [Series(0, "Value", 10, 20)]));
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            var horizontalGridlines = canvas.Children.OfType<Line>().Where(line =>
+                Math.Abs(line.EndPoint.Y - line.StartPoint.Y) < 0.01 &&
+                line.Stroke is global::Avalonia.Media.ISolidColorBrush brush &&
+                (brush.Color == global::Avalonia.Media.Color.FromRgb(220, 220, 220) ||
+                 brush.Color == global::Avalonia.Media.Color.FromRgb(235, 235, 235)));
+            horizontalGridlines.Should().BeEmpty();
+
+            using var saved = new MemoryStream();
+            new XlsxFileAdapter().Save(loadedWorkbook, saved);
+            saved.Position = 0;
+            var reloaded = new XlsxFileAdapter().Load(saved).GetSheetAt(0).Charts.Single();
+            reloaded.ShowYAxisMajorGridlines.Should().BeFalse();
+            reloaded.ShowYAxisMinorGridlines.Should().BeFalse();
+            reloaded.ShowXAxisMajorGridlines.Should().BeTrue();
         }, CancellationToken.None);
     }
 

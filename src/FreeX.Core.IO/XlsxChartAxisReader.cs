@@ -766,6 +766,9 @@ internal static class XlsxChartAxisReader
         var line = gridlineElement
             .Element(ChartNs + "spPr")?
             .Element(DrawingNs + "ln");
+        // A gridline element can be present while its line is explicitly suppressed.
+        // Treat it as hidden so renderers do not substitute the default gridline color.
+        var visible = line?.Element(DrawingNs + "noFill") is null;
         var thickness = int.TryParse(line?.Attribute("w")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var emus)
             ? Math.Clamp(emus / (double)DrawingMlCoordinateUnits.EmuPerPoint, 0.25, 10)
             : (double?)null;
@@ -774,7 +777,7 @@ internal static class XlsxChartAxisReader
         if (fill is not null && XlsxDrawingColorReader.TryReadConcreteColor(fill, DrawingNs, out var concreteColor))
             color = concreteColor;
 
-        return new AxisGridlineProperties(true, color, thickness);
+        return new AxisGridlineProperties(visible, color, thickness);
     }
 
     private readonly record struct AxisGridlineProperties(bool Visible, CellColor? Color, double? Thickness);
