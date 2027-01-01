@@ -2817,7 +2817,24 @@ public sealed partial class DocumentView : Control
                     && (ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
                         || HasLockedContentControl(paragraph)))
                     continue;
-                HfEditParagraphModel(target, edit, 0);
+                HfEditParagraphModel(target, paragraph =>
+                {
+                    var previous = paragraph.Formatting;
+                    var previousStyle = paragraph.StyleId;
+                    var numbering = paragraph.PreservedNumbering;
+                    edit(paragraph);
+                    var styleChanged = previousStyle != paragraph.StyleId;
+                    if (TrackChangesEnabled && TrackFormattingEnabled && (previous != paragraph.Formatting || styleChanged))
+                    {
+                        var revision = paragraph.ParagraphFormatRevision ?? TrackedFormattingRevisionFactory.ForParagraph(
+                            previous, RevisionAuthor, numbering) with { DateXml = _editingSession.RevisionDateXmlForEdit() };
+                        if (styleChanged && !revision.HasPreviousStyleId)
+                            revision = revision with { HasPreviousStyleId = true, PreviousStyleId = previousStyle };
+                        paragraph.ParagraphFormatRevision = revision;
+                    }
+                    if (previous.ListKind != paragraph.Formatting.ListKind)
+                        paragraph.PreservedNumbering = null;
+                }, 0);
             }
             if (ownsGroup) MutationBus.CommitUndoGroup("Format header/footer");
         }
@@ -2883,8 +2900,9 @@ public sealed partial class DocumentView : Control
             if (ranges.TryGetValue(index, out var range))
             {
                 RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform,
-                    styleId is null && !clearStyle ? null : _doc, RevisionAuthor,
-                    _editingSession.RevisionDateXmlForEdit(), styleId, clearStyle);
+                    TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
+                    TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, styleId, clearStyle,
+                    forceTracking: TrackChangesEnabled);
             }
         });
     }
@@ -22380,14 +22398,78 @@ public sealed partial class DocumentView : Control
             || !CanEditShapeTextSelection(shape, selection))
             return;
 
-        var plan = BuildShapeTextReplacement(shape, selection, replacement);
+        var plan = TrackChangesEnabled
+            ? BuildTrackedShapeTextReplacement(shape, selection, replacement)
+            : BuildShapeTextReplacement(shape, selection, replacement);
+        if (plan is null)
+            return;
         MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(
-            current.BlockIndex, current.RunIndex, plan.Paragraphs,
+            current.BlockIndex, current.RunIndex, plan.Value.Paragraphs,
             _activeShapeTextChildPath));
-        _shapeCaret = plan.Caret;
-        _shapeSelectionAnchor = plan.Caret;
+        _shapeCaret = plan.Value.Caret;
+        _shapeSelectionAnchor = plan.Value.Caret;
         InvalidateLayoutAndVisual();
         CaretMoved?.Invoke();
+    }
+
+    private (List<Paragraph> Paragraphs,
+        (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) Caret)?
+        BuildTrackedShapeTextReplacement(Shape shape,
+            ((int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) Start,
+             (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) End) selection,
+            string replacement)
+    {
+        var first = selection.Start.TextParagraphIndex;
+        var last = selection.End.TextParagraphIndex;
+        if (Enumerable.Range(first, last - first).Any(i => shape.TextParagraphs[i].MarkRevision != RevisionKind.None))
+            return null;
+
+        var start = ShapeTextOffset(shape, selection.Start);
+        var end = ShapeTextOffset(shape, selection.End);
+        var formatting = RevisionEditPlanner.FormattingAtOffset(shape.TextParagraphs[first], start);
+        var paragraphs = shape.TextParagraphs.Select(p =>
+            DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve)).ToList();
+        var date = _editingSession.RevisionDateXmlForEdit();
+        var insertion = start;
+        for (var index = first; index <= last; index++)
+        {
+            var paragraph = paragraphs[index];
+            var from = index == first ? start : 0;
+            var to = index == last ? end : paragraph.PlainText.Length;
+            // Zero-width objects are selected by run position, not text offset.
+            for (var r = paragraph.Runs.Count - 1; r >= 0; r--)
+            {
+                var run = paragraph.Runs[r];
+                if (run.Text.Length != 0 || !RevisionEditPlanner.RunCarriesNonTextContent(run)
+                    || index == first && r < selection.Start.TextRunIndex
+                    || index == last && r >= selection.End.TextRunIndex)
+                    continue;
+                if (run.Revision == RevisionKind.Inserted && run.RevisionAuthor == RevisionAuthor)
+                    paragraph.Runs.RemoveAt(r);
+                else if (run.Revision != RevisionKind.Deleted)
+                {
+                    run.Revision = RevisionKind.Deleted;
+                    run.RevisionAuthor = RevisionAuthor;
+                    run.RevisionDateXml = date;
+                }
+            }
+            var before = paragraph.PlainText.Length;
+            RevisionEditPlanner.DeleteRangeAsRevision(paragraph, from, to, RevisionAuthor, date);
+            if (index == first)
+                insertion += to - from - (before - paragraph.PlainText.Length);
+            if (index < last)
+            {
+                paragraph.MarkRevision = RevisionKind.Deleted;
+                paragraph.MarkRevisionAuthor = RevisionAuthor;
+                paragraph.MarkRevisionDateXml = date;
+            }
+        }
+        var next = RevisionEditPlanner.InsertTrackedText(paragraphs[first], insertion, replacement,
+            formatting, RevisionAuthor, date);
+        var rebuilt = new Shape();
+        rebuilt.TextParagraphs.AddRange(paragraphs);
+        return (paragraphs, ShapeTextPositionAtOffset(rebuilt, selection.Start.BlockIndex,
+            selection.Start.RunIndex, first, next));
     }
 
     private bool CanEditShapeTextSelection(Shape shape,
@@ -22470,7 +22552,7 @@ public sealed partial class DocumentView : Control
         }
         if (selection is not { } range
             || !IsValidShapeTextSelection(shape, range, current.BlockIndex, current.RunIndex)
-            || (clearStyle && !CanEditShapeTextSelection(shape, range)))
+            || !CanEditShapeTextSelection(shape, range))
             return;
 
         var startParagraphIndex = range.Start.TextParagraphIndex;
@@ -22490,17 +22572,14 @@ public sealed partial class DocumentView : Control
 
             var from = index == startParagraphIndex ? startOffset : 0;
             var to = index == endParagraphIndex ? endOffset : source.PlainText.Length;
-            if (clearStyle)
-            {
-                var clone = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
-                changed |= RevisionEditPlanner.ApplyFormattingRange(clone, from, to, transform,
-                    TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
-                    TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: true);
-                paragraphs.Add(clone);
-            }
-            else
-                paragraphs.Add(DocumentModelCloner.CloneParagraphTextRange(
-                    source, from, to, RevisionClonePolicy.Preserve, transform, preserveUnselectedText: true));
+            var paragraph = DocumentModelCloner.CloneParagraphTextRange(source, from, to,
+                RevisionClonePolicy.Preserve, preserveUnselectedText: true);
+            changed |= RevisionEditPlanner.ApplyFormattingRange(paragraph, from, to, transform,
+                TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
+                clearStyle: clearStyle,
+                forceTracking: TrackChangesEnabled);
+            paragraphs.Add(paragraph);
         }
 
         if (clearStyle && !changed) return;
@@ -22558,6 +22637,31 @@ public sealed partial class DocumentView : Control
             || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex,
                 caret.TextRunIndex, out _))
             return;
+
+        if (TrackChangesEnabled && TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex,
+                _activeShapeTextChildPath, out _, out var trackedShape))
+        {
+            var source = trackedShape.TextParagraphs[caret.TextParagraphIndex];
+            var offset = ShapeTextOffset(trackedShape, caret);
+            var prefix = DocumentModelCloner.CloneParagraphTextRange(source, 0, offset, RevisionClonePolicy.Preserve);
+            var suffix = DocumentModelCloner.CloneParagraphTextRange(source, offset, source.PlainText.Length,
+                RevisionClonePolicy.Preserve);
+            prefix.MarkRevision = RevisionKind.Inserted;
+            prefix.MarkRevisionAuthor = RevisionAuthor;
+            prefix.MarkRevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+            if (suffix.Formatting.ListKind != ListKind.None)
+                suffix.Formatting = suffix.Formatting with { ListStartOverride = null };
+            var paragraphs = trackedShape.TextParagraphs.ToList();
+            paragraphs.RemoveAt(caret.TextParagraphIndex);
+            paragraphs.InsertRange(caret.TextParagraphIndex, [prefix, suffix]);
+            MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(caret.BlockIndex, caret.RunIndex,
+                paragraphs, _activeShapeTextChildPath));
+            _shapeCaret = caret with { TextParagraphIndex = caret.TextParagraphIndex + 1, TextRunIndex = 0, Offset = 0 };
+            _shapeSelectionAnchor = _shapeCaret;
+            InvalidateLayoutAndVisual();
+            CaretMoved?.Invoke();
+            return;
+        }
 
         MutationBus.Execute(new InsertShapeTextParagraphBreakCommand(
             caret.BlockIndex,
@@ -29920,6 +30024,15 @@ public sealed partial class DocumentView : Control
         // Resolve the anchor block + char range. A single-block non-empty selection anchors to that range;
         // an empty or cross-block selection anchors to the whole caret paragraph (mirrors WPF InsertComment).
         var sel = NormalizedSelection();
+        if (sel is { } multi && multi.Start.Block != multi.End.Block)
+        {
+            if (_cellCaret is not null || _hfCaret is not null || _shapeCaret is not null
+                || _nestedCaret is not null || SelectedCellRange is not null)
+                return null;
+            return MutationSession.Review.TryAddComment(
+                new DocumentTextRange(new DocumentTextPosition(multi.Start.Block, multi.Start.Offset),
+                    new DocumentTextPosition(multi.End.Block, multi.End.Offset)), text, author, initials);
+        }
         int block, startOffset, endOffset;
         if (sel is { } s && s.Start.Block == s.End.Block && s.Start.Offset != s.End.Offset)
         {

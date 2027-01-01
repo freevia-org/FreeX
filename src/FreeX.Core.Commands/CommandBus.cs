@@ -24,6 +24,9 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
     private readonly ConditionalWeakTable<IWorkbookCommand, DrawingCellAnchorKeeper> _drawingAnchorKeepers = new();
     private readonly ConditionalWeakTable<IWorkbookCommand, QuarterTurnedDrawingBoxes> _quarterTurnedDrawings = new();
 
+    // Commands run as part of another command's undo step (ExecuteJoiningLast), in the order run.
+    private readonly ConditionalWeakTable<IWorkbookCommand, List<IWorkbookCommand>> _joined = new();
+
     public CommandBus(
         Func<WorkbookId, ICommandContext> contextFactory,
         Action<WorkbookId, ICommandContext>? beforeMutation = null)
@@ -82,6 +85,69 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
         };
     }
 
+    public CommandOutcome ExecuteJoiningLast(WorkbookId workbookId, IWorkbookCommand command)
+    {
+        if (!_stacks.TryGetValue(workbookId, out var stack) || !stack.TryPeekUndo(out var last))
+            return Execute(workbookId, command);
+
+        var ctx = _contextFactory(workbookId);
+        RunBeforeMutation(workbookId, ctx);
+        CommandOutcome outcome;
+        try
+        {
+            outcome = ApplyKeepingDrawingAnchors(command, ctx);
+        }
+        catch (Exception ex)
+        {
+            TryRevert(command, ctx);
+            return new CommandOutcome(false, CommandFailureMessages.FormatExceptionFailure("Command failed", ex));
+        }
+
+        if (outcome.Success && !outcome.IsNoOp)
+        {
+            CountLayoutEdit(command, ctx, +1);
+            _joined.GetOrCreateValue(last.Command).Add(command);
+            NotifyStackChanged(workbookId);
+        }
+
+        return outcome with
+        {
+            RequiresFullRecalc = command is IWholeWorkbookRecalcCommand,
+            InvalidatesFormulaTraceArrows = outcome.Success && !outcome.IsNoOp && ChangesTraceCoordinates(command),
+            ConditionalFormattingChanged = outcome.Success && !outcome.IsNoOp && ChangesConditionalFormatting(command),
+        };
+    }
+
+    // Reverts the commands joined to an undo step, last first, before the step's own command.
+    private void RevertJoined(IWorkbookCommand command, ICommandContext ctx)
+    {
+        if (!_joined.TryGetValue(command, out var joined))
+            return;
+        for (var i = joined.Count - 1; i >= 0; i--)
+        {
+            var followUp = joined[i];
+            var turned = _quarterTurnedDrawings.TryGetValue(followUp, out var applied) ? applied.TurnIntoBoxesAgain() : null;
+            followUp.Revert(ctx);
+            if (_drawingAnchorKeepers.TryGetValue(followUp, out var keeper))
+                keeper.Restore();
+            turned?.TurnBack();
+            CountLayoutEdit(followUp, ctx, -1);
+        }
+    }
+
+    // Applies the commands joined to an undo step again, after the step's own command.
+    private void ApplyJoined(IWorkbookCommand command, ICommandContext ctx)
+    {
+        if (!_joined.TryGetValue(command, out var joined))
+            return;
+        foreach (var followUp in joined)
+        {
+            var outcome = ApplyKeepingDrawingAnchors(followUp, ctx);
+            if (outcome.Success && !outcome.IsNoOp)
+                CountLayoutEdit(followUp, ctx, +1);
+        }
+    }
+
     public CommandOutcome ExecuteRepeatable(WorkbookId workbookId, Func<IWorkbookCommand> commandFactory)
     {
         var command = commandFactory();
@@ -106,6 +172,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
             RunBeforeMutation(workbookId, ctx);
             // The turned objects the edit moved go into their box form as Apply left them (one it
             // deleted comes back in that form), and are turned back after.
+            RevertJoined(command, ctx);
             var turned = _quarterTurnedDrawings.TryGetValue(command, out var applied) ? applied.TurnIntoBoxesAgain() : null;
             command.Revert(ctx);
             if (_drawingAnchorKeepers.TryGetValue(command, out var keeper))
@@ -185,6 +252,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
         if (outcome.Success && !outcome.IsNoOp)
         {
             CountLayoutEdit(command, ctx, +1);
+            ApplyJoined(command, ctx);
             stack.PushWithoutClearingRedo(entry with { Payload = affectedCells });
         }
         else

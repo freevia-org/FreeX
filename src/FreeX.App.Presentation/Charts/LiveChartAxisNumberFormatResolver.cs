@@ -46,16 +46,18 @@ public static class LiveChartAxisNumberFormatResolver
             }
             if (chart.VerbatimSeriesFormulas is { Count: > 0 } formulas)
             {
-                var indexes = chart.SecondaryAxisSeriesIndexes.ToHashSet();
-                return formulas.Where(item => indexes.Contains(item.SeriesIndex) == secondary)
+                return formulas.Where(item => ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, item.SeriesIndex) == secondary)
                     .OrderBy(item => item.SeriesIndex).Select(item => Format(item.ValFormula)).FirstOrDefault(value => value is not null);
             }
             var volumeStock = chart.Type == ChartType.Stock &&
                 chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose;
-            if (secondary && chart.SecondaryAxisSeriesIndexes.Count == 0 && !volumeStock)
-                return null;
             var start = chart.DataRange.Start;
-            var index = secondary ? volumeStock ? 1 : chart.SecondaryAxisSeriesIndexes.Min() : 0;
+            var index = volumeStock
+                ? secondary ? 1 : 0
+                : Enumerable.Range(0, ChartTypeSupport.GetDataSeriesCount(chart))
+                    .FirstOrDefault(i => ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, i) == secondary, -1);
+            if (index < 0)
+                return null;
             var row = start.Row + (chart.SeriesInRows
                 ? (chart.FirstColIsCategories ? 1u : 0u) + (uint)index
                 : chart.FirstRowIsHeader ? 1u : 0u);

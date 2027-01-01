@@ -19,6 +19,12 @@ public static partial class FormulaReferenceCycler
 
         foreach (Match match in A1ReferenceRegex().Matches(text))
         {
+            // LOG10 is both a function name and a valid A1 address. A call
+            // token must never be treated as a reference by F4.
+            if (match.Groups["qualifier"].Length == 0 && !match.Groups["cell2"].Success &&
+                match.Index + match.Length < text.Length && text[match.Index + match.Length] == '(')
+                continue;
+
             var cellIndex = match.Groups["cell"].Index;
             if (IsInsideStructuredReference(text, cellIndex) || IsInsideStringLiteral(text, cellIndex))
                 continue;
@@ -185,7 +191,7 @@ public static partial class FormulaReferenceCycler
             inString = !inString;
         }
 
-        return false;
+        return inString;
     }
 
     private static bool TryCycleReference(string reference, out string cycled)

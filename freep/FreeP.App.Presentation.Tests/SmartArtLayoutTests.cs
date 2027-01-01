@@ -2291,6 +2291,32 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void ChevronProcess_PreservesAuthoredRunsUntilTextChanges()
+    {
+        var data = MakeChevronData("chevronProcess", "Plan now", "Ship");
+        var body = new TextBody();
+        var paragraph = new Paragraph { Align = TextAlign.Left };
+        paragraph.Runs.Add(new Run { Text = "Plan", Bold = false, BoldSet = true, FontSizePt = 18 });
+        paragraph.Runs.Add(new Run { Text = " now", Italic = true });
+        body.Paragraphs.Add(paragraph);
+        data.Nodes[0].FormattedText = new SmartArtFormattedText("Plan now", body);
+
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme())!;
+        var rendered = shapes[0].TextBody!;
+        rendered.Paragraphs[0].Align.Should().Be(TextAlign.Left);
+        rendered.Paragraphs[0].Runs.Select(run => run.Text).Should().Equal("Plan", " now");
+        rendered.Paragraphs[0].Runs[0].Bold.Should().BeFalse();
+        rendered.Paragraphs[0].Runs[0].FontSizePt.Should().Be(18);
+        rendered.Paragraphs[0].Runs[1].Italic.Should().BeTrue();
+        rendered.Should().NotBeSameAs(body);
+        paragraph.Runs[1].Color.Should().BeNull("layout must not mutate the source text");
+
+        data.Nodes[0].Text = "Revised";
+        var revised = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme())!;
+        revised[0].TextBody!.Paragraphs[0].Runs[0].Text.Should().Be("Revised");
+    }
+
+    [Fact]
     public void ClosedChevronProcess_UsesTheSameEvidenceBackedChevronGeometry()
     {
         var data = MakeData(SmartArtFamily.Process, "A", "B", "C");

@@ -14,6 +14,65 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class MergedBorderPerimeterPixelTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task LiveWorksheet_DiagonalKeepsPhysicalDirection(bool upward, bool merged) =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.IsRightToLeft = true;
+                var address = new CellAddress(sheet.Id, 2, 2);
+                sheet.SetStyleOnly(2, 2, window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    BorderDiagonalDown = upward ? default : new CellBorder(BorderStyle.Thick, CellColor.Black),
+                    BorderDiagonalUp = upward ? new CellBorder(BorderStyle.Thick, CellColor.Black) : default
+                }));
+                if (merged)
+                    sheet.AddMergedRegion(new GridRange(address, new CellAddress(sheet.Id, 2, 3)));
+                window.Show();
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                var grid = (Control)typeof(MainWindow).GetMethod("BuildSheetGrid",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null)!;
+                var root = new Grid { FlowDirection = FlowDirection.LeftToRight, Children = { grid } };
+                root.Measure(new Size(500, 140));
+                root.Arrange(new Rect(0, 0, 500, 140));
+                var panel = Assert.Single(root.GetVisualDescendants().OfType<CellBorderPanel>());
+                var p0 = panel.TranslatePoint(new Point(0, 0), root)!.Value;
+                var p1 = panel.TranslatePoint(new Point(panel.Bounds.Width, panel.Bounds.Height), root)!.Value;
+                var left = (int)Math.Ceiling(Math.Min(p0.X, p1.X)) + 3;
+                var right = (int)Math.Floor(Math.Max(p0.X, p1.X)) - 3;
+                var top = (int)Math.Ceiling(Math.Min(p0.Y, p1.Y)) + 3;
+                var bottom = (int)Math.Floor(Math.Max(p0.Y, p1.Y)) - 3;
+                using var target = new RenderTargetBitmap(new PixelSize(500, 140), new Vector(96, 96));
+                target.Render(root);
+                using var png = new MemoryStream();
+                target.Save(png);
+                using var bitmap = SKBitmap.Decode(png.ToArray());
+                var ink = (from y in Enumerable.Range(top, bottom - top)
+                           from x in Enumerable.Range(left, right - left)
+                           let color = bitmap.GetPixel(x, y)
+                           where color.Red < 80 && color.Green < 80 && color.Blue < 80
+                           select (X: x, Y: y)).ToArray();
+                Assert.True(ink.Length > 10);
+                var meanX = ink.Average(p => p.X);
+                var meanY = ink.Average(p => p.Y);
+                var covariance = ink.Sum(p => (p.X - meanX) * (p.Y - meanY));
+                Assert.True(upward ? covariance < 0 : covariance > 0, $"Diagonal covariance was {covariance}");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]

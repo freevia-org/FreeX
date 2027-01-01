@@ -262,12 +262,19 @@ internal static class XlsbCellMetadata
             writer.Write(TypeInfo, new XlsbRecordBuilder().U32(KnownType(type)!.Value.Flags).I32(120000).WideString(type));
         writer.Write(EndTypes);
 
+        // Excel refuses an .xlsb whose cells point at any XLDAPR block but the first, so the
+        // dynamic-array blocks are written as the single one Excel itself writes (fDynamic, not
+        // collapsed), and every cell entry of that type points at it. Older FreeX .xlsx saves
+        // marked a 1x1 dynamic array with a second, collapsed block.
+        var dynamicArrayTypeIndex = types.IndexOf(DynamicArrayType) + 1;
         foreach (var future in root.Elements(ns + "futureMetadata"))
         {
             var name = (string?)future.Attribute("name") ?? "";
             if (KnownType(name) is null)
                 return null;
             var blocks = future.Elements(ns + "bk").ToList();
+            if (name == DynamicArrayType && blocks.Count > 1)
+                blocks = [blocks[0]];
             writer.Write(BeginFutureMetadata, new XlsbRecordBuilder().I32(blocks.Count).WideString(name));
             foreach (var block in blocks)
             {
@@ -275,7 +282,7 @@ internal static class XlsbCellMetadata
                 if (name == DynamicArrayType)
                 {
                     var properties = block.Descendants(DynamicArrayNs + "dynamicArrayProperties").FirstOrDefault();
-                    var flags = (IsOn(properties?.Attribute("fDynamic")) ? 1 : 0) | (IsOn(properties?.Attribute("fCollapsed")) ? 2 : 0);
+                    var flags = IsOn(properties?.Attribute("fDynamic")) ? 1 : 0;
                     writer.Write(FrtBegin, new XlsbRecordBuilder().U16(2).U16(2));
                     writer.Write(BeginDynamicArray);
                     writer.Write(DynamicArrayProperties, new XlsbRecordBuilder().U16(flags));
@@ -314,7 +321,7 @@ internal static class XlsbCellMetadata
                     {
                         return null;
                     }
-                    payload.I32(t).I32(v);
+                    payload.I32(t).I32(isCell == 1 && t == dynamicArrayTypeIndex ? 0 : v);
                 }
                 writer.Write(MetadataBlock, payload);
             }

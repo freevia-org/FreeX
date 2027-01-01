@@ -688,9 +688,28 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         var ranges = GetCurrentSelectionRanges(range);
         var groupedSheetIds = CurrentGroupedEditSheetIds();
         var growthCommands = new List<IWorkbookCommand>();
+        // Each fitted row fits the new size, as in Excel: a larger font grows it, a smaller one
+        // shrinks it back, never below what the rest of the row needs. Rows set by hand keep
+        // their height. The style is already applied, so the cells are measured as they are.
         foreach (var sheetId in groupedSheetIds)
-            foreach (var currentRange in ranges)
-                growthCommands.AddRange(CreateFontSizeRowGrowthCommands(sheetId, currentRange, newHeight));
+        {
+            if (_workbook.GetSheet(sheetId) is not { } sheet)
+                continue;
+            var sheetRanges = ranges.Select(currentRange => GroupedSheetRangePlanner.RemapRangeToSheet(currentRange, sheetId)).ToList();
+            growthCommands.AddRange(RowFitRule.CreateRefitCommands(
+                sheet,
+                sheetRanges.SelectMany(sheetRange => RowFitRule.RowsOf(sheet, sheetRange)),
+                (row, col) => GetAutoFitCellText(sheet, row, col),
+                newHeight,
+                _workbook,
+                (row, col) => sheetRanges.Exists(sheetRange => sheetRange.Contains(new CellAddress(sheetId, row, col)))));
+        }
+        if (growthCommands.Count == 0)
+        {
+            UpdateViewport();
+            RefreshToolbar();
+            return;
+        }
 
         var command = growthCommands.Count == 1
             ? growthCommands[0]
@@ -703,25 +722,8 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
     }
 
     /// <summary>
-    /// R148-remediation-wpf-fontsize-rowgrowth-1: mirrors
-    /// <c>WorkbookSession.CreateFontSizeRowGrowthCommands</c> (the shared-service font-size
-    /// row-growth fix, R148-rowcol-sizing-F3, which Avalonia already picks up via
-    /// <c>WorkbookSession.SetSelectedRangeFontSize</c>) and this same file's own
-    /// <c>PlanWrapTextRowGrowth</c> (MainWindow.CellsCommands.cs) "only ever grows a row,
-    /// skips hidden rows" contract. Growing rows to fit a larger font size must never shrink a row
-    /// that's already taller than the newly computed flat height (a wrapped-text row or a
-    /// manually-sized banner row unrelated to the font change) and must never un-hide a row caught
-    /// inside the selection's row span -- both of which the previous single flat
-    /// <c>new SetRowHeightCommand(sheetId, range.Start.Row, range.End.Row, newHeight)</c> spanning
-    /// the whole selection did unconditionally, since that command overwrites every row's height
-    /// and clears every row's hidden flag across its span regardless of each row's current state.
-    /// </summary>
-    private IReadOnlyList<IWorkbookCommand> CreateFontSizeRowGrowthCommands(SheetId sheetId, GridRange range, double rowHeight) =>
-        ToRowHeightCommands(sheetId, PlanFontSizeRowGrowth(sheetId, range, rowHeight));
-
-    /// <summary>
-    /// The per-row "(row, new height)" plan behind <see cref="CreateFontSizeRowGrowthCommands"/>,
-    /// kept separate from the commands themselves so the Format Cells dialog -- which can set Wrap
+    /// A per-row "(row, new height)" plan for a larger font size, kept separate from the commands
+    /// themselves so the Format Cells dialog -- which can set Wrap
     /// Text and Font Size in ONE apply -- can merge this plan with the wrap-text plan by taking the
     /// taller height per row (<c>CreateFormatCellsRowGrowthCommands</c>, MainWindow.CellsCommands.cs)
     /// rather than emitting two SetRowHeightCommands for the same row, where whichever ran second

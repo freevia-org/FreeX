@@ -31,8 +31,10 @@ public sealed class DocumentStylesGalleryTests
             .Should().BeOfType<StackPanel>().Subject;
         var buttons = strip.Children.OfType<Button>().ToArray();
 
-        buttons.Select(AutomationProperties.GetName).Should().Equal(
+        buttons.Select(AutomationProperties.GetName).Take(8).Should().Equal(
             "Normal", "No Spacing", "Heading 1", "Heading 2", "Heading 3", "Title", "Subtitle", "Quote");
+        buttons.Select(AutomationProperties.GetName).Skip(8).Should().Equal(
+            StyleGalleryPlanner.CustomEntries(new DocumentView().Document).Select(entry => entry.Name));
         buttons.Single(button => AutomationProperties.GetName(button) == "Title")
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         commands["Title"].ExecuteCount.Should().Be(1);

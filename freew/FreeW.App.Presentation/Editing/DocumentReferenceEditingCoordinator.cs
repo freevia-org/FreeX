@@ -1416,13 +1416,16 @@ public sealed class DocumentReferenceEditingCoordinator
                 }
                 else if (run.ComplexField is { } complexField)
                 {
-                    if (complexField.IsLocked)
+                    if (complexField.IsLocked || run.FieldLocked)
                         continue;
 
                     allowEmptyResult = DocumentFieldStories.CanRecomputeComplexField(
                         storyParagraph.StoryKind,
                         complexField);
-                    resolved = allowEmptyResult && ReferenceEquals(fieldDocument, document)
+                    resolved = storyParagraph.StoryKind == DocumentFieldStoryKind.HeaderFooter
+                        && complexField.Keyword == "STYLEREF"
+                        ? StyleReferencePageResolver.ResolveWithoutPageContext(fieldDocument, complexField, run.Text)
+                        : allowEmptyResult && ReferenceEquals(fieldDocument, document)
                         ? ComplexFieldEngine.Recompute(
                             fieldDocument,
                             blockIndex,

@@ -815,26 +815,22 @@ public sealed partial class MainWindow
         var seriesIndex = requestedSeriesIndex ??
             (selected is { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: >= 0 } element
                 ? element.SeriesIndex
-                : 0);
+                : ChartSeriesFormatPlanner.GetDefaultSeriesIndex(chart));
         var current = ChartSeriesFormatPlanner.Read(chart, seriesIndex);
-        var result = await ShowChartSeriesFormatDialogAsync(chart, seriesCount, current);
-        if (result is not { } edited)
+        var edits = await ShowChartSeriesFormatDialogAsync(chart, seriesCount, current);
+        if (edits is null || edits.Count == 0)
             return;
-
-        var error = ChartSeriesFormatPlanner.Validate(edited);
-        if (error is not null)
-        {
-            RefreshShell(error);
-            return;
-        }
 
         if (!IsCurrentChartTarget(chart))
             return;
 
-        ApplyChartLayout(command, chart, ChartSeriesFormatPlanner.Plan(chart, edited));
+        ApplyChartLayout(command, chart, ChartSeriesFormatPlanner.PlanEdits(chart, edits));
     }
 
-    private async Task<ChartSeriesFormatInput?> ShowChartSeriesFormatDialogAsync(
+    private sealed record ChartSeriesDraft(string Fill, string Stroke, string StrokeThickness,
+        ChartLineDashStyle? DashStyle, ChartMarkerStyle? MarkerStyle, string MarkerSize);
+
+    private async Task<IReadOnlyList<ChartSeriesFormatEdit>?> ShowChartSeriesFormatDialogAsync(
         ChartModel chart,
         int seriesCount,
         ChartSeriesFormatInput current)
@@ -877,10 +873,38 @@ public sealed partial class MainWindow
 
         LoadState(current);
 
+        var drafts = new Dictionary<int, ChartSeriesDraft>();
+        var originals = new Dictionary<int, ChartSeriesDraft>();
+        var activeIndex = current.SeriesIndex;
+        originals[activeIndex] = CaptureDraft();
+
+        ChartSeriesDraft CaptureDraft() => new(fillEditor.Text, strokeEditor.Text, strokeThicknessBox.Text ?? "",
+            SelectedDashStyle(), SelectedMarkerStyle(), markerSizeBox.Text ?? "");
+
+        void LoadDraft(ChartSeriesDraft draft)
+        {
+            fillEditor.Box.Text = draft.Fill;
+            strokeEditor.Box.Text = draft.Stroke;
+            strokeThicknessBox.Text = draft.StrokeThickness;
+            dashCombo.SelectedItem = draft.DashStyle is { } dash ? dash : noneText;
+            markerCombo.SelectedItem = draft.MarkerStyle is { } marker ? marker : noneText;
+            markerSizeBox.Text = draft.MarkerSize;
+        }
+
         seriesCombo.SelectionChanged += (_, _) =>
         {
             var index = Math.Max(0, seriesCombo.SelectedIndex);
+            if (index == activeIndex)
+                return;
+            drafts[activeIndex] = CaptureDraft();
+            activeIndex = index;
+            if (drafts.TryGetValue(index, out var draft))
+            {
+                LoadDraft(draft);
+                return;
+            }
             LoadState(ChartSeriesFormatPlanner.Read(chart, index));
+            originals[index] = CaptureDraft();
         };
 
         var dialog = NewChartDialog(UiText.Get("ChartSeriesFormat_Title"), "ChartSeriesFormatDialog", seriesCombo);
@@ -888,35 +912,41 @@ public sealed partial class MainWindow
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartSeriesFormat");
         okButton.Click += (_, _) => RunGuarded(async () =>
         {
-            if (!ChartSeriesFormatPlanner.TryParseDialogInput(
-                    Math.Max(0, seriesCombo.SelectedIndex),
-                    fillEditor.Text,
-                    strokeEditor.Text,
-                    strokeThicknessBox.Text,
-                    SelectedDashStyle(),
-                    SelectedMarkerStyle(),
-                    markerSizeBox.Text,
+            drafts[activeIndex] = CaptureDraft();
+            var edits = new List<ChartSeriesFormatEdit>();
+            foreach (var (index, draft) in drafts)
+            {
+                if (draft == originals[index])
+                    continue;
+                if (!ChartSeriesFormatPlanner.TryParseDialogInput(
+                    index, draft.Fill, draft.Stroke, draft.StrokeThickness,
+                    draft.DashStyle, draft.MarkerStyle, draft.MarkerSize,
                     out var input,
                     out var issue))
-            {
-                var presentation = ChartValidationPresentationPlanner.Describe(issue);
-                var target = presentation.FocusTarget switch
                 {
-                    ChartSeriesFormatDialogFieldId.StrokeColor => strokeEditor.Box,
-                    ChartSeriesFormatDialogFieldId.StrokeThickness => strokeThicknessBox,
-                    ChartSeriesFormatDialogFieldId.MarkerSize => markerSizeBox,
-                    _ => fillEditor.Box,
-                };
-                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
-                RefreshShell(message);
-                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
-                AvaloniaCompactDialogChrome.FocusAndSelect(target);
-                return;
+                    seriesCombo.SelectedIndex = index;
+                    var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                    var target = presentation.FocusTarget switch
+                    {
+                        ChartSeriesFormatDialogFieldId.StrokeColor => strokeEditor.Box,
+                        ChartSeriesFormatDialogFieldId.StrokeThickness => strokeThicknessBox,
+                        ChartSeriesFormatDialogFieldId.MarkerSize => markerSizeBox,
+                        _ => fillEditor.Box,
+                    };
+                    var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                    RefreshShell(message);
+                    await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                    AvaloniaCompactDialogChrome.FocusAndSelect(target);
+                    return;
+                }
+                var original = ChartSeriesFormatPlanner.Read(chart, index);
+                if (input != original)
+                    edits.Add(new ChartSeriesFormatEdit(original, input));
             }
 
-            dialog.Close((ChartSeriesFormatInput?)input);
+            dialog.Close((IReadOnlyList<ChartSeriesFormatEdit>)edits);
         });
-        cancelButton.Click += (_, _) => dialog.Close((ChartSeriesFormatInput?)null);
+        cancelButton.Click += (_, _) => dialog.Close((IReadOnlyList<ChartSeriesFormatEdit>?)null);
 
         var seriesSection = ChartSeriesFormatPlanner.GetSeriesOptionsSection();
         var seriesPanel = ApplyWpfChartFieldMetrics(new StackPanel
@@ -965,7 +995,7 @@ public sealed partial class MainWindow
             },
             buttonRow);
 
-        return await dialog.ShowDialog<ChartSeriesFormatInput?>(this);
+        return await dialog.ShowDialog<IReadOnlyList<ChartSeriesFormatEdit>?>(this);
 
         ChartLineDashStyle? SelectedDashStyle() =>
             dashCombo.SelectedItem is ChartLineDashStyle value ? value : null;

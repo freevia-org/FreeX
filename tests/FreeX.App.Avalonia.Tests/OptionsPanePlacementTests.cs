@@ -1,10 +1,50 @@
 using FreeX.App.Avalonia;
 using FreeX.Core.Model;
+using Avalonia;
 
 namespace FreeX.App.Avalonia.Tests;
 
 public sealed class OptionsPanePlacementTests
 {
+    [Theory]
+    [InlineData(490, 380, 460, 380, 40, 20, 434, 376)]
+    [InlineData(100, 50, 100, 50, 40, 20, 142, 50)]
+    [InlineData(10, 10, 10, 10, 40, 20, 52, 10)]
+    public void QuickAnalysisAvoidsAdjacentOptionsAfterClamping(
+        double x, double y, double occupiedX, double occupiedY,
+        double occupiedWidth, double occupiedHeight, double expectedX, double expectedY)
+    {
+        var position = MainWindow.PlaceOptionsBeside(new Point(x, y), new Size(24, 24),
+            new Size(500, 400), new Rect(occupiedX, occupiedY, occupiedWidth, occupiedHeight));
+        position.Should().Be(new Point(expectedX, expectedY));
+    }
+
+    [Fact]
+    public void QuickAnalysisCanMoveBelowOptionsInANarrowViewport()
+    {
+        var position = MainWindow.PlaceOptionsBeside(new Point(5, 5), new Size(24, 24),
+            new Size(45, 100), new Rect(0, 5, 40, 20));
+        position.Should().Be(new Point(5, 27));
+    }
+
+    [Theory]
+    [InlineData(520, 425, 500, 400, 500, 400)]
+    [InlineData(520, 425, 600, 500, 520, 425)]
+    [InlineData(520, 425, 0, 0, 520, 425)]
+    public void OptionsUseVisibleHostSizeWhenSheetExtendsBeyondIt(
+        double projectedWidth, double projectedHeight, double hostWidth, double hostHeight,
+        double expectedWidth, double expectedHeight)
+    {
+        var size = MainWindow.GetVisibleOptionsSize(
+            new Size(projectedWidth, projectedHeight), new Size(hostWidth, hostHeight));
+        size.Should().Be(new Size(expectedWidth, expectedHeight));
+        if (hostWidth > 0 && hostHeight > 0)
+        {
+            var position = MainWindow.ClampPasteOptionsButtonPosition(510, 420, 40, size.Width, size.Height);
+            position.Should().Be((Math.Min(510, size.Width - 40), Math.Min(420, size.Height - 20)));
+        }
+    }
+
     [Fact]
     public void OptionsUseTrailingDisplayedCellInSplitPanes()
     {

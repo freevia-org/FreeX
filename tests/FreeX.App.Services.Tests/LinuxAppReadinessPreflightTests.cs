@@ -5,6 +5,18 @@ namespace FreeX.App.Services.Tests;
 public sealed class LinuxAppReadinessPreflightTests
 {
     [Fact]
+    public void ShippingStartup_EnablesLinuxInputMethodsThroughSharedDesktopFactory()
+    {
+        var program = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "Program.cs"));
+        var factory = File.ReadAllText(RepositoryFileLocator.Find(
+            "shared", "Free.Shared.Shell.Avalonia", "SisterAvaloniaStandardDesktopFactory.cs"));
+
+        program.Should().Contain("CreateAppBuilder<App>(enableLinuxIme: true)");
+        factory.Should().Contain("enableLinuxIme && OperatingSystem.IsLinux()");
+        factory.Should().Contain("new X11PlatformOptions { EnableIme = true }");
+    }
+
+    [Fact]
     public void StaticPreflight_ChecksPackagingWorkflowAndNeutralSmokeAlias()
     {
         var script = File.ReadAllText(RepositoryFileLocator.Find("tools", "Test-LinuxAppReadiness.ps1"));

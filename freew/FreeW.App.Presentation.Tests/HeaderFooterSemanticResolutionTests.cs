@@ -1,9 +1,51 @@
+using FreeW.App.Presentation.Editing;
 using FreeW.App.Presentation.DocumentView;
 
 namespace FreeW.App.Presentation.Tests;
 
 public sealed class HeaderFooterSemanticResolutionTests
 {
+    [Fact]
+    public void UpdateFieldsRefreshesOnlyUnambiguousUnlockedHeaderStyleReferences()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var heading = new Paragraph("Old heading") { StyleId = "Heading1" };
+        document.Blocks.Add(heading);
+        var headerField = Run.ComplexFieldRun(" STYLEREF 1 ", "Old heading");
+        var footerField = Run.ComplexFieldRun(" STYLEREF \"Heading 1\" ", "Old heading");
+        var locked = new Run("Locked") { ComplexField = new ComplexField(" STYLEREF 1 ").WithLock(true) };
+        var switched = Run.ComplexFieldRun(@" STYLEREF 1 \p ", "above");
+        var header = new HeaderFooter();
+        header.Paragraphs.Add(new Paragraph { Runs = { headerField, locked, switched } });
+        var footer = new HeaderFooter();
+        footer.Paragraphs.Add(new Paragraph { Runs = { footerField } });
+        document.Header = header;
+        document.Footer = footer;
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        heading.Runs.Clear();
+        heading.Runs.Add(new Run("Current heading"));
+        session.References.UpdateFields().UpdatedFieldCount.Should().Be(2);
+        headerField.Text.Should().Be("Current heading");
+        footerField.Text.Should().Be("Current heading");
+        locked.Text.Should().Be("Locked");
+        switched.Text.Should().Be("above");
+
+        document.Blocks.Add(new Paragraph("Another heading") { StyleId = "Heading1" });
+        headerField.Text = "page-specific cache";
+        footerField.Text = "footer cache";
+        session.References.UpdateFields().UpdatedFieldCount.Should().Be(0);
+        headerField.Text.Should().Be("page-specific cache");
+        footerField.Text.Should().Be("footer cache");
+        var field = headerField.ComplexField!;
+        StyleReferencePageResolver.Resolve(document, field, 0, [0, 1], headerField.Text)
+            .Should().Be("Current heading");
+        StyleReferencePageResolver.Resolve(document, field, 1, [0, 1], headerField.Text)
+            .Should().Be("Another heading");
+    }
+
     [Fact]
     public void InsertedPageCrossReferencesRespectResolutionLockAndCodeDisplay()
     {

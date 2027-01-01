@@ -4099,7 +4099,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulEditResult(result, address);
-        GrowRowHeightForAlreadyWrappedCellIfNeeded(address);
+        if (!result.IsNoOp)
+            GrowRowHeightForAlreadyWrappedCellIfNeeded(address);
         CancelPendingCutAfterMutatingEdit();
         TryApplyAutoHyperlink(address, text);
         return result;
@@ -4189,8 +4190,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulSelectionEditResult(result, primaryRange, selectedRanges, activeCell);
-        foreach (var address in addresses)
-            GrowRowHeightForAlreadyWrappedCellIfNeeded(address);
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(addresses);
         CancelPendingCutAfterMutatingEdit();
         return result;
     }
@@ -4429,7 +4430,11 @@ public sealed partial class WorkbookSession : IDisposable
     /// </summary>
     // After a paste or a fill, the fitted rows it changed are fitted again (Ribbon.RowFitRule):
     // Excel grows a fitted row that receives wrapped text, and one that is pasted over shrinks.
-    private void RefitRowsAfterCellChanges(IReadOnlyList<CellAddress> changed)
+    /// <summary>
+    /// Fits the fitted rows holding <paramref name="changed"/> cells to their content again, as
+    /// part of the last edit's undo step (Excel refits after typing, pasting and filling).
+    /// </summary>
+    public void RefitRowsAfterCellChanges(IReadOnlyList<CellAddress> changed)
     {
         if (changed.Count == 0 || changed.Count > PasteCommandFactory.MaxTiledPasteCellCount)
             return;
@@ -4452,7 +4457,8 @@ public sealed partial class WorkbookSession : IDisposable
         if (commands.Count == 0)
             return;
 
-        var fitResult = _cellEditService.ExecuteEditCommand(Workbook, ToCommand("Row Height", commands));
+        // Part of the edit's undo step, as in Excel.
+        var fitResult = _cellEditService.ExecuteEditCommandJoiningLast(Workbook, ToCommand("Row Height", commands));
         if (fitResult.Success)
         {
             MarkDirty();
@@ -4478,7 +4484,8 @@ public sealed partial class WorkbookSession : IDisposable
         if (refit.Count == 0)
             return;
 
-        var growResult = _cellEditService.ExecuteEditCommand(Workbook, refit[0]);
+        // Part of the edit's undo step, as in Excel.
+        var growResult = _cellEditService.ExecuteEditCommandJoiningLast(Workbook, refit[0]);
         if (growResult.Success)
         {
             MarkDirty();
@@ -5690,6 +5697,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(result.AffectedCells);
         CancelPendingCutAfterMutatingEdit();
         return result;
     }
@@ -5734,6 +5743,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         FormulaEditAddress = null;
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(result.AffectedCells);
         RefreshLinkedPicturesForEditedCells(result);
         MarkDirty();
         RefreshViewport();
@@ -5771,6 +5782,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(result.AffectedCells);
         return result;
     }
 
@@ -5816,6 +5829,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(result.AffectedCells);
         return result;
     }
 
@@ -6360,7 +6375,8 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulSelectionEditResult(result, range, selectedRanges, activeCell);
-        RefitRowsAfterCellChanges(result.AffectedCells);
+        if (!result.IsNoOp)
+            RefitRowsAfterCellChanges(result.AffectedCells);
         return result;
     }
 
@@ -6409,7 +6425,12 @@ public sealed partial class WorkbookSession : IDisposable
 
         ApplySuccessfulRangeEditResult(result, completedSelection);
         if (!result.IsNoOp)
+        {
+            // NoteAutofill reads the undo step the fill made, so it goes first; the refit joins
+            // that step without making a new one.
             NoteAutofill(sourceRange, fillRange, ctrlHeld);
+            RefitRowsAfterCellChanges(result.AffectedCells);
+        }
         return result;
     }
 
@@ -6845,7 +6866,7 @@ public sealed partial class WorkbookSession : IDisposable
             }
 
             if (diff.FontSize is { } fontSize)
-                commands.Add(CreateSetFontSizeCommand(area, fontSize, fittingRowHeight));
+                commands.Add(CreateSetFontSizeCommand(area, fontSize));
 
             if (mergeCells is { } shouldMerge)
                 commands.AddRange(CreateFormatCellsMergeCommands(area, shouldMerge, mergeContentResolution));
@@ -6854,7 +6875,9 @@ public sealed partial class WorkbookSession : IDisposable
         commands.AddRange(SelectionStyleCommandPlanner.CreateNumberFormatColumnWidenCommands(
             Workbook, CurrentGroupedEditSheetIds(), areas, diff));
 
-        if (diff.WrapText == true || diff.TextRotation is { } rotation && rotation != 0)
+        // Fitted rows fit the new format, taller or shorter, as in Excel (turning wrap off or making
+        // the font smaller shrinks them back); rows set by hand keep their height.
+        if (diff.WrapText is not null || diff.FontSize is not null || diff.TextRotation is { } rotation && rotation != 0)
         {
             commands.AddRange(CreatePendingStyleRowGrowthCommands(
                 areas,
@@ -7089,7 +7112,13 @@ public sealed partial class WorkbookSession : IDisposable
         var rowHeight = GetFittingRowHeight(fontSize);
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,
-            ToCommand("Set Font Size", areas.Select(area => CreateSetFontSizeCommand(area, fontSize, rowHeight)).ToList()));
+            ToCommand("Set Font Size", [
+                .. areas.Select(area => CreateSetFontSizeCommand(area, fontSize)),
+                // Fitted rows fit the new size, as in Excel: a larger font grows them and a
+                // smaller one shrinks them back, never below what the rest of the row needs. A
+                // row set by hand keeps its height.
+                .. CreatePendingStyleRowGrowthCommands(areas, text => text with { FontSize = fontSize }, rowHeight),
+            ]));
         if (!result.Success)
             return result;
 
@@ -8009,7 +8038,7 @@ public sealed partial class WorkbookSession : IDisposable
         return commands;
     }
 
-    private IWorkbookCommand CreateSetFontSizeCommand(GridRange range, double fontSize, double rowHeight)
+    private IWorkbookCommand CreateSetFontSizeCommand(GridRange range, double fontSize)
     {
         var targetSheetIds = CurrentGroupedEditSheetIds();
         var commands = new List<IWorkbookCommand>(targetSheetIds.Count * 2);
@@ -8017,55 +8046,9 @@ public sealed partial class WorkbookSession : IDisposable
         {
             var sheetRange = RemapRangeToSheet(range, sheetId);
             commands.Add(new ApplyStyleCommand(sheetId, sheetRange, new StyleDiff(FontSize: fontSize)));
-            commands.AddRange(CreateFontSizeRowGrowthCommands(sheetId, sheetRange, rowHeight));
         }
 
         return ToCommand("Set Font Size", commands);
-    }
-
-    /// <summary>
-    /// R148-rowcol-sizing-F3: growing rows to fit a larger font size must never shrink a row
-    /// that's already taller than the newly computed flat height (e.g. a wrapped-text row or a
-    /// manually-sized banner row unrelated to the font change) and must never un-hide a row caught
-    /// inside the selection's row span -- both of which a single flat
-    /// <c>new SetRowHeightCommand(sheetId, sheetRange.Start.Row, sheetRange.End.Row, rowHeight)</c>
-    /// spanning the whole selection did unconditionally, since that command overwrites every row's
-    /// height and clears every row's hidden flag across its span regardless of each row's current
-    /// state. Mirrors <see cref="CreatePendingStyleRowGrowthCommands"/>'s "only ever grows a row, skips
-    /// hidden rows" contract by emitting commands only for rows that actually need to grow.
-    /// </summary>
-    private IReadOnlyList<IWorkbookCommand> CreateFontSizeRowGrowthCommands(SheetId sheetId, GridRange range, double rowHeight)
-    {
-        var sheet = Workbook.GetSheet(sheetId);
-        if (sheet is null)
-            return [];
-
-        // Whole-column formatting only materializes cells within the style command's bounded
-        // creation zone. Limit row growth to the same rows to avoid resizing a million rows.
-        var sizingRange = range.End.Row == CellAddress.MaxRow
-            ? ApplyStyleCommand.StyleOnlyCreateZone(sheet, range)
-            : range;
-        if (sizingRange is not { } rows)
-            return [];
-
-        var commands = new List<IWorkbookCommand>();
-        uint? runStart = null;
-        for (var row = rows.Start.Row; row <= rows.End.Row; row++)
-        {
-            var currentHeight = sheet.RowHeights.TryGetValue(row, out var height) ? height : sheet.DefaultRowHeight;
-            var needsGrowth = !sheet.IsRowEffectivelyHidden(row) && Ribbon.RowFitRule.IsFitted(sheet, row) && rowHeight > currentHeight;
-            if (needsGrowth)
-                runStart ??= row;
-            else if (runStart is { } start)
-            {
-                commands.Add(new SetRowHeightCommand(sheetId, start, row - 1, rowHeight, fitted: true));
-                runStart = null;
-            }
-        }
-        if (runStart is { } finalStart)
-            commands.Add(new SetRowHeightCommand(sheetId, finalStart, rows.End.Row, rowHeight, fitted: true));
-
-        return commands;
     }
 
     private IWorkbookCommand CreateExternalTextPasteCommand(

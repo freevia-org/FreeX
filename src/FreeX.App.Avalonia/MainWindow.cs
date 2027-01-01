@@ -5541,7 +5541,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 if (colSpan > 1)
                     AvaloniaGrid.SetColumnSpan(cellControl, colSpan);
                 AddGridChild(grid, cellControl, rowIndex + headerOffset, colIndex + headerOffset);
-                if (mergeRegion is null && CreateWorksheetBorderLayer(address, zoomFactor) is { } borderLayer)
+                if (mergeRegion is null && CreateWorksheetBorderLayer(address, zoomFactor, _session.ActiveSheet.IsRightToLeft) is { } borderLayer)
                 {
                     // Paint outside the clipped cell content so adjoining edges share
                     // one center line, including thick and double borders.
@@ -5550,7 +5550,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 if (mergeRegion is { } borderedMerge && borderedMerge.Start != borderedMerge.End)
                 {
                     var perimeter = CreateMergedBorderPerimeter(
-                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor, cell.Style);
+                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor, cell.Style,
+                        _session.ActiveSheet.IsRightToLeft);
                     if (perimeter.Children.Count > 0)
                     {
                         if (rowSpan > 1)
@@ -5631,9 +5632,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AddDataValidationDropdownOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddErrorSmartTagOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddPasteOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
+        AddAutofillOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddQuickAnalysisSelectionOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddInsertOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
-        AddAutofillOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
 
         var pageBreakOverlay = WorksheetViewModeUiStatePlanner.Build(_session.ViewMode).UsesPageBreakPreviewOverlay
             ? BuildPageBreakPreviewOverlay(viewport, showHeadings, zoomFactor)

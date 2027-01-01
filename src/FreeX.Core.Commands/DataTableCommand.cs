@@ -685,7 +685,7 @@ internal static class DataTableBodyWriter
         CellAddress formulaCell,
         CellAddress inputCell,
         DataTableInputOrientation orientation,
-        string masterFormula,
+        string? masterFormula,
         Action<CellAddress, Cell> writeCell,
         Workbook? workbook = null)
     {
@@ -711,7 +711,9 @@ internal static class DataTableBodyWriter
 
                     if (row == formulaCell.Row)
                     {
-                        writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(masterFormula, inputCell, trialInputAddress, sheet, workbook)));
+                        writeCell(outputAddress, masterFormula is null
+                            ? Cell.FromValue(NonFormulaHeaderValue(sheet.GetCell(formulaCell)))
+                            : Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(masterFormula, inputCell, trialInputAddress, sheet, workbook)));
                     }
                     else
                     {
@@ -745,7 +747,9 @@ internal static class DataTableBodyWriter
 
                     if (col == formulaCell.Col)
                     {
-                        writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(masterFormula, inputCell, trialInputAddress, sheet, workbook)));
+                        writeCell(outputAddress, masterFormula is null
+                            ? Cell.FromValue(NonFormulaHeaderValue(sheet.GetCell(formulaCell)))
+                            : Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(masterFormula, inputCell, trialInputAddress, sheet, workbook)));
                     }
                     else
                     {
@@ -767,14 +771,16 @@ internal static class DataTableBodyWriter
     /// <summary>
     /// Computes and writes (via <paramref name="writeCell"/>) every body cell of a two-variable Data
     /// Table from <paramref name="masterFormula"/> (the single corner formula's CURRENT text) --
-    /// see TwoVariableDataTableCommand.Apply for the semantics this preserves verbatim.
+    /// see TwoVariableDataTableCommand.Apply for the semantics this preserves verbatim. A corner
+    /// with no formula (cleared, cut away, or holding a constant) gives its value in every result,
+    /// 0 when empty, as Excel shows.
     /// </summary>
     public static List<CellAddress> ComputeAndApplyTwoVariableBody(
         Sheet sheet,
         GridRange tableRange,
         CellAddress rowInputCell,
         CellAddress columnInputCell,
-        string masterFormula,
+        string? masterFormula,
         Action<CellAddress, Cell> writeCell,
         Workbook? workbook = null)
     {
@@ -786,6 +792,13 @@ internal static class DataTableBodyWriter
             {
                 var rowTrialInputAddress = new CellAddress(tableRange.Start.Sheet, tableRange.Start.Row, col);
                 var outputAddress = new CellAddress(tableRange.Start.Sheet, row, col);
+                if (masterFormula is null)
+                {
+                    writeCell(outputAddress, Cell.FromValue(NonFormulaHeaderValue(sheet.GetCell(tableRange.Start))));
+                    affected.Add(outputAddress);
+                    continue;
+                }
+
                 var rewritten = DataTableFormulaRewriter.ReplaceCellReference(masterFormula, columnInputCell, columnTrialInputAddress, sheet, workbook);
                 rewritten = DataTableFormulaRewriter.ReplaceCellReference(rewritten, rowInputCell, rowTrialInputAddress, sheet, workbook);
                 writeCell(outputAddress, Cell.FromFormula(rewritten));
@@ -846,14 +859,12 @@ internal sealed class DataTableBodyRefreshCommand : IWorkbookCommand
                 return protectionCheck;
         }
 
+        // A driver cell with no formula (cleared, cut away, or overwritten with a constant) gives
+        // its own value in every result, 0 when it is empty, as Excel shows; the results used to
+        // keep the old formula's values.
         var masterFormula = sheet.GetCell(_registration.FormulaCell)?.FormulaText;
         if (string.IsNullOrWhiteSpace(masterFormula))
-        {
-            // The driver cell no longer holds a formula at all (e.g. cleared or overwritten with a
-            // literal) -- there is nothing live to substitute, so leave the existing (stale) body
-            // untouched rather than blanking out an otherwise-working table.
-            return new CommandOutcome(false, "Data Table formula cell no longer contains a formula.");
-        }
+            masterFormula = null;
 
         var range = _registration.TableRange;
         var body = new GridRange(new CellAddress(sheet.Id, range.Start.Row + 1, range.Start.Col + 1), range.End);

@@ -25,7 +25,7 @@ public sealed partial class MainWindow
             await ShowDrawingHyperlinkDialogAsync(session, drawingKind, objectId);
             return;
         }
-        var address = contextAddress ?? session.SelectedRange.Start;
+        var address = contextAddress ?? HyperlinkDialogPlanner.ResolveCellTarget(session.SelectedRange, session.ActiveCell);
         if (address.Sheet != session.ActiveSheet.Id)
             return;
         var sheet = session.ActiveSheet;
@@ -49,7 +49,8 @@ public sealed partial class MainWindow
             if (_isOpening || _isSaving || !ReferenceEquals(_session, session))
                 return new FailedWorkbookCommand(UiText.Get("MainLoc_InsertHyperlinkFailed"));
 
-            var target = initialExecution ? address : session.SelectedRange.Start;
+            var target = initialExecution ? address :
+                HyperlinkDialogPlanner.ResolveCellTarget(session.SelectedRange, session.ActiveCell);
             var sheetIds = initialExecution ? targetSheetIds : session.GetCurrentGroupedEditSheetIds();
             initialExecution = false;
             if (session.AuthorizeHyperlinkInsertion(target) is { } protectionFailure)
@@ -60,7 +61,7 @@ public sealed partial class MainWindow
         }
 
         // WPF preserves every selected area and repeats the accepted link at the then-current
-        // primary anchor/grouped sheets. Only the initial execution uses the dialog's frozen target.
+        // active cell/grouped sheets. Only the initial execution uses the dialog's frozen target.
         var result = session.ExecuteRepeatableCommandPreservingSelection(CreateCommand);
         if (!result.Success)
         {

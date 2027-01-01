@@ -298,7 +298,7 @@ public sealed class AvaloniaHyperlinkContextTargetTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public Task RibbonAndCommandK_KeepPrimaryAnchorAndWpfSelectionAftermath(bool keyboard, bool moveSelection) => Run(async window =>
+    public Task RibbonAndCommandK_UseActiveCellAndPreserveSelection(bool keyboard, bool moveSelection) => Run(async window =>
     {
         var sheet = window.Session.ActiveSheet;
         var anchor = At(sheet, 1, 1);
@@ -316,8 +316,8 @@ public sealed class AvaloniaHyperlinkContextTargetTests
         }
         await Drain();
         var dialog = Dialog(window);
-        Find<TextBox>(dialog, "HyperlinkDisplayTextBox").Text.Should().Be("Anchor");
-        Find<TextBox>(dialog, "HyperlinkTargetTextBox").Text = "https://example.test/anchor-edited";
+        Find<TextBox>(dialog, "HyperlinkDisplayTextBox").Text.Should().Be("Active");
+        Find<TextBox>(dialog, "HyperlinkTargetTextBox").Text = "https://example.test/active-edited";
         if (moveSelection)
         {
             window.Session.SelectCell(At(sheet, 3, 3));
@@ -325,8 +325,8 @@ public sealed class AvaloniaHyperlinkContextTargetTests
         }
         await Finish(dialog, true);
         if (keyTask is not null) await keyTask;
-        sheet.Hyperlinks[anchor].Should().Be("https://example.test/anchor-edited");
-        sheet.Hyperlinks[active].Should().Be("https://example.test/active");
+        sheet.Hyperlinks[anchor].Should().Be("https://example.test/anchor");
+        sheet.Hyperlinks[active].Should().Be("https://example.test/active-edited");
         sheet.Hyperlinks.Should().NotContainKey(At(sheet, 3, 3));
         // WPF's InsertLink -> TryExecuteRepeatableCommand synchronizes all selected areas and
         // preserves its selection anchor through the shared selection-preserving session pipeline.
@@ -343,7 +343,7 @@ public sealed class AvaloniaHyperlinkContextTargetTests
         SeedLink(first, At(first, 1, 1), "Anchor", "https://example.test/anchor");
         SeedLink(first, clicked, "Clicked", "https://example.test/old");
         foreach (var sheet in new[] { first, second })
-            SeedLink(sheet, At(sheet, 3, 3), "Next", "https://example.test/next");
+            SeedLink(sheet, At(sheet, 4, 4), "Next", "https://example.test/next");
         SelectAreas(window, At(first, 1, 1));
         await ClickMenu(window, "Hyperlink", clicked);
         var dialog = Dialog(window);
@@ -362,12 +362,12 @@ public sealed class AvaloniaHyperlinkContextTargetTests
 
         foreach (var sheet in new[] { first, second })
         {
-            var next = At(sheet, 3, 3);
+            var next = At(sheet, 4, 4);
             sheet.Hyperlinks[next].Should().Be("https://example.test/accepted");
             sheet.GetValue(next).Should().Be(new TextValue("Accepted text"));
             sheet.HyperlinkMetadata[next].Should().Be(new HyperlinkMetadata(
                 HyperlinkTargetKind.ExistingFileOrWebPage, "Clicked tip", "Clicked bookmark"));
-            sheet.Hyperlinks.Should().NotContainKey(At(sheet, 4, 4), "repeat uses the primary anchor, not the active cell");
+            sheet.Hyperlinks.Should().NotContainKey(At(sheet, 3, 3), "repeat uses the active cell");
         }
         first.Hyperlinks[clicked].Should().Be("https://example.test/accepted");
         second.Hyperlinks.Should().NotContainKey(At(second, 2, 2), "repeat must not reuse the original clicked coordinate");
@@ -375,10 +375,10 @@ public sealed class AvaloniaHyperlinkContextTargetTests
         window.Session.GetUndoHistory(10).Should().HaveCount(2);
         AssertSelection(window, selection);
         window.Session.UndoLastEdit().Success.Should().BeTrue();
-        foreach (var sheet in new[] { first, second }) sheet.Hyperlinks[At(sheet, 3, 3)].Should().Be("https://example.test/next");
+        foreach (var sheet in new[] { first, second }) sheet.Hyperlinks[At(sheet, 4, 4)].Should().Be("https://example.test/next");
         first.Hyperlinks[clicked].Should().Be("https://example.test/accepted");
         window.Session.RedoLastEdit().Success.Should().BeTrue();
-        foreach (var sheet in new[] { first, second }) sheet.Hyperlinks[At(sheet, 3, 3)].Should().Be("https://example.test/accepted");
+        foreach (var sheet in new[] { first, second }) sheet.Hyperlinks[At(sheet, 4, 4)].Should().Be("https://example.test/accepted");
     });
 
     [Theory]
