@@ -35,6 +35,7 @@ internal static class XlsxFutureFunctionPrefixer
     public static string AddPrefixes(string formula)
     {
         if (string.IsNullOrEmpty(formula)) return formula;
+        formula = StoreDeletedSheetReferences(formula);
         formula = WrapSpillReferences(formula);
         formula = StoreImplicitIntersections(formula);
         formula = AddParameterPrefixes(formula);
@@ -561,6 +562,44 @@ internal static class XlsxFutureFunctionPrefixer
         for (int i = letters; i < name.Length; i++)
             if (!char.IsDigit(name[i])) return false;
         return true;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex DeletedSheetCellTail = new(
+        @"\G(?:\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?[0-9]+:\$?[0-9]+)(?![A-Za-z0-9_.(])",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A reference into a deleted sheet shows as #REF!A1 (or #REF!$A$1:$A$3) in Excel, but Excel
+    /// stores it in a file as a bare #REF!: it refuses to open a workbook whose formula or defined
+    /// name holds #REF!A1. An .xls file keeps the cell part, so a workbook loaded from one has it.
+    /// </summary>
+    internal static string StoreDeletedSheetReferences(string formula)
+    {
+        if (formula.IndexOf("#REF!", StringComparison.OrdinalIgnoreCase) < 0) return formula;
+        var output = new StringBuilder(formula.Length);
+        int i = 0;
+        while (i < formula.Length)
+        {
+            char ch = formula[i];
+            if (ch is '"' or '\'')
+            {
+                int end = SkipQuoted(formula, i);
+                output.Append(formula, i, end - i);
+                i = end;
+                continue;
+            }
+            if (string.Compare(formula, i, "#REF!", 0, 5, StringComparison.OrdinalIgnoreCase) == 0)
+            {
+                output.Append(formula, i, 5);
+                i += 5;
+                if (DeletedSheetCellTail.Match(formula, i) is { Success: true } tail && tail.Index == i)
+                    i += tail.Length;
+                continue;
+            }
+            output.Append(ch);
+            i++;
+        }
+        return output.ToString();
     }
 
     private static int SkipQuoted(string formula, int start)
