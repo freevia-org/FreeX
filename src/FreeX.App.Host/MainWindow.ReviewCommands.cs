@@ -141,7 +141,7 @@ public partial class MainWindow
         if (_isOpeningFile || _isSavingFile)
             return;
 
-        var source = SheetGrid.SelectedRange?.Start ?? _session.ActiveCell;
+        var source = SheetGrid.ActiveCell ?? _session.ActiveCell;
         var sheet = _workbook.GetSheet(source.Sheet);
         if (sheet is null)
             return;
