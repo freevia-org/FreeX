@@ -46,6 +46,31 @@ public class EquationRoundTripTests
         return XDocument.Load(entry);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Inserted_equations_preserve_revision_on_round_trip(bool display)
+    {
+        var equation = Equation.FromText("x + y");
+        equation.IsDisplayMath = display;
+        var run = Run.FromEquation(equation);
+        run.Revision = RevisionKind.Inserted;
+        run.RevisionAuthor = "Reviewer";
+        run.RevisionDateXml = "2026-01-01T00:00:00Z";
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(run);
+        var doc = new TextDocument();
+        doc.Blocks.Add(paragraph);
+
+        var xml = WriteDocumentXml(doc);
+        var insertion = Assert.Single(xml.Descendants(W + "ins"));
+        Assert.NotEmpty(insertion.Descendants(M + "oMath"));
+        var restored = RoundTrip(doc).Paragraphs.Single().Runs.Single(r => r.Equation is not null);
+        Assert.Equal(RevisionKind.Inserted, restored.Revision);
+        Assert.Equal("Reviewer", restored.RevisionAuthor);
+        Assert.Equal(display, restored.Equation!.IsDisplayMath);
+    }
+
     [Fact]
     public void PlainTextEquation_SurvivesRoundTrip()
     {
