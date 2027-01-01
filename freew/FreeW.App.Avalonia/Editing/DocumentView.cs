@@ -31164,7 +31164,7 @@ public sealed partial class DocumentView : Control
         {
             FieldKind = RunFieldKind.PageNumber
         });
-        MarkTrackedGalleryParagraph(paragraph);
+        MarkTrackedInsertedParagraph(paragraph);
         _editingSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
@@ -31177,11 +31177,11 @@ public sealed partial class DocumentView : Control
             return;
 
         var paragraph = DocumentOps.CreateHorizontalRule();
-        MarkTrackedGalleryParagraph(paragraph);
+        MarkTrackedInsertedParagraph(paragraph);
         MutationSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
-    private void MarkTrackedGalleryParagraph(Paragraph paragraph)
+    private void MarkTrackedInsertedParagraph(Paragraph paragraph)
     {
         if (!TrackChangesEnabled)
             return;
@@ -33968,13 +33968,21 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void InsertObjectRun(Run run)
     {
-        if (IsEditingLocked || _hfCaret is not null)
+        var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
+        if (IsEditingLocked || !permission.IsAllowed || permission.RequiresTrackedChanges && !TrackChangesEnabled
+            || _hfCaret is not null)
             return;
+
+        if (TrackChangesEnabled && run.Revision == RevisionKind.None)
+        {
+            run.Revision = RevisionKind.Inserted;
+            run.RevisionAuthor = RevisionAuthor;
+            run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+        }
 
         if (_cellCaret is not null)
         {
-            if (run.Image is not null)
-                InsertCellPicture(run);
+            InsertCellObjectRun(run);
             return;
         }
 
@@ -33987,7 +33995,9 @@ public sealed partial class DocumentView : Control
             if (index < 0)
             {
                 index = _doc.Blocks.Count;
-                MutationBus.Execute(new InsertBlockCommand(index, new Paragraph()));
+                var paragraph = new Paragraph();
+                MarkTrackedInsertedParagraph(paragraph);
+                MutationBus.Execute(new InsertBlockCommand(index, paragraph));
             }
         }
 
