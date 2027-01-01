@@ -11663,7 +11663,7 @@ public sealed partial class DocumentView : Control
     // Word leaves a little more room between the separator and first note, then preserves
     // paragraph-like space between consecutive notes and below the final note.
     private const double FootnoteTopPadding = 7.0;
-    private const double FootnoteInterNoteSpacing = 15.0;
+    private const double FootnoteInterNoteSpacing = DocumentNoteRegionPlanner.DefaultRowGapDip;
     private const double FootnoteTrailingPadding = 6.0;
     // Word reserves a small additional body-frame clearance above a footnote band.
     // Keep that reserve out of the painted note geometry; it only controls reflow.
@@ -13379,7 +13379,9 @@ public sealed partial class DocumentView : Control
                 var page = continuation.Pages[fragmentPageIndex];
                 var physicalPage = PhysicalPageForFootnoteFragment(logicalBodyPage, fragmentPageIndex);
                 var geometry = FootnotePageGeometry(logicalBodyPage, physicalPage);
-                var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
+                var separatorWidth = page.SeparatorKind == DocumentFootnoteSeparatorKind.Continuation
+                    ? geometry.Width
+                    : Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
                 var pageTop = _surfacePlan.PageTopDip(physicalPage);
                 var pageBottom = pageTop + geometry.Height;
                 var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, pageBottom - geometry.FooterDistance);

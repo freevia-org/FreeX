@@ -462,6 +462,11 @@ public sealed partial class MainWindow
 
     private const double SelectDataSourceWpfListHeight = 72;
 
+    private bool TryParseChartDataSourceRange(string text, out GridRange range) =>
+        ChartInputParser.TryParseDataRange(text, _session.ActiveSheet.Id,
+            name => _session.Workbook.GetSheet(name)?.Id, out range) ||
+        TryParseDefinedNameRange(text, out range);
+
     private async Task ShowSelectChartDataDialog()
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
@@ -789,8 +794,7 @@ public sealed partial class MainWindow
             string SeriesName(int index) => UiText.Format("SelectDataSource_SeriesNameFormat", index);
             string CategoryName(int index) => UiText.Format("SelectDataSource_CategoryNameFormat", index);
             SelectDataSourcePreview preview;
-            if (ChartInputParser.TryParseDataRange(rangeText, _session.ActiveSheet.Id,
-                    name => _session.Workbook.GetSheet(name)?.Id, out var previewRange) &&
+            if (TryParseChartDataSourceRange(rangeText, out var previewRange) &&
                 _session.Workbook.GetSheet(previewRange.Start.Sheet) is { } previewSheet)
             {
                 var previewChart = new ChartModel { DataRange = previewRange };
@@ -831,8 +835,7 @@ public sealed partial class MainWindow
             canEditNames = sourceChart is { IsPivotChart: false } original &&
                 (!isStock || pendingStock.Count > 0) &&
                 (switchRowColumnCheck.IsChecked == true) == original.SeriesInRows &&
-                ChartInputParser.TryParseDataRange(rangeText, _session.ActiveSheet.Id,
-                    name => _session.Workbook.GetSheet(name)?.Id, out var currentRange) &&
+                TryParseChartDataSourceRange(rangeText, out var currentRange) &&
                 currentRange == original.DataRange && categoriesCheck.IsChecked == original.FirstColIsCategories;
             if (canEditNames && sourceChart is { } editable)
             {
@@ -1232,11 +1235,7 @@ public sealed partial class MainWindow
             var rangeText = rangeBox.Text ?? string.Empty;
             // WPF validates in the dialog: an unusable range warns, keeps the dialog open and puts the
             // caret back in the range editor with its text selected.
-            if (!ChartInputParser.TryParseDataRange(
-                    rangeText,
-                    _session.ActiveSheet.Id,
-                    name => _session.Workbook.GetSheet(name)?.Id,
-                    out _))
+            if (!TryParseChartDataSourceRange(rangeText, out _))
             {
                 await AvaloniaUserMessageDialog.ShowWarningAsync(
                     dialog,
