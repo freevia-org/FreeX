@@ -10603,14 +10603,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             end.Col < CellAddress.MaxCol ? GetWorksheetBorderStyle(start.Row, end.Col + 1)?.BorderLeft ?? default : default);
     }
 
-    private CellBorderPanel? CreateWorksheetBorderLayer(CellAddress address, double zoomFactor)
+    private CellBorderPanel? CreateWorksheetBorderLayer(CellAddress address, double zoomFactor, bool reverseDiagonals = false)
     {
         var style = GetWorksheetBorderStyle(address.Row, address.Col);
         if (style is null || !HasVisibleCellBorder(style))
             return null;
 
         return new CellBorderPanel(style, ResolveCellBorderNeighborEdges(address), zoomFactor,
-            _session.Workbook.Theme, centerEdges: true) { ZIndex = 40 };
+            _session.Workbook.Theme, centerEdges: true, reverseDiagonals: reverseDiagonals) { ZIndex = 40 };
     }
 
     /// <summary>
@@ -10656,7 +10656,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private Canvas CreateMergedBorderPerimeter(
         GridRange merge, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns,
-        int rowIndex, int colIndex, int rowSpan, int colSpan, double zoomFactor, CellStyle? anchorStyle)
+        int rowIndex, int colIndex, int rowSpan, int colSpan, double zoomFactor, CellStyle? anchorStyle,
+        bool reverseDiagonals = false)
     {
         var canvas = new Canvas { IsHitTestVisible = false, ClipToBounds = false, ZIndex = 40 };
         AutomationProperties.SetAutomationId(canvas, "WorksheetMergedBorderPerimeter");
@@ -10747,7 +10748,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 BorderDiagonalDown = diagonalStyle.BorderDiagonalDown,
                 BorderDiagonalUp = diagonalStyle.BorderDiagonalUp
             };
-            var panel = new CellBorderPanel(diagonals, zoomFactor: zoomFactor, theme: workbook.Theme, diagonalBounds: bounds)
+            var panel = new CellBorderPanel(diagonals, zoomFactor: zoomFactor, theme: workbook.Theme,
+                diagonalBounds: bounds, reverseDiagonals: reverseDiagonals)
             {
                 Width = xOffsets[colSpan],
                 Height = yOffsets[rowSpan]
