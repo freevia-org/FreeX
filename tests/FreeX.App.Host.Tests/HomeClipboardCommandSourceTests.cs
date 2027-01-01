@@ -33,9 +33,9 @@ public sealed class HomeClipboardCommandSourceTests
         var options = DialogSourceTestSupport.ReadHostSources("MainWindow.PasteOptions.cs");
         var execution = DialogSourceTestSupport.ReadHostSources("MainWindow.CommandExecution.cs");
 
-        clipboard.Should().Contain("if (!pasteOutcome.IsNoOp)\n                    RecordCompletedCellPaste(clip.IsCut);");
-        clipboard.Should().Contain("if (!externalPasteOutcome.IsNoOp)\n            RecordCompletedCellPaste(clipboardCutMoveCompleted: false);");
-        clipboard.Should().Contain("SynchronizeWorkbookSessionSelection();\n        _session.RecordCompletedPaste(clipboardCutMoveCompleted);");
+        clipboard.Should().Contain("if (!pasteOutcome.IsNoOp)\n                    RecordCompletedCellPaste(clip.IsCut, pasteOutcome);");
+        clipboard.Should().Contain("if (!externalPasteOutcome.IsNoOp)\n            RecordCompletedCellPaste(clipboardCutMoveCompleted: false, externalPasteOutcome);");
+        clipboard.Should().Contain("SynchronizeWorkbookSessionSelection();\n        // The pasted rows that follow their content are fitted again, in the paste's undo step.\n        _session.RefitRowsAfterCellChanges(outcome.AffectedCells ?? []);\n        _session.RecordCompletedPaste(clipboardCutMoveCompleted);");
         options.Should().Contain("_session.LastPasteRange != pastedRange");
         options.Should().Contain("ApplyWorkbookSessionHistoryResult(_session.UndoLastPasteForOptions(), preservePasteCopy: true)");
         execution.Should().Contain("if (!result.IsNoOp && !preservePasteCopy)");
