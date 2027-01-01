@@ -170,7 +170,7 @@ public sealed class XlsxWorksheetSheetDataLayoutReaderTests
     }
 
     [Fact]
-    public void ReadSheetDataLayout_TreatsNonCustomTallRowHeightAsAutofitDisplayHint()
+    public void ReadSheetDataLayout_ReadsANonCustomTallRowHeightInPoints()
     {
         var worksheet = new XDocument(
             new XElement(WorksheetNs + "worksheet",
@@ -192,7 +192,8 @@ public sealed class XlsxWorksheetSheetDataLayoutReaderTests
         var layout = XlsxWorksheetRowColumnLayoutReader.ReadSheetDataLayout(worksheet, WorksheetNs);
 
         layout.RowColumnLayout.RowHeights[1].Should().BeApproximately(20, 0.0001);
-        layout.RowColumnLayout.RowHeights[2].Should().BeApproximately(59, 0.0001);
+        // Checked in Excel: a wrapped row it fitted to 58pt shows at 58pt, as stored.
+        layout.RowColumnLayout.RowHeights[2].Should().BeApproximately(81, 0.0001);
         layout.RowColumnLayout.RowHeights[3].Should().BeApproximately(24, 0.0001);
     }
 
