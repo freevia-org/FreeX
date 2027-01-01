@@ -185,7 +185,7 @@ public static partial class FormulaReferenceCycler
             inString = !inString;
         }
 
-        return false;
+        return inString;
     }
 
     private static bool TryCycleReference(string reference, out string cycled)
