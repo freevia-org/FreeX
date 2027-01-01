@@ -29,7 +29,19 @@ internal static class X11WindowActivator
         if (!IsX11WindowHandle(platformHandle?.HandleDescriptor, platformHandle?.Handle ?? IntPtr.Zero))
             return;
 
-        var display = XOpenDisplay(IntPtr.Zero);
+        IntPtr display;
+        try
+        {
+            display = XOpenDisplay(IntPtr.Zero);
+        }
+        catch (DllNotFoundException)
+        {
+            return;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return;
+        }
         if (display == IntPtr.Zero)
             return;
 
