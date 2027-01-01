@@ -560,7 +560,7 @@ public sealed class ReferencesTabTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void InsertCrossReference_declines_when_tracking_is_required(bool protectedMode)
+    public void InsertCrossReference_records_revision_when_tracking_is_required(bool protectedMode)
     {
         var target = Heading("Intro", 1);
         var host = new Paragraph("See ");
@@ -571,9 +571,17 @@ public sealed class ReferencesTabTests
         else view.ToggleTrackChanges();
 
         view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        var field = host.Runs.Single(run => run.CrossReference is not null);
+        field.Revision.Should().Be(RevisionKind.Inserted);
+        field.RevisionAuthor.Should().NotBeNullOrEmpty();
+        field.RevisionDateXml.Should().NotBeNullOrEmpty();
+        target.BookmarkNames.Should().NotBeEmpty();
+        view.CanUndo.Should().BeTrue();
+        view.Undo();
         host.PlainText.Should().Be("See ");
         target.BookmarkNames.Should().BeEmpty();
-        view.CanUndo.Should().BeFalse();
+        view.Redo();
+        host.Runs.Single(run => run.CrossReference is not null).Revision.Should().Be(RevisionKind.Inserted);
     }
 
     [Theory]

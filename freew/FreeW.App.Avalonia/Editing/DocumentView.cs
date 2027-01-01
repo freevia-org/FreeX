@@ -31533,9 +31533,7 @@ public sealed partial class DocumentView : Control
     public void InsertCrossReference(CrossRefType type, CrossRefTarget target, CrossRefInsertAs insertAs, bool hyperlink)
     {
         var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
-        // The cross-reference command appends a field and may create a bookmark. It does
-        // not yet record either operation as a tracked insertion.
-        if (!permission.IsAllowed || permission.RequiresTrackedChanges || TrackChangesEnabled
+        if (!permission.IsAllowed || permission.RequiresTrackedChanges && !TrackChangesEnabled
             || _hfCaret is not null || _shapeCaret is not null || _cellCaret is not null
             || _nestedCaret is not null || SelectedCellRange is not null)
             return;
@@ -31565,7 +31563,9 @@ public sealed partial class DocumentView : Control
             type,
             target,
             insertAs,
-            hyperlink);
+            hyperlink,
+            TrackChangesEnabled ? RevisionAuthor : null,
+            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
 
         _cellCaret = null;
         _caret = new DocPosition(result.HostBlockIndex, BlockLength(result.HostBlockIndex));

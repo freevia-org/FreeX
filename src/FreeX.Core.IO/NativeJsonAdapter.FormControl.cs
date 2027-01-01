@@ -21,6 +21,7 @@ public sealed partial class NativeJsonAdapter
         public int? Increment { get; set; }
         public int? PageChange { get; set; }
         public int? SelectedIndex { get; set; }
+        public string? Macro { get; set; }
         // Absent (null) for a control that sizes with cells, the default.
         public bool? SizesWithCells { get; set; }
         // Absent (null) for a control that moves with cells, the default.
@@ -45,7 +46,8 @@ public sealed partial class NativeJsonAdapter
         Max = control.Max,
         Increment = control.Increment,
         PageChange = control.PageChange,
-        SelectedIndex = control.SelectedIndex
+        SelectedIndex = control.SelectedIndex,
+        Macro = control.Macro
     };
 
     private static bool IsFormControlOnSheet(FormControlModel control, SheetId sheetId) =>
@@ -76,7 +78,8 @@ public sealed partial class NativeJsonAdapter
                 Max = dto.Max,
                 Increment = dto.Increment,
                 PageChange = dto.PageChange,
-                SelectedIndex = dto.SelectedIndex
+                SelectedIndex = dto.SelectedIndex,
+                Macro = dto.Macro
             };
         }
         catch (FormatException)
