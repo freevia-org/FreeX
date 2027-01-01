@@ -91,7 +91,7 @@ public static partial class ChartRenderer
                     chart.XAxisMinorGridlineThickness);
                 ApplyTickAndLabelStyle(axis, chart.XAxisMajorTickStyle, chart.XAxisMinorTickStyle, chart.ShowXAxisLabels);
                 ApplyAxisLabelStyle(axis, chart.ResolveXAxisLabelTextColor(theme), chart.XAxisLabelFontSize, chart.XAxisLabelAngle);
-                ApplyAxisLineStyle(axis, chart.XAxisLineColor, chart.XAxisLineThickness, IsCategoryAxis(chart, axis));
+                ApplyAxisLineStyle(axis, chart.XAxisLineColor, chart.XAxisLineThickness, IsCategoryAxis(chart, axis), chart.XAxisLineSuppressed);
             }
             else if (axis.Position is AxisPosition.Left or AxisPosition.Right)
             {
@@ -145,7 +145,7 @@ public static partial class ChartRenderer
                     chart.YAxisMinorGridlineThickness);
                 ApplyTickAndLabelStyle(axis, chart.YAxisMajorTickStyle, chart.YAxisMinorTickStyle, chart.ShowYAxisLabels);
                 ApplyAxisLabelStyle(axis, chart.ResolveYAxisLabelTextColor(theme), chart.YAxisLabelFontSize, chart.YAxisLabelAngle);
-                ApplyAxisLineStyle(axis, chart.YAxisLineColor, chart.YAxisLineThickness, IsCategoryAxis(chart, axis));
+                ApplyAxisLineStyle(axis, chart.YAxisLineColor, chart.YAxisLineThickness, IsCategoryAxis(chart, axis), chart.YAxisLineSuppressed);
             }
         }
 
@@ -613,9 +613,9 @@ public static partial class ChartRenderer
     /// none at all, so a chart whose axis line was never formatted shows no dark value-axis rule. An authored
     /// colour (Format Axis > Line) always draws the line, on either kind of axis.
     /// </summary>
-    private static void ApplyAxisLineStyle(Axis axis, CellColor? color, double thickness, bool isCategoryAxis)
+    private static void ApplyAxisLineStyle(Axis axis, CellColor? color, double thickness, bool isCategoryAxis, bool suppressed)
     {
-        if (color is null && !isCategoryAxis)
+        if (suppressed || (color is null && !isCategoryAxis))
         {
             axis.AxislineStyle = LineStyle.None;
             return;

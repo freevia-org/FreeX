@@ -342,6 +342,9 @@ public sealed record ChartLayoutOptions(
     public bool? SecondaryAxisShowLabels { get; init; }
     public CellColor? SecondaryAxisLineColor { get; init; }
     public double? SecondaryAxisLineThickness { get; init; }
+    public bool? XAxisLineSuppressed { get; init; }
+    public bool? YAxisLineSuppressed { get; init; }
+    public bool? SecondaryAxisLineSuppressed { get; init; }
     public bool ClearXAxisLineColor { get; init; }
     public bool ClearYAxisLineColor { get; init; }
     public bool ClearSecondaryAxisLineColor { get; init; }
@@ -659,6 +662,9 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             YAxisTickLabelPosition = chart.YAxisTickLabelPosition,
             SecondaryAxisTickLabelPosition = chart.SecondaryAxisTickLabelPosition,
             SecondaryAxisShowLabels = chart.SecondaryAxisShowLabels,
+            XAxisLineSuppressed = chart.XAxisLineSuppressed,
+            YAxisLineSuppressed = chart.YAxisLineSuppressed,
+            SecondaryAxisLineSuppressed = chart.SecondaryAxisLineSuppressed,
             SecondaryAxisLineColor = chart.SecondaryAxisLineColor,
             SecondaryAxisLineThickness = chart.SecondaryAxisLineThickness,
             SecondaryAxisMajorTickStyle = chart.SecondaryAxisMajorTickStyle,
