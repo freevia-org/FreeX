@@ -54,6 +54,7 @@ internal sealed class CellBorderPanel : Panel
     private readonly WorkbookTheme _theme;
     private readonly Rect? _diagonalBounds;
     private readonly bool _centerEdges;
+    private readonly bool _reverseDiagonals;
     private Size _lastArrange = new(-1, -1);
     private TopLevel? _subscribedTopLevel;
 
@@ -69,7 +70,8 @@ internal sealed class CellBorderPanel : Panel
         double zoomFactor = 1.0,
         WorkbookTheme? theme = null,
         Rect? diagonalBounds = null,
-        bool centerEdges = false)
+        bool centerEdges = false,
+        bool reverseDiagonals = false)
     {
         _style = style;
         _neighbors = neighbors;
@@ -77,6 +79,7 @@ internal sealed class CellBorderPanel : Panel
         _theme = theme ?? WorkbookTheme.Office;
         _diagonalBounds = diagonalBounds;
         _centerEdges = centerEdges;
+        _reverseDiagonals = reverseDiagonals;
         IsHitTestVisible = false;
         ClipToBounds = diagonalBounds.HasValue;
     }
@@ -169,10 +172,14 @@ internal sealed class CellBorderPanel : Panel
         // Down = Top-Left → Bottom-Right  (Excel diagonalDown="1")
         // Up   = Bottom-Left → Top-Right  (Excel diagonalUp="1")
         var diagonal = _diagonalBounds ?? new Rect(0, 0, w, h);
-        if (_style.BorderDiagonalDown.Style != BorderStyle.None)
-            AddDiagonal(_style.BorderDiagonalDown, new Point(diagonal.Left, diagonal.Top), new Point(diagonal.Right, diagonal.Bottom));
-        if (_style.BorderDiagonalUp.Style != BorderStyle.None)
-            AddDiagonal(_style.BorderDiagonalUp, new Point(diagonal.Left, diagonal.Bottom), new Point(diagonal.Right, diagonal.Top));
+        // A mirrored worksheet capture reverses the local X axis. Compensate so
+        // diagonal styles retain their physical slope in the rendered image.
+        var down = _reverseDiagonals ? _style.BorderDiagonalUp : _style.BorderDiagonalDown;
+        var up = _reverseDiagonals ? _style.BorderDiagonalDown : _style.BorderDiagonalUp;
+        if (down.Style != BorderStyle.None)
+            AddDiagonal(down, new Point(diagonal.Left, diagonal.Top), new Point(diagonal.Right, diagonal.Bottom));
+        if (up.Style != BorderStyle.None)
+            AddDiagonal(up, new Point(diagonal.Left, diagonal.Bottom), new Point(diagonal.Right, diagonal.Top));
     }
 
     private void AddEdge(CellBorder border, Point p1, Point p2, bool isHorizontal)
