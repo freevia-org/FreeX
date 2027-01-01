@@ -787,6 +787,27 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ReservesHeightForStructuredNAryOperand() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var operand = new Equation([MathRun.Fraction(
+                Equation.FromText("numerator"),
+                new Equation([MathRun.Fraction("innerTop", "innerBottom")]))]);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromEquation(new Equation([MathRun.NAry("\u2211", null, null, operand)])));
+            doc.Blocks.Add(paragraph);
+            doc.Blocks.Add(new Paragraph("Z"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).OfType<PdfText>().ToArray();
+            var bottom = text.Single(t => t.Text == "innerBottom");
+            var following = text.Single(t => t.Text == "Z");
+            bottom.Y.Should().BeGreaterThan(following.Y, "the next paragraph must follow the entire operand");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_CentersUpperAndLowerEquationLimits() =>
         Session.Dispatch(() =>
         {
