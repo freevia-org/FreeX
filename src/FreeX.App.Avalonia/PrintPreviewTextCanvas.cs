@@ -264,6 +264,54 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         }
 
         var forward = key == Key.Right;
+        // A single logical word can be painted in several differently formatted runs.
+        // Navigate in the source text and translate the result back to a painted run.
+        if (word && _sources.TryGetValue(_runs[run].InstructionIndex, out var wordSource) &&
+            (forward ? wordSource.Offset + offset < wordSource.Text.Length : wordSource.Offset + offset > 0) &&
+            wordSource.Offset >= 0 && wordSource.Offset + text.Length <= wordSource.Text.Length &&
+            wordSource.Text.AsSpan(wordSource.Offset, text.Length).SequenceEqual(text.AsSpan()))
+        {
+            var target = MoveWordOffset(wordSource.Text, wordSource.Offset + offset, forward);
+            for (var i = 0; i < _runs.Count; i++)
+            {
+                var entry = _runs[i];
+                if (!_sources.TryGetValue(entry.InstructionIndex, out var segment) ||
+                    segment.GroupIndex != wordSource.GroupIndex)
+                    continue;
+                var length = _logicalText[entry.Block].Length;
+                var end = segment.Offset + length;
+                if (target < segment.Offset || target > end ||
+                    (forward && target == end && target < wordSource.Text.Length) ||
+                    (!forward && target == segment.Offset && target > 0))
+                    continue;
+                return new TextPosition(i, target - segment.Offset);
+            }
+            // The target may be in an unpainted gap. Choose the closest run in
+            // the direction of travel within this group.
+            var candidates = _runs.Select((entry, i) => (entry, i))
+                .Where(item => _sources.TryGetValue(item.entry.InstructionIndex, out var segment) &&
+                    segment.GroupIndex == wordSource.GroupIndex)
+                .Select(item => (item.i, Segment: _sources[item.entry.InstructionIndex],
+                    Length: _logicalText[item.entry.Block].Length))
+                .Where(item => forward ? item.Segment.Offset >= target : item.Segment.Offset + item.Length <= target)
+                .OrderBy(item => forward ? item.Segment.Offset : -(item.Segment.Offset + item.Length))
+                .ToArray();
+            if (candidates.Length > 0)
+            {
+                var candidate = candidates[0];
+                return new TextPosition(candidate.i, forward ? 0 : candidate.Length);
+            }
+            var edge = _runs.Select((entry, i) => (entry, i))
+                .Where(item => _sources.TryGetValue(item.entry.InstructionIndex, out var segment) &&
+                    segment.GroupIndex == wordSource.GroupIndex)
+                .OrderBy(item => _sources[item.entry.InstructionIndex].Offset)
+                .ToArray();
+            if (edge.Length > 0)
+            {
+                var item = forward ? edge[^1] : edge[0];
+                return new TextPosition(item.i, forward ? _logicalText[item.entry.Block].Length : 0);
+            }
+        }
         while (forward && offset == text.Length && run + 1 < _runs.Count)
         {
             text = _logicalText[_runs[++run].Block];
@@ -280,25 +328,31 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         if (index < 0)
             index = ~index - 1;
         if (word)
-        {
-            bool IsWord(int i) => i >= 0 && i < boundaries.Length &&
-                (char.IsLetterOrDigit(text, boundaries[i]) || text[boundaries[i]] == '_');
-            if (forward)
-            {
-                while (index < boundaries.Length && IsWord(index)) index++;
-                while (index < boundaries.Length && !IsWord(index)) index++;
-            }
-            else
-            {
-                if (index >= boundaries.Length || boundaries[index] == offset) index--;
-                while (index >= 0 && !IsWord(index)) index--;
-                while (index > 0 && IsWord(index - 1)) index--;
-            }
-        }
-        else
-            index += forward ? 1 : (index >= 0 && boundaries[index] < offset ? 0 : -1);
+            return new TextPosition(run, MoveWordOffset(text, offset, forward));
+        index += forward ? 1 : (index >= 0 && boundaries[index] < offset ? 0 : -1);
 
         return new TextPosition(run, index < 0 ? 0 : index >= boundaries.Length ? text.Length : boundaries[index]);
+    }
+
+    private static int MoveWordOffset(string text, int offset, bool forward)
+    {
+        var boundaries = StringInfo.ParseCombiningCharacters(text);
+        var index = Array.BinarySearch(boundaries, Math.Clamp(offset, 0, text.Length));
+        if (index < 0) index = ~index - 1;
+        bool IsWord(int i) => i >= 0 && i < boundaries.Length &&
+            (char.IsLetterOrDigit(text, boundaries[i]) || text[boundaries[i]] == '_');
+        if (forward)
+        {
+            while (index < boundaries.Length && IsWord(index)) index++;
+            while (index < boundaries.Length && !IsWord(index)) index++;
+        }
+        else
+        {
+            if (index >= boundaries.Length || (index >= 0 && boundaries[index] == offset)) index--;
+            while (index >= 0 && !IsWord(index)) index--;
+            while (index > 0 && IsWord(index - 1)) index--;
+        }
+        return index < 0 ? 0 : index >= boundaries.Length ? text.Length : boundaries[index];
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
