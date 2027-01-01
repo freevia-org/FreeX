@@ -31603,7 +31603,7 @@ public sealed partial class DocumentView : Control
                 _caret.Block, hostIndex, type, target, insertAs, hyperlink,
                 TrackChangesEnabled ? RevisionAuthor : null,
                 TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
-                _caret.Offset);
+                _caret.Offset, replacing ? host : null);
 
             _cellCaret = null;
             _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);

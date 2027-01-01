@@ -573,6 +573,12 @@ public sealed class ReferencesTabTests
         view.Document.Blocks.Count.Should().Be(4);
         ((Paragraph)view.Document.Blocks[0]).PlainText.Should().Be("See old");
         target.BookmarkNames.Should().BeEmpty();
+        target.BlockContentControl = BlockContentControl.GroupRegion() with
+        {
+            LockMode = ContentControlLockMode.ContentLocked
+        };
+        view.CanRedo.Should().BeFalse();
+        target.BlockContentControl = null;
         view.Redo();
         ((Paragraph)view.Document.Blocks[0]).PlainText.Should().Be("See Introil");
     }
