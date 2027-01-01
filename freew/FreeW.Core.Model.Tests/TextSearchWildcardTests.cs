@@ -28,12 +28,39 @@ public sealed class TextSearchWildcardTests
     [InlineData("h[ae]llo",    @"h[ae]llo")]         // class embedded in word
     [InlineData("t*[aeiou]t",  @"t.*?[aeiou]t")]    // * plus class
     [InlineData("a.b",          @"a\.b")]            // . is not a wildcard — must be escaped
-    [InlineData("(test)",       @"\(test\)")]        // parens are literals
+    [InlineData("(test)",       @"(?:test)")]
+    [InlineData(@"\(test\)",  @"\(test\)")]
+    [InlineData("a@",           @"a+")]
+    [InlineData("(ab){2,3}",   @"(?:ab){2,3}")]
+    [InlineData("[a-z]{2,}",    @"[a-z]{2,}")]
     [InlineData("a+b",          @"a\+b")]            // + is literal
     public void WildcardToRegex_ProducesExpectedPattern(string wildcard, string expectedRegex)
     {
         var actual = TextSearch.WildcardToRegex(wildcard);
         Assert.Equal(expectedRegex, actual);
+    }
+
+    [Theory]
+    [InlineData("aa b aaa", "a@", "aa|aaa")]
+    [InlineData("ab abab ababab", "(ab){2,3}", "abab|ababab")]
+    [InlineData("a12 b123 c1234", "[0-9]{2,3}", "12|123|123")]
+    [InlineData("(cat) cat", @"\(cat\)", "(cat)")]
+    [InlineData("a@b aaab", @"a\@b", "a@b")]
+    public void FindAll_WordRepetitionAndEscapes(string text, string pattern, string expected)
+    {
+        var matches = TextSearch.FindAll(text, pattern, matchCase: true, wholeWord: false, useWildcards: true)
+            .Select(m => text.Substring(m.Start, m.Length));
+        Assert.Equal(expected, string.Join("|", matches));
+    }
+
+    [Theory]
+    [InlineData("(abc")]
+    [InlineData("abc)")]
+    [InlineData(@"abc\")]
+    [InlineData("a{3,2}")]
+    public void FindAll_MalformedWordPatternReturnsNoMatches(string pattern)
+    {
+        Assert.Empty(TextSearch.FindAll("abc aaa", pattern, matchCase: true, wholeWord: false, useWildcards: true));
     }
 
     // ── FindAll with useWildcards: basic matching ──────────────────────────────────────────────────
