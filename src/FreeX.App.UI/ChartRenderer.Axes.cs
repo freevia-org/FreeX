@@ -87,7 +87,8 @@ public static partial class ChartRenderer
                     chart.ShowXAxisMinorGridlines,
                     chart.XAxisMajorGridlineColor,
                     chart.XAxisMinorGridlineColor,
-                    chart.XAxisGridlineThickness);
+                    chart.XAxisGridlineThickness,
+                    chart.XAxisMinorGridlineThickness);
                 ApplyTickAndLabelStyle(axis, chart.XAxisMajorTickStyle, chart.XAxisMinorTickStyle, chart.ShowXAxisLabels);
                 ApplyAxisLabelStyle(axis, chart.ResolveXAxisLabelTextColor(theme), chart.XAxisLabelFontSize, chart.XAxisLabelAngle);
                 ApplyAxisLineStyle(axis, chart.XAxisLineColor, chart.XAxisLineThickness, IsCategoryAxis(chart, axis));
@@ -140,7 +141,8 @@ public static partial class ChartRenderer
                     chart.ShowYAxisMinorGridlines,
                     chart.YAxisMajorGridlineColor,
                     chart.YAxisMinorGridlineColor,
-                    chart.YAxisGridlineThickness);
+                    chart.YAxisGridlineThickness,
+                    chart.YAxisMinorGridlineThickness);
                 ApplyTickAndLabelStyle(axis, chart.YAxisMajorTickStyle, chart.YAxisMinorTickStyle, chart.ShowYAxisLabels);
                 ApplyAxisLabelStyle(axis, chart.ResolveYAxisLabelTextColor(theme), chart.YAxisLabelFontSize, chart.YAxisLabelAngle);
                 ApplyAxisLineStyle(axis, chart.YAxisLineColor, chart.YAxisLineThickness, IsCategoryAxis(chart, axis));
@@ -574,14 +576,15 @@ public static partial class ChartRenderer
         bool showMinor,
         CellColor? majorColor,
         CellColor? minorColor,
-        double thickness)
+        double thickness,
+        double? minorThickness = null)
     {
         axis.MajorGridlineStyle = showMajor ? LineStyle.Solid : LineStyle.None;
         axis.MajorGridlineColor = ToOxyColor(majorColor) ?? OxyColor.FromRgb(220, 220, 220);
         axis.MajorGridlineThickness = thickness;
         axis.MinorGridlineStyle = showMinor ? LineStyle.Dot : LineStyle.None;
         axis.MinorGridlineColor = ToOxyColor(minorColor) ?? OxyColor.FromRgb(235, 235, 235);
-        axis.MinorGridlineThickness = Math.Max(0.25, thickness * 0.75);
+        axis.MinorGridlineThickness = minorThickness ?? Math.Max(0.25, thickness * 0.75);
     }
 
     private static void ApplyTickAndLabelStyle(

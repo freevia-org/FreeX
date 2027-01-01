@@ -2088,7 +2088,10 @@ public sealed class AvaloniaChartRenderer
             IBrush minorBrush = minorColor is { } mnc
                 ? SolidBrush(mnc)
                 : MinorGridlineBrush;
-            var minorThickness = Math.Max(0.25, thickness * 0.75);
+            var authoredMinorThickness = horizontal ? _chart.XAxisMinorGridlineThickness : _chart.YAxisMinorGridlineThickness;
+            var minorThickness = authoredMinorThickness is { } width && double.IsFinite(width)
+                ? Math.Clamp(width, 0.25, 10)
+                : Math.Max(0.25, thickness * 0.75);
             foreach (var tick in minorTicks)
             {
                 if (horizontal)

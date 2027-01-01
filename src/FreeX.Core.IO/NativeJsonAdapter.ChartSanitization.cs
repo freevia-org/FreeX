@@ -46,6 +46,8 @@ public sealed partial class NativeJsonAdapter
         chart.XAxisNumberFormat = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.XAxisNumberFormat, ChartDataLabelNumberFormat.General);
         chart.XAxisNumberFormatCode = string.IsNullOrWhiteSpace(chart.XAxisNumberFormatCode) ? null : chart.XAxisNumberFormatCode;
         chart.XAxisGridlineThickness = Math.Clamp(chart.XAxisGridlineThickness, 0.25, 10);
+        chart.XAxisMinorGridlineThickness = chart.XAxisMinorGridlineThickness is { } xaxisWidth && double.IsFinite(xaxisWidth)
+            ? Math.Clamp(xaxisWidth, 0.25, 10) : null;
         chart.XAxisMajorTickStyle = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.XAxisMajorTickStyle, ChartAxisTickStyle.Outside);
         chart.XAxisMinorTickStyle = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.XAxisMinorTickStyle, ChartAxisTickStyle.None);
         chart.XAxisTickLabelPosition = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.XAxisTickLabelPosition, ChartAxisTickLabelPosition.NextTo);
@@ -68,6 +70,8 @@ public sealed partial class NativeJsonAdapter
         chart.YAxisNumberFormat = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.YAxisNumberFormat, ChartDataLabelNumberFormat.General);
         chart.YAxisNumberFormatCode = string.IsNullOrWhiteSpace(chart.YAxisNumberFormatCode) ? null : chart.YAxisNumberFormatCode;
         chart.YAxisGridlineThickness = Math.Clamp(chart.YAxisGridlineThickness, 0.25, 10);
+        chart.YAxisMinorGridlineThickness = chart.YAxisMinorGridlineThickness is { } yaxisWidth && double.IsFinite(yaxisWidth)
+            ? Math.Clamp(yaxisWidth, 0.25, 10) : null;
         chart.YAxisMajorTickStyle = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.YAxisMajorTickStyle, ChartAxisTickStyle.Outside);
         chart.YAxisMinorTickStyle = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.YAxisMinorTickStyle, ChartAxisTickStyle.None);
         chart.YAxisTickLabelPosition = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.YAxisTickLabelPosition, ChartAxisTickLabelPosition.NextTo);
@@ -412,6 +416,7 @@ public sealed partial class NativeJsonAdapter
         chart.XAxisMajorGridlineColor = null;
         chart.XAxisMinorGridlineColor = null;
         chart.XAxisGridlineThickness = 1;
+        chart.XAxisMinorGridlineThickness = null;
         chart.XAxisMajorTickStyle = ChartAxisTickStyle.Outside;
         chart.XAxisMinorTickStyle = ChartAxisTickStyle.None;
         chart.ShowXAxisLabels = true;
@@ -443,6 +448,7 @@ public sealed partial class NativeJsonAdapter
         chart.YAxisMajorGridlineColor = null;
         chart.YAxisMinorGridlineColor = null;
         chart.YAxisGridlineThickness = 1;
+        chart.YAxisMinorGridlineThickness = null;
         chart.YAxisMajorTickStyle = ChartAxisTickStyle.Outside;
         chart.YAxisMinorTickStyle = ChartAxisTickStyle.None;
         chart.ShowYAxisLabels = true;

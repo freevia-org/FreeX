@@ -366,6 +366,7 @@ public sealed class ChartModel : IDrawingHiddenEdgeSpan
     public CellColor? XAxisMajorGridlineColor { get; set; }
     public CellColor? XAxisMinorGridlineColor { get; set; }
     public double XAxisGridlineThickness { get; set; } = 1;
+    public double? XAxisMinorGridlineThickness { get; set; }
     public ChartAxisTickStyle XAxisMajorTickStyle { get; set; } = ChartAxisTickStyle.Outside;
     public ChartAxisTickStyle XAxisMinorTickStyle { get; set; } = ChartAxisTickStyle.None;
     public bool ShowXAxisLabels { get; set; } = true;
@@ -417,6 +418,7 @@ public sealed class ChartModel : IDrawingHiddenEdgeSpan
     public CellColor? YAxisMajorGridlineColor { get; set; }
     public CellColor? YAxisMinorGridlineColor { get; set; }
     public double YAxisGridlineThickness { get; set; } = 1;
+    public double? YAxisMinorGridlineThickness { get; set; }
     public ChartAxisTickStyle YAxisMajorTickStyle { get; set; } = ChartAxisTickStyle.Outside;
     public ChartAxisTickStyle YAxisMinorTickStyle { get; set; } = ChartAxisTickStyle.None;
     public bool ShowYAxisLabels { get; set; } = true;

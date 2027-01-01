@@ -55,7 +55,8 @@ internal static partial class XlsxChartXmlWriter
                 drawingNs,
                 verbatimTitle: TryParseVerbatimAxisTitleXml(chart.XAxisTitleVerbatimXml),
                 showDisplayUnitLabel: chart.ShowXAxisDisplayUnitLabel,
-                axisTitleRotation: chart.XAxisTitleRotation);
+                axisTitleRotation: chart.XAxisTitleRotation,
+                minorGridlineThickness: chart.XAxisMinorGridlineThickness);
             yield return ToValueAxisXml(
                 chart.YAxisTitle,
                 chart.YAxisTitleLayout,
@@ -100,7 +101,8 @@ internal static partial class XlsxChartXmlWriter
                 drawingNs,
                 verbatimTitle: TryParseVerbatimAxisTitleXml(chart.YAxisTitleVerbatimXml),
                 showDisplayUnitLabel: chart.ShowYAxisDisplayUnitLabel,
-                axisTitleRotation: chart.YAxisTitleRotation);
+                axisTitleRotation: chart.YAxisTitleRotation,
+                minorGridlineThickness: chart.YAxisMinorGridlineThickness);
             var scatterSecondaryIndexes = GetSecondaryAxisSeriesIndexes(chart, ChartTypeSupport.GetDataSeriesCount(chart));
             if (chart.Type == ChartType.Scatter && scatterSecondaryIndexes.Count > 0)
             {
@@ -259,7 +261,8 @@ internal static partial class XlsxChartXmlWriter
             useExcelNativeMajorGridlineStyle: ShouldUseExcelNativeValueAxisMajorGridlineStyle(chart, valueAxisOnX),
             verbatimTitle: TryParseVerbatimAxisTitleXml(valueTitleVerbatimXml),
             showDisplayUnitLabel: valueAxisShowDisplayUnitLabel,
-            axisTitleRotation: valueTitleRotation);
+            axisTitleRotation: valueTitleRotation,
+            minorGridlineThickness: valueAxisOnX ? chart.XAxisMinorGridlineThickness : chart.YAxisMinorGridlineThickness);
 
         var secondaryIndexes = GetSecondaryAxisSeriesIndexes(chart, ChartTypeSupport.GetDataSeriesCount(chart));
         if (secondaryIndexes.Count > 0)
@@ -407,7 +410,7 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartNs + "delete", new XAttribute("val", chart.HideXAxis ? "1" : "0")),
             new XElement(chartNs + "axPos", new XAttribute("val", categoryAxisPosition)),
             ToAxisGridlinesXml("majorGridlines", categoryAxisShowMajorGridlines, categoryAxisMajorGridlineColor, categoryAxisGridlineThickness, chartNs, drawingNs),
-            ToAxisGridlinesXml("minorGridlines", categoryAxisShowMinorGridlines, categoryAxisMinorGridlineColor, categoryAxisGridlineThickness, chartNs, drawingNs),
+            ToAxisGridlinesXml("minorGridlines", categoryAxisShowMinorGridlines, categoryAxisMinorGridlineColor, (categoryAxisIsOnY ? chart.YAxisMinorGridlineThickness : chart.XAxisMinorGridlineThickness) ?? categoryAxisGridlineThickness, chartNs, drawingNs),
             // r190: mirror XlsxChartAxisReader's title routing, which now follows the same
             // categoryAxisIsOnY convention as every other property in this method. Reading the
             // title back from X* unconditionally would have written the VALUE axis's title onto the
@@ -494,7 +497,8 @@ internal static partial class XlsxChartXmlWriter
         bool useExcelNativeMajorGridlineStyle = false,
         XElement? verbatimTitle = null,
         bool showDisplayUnitLabel = false,
-        double? axisTitleRotation = null) =>
+        double? axisTitleRotation = null,
+        double? minorGridlineThickness = null) =>
         new(chartNs + "valAx",
             new XElement(chartNs + "axId", new XAttribute("val", axisId)),
             new XElement(chartNs + "scaling",
@@ -505,7 +509,7 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartNs + "delete", new XAttribute("val", hidden ? "1" : "0")),
             new XElement(chartNs + "axPos", new XAttribute("val", axisPosition)),
             ToAxisGridlinesXml("majorGridlines", showMajorGridlines, majorGridlineColor, gridlineThickness, chartNs, drawingNs, useExcelNativeMajorGridlineStyle),
-            ToAxisGridlinesXml("minorGridlines", showMinorGridlines, minorGridlineColor, gridlineThickness, chartNs, drawingNs),
+            ToAxisGridlinesXml("minorGridlines", showMinorGridlines, minorGridlineColor, minorGridlineThickness ?? gridlineThickness, chartNs, drawingNs),
             verbatimTitle ?? ToAxisTitleXml(title, titleLayout, axisTitleTextThemeColor, axisTitleTextColor, axisTitleFontSize, chartNs, drawingNs, vertical: IsVerticalAxisPosition(axisPosition), rotationOverride: axisTitleRotation),
             new XElement(chartNs + "numFmt",
                 new XAttribute("formatCode", ToXlsxNumberFormatCode(numberFormat, numberFormatCode)),
