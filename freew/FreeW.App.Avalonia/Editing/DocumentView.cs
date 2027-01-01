@@ -37443,6 +37443,7 @@ public sealed partial class DocumentView : Control
             EquationVisualElementKind.Fraction => MeasureEquationFraction(element, baseFormatting),
             EquationVisualElementKind.Radical => MeasureEquationRadical(element, baseFormatting),
             EquationVisualElementKind.NAry => MeasureEquationNAry(element, baseFormatting),
+            EquationVisualElementKind.Limit => MeasureEquationLimit(element, baseFormatting),
             EquationVisualElementKind.Matrix => MeasureEquationMatrix(element, baseFormatting, includeDelimiters: true),
             EquationVisualElementKind.EquationArray => MeasureEquationMatrix(element, baseFormatting, includeDelimiters: false),
             EquationVisualElementKind.Accent or EquationVisualElementKind.GroupChar => MeasureEquationDecorator(element, baseFormatting),
@@ -37499,6 +37500,41 @@ public sealed partial class DocumentView : Control
         var sign = MeasureEquationText(EquationVisualPlanner.RadicalSignText, baseFormatting, EquationNormalStyle);
         var radicand = MeasureEquationSlot(element.RadicandPlan, element.Radicand, baseFormatting, EquationStructureStyle);
         return new Size(degree.Width + sign.Width + radicand.Width + 3, Math.Max(sign.Height, radicand.Height + 2) + degree.Height * 0.25);
+    }
+
+    private (Size Base, Size Lower, Size Upper, double Gap) EquationLimitMetrics(
+        EquationVisualElement element, RunFormatting formatting)
+    {
+        var baseSize = MeasureEquationSlot(element.ScriptBasePlan, element.BaseText, formatting, EquationStructureStyle);
+        var lower = string.IsNullOrEmpty(element.ScriptSubscriptText) ? default
+            : MeasureEquationSlot(element.ScriptSubscriptPlan, element.ScriptSubscriptText, formatting, EquationScriptStyle);
+        var upper = string.IsNullOrEmpty(element.ScriptSuperscriptText) ? default
+            : MeasureEquationSlot(element.ScriptSuperscriptPlan, element.ScriptSuperscriptText, formatting, EquationScriptStyle);
+        return (baseSize, lower, upper, Math.Max(1, FontSizePx(formatting) * 0.1));
+    }
+
+    private Size MeasureEquationLimit(EquationVisualElement element, RunFormatting formatting)
+    {
+        var (baseSize, lower, upper, gap) = EquationLimitMetrics(element, formatting);
+        return new Size(Math.Max(baseSize.Width, Math.Max(lower.Width, upper.Width)) + 2,
+            baseSize.Height + lower.Height + upper.Height + (lower.Height > 0 ? gap : 0) + (upper.Height > 0 ? gap : 0));
+    }
+
+    private void DrawEquationLimit(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting formatting)
+    {
+        var (baseSize, lower, upper, gap) = EquationLimitMetrics(element, formatting);
+        var y = bounds.Y;
+        if (upper.Height > 0)
+        {
+            DrawEquationSlot(target, element.ScriptSuperscriptPlan, element.ScriptSuperscriptText,
+                new Rect(bounds.X, y, bounds.Width, upper.Height), formatting, EquationScriptStyle, centered: true);
+            y += upper.Height + gap;
+        }
+        DrawEquationSlot(target, element.ScriptBasePlan, element.BaseText,
+            new Rect(bounds.X, y, bounds.Width, baseSize.Height), formatting, EquationStructureStyle, centered: true);
+        if (lower.Height > 0)
+            DrawEquationSlot(target, element.ScriptSubscriptPlan, element.ScriptSubscriptText,
+                new Rect(bounds.X, y + baseSize.Height + gap, bounds.Width, lower.Height), formatting, EquationScriptStyle, centered: true);
     }
 
     private Size MeasureEquationNAry(EquationVisualElement element, RunFormatting baseFormatting)
@@ -37598,6 +37634,9 @@ public sealed partial class DocumentView : Control
                 return;
             case EquationVisualElementKind.NAry:
                 DrawEquationNAry(target, element, bounds, baseFormatting);
+                return;
+            case EquationVisualElementKind.Limit:
+                DrawEquationLimit(target, element, bounds, baseFormatting);
                 return;
             case EquationVisualElementKind.Matrix:
                 DrawEquationMatrix(target, element, bounds, baseFormatting, includeDelimiters: true);
