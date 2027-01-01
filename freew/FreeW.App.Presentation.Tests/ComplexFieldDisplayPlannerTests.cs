@@ -52,6 +52,19 @@ public sealed class ComplexFieldDisplayPlannerTests
     }
 
     [Theory]
+    [InlineData(" SECTION ")]
+    [InlineData(" SECTIONPAGES \\* ROMAN ")]
+    public void ResolvePageSectionField_LockedFieldKeepsCachedResult(string instruction)
+    {
+        ComplexFieldDisplayPlanner.ResolvePageSectionField(
+                new ComplexField(instruction).WithLock(true),
+                "cached",
+                sectionOrdinal: 3,
+                sectionPageCount: 8)
+            .Should().Be("cached");
+    }
+
+    [Theory]
     [InlineData(" DATE \\@ \"dddd, MMMM d, yyyy 'at' h:mm AM/PM\" ", "Saturday, July 25, 2026 at 4:05 PM")]
     [InlineData(" TIME \\@ \"HH:mm:ss\" ", "16:05:09")]
     public void ApplyTemporalPicture_UsesAuthoredWordPicture(string instruction, string expected)
