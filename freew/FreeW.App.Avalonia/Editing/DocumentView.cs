@@ -22587,6 +22587,31 @@ public sealed partial class DocumentView : Control
                 caret.TextRunIndex, out _))
             return;
 
+        if (TrackChangesEnabled && TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex,
+                _activeShapeTextChildPath, out _, out var trackedShape))
+        {
+            var source = trackedShape.TextParagraphs[caret.TextParagraphIndex];
+            var offset = ShapeTextOffset(trackedShape, caret);
+            var prefix = DocumentModelCloner.CloneParagraphTextRange(source, 0, offset, RevisionClonePolicy.Preserve);
+            var suffix = DocumentModelCloner.CloneParagraphTextRange(source, offset, source.PlainText.Length,
+                RevisionClonePolicy.Preserve);
+            prefix.MarkRevision = RevisionKind.Inserted;
+            prefix.MarkRevisionAuthor = RevisionAuthor;
+            prefix.MarkRevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+            if (suffix.Formatting.ListKind != ListKind.None)
+                suffix.Formatting = suffix.Formatting with { ListStartOverride = null };
+            var paragraphs = trackedShape.TextParagraphs.ToList();
+            paragraphs.RemoveAt(caret.TextParagraphIndex);
+            paragraphs.InsertRange(caret.TextParagraphIndex, [prefix, suffix]);
+            MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(caret.BlockIndex, caret.RunIndex,
+                paragraphs, _activeShapeTextChildPath));
+            _shapeCaret = caret with { TextParagraphIndex = caret.TextParagraphIndex + 1, TextRunIndex = 0, Offset = 0 };
+            _shapeSelectionAnchor = _shapeCaret;
+            InvalidateLayoutAndVisual();
+            CaretMoved?.Invoke();
+            return;
+        }
+
         MutationBus.Execute(new InsertShapeTextParagraphBreakCommand(
             caret.BlockIndex,
             caret.RunIndex,
