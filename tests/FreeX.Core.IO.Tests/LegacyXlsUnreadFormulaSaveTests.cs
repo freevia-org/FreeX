@@ -13,14 +13,14 @@ namespace FreeX.Core.IO.Tests;
 /// A formula FreeX cannot read in an opened .xls shows the value it last had. Saving back to .xls
 /// writes that formula as the file has it, so Excel goes on calculating it, but only while nothing
 /// could have moved what it refers to: the workbook's sheets are the file's own in its order, and
-/// every cell that came from the file is unchanged and in its place. Its references are the file's
-/// row and column positions, which nothing adjusts, so after any row, column or cell is inserted,
-/// deleted or moved, or a cell from the file is changed, the value is written as before.
+/// every edit that could insert, delete, move or sort cells has been undone. Its references are
+/// the file's row and column positions, which nothing adjusts. Plain cell edits elsewhere keep it.
 /// </summary>
 public sealed class LegacyXlsUnreadFormulaSaveTests
 {
     // Data!A1 = 5, Data!A2 = 0, Data!A3 = an unreadable formula on A1 (shows 6), Data!A4 = an
-    // unreadable formula on Other!A2 (shows 0), Data!A5 = 0. Other!A1 = 1, Other!A2 = 0.
+    // unreadable formula on Other!A2 and Other!A1:A100 (shows 1), Data!A5 = 0. Other!A1 = 1,
+    // Other!A2 = 0.
     private static readonly (uint Row, uint Col) OnItsSheet = (3, 1);
     private static readonly (uint Row, uint Col) OnAnotherSheet = (4, 1);
 
@@ -28,7 +28,7 @@ public sealed class LegacyXlsUnreadFormulaSaveTests
     public void SavingAfterTypingIntoAnEmptyCell_KeepsTheUnreadFormulasAsTheFileHasThem()
     {
         var workbook = Open(out var data, out _);
-        data.SetCell(new ModelCellAddress(data.Id, 7, 1), new Cell { Value = new NumberValue(9) });
+        Execute(workbook, Edit(data, 7, 1, new NumberValue(9)));
 
         var saved = Save(workbook);
 
@@ -40,63 +40,67 @@ public sealed class LegacyXlsUnreadFormulaSaveTests
         saved.GetSheet("Data").GetRow(6).GetCell(0).NumericCellValue.Should().Be(9);
     }
 
+    [Fact]
+    public void SavingAfterEditingOtherCellsFromTheFile_KeepsTheUnreadFormulas()
+    {
+        var workbook = Open(out var data, out var other);
+        var bus = Execute(workbook, Edit(other, 1, 1, new NumberValue(2)));
+        bus.Execute(workbook.Id, Edit(data, 1, 1, new NumberValue(7))).Success.Should().BeTrue();
+        bus.Execute(workbook.Id, new ClearContentsCommand(data.Id, GridRange.Parse("A2:A2", data.Id))).Success.Should().BeTrue();
+
+        FormulaCells(Save(workbook).GetSheet("Data")).Should().Equal([OnItsSheet, OnAnotherSheet]);
+    }
+
     [Theory]
     [InlineData("insert a row above the cell", "Data", "insert", 1u)]
     [InlineData("insert a row above the cell, where a 0 is now", "Data", "insert", 3u)]
     [InlineData("delete a row above the cell", "Data", "delete", 2u)]
     [InlineData("insert a row above the cells it refers to, on another sheet", "Other", "insert", 1u)]
     [InlineData("delete a row above the cells it refers to, on another sheet", "Other", "delete", 1u)]
-    [InlineData("insert a row below every cell", "Data", "insert", 6u)]
+    [InlineData("insert a row where no cell has anything, below them all", "Data", "insert", 20u)]
+    [InlineData("insert a row in the blank part of another sheet", "Other", "insert", 50u)]
     public void SavingAfterARowChange_WritesTheValues_AndAfterUndoTheFormulas(string edit, string sheetName, string kind, uint row)
     {
         _ = edit;
         var workbook = Open(out _, out _);
         var sheet = workbook.GetSheet(sheetName)!;
-        var context = new TestCommandContext(workbook);
         IWorkbookCommand command = kind == "insert"
             ? new InsertRowsCommand(sheet.Id, beforeRow: row, count: 1)
             : new DeleteRowsCommand(sheet.Id, startRow: row, count: 1);
-        command.Apply(context).Success.Should().BeTrue();
+        var bus = Execute(workbook, command);
 
-        var changed = Save(workbook).GetSheet("Data");
-        if (kind == "insert" && row == 6)
-        {
-            // Nothing that came from the file moved.
-            FormulaCells(changed).Should().Equal([OnItsSheet, OnAnotherSheet]);
-        }
-        else
-        {
-            FormulaCells(changed).Should().BeEmpty("a formula written with the file's positions would point at other cells");
-        }
+        FormulaCells(Save(workbook).GetSheet("Data"))
+            .Should().BeEmpty("a formula written with the file's positions could point at other cells");
 
-        command.Revert(context);
+        bus.Undo(workbook.Id).Success.Should().BeTrue();
 
         FormulaCells(Save(workbook).GetSheet("Data")).Should().Equal([OnItsSheet, OnAnotherSheet]);
+
+        bus.Redo(workbook.Id).Success.Should().BeTrue();
+
+        FormulaCells(Save(workbook).GetSheet("Data")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void SavingAfterSortingCells_WritesTheValues()
+    {
+        var workbook = Open(out _, out var other);
+        Execute(workbook, new SortCommand(other.Id, GridRange.Parse("A1:A2", other.Id), 0, ascending: true));
+
+        FormulaCells(Save(workbook).GetSheet("Data")).Should().BeEmpty();
     }
 
     [Fact]
     public void SavingAfterChangingTheCell_WritesItsNewValue()
     {
         var workbook = Open(out var data, out _);
-        data.SetCell(new ModelCellAddress(data.Id, 3, 1), new Cell { Value = new NumberValue(42) });
+        Execute(workbook, Edit(data, 3, 1, new NumberValue(42)));
 
         var saved = Save(workbook).GetSheet("Data");
 
         saved.GetRow(2).GetCell(0).CellType.Should().Be(CellType.Numeric);
         saved.GetRow(2).GetCell(0).NumericCellValue.Should().Be(42);
-        FormulaCells(saved).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void SavingAfterChangingAnotherCellFromTheFile_WritesTheValues()
-    {
-        var workbook = Open(out _, out var other);
-        other.SetCell(new ModelCellAddress(other.Id, 1, 1), new Cell { Value = new NumberValue(2) });
-
-        var saved = Save(workbook).GetSheet("Data");
-
-        FormulaCells(saved).Should().BeEmpty();
-        saved.GetRow(2).GetCell(0).NumericCellValue.Should().Be(6);
+        FormulaCells(saved).Should().Equal([OnAnotherSheet]);
     }
 
     [Fact]
@@ -109,6 +113,16 @@ public sealed class LegacyXlsUnreadFormulaSaveTests
 
         FormulaCells(saved).Should().BeEmpty();
         saved.GetRow(2).GetCell(0).NumericCellValue.Should().Be(6);
+    }
+
+    private static EditCellsCommand Edit(Sheet sheet, uint row, uint col, ScalarValue value) =>
+        new(sheet.Id, [(new ModelCellAddress(sheet.Id, row, col), Cell.FromValue(value))]);
+
+    private static CommandBus Execute(Workbook workbook, IWorkbookCommand command)
+    {
+        var bus = new CommandBus(_ => new TestCommandContext(workbook));
+        bus.Execute(workbook.Id, command).Success.Should().BeTrue();
+        return bus;
     }
 
     // Formulas whose tokens NPOI reads but cannot render: one operator too many for the operands.
@@ -128,8 +142,8 @@ public sealed class LegacyXlsUnreadFormulaSaveTests
         onA1.SetCellValue(6);
         ((FormulaRecordAggregate)onA1.CellValueRecord).SetParsedExpression(UnreadTokensOnA1());
         var onOther = (HSSFCell)dataSheet.CreateRow(3).CreateCell(0);
-        onOther.SetCellFormula("Other!A2+Other!A2");
-        onOther.SetCellValue(0);
+        onOther.SetCellFormula("Other!A2+SUM(Other!A1:A100)");
+        onOther.SetCellValue(1);
         var aggregate = (FormulaRecordAggregate)onOther.CellValueRecord;
         aggregate.SetParsedExpression([.. aggregate.FormulaTokens, AddPtg.instance]);
         dataSheet.CreateRow(4).CreateCell(0).SetCellValue(0);

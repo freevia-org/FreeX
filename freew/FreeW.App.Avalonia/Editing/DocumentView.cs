@@ -37586,7 +37586,7 @@ public sealed partial class DocumentView : Control
         var operatorWidth = Math.Max(op.Width, Math.Max(lower.Width, upper.Width));
         // Word allows the operator itself to overhang a compact text line; reserving the whole
         // glyph box would push the following equation paragraph down by roughly one script band.
-        return new Size(operatorWidth + operand.Width + 4, Math.Max(1, op.Height - 6));
+        return new Size(operatorWidth + operand.Width + 4, Math.Max(operand.Height, Math.Max(1, op.Height - 6)));
     }
 
     private Size MeasureEquationMatrix(EquationVisualElement element, RunFormatting baseFormatting, bool includeDelimiters)
@@ -37736,9 +37736,9 @@ public sealed partial class DocumentView : Control
         var operand = MeasureEquationSlot(element.NAryOperandPlan, element.Operand, baseFormatting, EquationStructureStyle);
         var operatorWidth = Math.Max(op.Width, Math.Max(lower.Width, upper.Width));
         var limitOverlap = Math.Max(lower.Height, upper.Height) * 0.55;
-        var visualTop = bounds.Y - limitOverlap;
+        var operatorY = bounds.Y + Math.Max(0, (bounds.Height - Math.Max(1, op.Height - 6)) / 2);
+        var visualTop = operatorY - limitOverlap;
         var visualHeight = op.Height + limitOverlap * 2;
-        var operatorY = visualTop + limitOverlap;
         DrawEquationSlot(target, element.NAryUpperLimitPlan, element.UpperLimit, new Rect(bounds.X, visualTop, operatorWidth, upper.Height), baseFormatting, EquationScriptStyle, centered: true);
         DrawEquationText(target, element.Operator, new Rect(bounds.X, operatorY, operatorWidth, op.Height), baseFormatting, EquationLargeOperatorStyle, centered: true);
         DrawEquationSlot(target, element.NAryLowerLimitPlan, element.LowerLimit, new Rect(bounds.X, visualTop + visualHeight - lower.Height, operatorWidth, lower.Height), baseFormatting, EquationScriptStyle, centered: true);
