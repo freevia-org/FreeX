@@ -127,6 +127,28 @@ public sealed class LegacyXlsChartWriteTests
         ChartStreams(Records(bytes)).Should().ContainSingle();
     }
 
+    [Fact]
+    public void ANoteOnAnEmptyCell_NextToAChart_IsReadAfterAnEditedSave()
+    {
+        // The save keeps a sheet's drawing as it was when the sheet has a chart, and writes no
+        // record for an empty cell: the note is then only in its NOTE record, which is read too.
+        var workbook = WorkbookWithData(out var sheet);
+        sheet.Comments[new CellAddress(sheet.Id, 2, 3)] = "A note";
+        sheet.Charts.Add(Chart(sheet, "Sales", ChartType.Column));
+        var (bytes, _) = Save(workbook);
+
+        var adapter = new LegacyXlsFileAdapter();
+        var opened = adapter.Load(new MemoryStream(bytes));
+        var data = opened.Sheets[0];
+        data.SetCell(new CellAddress(data.Id, 30, 1), new NumberValue(1));
+        using var resaved = new MemoryStream();
+        adapter.SaveWithWarnings(opened, resaved).Warnings.Should().BeEmpty();
+
+        var reloaded = new LegacyXlsFileAdapter().Load(new MemoryStream(resaved.ToArray())).Sheets[0];
+        reloaded.Comments.Should().ContainSingle().Which.Should().Be(
+            new KeyValuePair<CellAddress, string>(new CellAddress(reloaded.Id, 2, 3), "A note"));
+    }
+
     private static Workbook WorkbookWithData(out Sheet sheet)
     {
         var workbook = new Workbook("Charts");

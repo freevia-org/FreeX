@@ -760,6 +760,81 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_StacksPairedScriptsAndPreservesNestedBases() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromEquation(new Equation([
+                MathRun.SubSuperscript("BASE", "LOW", "HIGH"),
+                MathRun.Superscript(new Equation([MathRun.Fraction("num", "den")]), Equation.FromText("power"))])));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToArray();
+            var text = ops.OfType<PdfText>().ToArray();
+            var basis = text.Single(t => t.Text == "BASE");
+            var lower = text.Single(t => t.Text == "LOW");
+            var upper = text.Single(t => t.Text == "HIGH");
+            lower.X.Should().BeApproximately(upper.X, 0.01);
+            lower.Y.Should().BeLessThan(basis.Y);
+            upper.Y.Should().BeGreaterThan(basis.Y);
+            text.Should().Contain(t => t.Text == "num");
+            text.Should().Contain(t => t.Text == "den");
+            text.Should().Contain(t => t.Text == "power");
+            ops.OfType<PdfLine>().Should().NotBeEmpty("the nested fraction retains its bar");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ReservesHeightForStructuredNAryOperand() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var operand = new Equation([MathRun.Fraction(
+                Equation.FromText("numerator"),
+                new Equation([MathRun.Fraction("innerTop", "innerBottom")]))]);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromEquation(new Equation([MathRun.NAry("\u2211", null, null, operand)])));
+            doc.Blocks.Add(paragraph);
+            doc.Blocks.Add(new Paragraph("Z"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).OfType<PdfText>().ToArray();
+            var bottom = text.Single(t => t.Text == "innerBottom");
+            var following = text.Single(t => t.Text == "Z");
+            bottom.Y.Should().BeGreaterThan(following.Y, "the next paragraph must follow the entire operand");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ReservesSpaceForStructuredNAryLimits() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var upper = new Equation([MathRun.Fraction("upperNum", "upperDen")]);
+            var lower = new Equation([MathRun.Fraction("lowerNum", "lowerDen")]);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromEquation(new Equation([
+                MathRun.NAry("\u2211", lower, upper, Equation.FromText("operand"))])));
+            doc.Blocks.Add(paragraph);
+            doc.Blocks.Add(new Paragraph("Z"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).OfType<PdfText>().ToArray();
+            var upperNum = text.Single(t => t.Text == "upperNum");
+            var upperDen = text.Single(t => t.Text == "upperDen");
+            var lowerNum = text.Single(t => t.Text == "lowerNum");
+            var lowerDen = text.Single(t => t.Text == "lowerDen");
+            var following = text.Single(t => t.Text == "Z");
+            upperNum.Y.Should().BeGreaterThan(upperDen.Y);
+            upperDen.Y.Should().BeGreaterThan(lowerNum.Y);
+            lowerNum.Y.Should().BeGreaterThan(lowerDen.Y);
+            lowerDen.Y.Should().BeGreaterThan(following.Y, "the next paragraph must follow the complete limit stack");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_CentersUpperAndLowerEquationLimits() =>
         Session.Dispatch(() =>
         {

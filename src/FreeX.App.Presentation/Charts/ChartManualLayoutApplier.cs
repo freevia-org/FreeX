@@ -37,11 +37,13 @@ internal static class ChartManualLayoutApplier
                 w, h);
             var dx = target.Left - box.Bounds.Left;
             var dy = target.Top - box.Bounds.Top;
+            var anchor = new LayoutPoint(box.Anchor.X + dx, box.Anchor.Y + dy);
             moved ??= layout.DataLabels.ToList();
             moved[i] = box with
             {
-                Anchor = new LayoutPoint(box.Anchor.X + dx, box.Anchor.Y + dy),
-                Bounds = target
+                Anchor = anchor,
+                Bounds = target,
+                LeaderLinePoints = MoveLeader(box, anchor)
             };
         }
 
@@ -63,5 +65,25 @@ internal static class ChartManualLayoutApplier
                 FreeLabels = layout.FreeLabels,
                 SurfaceBands = layout.SurfaceBands,
             };
+    }
+
+    private static IReadOnlyList<LayoutPoint>? MoveLeader(DataLabelBox box, LayoutPoint anchor)
+    {
+        if (box.LeaderLinePoints is not { Count: >= 2 } points || anchor == box.Anchor)
+            return box.LeaderLinePoints;
+
+        // Keep the slice attachment fixed and reconnect the horizontal end to the moved label.
+        var start = points[0];
+        var end = points[^1];
+        var gap = Math.Abs(box.Anchor.X - end.X);
+        var direction = anchor.X >= start.X ? 1 : -1;
+        var target = new LayoutPoint(anchor.X - direction * gap, anchor.Y);
+        if (points.Count == 2)
+            return [start, target];
+
+        var horizontalLength = Math.Abs(end.X - points[^2].X);
+        var elbowLength = Math.Min(horizontalLength, Math.Abs(target.X - start.X));
+        var elbow = new LayoutPoint(target.X - direction * elbowLength, target.Y);
+        return [start, elbow, target];
     }
 }

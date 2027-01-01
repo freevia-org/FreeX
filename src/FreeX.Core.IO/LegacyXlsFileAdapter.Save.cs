@@ -91,38 +91,30 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         UnreadFormulaCells UnreadFormulas);
 
     /// <summary>
-    /// The cells whose formula FreeX could not read when the file was opened, by sheet, and every
-    /// cell as opened. A save back to .xls writes such a formula as the file had it while the cell
-    /// still holds the value it showed and no cell from the file has changed or moved.
+    /// The cells whose formula FreeX could not read when the file was opened, by sheet, with the
+    /// workbook's sheets and its <see cref="Workbook.LayoutEditBalance"/> then. A save back to .xls
+    /// writes such a formula as the file had it while the cell still holds the value it showed and
+    /// no edit that could move cells is in effect (see KeepsUnreadFormulas). SourceHoldsThem says
+    /// whether the file last opened or saved has them as formulas, or as values.
     /// </summary>
     private sealed record UnreadFormulaCells(
         IReadOnlyDictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), UnreadFormula>> BySheet,
-        IReadOnlyDictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), LoadedCellContent>> LoadedCells)
+        IReadOnlyList<SheetId> SheetIdsAtLoad,
+        long LayoutEditBalance,
+        bool SourceHoldsThem = true)
     {
         public static readonly UnreadFormulaCells None = new(
-            new Dictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), UnreadFormula>>(),
-            new Dictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), LoadedCellContent>>());
+            new Dictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), UnreadFormula>>(), [], 0);
+
+        public bool KeptIn(Workbook workbook) =>
+            BySheet.Count > 0 &&
+            workbook.Sheets.Select(sheet => sheet.Id).SequenceEqual(SheetIdsAtLoad) &&
+            workbook.LayoutEditBalance == LayoutEditBalance;
     }
 
     /// <summary>A formula FreeX cannot read: the value it showed and its tokens as the file has them.</summary>
     private sealed record UnreadFormula(ScalarValue Value, NPOI.SS.Formula.PTG.Ptg[] Tokens);
 
-    /// <summary>A cell as the file was opened: its formula, or its value when it has none.</summary>
-    private sealed record LoadedCellContent(string? Formula, ScalarValue? Value);
-
-    // Every cell of every sheet as opened, when the file has formulas FreeX cannot read. A kept
-    // formula's references are the file's own row and column positions, and nothing adjusts them:
-    // any row, column or cell inserted, deleted, moved or sorted shifts cells that came from the
-    // file, which this tells apart from the cells as opened (see KeepsUnreadFormulas).
-    private static IReadOnlyDictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), LoadedCellContent>> SnapshotLoadedCells(Workbook workbook) =>
-        workbook.Sheets.ToDictionary(
-            sheet => sheet.Id,
-            sheet => (IReadOnlyDictionary<(uint Row, uint Col), LoadedCellContent>)sheet.EnumerateCells()
-                .Where(pair => pair.Cell.HasFormula || pair.Cell.Value is not BlankValue)
-                .ToDictionary(pair => (pair.Address.Row, pair.Address.Col), pair => ContentOf(pair.Cell)));
-
-    private static LoadedCellContent ContentOf(Cell cell) =>
-        cell.HasFormula ? new LoadedCellContent(cell.FormulaText, null) : new LoadedCellContent(null, cell.Value);
 
     // Same bound the .xlsx no-edit fast path uses: fingerprinting serializes the whole model.
     private const int ModelFingerprintCellLimit = 100_000;
@@ -183,7 +175,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         var currentModelFingerprint = source is null ? null : TryCreateModelFingerprint(workbook);
         // A save to another folder rewrites the paths of linked workbooks, so it is not a copy.
         var rebaseLinks = workbook.ExternalLinks.Count > 0 && ExternalLinkPathRebase.Folders(workbook) is not null;
-        if (!rebaseLinks && !drawingChanged && source?.ModelFingerprint is not null &&
+        // A row inserted where no cell has anything leaves the model as it was, but a formula FreeX
+        // cannot read may refer past it: the copy would keep its old positions. After an undo, the
+        // file last saved may have such formulas as values where they can be kept again.
+        var unreadFormulasMoved = source is not null && source.UnreadFormulas.BySheet.Count > 0 &&
+            source.UnreadFormulas.SourceHoldsThem != source.UnreadFormulas.KeptIn(workbook);
+        if (!rebaseLinks && !drawingChanged && !unreadFormulasMoved && source?.ModelFingerprint is not null &&
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
@@ -216,7 +213,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         if (changedObjects.Count > 0)
             warnings.Add(UnmodeledFeatureEditsWarning(changedObjects));
-        else if (source is null && UnwrittenObjectsWarning(workbook, writer.PendingCharts.Count) is { } unwritten)
+        else if (source is null && UnwrittenObjectsWarning(workbook, writer.PendingCharts.Count, writer.FormControlsWritten) is { } unwritten)
         {
             warnings.Add(unwritten);
         }
@@ -286,7 +283,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     source.UnmodeledFeatureFingerprint,
                     warnings.Count == 0 ? currentModelFingerprint : null,
                     source.NotesFingerprint,
-                    source.UnreadFormulas));
+                    source.UnreadFormulas with { SourceHoldsThem = source.UnreadFormulas.KeptIn(workbook) }));
         }
 
         foreach (var (model, shape) in writer.WrittenDrawingObjects)
@@ -408,12 +405,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     // A workbook that did not come from an .xls is written from the model, and the writer does not
     // write these kinds of objects yet: name each one with its count, so the loss is not silent.
-    private static string? UnwrittenObjectsWarning(Workbook workbook, int chartsWritten)
+    private static string? UnwrittenObjectsWarning(Workbook workbook, int chartsWritten, int formControlsWritten)
     {
         var counts = new (int Count, string One, string Many)[]
         {
             (workbook.Sheets.Sum(sheet => sheet.Charts.Count) - chartsWritten, "chart", "charts"),
-            (workbook.Sheets.Sum(sheet => sheet.FormControls.Count), "form control", "form controls"),
+            (workbook.Sheets.Sum(sheet => sheet.FormControls.Count) - formControlsWritten, "form control", "form controls"),
             (workbook.Sheets.Sum(sheet => sheet.PivotTables.Count), "pivot table", "pivot tables"),
             (workbook.Sheets.Sum(sheet => sheet.Sparklines.Count), "sparkline", "sparklines"),
             (workbook.Sheets.Sum(sheet => sheet.OleObjects.Count), "embedded object", "embedded objects"),
@@ -1149,6 +1146,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
             WriteDrawingObjects(modelSheet, target, drawingKept);
+            // The controls of an .xls are kept as the file has them; others are written here.
+            if (_source is null)
+                WriteFormControls(modelSheet, target);
             if (drawingKept &&
                 (_source?.NotesFingerprint.TryGetValue(modelSheet.Id, out var loadedNotes) != true ||
                  loadedNotes != NotesFingerprint(modelSheet)))
@@ -1212,16 +1212,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         private bool? _keepsUnreadFormulas;
 
-        // The kept formulas are written only while the workbook's sheets are the file's own in its
-        // order, and every cell that came from the file, on every sheet, holds what it held then at
-        // the same place. Cells typed into places that were empty may be added.
+        // A kept formula's references are the file's own row and column positions (and sheet
+        // indexes), and nothing adjusts them. So it is written only while the workbook's sheets are
+        // the file's own in its order, and every edit since the file was opened that could have
+        // inserted, deleted, moved or sorted cells, on any sheet, has been undone. Plain cell
+        // edits (values, formulas, clearing, formats) leave the cells where they were.
         private bool KeepsUnreadFormulas() => _keepsUnreadFormulas ??=
-            _source is not null &&
-            _workbook.Sheets.Select(sheet => sheet.Id).SequenceEqual(_source.SheetIdsBySourceIndex) &&
-            _source.UnreadFormulas.LoadedCells.All(pair =>
-                _workbook.GetSheet(pair.Key) is { } sheet &&
-                pair.Value.All(loaded => sheet.GetCell(loaded.Key.Row, loaded.Key.Col) is { } cell &&
-                                         ContentOf(cell) == loaded.Value));
+            _source is not null && _source.UnreadFormulas.KeptIn(_workbook);
 
         // Writes the cell's formula as the opened file had it, when FreeX could not read it and the
         // cell still holds the value it showed then.

@@ -108,6 +108,14 @@ public sealed class Workbook
     private readonly List<Sheet> _sheets = [];
     private readonly Dictionary<SheetId, Sheet> _sheetById = [];
     private readonly Dictionary<string, Sheet> _sheetByName = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// How many edits other than plain cell edits (values, formulas, clearing, formats) the command
+    /// bus has applied and not undone: each such edit adds one, its undo takes one away. An edit of
+    /// that kind can insert, delete, move or sort cells. A reader that keeps something tied to the
+    /// file's cell positions compares this with its value when the file was opened.
+    /// </summary>
+    public long LayoutEditBalance { get; set; }
     private readonly List<CellStyle> _styles = [CellStyle.Default];
     private readonly Dictionary<CellStyle, int> _styleIndex = new() { [CellStyle.Default] = 0 };
 
