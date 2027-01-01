@@ -885,7 +885,11 @@ public sealed partial class AccessibilityCheckerServiceTests
     [Fact]
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatFinancialCashFlowWrappersAndErrors()
     {
-        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,NPV(0,N($A1:$D1))>0)", "B1");
+        // N of a reference reads its first cell: Excel flags nothing for this rule. Given an array
+        // of values instead (IFERROR's result; a conditional format can't hold an array constant)
+        // N goes item by item, and Excel flags B1 and, with its #N/A read as 0, B4.
+        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,NPV(0,N($A1:$D1))>0)");
+        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,NPV(0,N(IFERROR($A1:$D1,0)))>0)", "B1", "B4");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("ISNA(IRR($A1:$D1))", "B4");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("ISERROR(MIRR($A1:$D1,$H1,$I1))", "B3", "B4");
     }
@@ -5312,8 +5316,14 @@ public sealed partial class AccessibilityCheckerServiceTests
     [Fact]
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatInfoScalarFunctionRangeAggregateCases()
     {
-        AssertFormulaInfoScalarFunctionContrastLocations("SUM(N($A$1:$A$5))=45043", FormulaInfoScalarAllLocations);
-        AssertFormulaInfoScalarFunctionContrastLocations("SUMPRODUCT(N($A$1:$A$5),$C$1:$C$5)=180045", FormulaInfoScalarAllLocations);
+        // N of a reference reads its first cell, as in Excel: SUM(N($A$1:$A$5)) is 42 and
+        // SUMPRODUCT(N($A$1:$A$5),$C$1:$C$5) is #VALUE!. Given an array of values (IFERROR's
+        // result) N goes item by item; Excel flags every row for those two.
+        AssertFormulaInfoScalarFunctionContrastLocations("SUM(N($A$1:$A$5))=42", FormulaInfoScalarAllLocations);
+        AssertFormulaInfoScalarFunctionContrastLocations("SUM(N($A$1:$A$5))=45043");
+        AssertFormulaInfoScalarFunctionContrastLocations("SUMPRODUCT(N($A$1:$A$5),$C$1:$C$5)=180045");
+        AssertFormulaInfoScalarFunctionContrastLocations("SUM(N(IFERROR($A$1:$A$5,0)))=45043", FormulaInfoScalarAllLocations);
+        AssertFormulaInfoScalarFunctionContrastLocations("SUMPRODUCT(N(IFERROR($A$1:$A$5,0)),$C$1:$C$5)=180045", FormulaInfoScalarAllLocations);
         AssertFormulaInfoScalarFunctionContrastLocations("SUM(ERROR.TYPE($A$6:$A$14))=86", FormulaInfoScalarAllLocations);
     }
 
