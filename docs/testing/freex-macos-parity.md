@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Print Preview word selection follows logical text across formatted runs. Focused Avalonia keyboard checks cover forward and backward selection. Native Windows comparison remains open. No WPF tests ran.
+
 - Rich shape text in the Avalonia worksheet inherits the shape’s horizontal alignment for paragraphs without an override, matching print layout. A headless check covers inherited and explicit alignment. Native Windows comparison remains open. No WPF tests ran.
 
 - Print submission requests the rendered worksheet paper size and actual-size output when selected pages share a physical paper size. Mixed paper sizes retain the document dimensions without imposing a single media ticket. Focused workflow checks cover landscape, mixed sizes and page ranges. Physical printer verification remains open. No WPF tests ran.
