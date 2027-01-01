@@ -284,7 +284,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         using var hssf = OpenHssfWorkbook(sourceBytes, out var moduleSheetIndexes);
         // Reading adds nothing to the lists; a save checks it could isolate them.
         NpoiSharedValues.TryIsolate(hssf);
-        var workbook = new Workbook("Untitled")
+        var workbook = new Workbook("Untitled", NormalStyle(hssf))
         {
             Uses1904DateSystem = hssf.IsDate1904(),
             HasVbaProjectPackage = hasVbaProjectPackage
@@ -1163,7 +1163,17 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         else if (sourceSheet.DefaultColumnWidth > 0)
             sheet.DefaultColumnWidth = FromBiffDefaultColumnWidth(sourceSheet.DefaultColumnWidth);
         if (sourceSheet.DefaultRowHeightInPoints > 0)
+        {
             sheet.DefaultRowHeight = PointsToPixels(sourceSheet.DefaultRowHeightInPoints);
+            // Without fUnsynced the default is the Normal font's natural height (12.5pt for Arial
+            // 10), which an .xlsx save writes back as it is rather than as a custom height.
+            if (sourceSheet is HSSFSheet { Sheet: var internalSheet } &&
+                internalSheet.FindFirstRecordBySid(NPOI.HSSF.Record.DefaultRowHeightRecord.sid) is NPOI.HSSF.Record.DefaultRowHeightRecord record &&
+                (record.Serialize()[4] & 0x01) == 0)
+            {
+                XlsxLoadedSheetLayout.CaptureNaturalDefaultRowHeight(sheet, sourceSheet.DefaultRowHeightInPoints);
+            }
+        }
 
         for (var rowIndex = sourceSheet.FirstRowNum; rowIndex <= sourceSheet.LastRowNum; rowIndex++)
         {
@@ -3551,6 +3561,23 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         uses1904DateSystem
             ? new DateTimeValue(date.ToOADate() - Date1904EpochOADate)
             : DateTimeValue.FromDateTime(date);
+
+    // The workbook's default format takes the Normal style's font: the font of the first format
+    // record. Excel measures widths and the default row height in it and gives it to each value
+    // typed into an empty cell; the .xlsx writer writes it as the Normal style.
+    private static ModelCellStyle NormalStyle(HSSFWorkbook hssf)
+    {
+        var style = new ModelCellStyle();
+        if (hssf.NumCellStyles == 0 || hssf.GetFontAt(hssf.GetCellStyleAt(0).FontIndex) is not { } font)
+            return style;
+        if (!string.IsNullOrWhiteSpace(font.FontName))
+            style.FontName = font.FontName;
+        if (font.FontHeightInPoints > 0)
+            style.FontSize = font.FontHeightInPoints;
+        style.Bold = font.IsBold;
+        style.Italic = font.IsItalic;
+        return style;
+    }
 
     private static StyleId GetStyleId(
         NPOIWorkbook sourceWorkbook,
