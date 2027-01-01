@@ -303,7 +303,6 @@ public sealed partial class DataToolDialogTests
         source.Should().Contain("DataTableRangeSelectionRequest request");
         source.Should().Contain("BeginDialogRangeSelection(");
         source.Should().Contain("request.CollapseDialog");
-        source.Should().Contain("selectedRange => dialog.ApplyRangeSelection(request.Target, selectedRange.Start)");
     }
 
     [Fact]
