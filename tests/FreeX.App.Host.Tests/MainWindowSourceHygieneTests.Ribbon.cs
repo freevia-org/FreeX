@@ -1033,7 +1033,8 @@ public sealed partial class MainWindowSourceHygieneTests
         session.Should().Contain("Ribbon.RowColumnSizingPlanner.CreateAutoFitColumnWidthCommand(sheetId, plans)");
         planner.Should().Contain("if (plans.Count == 1)");
         planner.Should().Contain("return createCommand(plans[0]);");
-        planner.Should().Contain("new SetRowHeightCommand(sheetId, plan.Index, plan.Index, plan.Size)");
+        // AutoFit marks the row as fitted, so it follows its content afterwards, as in Excel.
+        planner.Should().Contain("new SetRowHeightCommand(sheetId, plan.Index, plan.Index, plan.Size, fitted: true)");
         planner.Should().Contain("new SetColumnWidthCommand(sheetId, plan.Index, plan.Index, plan.Size)");
         session.Should().NotContain("return new SetRowHeightCommand(sheetId, range.Start.Row, range.End.Row, height)");
         session.Should().NotContain("return new SetColumnWidthCommand(sheetId, range.Start.Col, range.End.Col, width)");

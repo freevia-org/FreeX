@@ -79,10 +79,14 @@ public sealed class SetRowHeightCommand : IWorkbookCommand, IRowColumnLayoutComm
         {
             if (_fitted)
             {
-                if (_height is { } fittedHeight && fittedHeight > 0 && Math.Abs(fittedHeight - sheet.DefaultRowHeight) >= 0.5)
+                // A fitted height is stored as given (AutoFit can fit a row to the default height);
+                // none leaves the row at the default. Either way a height this command gives
+                // shows the row, as AutoFit across hidden rows does in Excel.
+                if (_height is { } fittedHeight && fittedHeight > 0)
                 {
                     sheet.RowHeights[row] = fittedHeight;
                     sheet.AutoFitRowHeights.Add(row);
+                    sheet.HiddenRows.Remove(row);
                 }
                 else
                 {
