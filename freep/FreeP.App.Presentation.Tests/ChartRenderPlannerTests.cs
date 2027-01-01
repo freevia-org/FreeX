@@ -2570,11 +2570,17 @@ public sealed class ChartRenderPlannerTests
 
         var plan = ChartRenderPlanner.BuildMajorGridLinePrimitivePlan(chart, frame);
 
-        plan.GridLines.Should().HaveCount(6);
+        plan.GridLines.Should().HaveCount(8);
         plan.GridLines[0].Start.Should().Be(new ChartPlanPoint(frame.Plot.X, frame.Plot.Bottom));
         plan.GridLines[0].End.Should().Be(new ChartPlanPoint(frame.Plot.Right, frame.Plot.Bottom));
-        plan.GridLines[^1].Start.Should().Be(new ChartPlanPoint(frame.Plot.X, frame.Plot.Y));
-        plan.GridLines[^1].End.Should().Be(new ChartPlanPoint(frame.Plot.Right, frame.Plot.Y));
+        plan.GridLines[5].Start.Should().Be(new ChartPlanPoint(frame.Plot.X, frame.Plot.Y));
+        plan.GridLines[5].End.Should().Be(new ChartPlanPoint(frame.Plot.Right, frame.Plot.Y));
+        for (int index = 0; index < 2; index++)
+        {
+            double x = frame.Plot.X + (index + 0.5) * frame.Plot.Width / 2;
+            plan.GridLines[6 + index].Start.Should().Be(new ChartPlanPoint(x, frame.Plot.Y));
+            plan.GridLines[6 + index].End.Should().Be(new ChartPlanPoint(x, frame.Plot.Bottom));
+        }
         plan.Stroke.Should().Be(new ChartStrokePlan(
             new SrgbColor(0x00, 0x00, 0x00),
             Alpha: 255,
@@ -2586,6 +2592,7 @@ public sealed class ChartRenderPlannerTests
     {
         var chart = MakeTwoSeriesChart(ChartType.ColumnClustered);
         chart.ValueAxis.HasMajorGridlines = false;
+        chart.CategoryAxis.HasMajorGridlines = false;
         var frame = ChartRenderPlanner.BuildFramePlan(chart, new ChartPlanRect(0, 0, 400, 300));
 
         var plan = ChartRenderPlanner.BuildMajorGridLinePrimitivePlan(chart, frame);
