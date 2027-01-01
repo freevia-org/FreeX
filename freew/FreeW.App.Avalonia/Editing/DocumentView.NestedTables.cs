@@ -1289,7 +1289,8 @@ public sealed partial class DocumentView
                         p.Runs.AddRange(clone.Runs);
                         RevisionEditPlanner.ApplyFormattingRange(p, range.Start, range.End, transform,
                             TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
-                            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: clearStyle);
+                            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: clearStyle,
+                            forceTracking: TrackChangesEnabled);
                     }));
                 if (ownsGroup) MutationBus.CommitUndoGroup("Format table selection");
             }
@@ -1318,7 +1319,8 @@ public sealed partial class DocumentView
             p.Runs.AddRange(clone.Runs);
             RevisionEditPlanner.ApplyFormattingRange(p, start, end, transform,
                 TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
-                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: clearStyle);
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: clearStyle,
+                forceTracking: TrackChangesEnabled);
         }));
         InvalidateLayoutAndVisual();
         return true;
