@@ -12,7 +12,11 @@ public static partial class XlsxChartPartReader
             .Element(ChartNs + "autoTitleDeleted")?
             .Attribute("val")?
             .Value);
-        chart.AutoTitleKept = chartElement?.Element(ChartNs + "autoTitleDeleted")?.Attribute("val")?.Value is "0" or "false";
+        // Excel shows an automatic title (the series name of a one-series chart, else "Chart Title")
+        // only for a <c:title> with no text of its own. autoTitleDeleted="0" alone shows nothing:
+        // Excel writes it on every chart, titled or not.
+        var title = chartElement?.Element(ChartNs + "title");
+        chart.AutoTitleKept = !chart.AutoTitleDeleted && title is not null && title.Element(ChartNs + "tx") is null;
 
         chart.BlankDisplayMode = chartElement?
             .Element(ChartNs + "dispBlanksAs")?

@@ -46,7 +46,11 @@ internal static partial class XlsxChartXmlWriter
                     new XElement(chartNs + "chart",
                         ShouldWriteChartTitle(chart, chartNs)
                             ? ToChartTitleXml(chart, chartNs, drawingNs)
-                            : null,
+                            // An automatic title is a title element with no text; Excel shows
+                            // none for autoTitleDeleted="0" without it.
+                            : chart.AutoTitleKept && !chart.AutoTitleDeleted
+                                ? new XElement(chartNs + "title", new XElement(chartNs + "overlay", new XAttribute("val", "0")))
+                                : null,
                         chart.AutoTitleDeleted ? new XElement(chartNs + "autoTitleDeleted", new XAttribute("val", "1"))
                             : chart.AutoTitleKept ? new XElement(chartNs + "autoTitleDeleted", new XAttribute("val", "0"))
                             : null,
@@ -545,7 +549,10 @@ internal static partial class XlsxChartXmlWriter
         XNamespace drawingNs,
         Func<int, bool> includeSeries) =>
         new(chartNs + "scatterChart",
-            new XElement(chartNs + "scatterStyle", new XAttribute("val", "lineMarker")),
+            // Excel reads a chart whose series are all smooth as a smoothed-line scatter only
+            // with the smoothMarker style; with lineMarker it drops the markers.
+            new XElement(chartNs + "scatterStyle", new XAttribute("val",
+                chart.SeriesFormats is { Count: > 0 } formats && formats.All(format => format.Smooth == true) ? "smoothMarker" : "lineMarker")),
             BuildScatterChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries));
 
     private static IEnumerable<XElement> ToChartGuideLineXml(ChartModel chart, XNamespace chartNs, XNamespace drawingNs)
