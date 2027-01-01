@@ -62,6 +62,26 @@ internal static class XlsbPasswordHash
         return true;
     }
 
+    /// <summary>
+    /// Reads a protection Iso record's hashes into a new element: null when the record is shorter
+    /// than its layout or a length in it is out of range. The record after it still sets the
+    /// protection, so a damaged hash leaves the sheet or workbook protected without a password
+    /// (as before these records were read), rather than failing the whole file.
+    /// </summary>
+    public static XElement? TryRead(XName name, Action<XElement> read)
+    {
+        var element = new XElement(name);
+        try
+        {
+            read(element);
+            return element;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or OverflowException)
+        {
+            return null;
+        }
+    }
+
     // algorithmName for a sheet, workbookAlgorithmName for a workbook.
     private static string Name(string prefix, string suffix) =>
         prefix.Length == 0 ? char.ToLowerInvariant(suffix[0]) + suffix[1..] : prefix + suffix;

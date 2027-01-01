@@ -139,11 +139,14 @@ internal sealed class XlsbWorksheetReader
                 case XlsbRecordType.SheetProtectionIso:
                 {
                     // The password's hash; the BrtSheetProtection after it repeats the permissions.
-                    var spinCount = r.U32();
-                    r.Skip(4 + 15 * 4);
-                    sheetPasswordHash = new XElement(M("sheetProtection"));
-                    if (!XlsbPasswordHash.Read(r, spinCount, sheetPasswordHash, ""))
-                        sheetPasswordHash = null;
+                    sheetPasswordHash = XlsbPasswordHash.TryRead(M("sheetProtection"), hash =>
+                    {
+                        var spinCount = r.U32();
+                        r.Skip(4 + 15 * 4);
+                        XlsbPasswordHash.Read(r, spinCount, hash, "");
+                    });
+                    if (sheetPasswordHash is null)
+                        _warnings.Add($"[xlsb]: The protection password of sheet \"{_sheetName}\" could not be read; the sheet stays protected without a password.");
                     break;
                 }
                 case XlsbRecordType.SheetProtection:

@@ -118,11 +118,90 @@ public sealed class XlsbProtectionHashTests
             .Should().BeEquivalentTo(protection.Attributes().Select(attribute => (attribute.Name.LocalName, attribute.Value)));
     }
 
+    // A damaged hash record (shorter than its layout, or with a length out of range) is left out
+    // with a warning: the record after it still protects the sheet or workbook, and the rest of the
+    // file is read as usual rather than as values only.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    [InlineData(70)]
+    [InlineData(140)]
+    public void SheetPassword_DamagedRecord_KeepsTheProtectionAndWarns(int length)
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.IsProtected = true;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), Cell.FromFormula("1+1"));
+        var file = WithRecord(Save(workbook), "xl/worksheets/sheet1.bin", 0x0217, (0x02A6, ExcelSheetProtectionIso[..length]));
+
+        var result = new XlsbFileAdapter().LoadWithWarnings(new MemoryStream(file));
+        var loaded = result.Workbook.Sheets[0];
+
+        loaded.IsProtected.Should().BeTrue();
+        loaded.ProtectionPassword.Should().BeNullOrEmpty();
+        loaded.GetCell(new CellAddress(loaded.Id, 1, 2))!.FormulaText.Should().Be("1+1");
+        // A warning from the reader also keeps the workbook from being saved back to .xlsb, so it
+        // isn't written there without its password.
+        result.Warnings.Should().Contain(warning => warning.Contains("protection password of sheet \"Sheet1\" could not be read"));
+        result.Warnings.Should().Contain(warning => warning.Contains("cannot be saved back to .xlsb"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    [InlineData(70)]
+    [InlineData(100)]
+    public void WorkbookPassword_DamagedRecord_KeepsTheProtectionAndWarns(int length)
+    {
+        var workbook = new Workbook("Book1");
+        workbook.AddSheet("Sheet1");
+        workbook.IsStructureProtected = true;
+        var file = WithRecord(Save(workbook), "xl/workbook.bin", 0x0216, (0x02A5, ExcelBookProtectionIso[..length]));
+
+        var result = new XlsbFileAdapter().LoadWithWarnings(new MemoryStream(file));
+
+        result.Workbook.IsStructureProtected.Should().BeTrue();
+        result.Workbook.StructureProtectionPassword.Should().BeNullOrEmpty();
+        // A warning from the reader also keeps the workbook from being saved back to .xlsb, so it
+        // isn't written there without its password.
+        result.Warnings.Should().Contain(warning => warning.Contains("workbook protection password could not be read"));
+        result.Warnings.Should().Contain(warning => warning.Contains("cannot be saved back to .xlsb"));
+    }
+
+    [Fact]
+    public void ChartSheetPassword_DamagedRecord_KeepsTheProtectionAndWarns()
+    {
+        XNamespace m = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var chartsheet = new XDocument(new XElement(m + "chartsheet", new XElement(m + "sheetPr"),
+            new XElement(m + "sheetProtection",
+                new XAttribute("algorithmName", "SHA-512"),
+                new XAttribute("hashValue", "GpAMhE5Kmxe6AdXKRR/5itt2ynWxczLkfiw6c2tahNG/nydBf6F+Rz0LdXStzLvLcJz+Qcru3ixKPVLTb+UtPA=="),
+                new XAttribute("saltValue", "XwnMP7UCWDcNb9V0Dan3kQ=="),
+                new XAttribute("spinCount", "100000"),
+                new XAttribute("content", "1"))));
+        var records = ParseRecords(XlsbChartsheetPart.Write(chartsheet, new HashSet<string>(), new XlsbWarnings()));
+        var index = records.FindIndex(record => record.Type == 0x02A7);
+        records[index] = (0x02A7, records[index].Payload[..20]);
+        var warnings = new XlsbWarnings();
+
+        var read = XlsbChartsheetPart.Read(WriteRecords(records), warnings, "Chart1");
+
+        var protection = read.Root!.Element(m + "sheetProtection")!;
+        protection.Attribute("content")!.Value.Should().Be("1");
+        protection.Attribute("hashValue").Should().BeNull();
+        warnings.Items.Should().ContainSingle().Which.Should().Contain("chart sheet \"Chart1\" could not be read");
+    }
+
     // Adds records to a part, just before the first record of type `before`.
     private static byte[] WithRecord(byte[] file, string part, int before, params (int Type, byte[] Payload)[] added)
     {
         var records = Records(file, part);
         records.InsertRange(records.FindIndex(record => record.Type == before), added);
+        return ReplaceEntry(file, part, WriteRecords(records));
+    }
+
+    private static byte[] WriteRecords(List<(int Type, byte[] Payload)> records)
+    {
         using var content = new MemoryStream();
         foreach (var (type, payload) in records)
         {
@@ -145,8 +224,7 @@ public sealed class XlsbProtectionHashTests
             while (size > 0);
             content.Write(payload);
         }
-
-        return ReplaceEntry(file, part, content.ToArray());
+        return content.ToArray();
     }
 
     private static List<(int Type, byte[] Payload)> Records(byte[] file, string part)
@@ -154,7 +232,11 @@ public sealed class XlsbProtectionHashTests
         using var archive = new ZipArchive(new MemoryStream(file));
         using var stream = new MemoryStream();
         archive.GetEntry(part)!.Open().CopyTo(stream);
-        var bytes = stream.ToArray();
+        return ParseRecords(stream.ToArray());
+    }
+
+    private static List<(int Type, byte[] Payload)> ParseRecords(byte[] bytes)
+    {
         var records = new List<(int, byte[])>();
         var position = 0;
         int Read(int most)

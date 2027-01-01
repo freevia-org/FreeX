@@ -151,7 +151,7 @@ internal static class XlsbChartsheetPart
         writer.Write(type, b.Clear().WideString(id));
     }
 
-    public static XDocument Read(byte[] bytes)
+    public static XDocument Read(byte[] bytes, XlsbWarnings? warnings = null, string sheetName = "")
     {
         var elements = new List<XElement>();
         XElement? views = null;
@@ -195,11 +195,14 @@ internal static class XlsbChartsheetPart
                 case XlsbRecordType.CsProtectionIso:
                 {
                     // The password's hash; the BrtCsProtection after it repeats the flags.
-                    var spinCount = r.U32();
-                    r.Skip(8);
-                    passwordHash = new XElement(M("sheetProtection"));
-                    if (!XlsbPasswordHash.Read(r, spinCount, passwordHash, ""))
-                        passwordHash = null;
+                    passwordHash = XlsbPasswordHash.TryRead(M("sheetProtection"), hash =>
+                    {
+                        var spinCount = r.U32();
+                        r.Skip(8);
+                        XlsbPasswordHash.Read(r, spinCount, hash, "");
+                    });
+                    if (passwordHash is null)
+                        warnings?.Add($"[xlsb]: The protection password of chart sheet \"{sheetName}\" could not be read; the sheet stays protected without a password.");
                     break;
                 }
                 case XlsbRecordType.CsProtection:

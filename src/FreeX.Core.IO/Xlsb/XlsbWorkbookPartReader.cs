@@ -78,12 +78,16 @@ internal sealed class XlsbWorkbookPartReader
                 case XlsbRecordType.BookProtectionIso:
                 {
                     // The passwords' hashes; the BrtBookProtection after it repeats the flags.
-                    var bookSpinCount = r.U32();
-                    var revSpinCount = r.U32();
-                    r.U16();
-                    protection = new XElement(M("workbookProtection"));
-                    XlsbPasswordHash.Read(r, bookSpinCount, protection, "workbook");
-                    XlsbPasswordHash.Read(r, revSpinCount, protection, "revisions");
+                    protection = XlsbPasswordHash.TryRead(M("workbookProtection"), hashes =>
+                    {
+                        var bookSpinCount = r.U32();
+                        var revSpinCount = r.U32();
+                        r.U16();
+                        XlsbPasswordHash.Read(r, bookSpinCount, hashes, "workbook");
+                        XlsbPasswordHash.Read(r, revSpinCount, hashes, "revisions");
+                    });
+                    if (protection is null)
+                        _warnings.Add("[xlsb]: The workbook protection password could not be read; the workbook stays protected without a password.");
                     break;
                 }
                 case XlsbRecordType.BookProtection:
