@@ -26,7 +26,7 @@ public sealed class TestGateMatrixTests
             .SelectMany(gate => gate.GetProperty("platforms").EnumerateArray()
                 .SelectMany(platform => Enumerable.Range(
                         0,
-                        gate.TryGetProperty("partitions", out var partitions) ? partitions.GetInt32() : 1)
+                        GetPartitionCount(gate, platform.GetString()!))
                     .Select(partitionIndex => new
                     {
                         GateId = gate.GetProperty("id").GetString(),
@@ -36,7 +36,7 @@ public sealed class TestGateMatrixTests
                             ? 0
                             : 1,
                         PartitionIndex = partitionIndex,
-                        PartitionCount = gate.TryGetProperty("partitions", out var count) ? count.GetInt32() : 1,
+                        PartitionCount = GetPartitionCount(gate, platform.GetString()!),
                     })))
             .ToArray();
 
@@ -55,6 +55,15 @@ public sealed class TestGateMatrixTests
             .Should().Contain(new[] { "FreeX", "FreeW", "FreeP" });
         entries.Select(entry => entry.GetProperty("platform").GetString())
             .Should().Contain(new[] { "windows", "linux", "macos" });
+    }
+
+    private static int GetPartitionCount(JsonElement gate, string platform)
+    {
+        if (gate.TryGetProperty("platformPartitions", out var overrides) &&
+            overrides.TryGetProperty(platform, out var platformCount))
+            return platformCount.GetInt32();
+
+        return gate.TryGetProperty("partitions", out var count) ? count.GetInt32() : 1;
     }
 
     [Fact]

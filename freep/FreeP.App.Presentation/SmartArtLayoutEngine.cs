@@ -2087,10 +2087,12 @@ public static class SmartArtLayoutEngine
             long x = fx + outerPadX + indent;
             long width = Math.Max(fcx - 2 * outerPadX - indent, 1L);
             var style = stylePlan.GetNodeStyle(i, node.Level, SmartArtFamily.List);
-            shapes.Add(MakeBox(
+            var shape = MakeBox(
                 (uint)(240 + i), node.Text, style,
                 x, currentY, width, boxH,
-                NodeFontSizePt, DrawingShapeKind.Rectangle));
+                NodeFontSizePt, DrawingShapeKind.Rectangle);
+            ApplyAuthoredNodeText(shape, node, style, NodeFontSizePt);
+            shapes.Add(shape);
             currentY += boxH + gapY;
         }
 

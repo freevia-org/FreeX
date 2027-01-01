@@ -598,7 +598,7 @@ public partial class FunctionLibraryTests
 
 
     [Fact]
-    public void N_RangeArgument_SpillsElementwise()
+    public void N_RangeArgument_IsItsFirstCell()
     {
         var date = DateTimeValue.FromDateTime(new DateTime(2026, 5, 16));
         var sheet = MakeSheet(
@@ -608,13 +608,12 @@ public partial class FunctionLibraryTests
             (4, 1, date),
             (5, 1, ErrorValue.NA));
 
-        AssertColumn(
-            _eval.Evaluate("=N(A1:A5)", sheet),
-            new NumberValue(42),
-            new NumberValue(0),
-            new NumberValue(1),
-            new NumberValue(date.Value),
-            ErrorValue.NA);
+        // As in Excel: N takes a reference, and a range gives its first cell, with no spill.
+        _eval.Evaluate("=N(A1:A5)", sheet).Should().Be(new NumberValue(42));
+        _eval.Evaluate("=N(A2:A5)", sheet).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=N(A3:A5)", sheet).Should().Be(new NumberValue(1));
+        _eval.Evaluate("=N(A4:A5)", sheet).Should().Be(new NumberValue(date.Value));
+        _eval.Evaluate("=N(A5:A5)", sheet).Should().Be(ErrorValue.NA);
     }
 
     [Fact]

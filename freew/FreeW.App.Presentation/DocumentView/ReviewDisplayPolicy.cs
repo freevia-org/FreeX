@@ -43,6 +43,16 @@ public readonly record struct ReviewDisplayPolicy(
     public RunFormatting DisplayRunFormatting(RunFormatting current, FormatRevision? revision) =>
         DisplayMode == ReviewDisplayMode.Original && revision is not null ? revision.PreviousFormatting : current;
 
+    /// <summary>Project the previous paragraph style and properties for display, not for editing.</summary>
+    public Paragraph DisplayParagraph(Paragraph paragraph) =>
+        DisplayMode == ReviewDisplayMode.Original && paragraph.ParagraphFormatRevision is { } revision
+            ? new Paragraph
+            {
+                Formatting = revision.PreviousParagraphFormatting,
+                StyleId = revision.HasPreviousStyleId ? revision.PreviousStyleId : paragraph.StyleId
+            }
+            : paragraph;
+
     public bool IsRevisionTextVisible(RevisionKind revision) =>
         RevisionDecision(revision).IsTextVisible;
 

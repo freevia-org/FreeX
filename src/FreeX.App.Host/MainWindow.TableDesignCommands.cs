@@ -45,9 +45,10 @@ public partial class MainWindow
         table = null!;
         if (sheet is null ||
             SheetGrid.SelectedObjectKind != FreeX.App.UI.ObjectKind.None ||
-            SheetGrid.SelectedRange?.Start is not { } activeCell)
+            SheetGrid.SelectedRange is not { } selection)
             return false;
 
+        var activeCell = SheetGrid.ActiveCell ?? selection.Start;
         return TableDesignCommandPlanner.TryGetActiveStructuredTable(sheet, activeCell, out table);
     }
 

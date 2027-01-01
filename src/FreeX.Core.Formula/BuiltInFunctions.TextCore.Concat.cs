@@ -47,6 +47,9 @@ public static partial class BuiltInFunctions
     private static ScalarValue TFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e) return e;
+        // A range of cells gives its first cell, as for N (see NFunc).
+        if (FirstReferencedCell(args[0]) is { } first)
+            return TScalar(first);
         if (args[0] is RangeValue range) return MapUnaryTextRange(range, TScalar);
         return TScalar(args[0]);
     }

@@ -578,11 +578,28 @@ public static partial class BuiltInFunctions
             ? MapPredicateRange(range, value => value is BoolValue)
             : new BoolValue(args[0] is BoolValue);
 
+    // N and T take a reference (their argument is reference class in Excel's function table): given
+    // a range of cells they read its first cell, as Excel does, in a dynamic formula (=N(A1:A3) is
+    // one value, no spill) and in every cell of a legacy array formula alike. An array value, such
+    // as {1,2} or A1:A3*1, is still taken item by item. A union, =N((A1:A3,B1)), reads the first
+    // cell of its first area.
     private static ScalarValue NFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        if (FirstReferencedCell(args[0]) is { } first)
+            return NScalar(first);
         if (args[0] is RangeValue range) return MapUnaryTextRange(range, NScalar);
         return NScalar(args[0]);
     }
+
+    // The first cell of a reference to cells (a range, or a union's first area); null for a value
+    // that is not a reference, such as an array constant or a calculated array.
+    private static ScalarValue? FirstReferencedCell(ScalarValue value) =>
+        value switch
+        {
+            RangeValue { IsSheetReference: true, RowCount: > 0, ColCount: > 0 } reference => reference.Cells[0, 0],
+            UnionValue { Areas: [{ RowCount: > 0, ColCount: > 0 } area, ..] } => area.Cells[0, 0],
+            _ => null,
+        };
 
     private static ScalarValue NScalar(ScalarValue value) =>
         value switch
