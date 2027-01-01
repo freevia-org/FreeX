@@ -1513,7 +1513,8 @@ public sealed partial class DocumentView : RichTextBox
         // i.e. the insert minus its trailing space (so the word length is Insert.Length - 1).
         else if (result.Outcome == AutoFormatOutcomeKind.Hyperlink && result.LinkTarget is { } target)
         {
-            ApplyAutoHyperlink(range.End, result.Insert.Length - 1, target);
+            ApplyAutoHyperlink(range.End, result.Insert.Length - 1 - result.LinkTrailingPunctuationLength,
+                result.LinkTrailingPunctuationLength, target);
         }
 
         // freew-autocorrect-F1: mark the correction as a tracked insertion when Track Changes is on, the
@@ -1671,9 +1672,11 @@ public sealed partial class DocumentView : RichTextBox
     // Wrap the <wordLength>-character word ending one position before <afterInsert> (the trailing space) in
     // a hyperlink to <target>. Walks back from the caret by insertion positions (same idiom as the ordinal
     // helper) so the span lands on real text. Mirrors ApplyHyperlink's styling so an auto-link looks identical.
-    private void ApplyAutoHyperlink(TextPointer afterInsert, int wordLength, string target)
+    private void ApplyAutoHyperlink(TextPointer afterInsert, int wordLength, int trailingPunctuationLength, string target)
     {
         var linkEnd = afterInsert.GetNextInsertionPosition(LogicalDirection.Backward); // skip the trailing space
+        for (var i = 0; i < trailingPunctuationLength && linkEnd is not null; i++)
+            linkEnd = linkEnd.GetNextInsertionPosition(LogicalDirection.Backward);
         if (linkEnd is null || wordLength <= 0 || !Uri.TryCreate(target, UriKind.Absolute, out var uri))
             return;
         var wordStart = linkEnd;
