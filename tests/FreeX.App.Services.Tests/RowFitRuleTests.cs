@@ -86,6 +86,97 @@ public sealed class RowFitRuleTests
         sheet.RowHeights[3].Should().Be(40, "a row set by hand keeps its height");
     }
 
+    // Saved by FreeX 0.9.1, which grew rows without marking them: row 1 grew to fit wrapped text
+    // typed into it, row 9 when wrap was turned on; row 3 is a banner set to 45pt by hand, row 5 a
+    // 6pt spacer, and row 7 holds one wrapped "x" in a row made 60pt by hand.
+    private static WorkbookSession Open091File()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "FreeX091RowHeights.fxl");
+        var workbook = new FreeX.Core.IO.NativeJsonAdapter().Load(File.OpenRead(path));
+        workbook.ActiveSheetIndex = 0;
+        return new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240,
+            viewportWidth: 320);
+    }
+
+    [Fact]
+    public void AFileFrom091_HasTheRowsItGrewFitted_AndTheRowsSetByHandNot()
+    {
+        var session = Open091File();
+        var sheet = session.Workbook.Sheets[0];
+
+        sheet.AutoFitRowHeights.Should().BeEquivalentTo([1u, 9u]);
+        (sheet.RowHeights[3], sheet.RowHeights[5], sheet.RowHeights[7]).Should().Be((60, 8, 80));
+        sheet.RowFitUnknown.Should().BeFalse();
+        session.IsDirty.Should().BeFalse("opening a file does not change it");
+    }
+
+    [Fact]
+    public void AFileFrom091_GrowsTheRowsItGrew_AndLeavesTheOthers()
+    {
+        var session = Open091File();
+        var sheet = session.Workbook.Sheets[0];
+        var grown = sheet.RowHeights[1];
+
+        session.SelectRange(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 1)));
+        session.CommitCellText(LongText + " " + LongText).Success.Should().BeTrue();
+        session.SelectRange(new GridRange(new CellAddress(sheet.Id, 7, 1), new CellAddress(sheet.Id, 7, 1)));
+        session.CommitCellText(LongText).Success.Should().BeTrue();
+
+        sheet.RowHeights[1].Should().BeGreaterThan(grown);
+        sheet.RowHeights[7].Should().Be(80);
+    }
+
+    [Fact]
+    public void ALargeSheetFrom091_IsDecidedQuickly()
+    {
+        var workbook = new Workbook("Big");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.ActiveSheetIndex = 0;
+        var wrap = workbook.RegisterStyle(new CellStyle { WrapText = true });
+        for (uint row = 1; row <= 50_000; row++)
+        {
+            for (uint col = 1; col <= 5; col++)
+            {
+                sheet.SetCell(new CellAddress(sheet.Id, row, col), new TextValue(LongText));
+                sheet.GetCell(row, col)!.StyleId = wrap;
+            }
+            sheet.RowHeights[row] = row % 2 == 0 ? 60 : 30;
+        }
+        sheet.RowFitUnknown = true;
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        FreeX.App.Services.Ribbon.RowFitRule.ResolveUnknownFits(workbook, sheet);
+        watch.Stop();
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+        sheet.RowFitUnknown.Should().BeFalse();
+    }
+
+    [Fact]
+    public void WrapTextOnAColumnOfALargeSheet_StaysQuick()
+    {
+        var workbook = new Workbook("Big");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.ActiveSheetIndex = 0;
+        for (uint row = 1; row <= 50_000; row++)
+            for (uint col = 1; col <= 20; col++)
+                sheet.SetCell(new CellAddress(sheet.Id, row, col), new TextValue(col == 1 ? LongText : "v"));
+        var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Big.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240,
+            viewportWidth: 320);
+        session.SelectRange(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, CellAddress.MaxRow, 1)));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        session.SetSelectedRangeWrapText(true).Success.Should().BeTrue();
+        watch.Stop();
+
+        sheet.AutoFitRowHeights.Should().HaveCount(50_000);
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+    }
+
     private static (WorkbookSession Session, Sheet Sheet) WrappedA1()
     {
         var workbook = new Workbook("Book");

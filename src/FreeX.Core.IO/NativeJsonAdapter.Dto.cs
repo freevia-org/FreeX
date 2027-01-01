@@ -629,8 +629,9 @@ public sealed partial class NativeJsonAdapter
         public List<UIntDoubleDto> RowHeights { get; set; } = [];
         /// <summary>
         /// Rows whose height is the one their content needed (Sheet.AutoFitRowHeights), which Excel
-        /// fits again when their cells change. Absent in files from 0.9 and earlier, whose rows with
-        /// a height load as set by hand, as those versions reopened them.
+        /// fits again when their cells change. Written even when empty. Absent in files from 0.9 and
+        /// earlier, which grew rows without marking them: the app decides which of their rows are
+        /// fitted when it opens the sheet (Sheet.RowFitUnknown).
         /// </summary>
         public List<uint>? FittedRows { get; set; }
         public List<UIntDoubleDto> ColumnWidths { get; set; } = [];

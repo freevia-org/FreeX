@@ -47,9 +47,23 @@ public sealed class FittedRowMarkTests
     }
 
     [Fact]
-    public void AFileWithoutTheMark_LoadsItsRowsAsSetByHand()
+    public void AWorkbookWithNoFittedRows_StillWritesTheList()
     {
-        // Files from 0.9 and earlier have no fittedRows: their rows load as those versions reopened them.
+        var workbook = new Workbook("Plain");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.RowHeights[2] = 40;
+
+        var json = Encoding.UTF8.GetString(Save(new NativeJsonAdapter(), workbook));
+
+        json.Should().Contain("\"FittedRows\":[]");
+        new NativeJsonAdapter().Load(new MemoryStream(Encoding.UTF8.GetBytes(json))).Sheets[0].RowFitUnknown.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AFileWithoutTheMark_LeavesItsRowsForTheAppToDecide()
+    {
+        // Files from 0.9 and earlier have no list: the app decides which rows are fitted when it
+        // opens the sheet (RowFitRuleTests); until then no row is marked.
         var json = Encoding.UTF8.GetString(Save(new NativeJsonAdapter(), Build()));
         json.Should().Contain("\"FittedRows\"");
         var old = System.Text.RegularExpressions.Regex.Replace(json, "\"FittedRows\"\\s*:\\s*\\[[^\\]]*\\]\\s*,?", "");
@@ -58,6 +72,7 @@ public sealed class FittedRowMarkTests
 
         sheet.RowHeights.Should().ContainKeys(2u, 3u);
         sheet.AutoFitRowHeights.Should().BeEmpty();
+        sheet.RowFitUnknown.Should().BeTrue();
     }
 
     [Fact]

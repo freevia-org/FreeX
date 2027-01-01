@@ -314,6 +314,10 @@ public sealed partial class WorkbookSession : IDisposable
             throw new ArgumentException("A sibling session already supplies the shared document state.", nameof(documentState));
 
         _source = source;
+        // Sheets from a file that does not mark its fitted rows (FreeX's own format from 0.9) have
+        // them decided here, where both apps open a workbook.
+        foreach (var openedSheet in source.Workbook.Sheets)
+            Ribbon.RowFitRule.ResolveUnknownFits(source.Workbook, openedSheet);
         _adapters = adapters;
         _cellEditService = cellEditService;
         _sheetSelectionService = sheetSelectionService;
@@ -4440,7 +4444,10 @@ public sealed partial class WorkbookSession : IDisposable
                 .Where(address => sheet.AutoFitRowHeights.Contains(address.Row) ||
                     sheet.GetCell(address.Row, address.Col) is { } cell && Workbook.GetStyle(cell.StyleId).WrapText)
                 .Select(address => address.Row);
-            commands.AddRange(Ribbon.RowFitRule.CreateRefitCommands(sheet, rows, (row, col) => GetAutoFitDisplayText(sheet, row, col)));
+            var changedCells = sheetCells.ToHashSet();
+            commands.AddRange(Ribbon.RowFitRule.CreateRefitCommands(
+                sheet, rows, (row, col) => GetAutoFitDisplayText(sheet, row, col),
+                workbook: Workbook, isPending: (row, col) => changedCells.Contains(new CellAddress(sheet.Id, row, col))));
         }
         if (commands.Count == 0)
             return;
@@ -6732,7 +6739,9 @@ public sealed partial class WorkbookSession : IDisposable
                 (row, col) => GetAutoFitDisplayText(sheet, row, col) is { } text
                     ? sheetRanges.Any(range => range.Contains(new CellAddress(sheetId, row, col))) ? pending(text) : text
                     : null,
-                minimumHeight));
+                minimumHeight,
+                Workbook,
+                (row, col) => sheetRanges.Any(range => range.Contains(new CellAddress(sheetId, row, col)))));
         }
         return commands;
     }

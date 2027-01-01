@@ -298,7 +298,9 @@ public partial class MainWindow
                         FontSize = diff.FontSize ?? text.FontSize,
                     }
                     : GetAutoFitCellText(fitSheet, row, col),
-                diff.FontSize is { } pendingFontSize ? GetFontSizeFittingRowHeight(pendingFontSize) : 0);
+                diff.FontSize is { } pendingFontSize ? GetFontSizeFittingRowHeight(pendingFontSize) : 0,
+                _workbook,
+                (row, col) => sheetRange.Contains(new CellAddress(sheetId, row, col)));
         }
 
         var heights = new Dictionary<uint, double>();
