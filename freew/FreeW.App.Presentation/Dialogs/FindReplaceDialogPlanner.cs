@@ -719,15 +719,20 @@ public static class FindReplaceDialogPlanner
             : (dialogText ?? FindReplaceDialogText.NeutralEnglish).Get(FindReplaceTextId.FormattedTextLabel);
 
     /// <summary>Expands the Replace with box for one match; see <see cref="FindReplaceReplacementPlan"/>.</summary>
-    public static FindReplaceReplacementPlan PlanReplacement(FindReplaceReplaceRequest request, string? foundText)
+    public static FindReplaceReplacementPlan PlanReplacement(
+        FindReplaceReplaceRequest request, string? foundText, string? searchText = null, int searchStart = 0)
     {
         ArgumentNullException.ThrowIfNull(request);
         var format = NormalizeFormat(request.ReplaceFormat);
+        var captures = request.Options.UseWildcards && foundText is not null && request.Replacement.Contains('\\')
+            ? TextSearch.GetWildcardCaptures(
+                request.Term, searchText ?? foundText, searchStart, foundText.Length, request.Options.MatchCase)
+            : null;
         return request.Replacement.Length == 0 && format is not null
             ? new FindReplaceReplacementPlan(ReplacesText: false, foundText ?? string.Empty, format)
             : new FindReplaceReplacementPlan(
                 ReplacesText: true,
-                FindSpecialCodes.ExpandReplacement(request.Replacement, foundText, request.ClipboardText),
+                FindSpecialCodes.ExpandReplacement(request.Replacement, foundText, request.ClipboardText, captures),
                 format);
     }
 

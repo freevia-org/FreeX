@@ -143,9 +143,16 @@ public static class FindReplaceStoryPlanner
         ArgumentNullException.ThrowIfNull(request);
 
         var skip = new FindReplaceStoryPosition(match.Address, match.Start + Math.Max(1, match.Length));
-        var plan = FindReplaceDialogPlanner.PlanReplacement(request, match.MatchedText);
         var paragraph = DocumentStories.Resolve(document, match.Address)?.Paragraph;
-        if (paragraph is null || plan.InsertsParagraphMark || plan.InsertsBreak)
+        if (paragraph is null)
+            return new FindReplaceStoryReplacement(null, () => skip);
+        var searchText = request.Options.UseWildcards && request.Replacement.Contains('\\')
+            ? FindReplaceBodyPlanner.HasObjectMarks(paragraph, request.ToCriteria())
+                ? MatchesIn(document, paragraph, request.ToCriteria()).Text
+                : paragraph.PlainText
+            : null;
+        var plan = FindReplaceDialogPlanner.PlanReplacement(request, match.MatchedText, searchText, match.Start);
+        if (plan.InsertsParagraphMark || plan.InsertsBreak)
             return new FindReplaceStoryReplacement(null, () => skip);
 
         // The match's offsets index the projected haystack, not PlainText, in a paragraph with object marks.
