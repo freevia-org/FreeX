@@ -403,7 +403,9 @@ public sealed partial class LegacyXlsFileAdapter
                 if (bold is not null || italic is not null)
                     font.SetFontStyle(italic == true, bold == true);
                 if (underline is not null)
-                    font.UnderlineType = underline == true ? FontUnderlineType.Single : FontUnderlineType.None;
+                    // Excel offers none, single and double in a rule's font.
+                    font.UnderlineType = underline != true ? FontUnderlineType.None
+                        : style.DoubleUnderline ? FontUnderlineType.Double : FontUnderlineType.Single;
                 if (strike is not null)
                     font.IsStrikeout = strike == true;
                 if (fontColor is { } text)
