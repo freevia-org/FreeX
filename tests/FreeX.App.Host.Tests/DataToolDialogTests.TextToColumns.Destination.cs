@@ -66,6 +66,7 @@ public sealed partial class DataToolDialogTests
         source.Should().Contain("new TextToColumnsDialog(");
         source.Should().Contain("request => ApplyTextToColumnsRangeSelection(dialog, request)");
         source.Should().Contain("private void ApplyTextToColumnsRangeSelection(");
+        source.Should().Contain("dialog.ApplyRangeSelection(SheetGrid.ActiveCell is { } active && selectedRange.Contains(active) ? active : selectedRange.Start)");
         source.Should().Contain("TextToColumnsRangeSelectionRequest request");
         source.Should().Contain("BeginDialogRangeSelection(");
         source.Should().Contain("request.CollapseDialog");
