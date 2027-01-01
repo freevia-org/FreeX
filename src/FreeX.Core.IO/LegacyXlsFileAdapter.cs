@@ -177,6 +177,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             }
             catch (Exception primaryFailure)
             {
+                // An Excel 5.0/95 workbook: rewritten as Excel 97-2003 records, so its formulas,
+                // names and formatting load rather than its values only.
+                if (Biff5WorkbookConverter.TryConvert(bytes) is { } biff5 && TryLoadBiff5(biff5, warnings) is { } converted)
+                    return new XlsxLoadResult(converted, warnings);
+
+                warnings.Clear();
                 stream.Position = start;
                 using var fallbackStream = new MemoryStream(bytes, writable: false);
                 var workbook = LoadWithExcelDataReaderOrThrowInvalidData(fallbackStream, primaryFailure);
@@ -191,6 +197,83 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         MarkValuesOnly(nonSeekableWorkbook);
         return new XlsxLoadResult(nonSeekableWorkbook, warnings);
     }
+
+    private static Workbook? TryLoadBiff5(Biff5WorkbookConverter.Result biff5, List<string> warnings)
+    {
+        warnings.Clear();
+        Workbook workbook;
+        try
+        {
+            using var converted = new MemoryStream(biff5.File, writable: false);
+            workbook = LoadHssf(converted, biff5.File, warnings);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
+
+        foreach (var note in biff5.Notes)
+        {
+            if (note.Sheet < workbook.Sheets.Count)
+            {
+                var sheet = workbook.Sheets[note.Sheet];
+                sheet.Comments[new FreeX.Core.Model.CellAddress(sheet.Id, (uint)note.Row + 1, (uint)note.Col + 1)] = note.Text;
+            }
+        }
+
+        Biff5Sources.AddOrUpdate(workbook, biff5);
+        var leftOut = Excel95LeftOut(biff5);
+        warnings.Insert(0, "[excel-95]: This workbook is in the Excel 5.0/95 format. FreeX opened its formulas, names and formatting" +
+                           (leftOut.Count == 0 ? "." : $", but not: {string.Join("; ", leftOut)}.") +
+                           " FreeX does not save over it: use Save As to keep a copy in the Excel 97-2003 format (.xls) or later, which Excel 5.0 and 95 cannot open.");
+        return workbook;
+    }
+
+    // What FreeX left out of an Excel 5.0/95 workbook, as the warnings name it.
+    private static List<string> Excel95LeftOut(Biff5WorkbookConverter.Result biff5)
+    {
+        var leftOut = biff5.LeftOut.Select(item => item.Value > 1 && !item.Key.StartsWith("the ", StringComparison.Ordinal)
+            ? $"{item.Key} ({item.Value})" : item.Key).ToList();
+        if (biff5.FormulasAsValues > 0)
+            leftOut.Add($"{biff5.FormulasAsValues} {(biff5.FormulasAsValues == 1 ? "formula FreeX could not read, which keeps the value it showed" : "formulas FreeX could not read, which keep the values they showed")}");
+        return leftOut;
+    }
+
+    /// <summary>
+    /// Why the workbook may not be saved to <paramref name="path"/>, or null: a workbook opened
+    /// from Excel 5.0/95 is never written over an Excel 5.0/95 file, its own original above all.
+    /// FreeX writes the Excel 97-2003 format, which Excel 5.0 and 95 cannot open, without what it
+    /// left out; and the original stays as a check on the conversion. Save As another file is fine.
+    /// </summary>
+    public static string? Excel95OverwriteRefusal(Workbook workbook, string path)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        if (!Biff5Sources.TryGetValue(workbook, out var biff5))
+            return null;
+        var leftOut = Excel95LeftOut(biff5);
+
+        byte[] existing;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return null;
+            existing = File.ReadAllBytes(path);
+        }
+        // A file FreeX cannot read is not checked here: the save itself reports it.
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            return null;
+        }
+
+        return Biff5WorkbookConverter.IsExcel95(existing)
+            ? $"\"{Path.GetFileName(path)}\" is an Excel 5.0/95 workbook. FreeX saves in the Excel 97-2003 format, which Excel 5.0 and 95 cannot open, " +
+              (leftOut.Count == 0 ? "so it does not save over the original. " : $"and without what it could not read: {string.Join("; ", leftOut)}. So it does not save over the original. ") +
+              "Use Save As to save a copy in another file."
+            : null;
+    }
+
+    // Workbooks opened from Excel 5.0/95, with what the conversion left out: a save names it.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Workbook, Biff5WorkbookConverter.Result> Biff5Sources = new();
 
     private static Workbook LoadHssf(Stream stream, byte[] sourceBytes, List<string> warnings)
     {
@@ -3342,7 +3425,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                         FontSuperScript.Sub => CellTextRunVertAlign.Subscript,
                         _ => CellTextRunVertAlign.None,
                     },
-                    DoubleUnderline: font.Underline is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting));
+                    DoubleUnderline: font.Underline is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting,
+                    AccountingUnderline: font.Underline is FontUnderlineType.SingleAccounting or FontUnderlineType.DoubleAccounting));
         }
 
         return runs.Count > 1 || (runs.Count == 1 && runs[0].FontColor is not null) ? runs : null;
@@ -3531,6 +3615,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             style.Italic = font.IsItalic;
             style.Strikethrough = font.IsStrikeout;
             style.Underline = font.Underline != FontUnderlineType.None;
+            style.DoubleUnderline = font.Underline is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting;
+            style.AccountingUnderline = font.Underline is FontUnderlineType.SingleAccounting or FontUnderlineType.DoubleAccounting;
             style.FontColor = GetIndexedColor(sourceWorkbook, font.Color);
         }
 
@@ -3767,6 +3853,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             NPOI.SS.UserModel.HorizontalAlignment.Right => ModelHorizontalAlignment.Right,
             NPOI.SS.UserModel.HorizontalAlignment.Justify => ModelHorizontalAlignment.Justify,
             NPOI.SS.UserModel.HorizontalAlignment.Distributed => ModelHorizontalAlignment.Distributed,
+            NPOI.SS.UserModel.HorizontalAlignment.Fill => ModelHorizontalAlignment.Fill,
+            NPOI.SS.UserModel.HorizontalAlignment.CenterSelection => ModelHorizontalAlignment.CenterAcrossSelection,
             _ => ModelHorizontalAlignment.General
         };
 
@@ -3774,7 +3862,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         alignment switch
         {
             ExcelDataReader.HorizontalAlignment.Left => ModelHorizontalAlignment.Left,
-            ExcelDataReader.HorizontalAlignment.Center or ExcelDataReader.HorizontalAlignment.Centered or ExcelDataReader.HorizontalAlignment.CenteredAcrossSelection => ModelHorizontalAlignment.Center,
+            ExcelDataReader.HorizontalAlignment.Center or ExcelDataReader.HorizontalAlignment.Centered => ModelHorizontalAlignment.Center,
+            ExcelDataReader.HorizontalAlignment.CenteredAcrossSelection => ModelHorizontalAlignment.CenterAcrossSelection,
+            ExcelDataReader.HorizontalAlignment.Filled => ModelHorizontalAlignment.Fill,
             ExcelDataReader.HorizontalAlignment.Right => ModelHorizontalAlignment.Right,
             ExcelDataReader.HorizontalAlignment.Justified => ModelHorizontalAlignment.Justify,
             ExcelDataReader.HorizontalAlignment.Distributed => ModelHorizontalAlignment.Distributed,
