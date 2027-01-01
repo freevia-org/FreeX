@@ -2291,6 +2291,37 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void HorizontalBlockList_PreservesAuthoredParagraphsUntilTextChanges()
+    {
+        var data = MakeData(SmartArtFamily.List, "Plan now", "Ship");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/horizontalBlockList";
+        var body = new TextBody();
+        var paragraph = new Paragraph { Align = TextAlign.Left };
+        paragraph.Runs.Add(new Run { Text = "Plan", Bold = false, BoldSet = true, FontSizePt = 18 });
+        paragraph.Runs.Add(new Run { Text = " now", Italic = true });
+        body.Paragraphs.Add(paragraph);
+        body.Paragraphs.Add(new Paragraph { Align = TextAlign.Right, Runs = { new Run { Text = "Note" } } });
+        data.Nodes[0].Text = "Plan now\nNote";
+        data.Nodes[0].FormattedText = new SmartArtFormattedText(data.Nodes[0].Text, body);
+
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme())!;
+        shapes.Should().HaveCount(2);
+        var rendered = shapes[0].TextBody!;
+        rendered.Should().NotBeSameAs(body);
+        rendered.Paragraphs.Select(p => p.Align).Should().Equal(TextAlign.Left, TextAlign.Right);
+        rendered.Paragraphs[0].Runs.Select(r => r.Text).Should().Equal("Plan", " now");
+        rendered.Paragraphs[0].Runs[0].Bold.Should().BeFalse();
+        rendered.Paragraphs[0].Runs[0].FontSizePt.Should().Be(18);
+        rendered.Paragraphs[0].Runs[1].Italic.Should().BeTrue();
+        paragraph.Runs[1].Color.Should().BeNull();
+        shapes[1].TextBody!.Paragraphs[0].Runs[0].Text.Should().Be("Ship");
+
+        data.Nodes[0].Text = "Revised";
+        var revised = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme())!;
+        revised[0].TextBody!.Paragraphs[0].Runs[0].Text.Should().Be("Revised");
+    }
+
+    [Fact]
     public void ChevronProcess_PreservesAuthoredRunsUntilTextChanges()
     {
         var data = MakeChevronData("chevronProcess", "Plan now", "Ship");

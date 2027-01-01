@@ -1173,30 +1173,37 @@ public static class SmartArtLayoutEngine
             var shape = MakeBox(
                 idCounter++, nodes[i].Text, nodeStyle, x, fy + padY, stageWidth, height,
                 NodeFontSizePt, DrawingShapeKind.Chevron, ChevronDepth);
-            if (nodes[i].FormattedText is { } formatted &&
-                string.Equals(formatted.SourceText, nodes[i].Text, StringComparison.Ordinal))
-            {
-                var body = TextBodyModelCloner.CloneTextBody(formatted.Body)!;
-                body.Anchor = VerticalAnchor.Middle;
-                body.Wrap = true;
-                foreach (var paragraph in body.Paragraphs)
-                {
-                    paragraph.Align ??= TextAlign.Center;
-                    foreach (var run in paragraph.Runs)
-                    {
-                        run.Color ??= nodeStyle.Text;
-                        run.FontSizePt ??= NodeFontSizePt;
-                        if (!run.BoldSet)
-                            run.Bold = true;
-                    }
-                }
-                shape.TextBody = body;
-            }
+            ApplyAuthoredNodeText(shape, nodes[i], nodeStyle, NodeFontSizePt);
             shapes.Add(shape);
             x += step;
         }
 
         return shapes;
+    }
+
+    private static void ApplyAuthoredNodeText(
+        SlideShape shape, SmartArtNode node, SmartArtNodeStyle style, double fontSizePt)
+    {
+        // Edited plain text must not be replaced by an obsolete imported text body.
+        if (node.FormattedText is not { } formatted ||
+            !string.Equals(formatted.SourceText, node.Text, StringComparison.Ordinal))
+            return;
+
+        var body = TextBodyModelCloner.CloneTextBody(formatted.Body)!;
+        body.Anchor = VerticalAnchor.Middle;
+        body.Wrap = true;
+        foreach (var paragraph in body.Paragraphs)
+        {
+            paragraph.Align ??= TextAlign.Center;
+            foreach (var run in paragraph.Runs)
+            {
+                run.Color ??= style.Text;
+                run.FontSizePt ??= fontSizePt;
+                if (!run.BoldSet)
+                    run.Bold = true;
+            }
+        }
+        shape.TextBody = body;
     }
 
     /// <summary>
@@ -2228,7 +2235,7 @@ public static class SmartArtLayoutEngine
         for (var index = 0; index < count; index++)
         {
             var style = stylePlan.GetNodeStyle(index, nodes[index].Level, SmartArtFamily.List);
-            shapes.Add(MakeBox(
+            var shape = MakeBox(
                 (uint)(275 + index),
                 nodes[index].Text,
                 style,
@@ -2237,7 +2244,9 @@ public static class SmartArtLayoutEngine
                 blockWidth,
                 blockHeight,
                 NodeFontSizePt,
-                DrawingShapeKind.Rectangle));
+                DrawingShapeKind.Rectangle);
+            ApplyAuthoredNodeText(shape, nodes[index], style, NodeFontSizePt);
+            shapes.Add(shape);
         }
 
         return shapes;

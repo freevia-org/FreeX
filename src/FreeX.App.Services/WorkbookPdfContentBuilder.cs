@@ -4074,16 +4074,17 @@ public static partial class WorkbookPdfContentBuilder
         var style = trendline.Style;
         var color = style?.ResolveTrendlineColor(workbook.Theme) ?? new CellColor(0x80, 0x80, 0x80);
         var thickness = style is { TrendlineThickness: > 0 } ? style.TrendlineThickness : 1.5;
-        AddChartStyledPolyline(
-            chartBounds,
-            trendline.Points,
-            color,
-            thickness,
-            style?.TrendlineDashStyle ?? ChartLineDashStyle.Dash,
-            ops,
-            pageHeightPoints,
-            scaleX,
-            scaleY);
+        foreach (var run in trendline.VisibleRuns())
+            AddChartStyledPolyline(
+                chartBounds,
+                run,
+                color,
+                thickness,
+                style?.TrendlineDashStyle ?? ChartLineDashStyle.Dash,
+                ops,
+                pageHeightPoints,
+                scaleX,
+                scaleY);
 
         if (trendline.AnnotationLines.Count == 0)
             return;
