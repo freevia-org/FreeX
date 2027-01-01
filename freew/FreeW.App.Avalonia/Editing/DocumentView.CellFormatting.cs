@@ -175,7 +175,7 @@ public sealed partial class DocumentView
         return ranges;
     }
 
-    private void ApplyCellRunFormatting(Func<RunFormatting, RunFormatting> transform, bool expandCaretWord = false)
+    private void ApplyCellRunFormatting(Func<RunFormatting, RunFormatting> transform, bool expandCaretWord = false, bool clearStyle = false)
     {
         if (IsEditingLocked) return;
         var ranges = CellFormattingRanges();
@@ -183,13 +183,15 @@ public sealed partial class DocumentView
             && GetCellParagraph(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx) is { } paragraph
             && IsEditableCellParagraph(paragraph))
         {
-            if (!expandCaretWord)
+            if (clearStyle)
+                ranges.Add(new(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx, paragraph, 0, paragraph.PlainText.Length));
+            else if (!expandCaretWord)
             {
                 _pendingRunFmt = transform(_pendingRunFmt ?? ActiveFormatting(paragraph, caret.Offset));
                 return;
             }
             var plan = ProofingLanguageApplyPlanner.BuildForCaretWord(null, caret.TableBlock, caret.Offset, paragraph.PlainText);
-            if (plan.Ranges.Count > 0)
+            if (!clearStyle && plan.Ranges.Count > 0)
             {
                 var word = plan.Ranges[0];
                 ranges.Add(new(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx, paragraph, word.StartOffset, word.EndOffset));
@@ -197,6 +199,9 @@ public sealed partial class DocumentView
         }
 
         if (ranges.Count == 0 || ranges.Any(r => !IsEditableCellParagraph(r.Paragraph))) return;
+        if (clearStyle)
+            ranges = ranges.Where(r => NeedsClearRunFormatting(r.Paragraph, r.Start, r.End)).ToList();
+        if (ranges.Count == 0) return;
         var ownsGroup = !_bus.IsUndoGroupOpen;
         if (ownsGroup) MutationBus.BeginUndoGroup();
         try
@@ -209,7 +214,7 @@ public sealed partial class DocumentView
                     p.Runs.AddRange(clone.Runs);
                     RevisionEditPlanner.ApplyFormattingRange(p, r.Start, r.End, transform,
                         TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
-                        TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+                        TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: clearStyle);
                 }));
             if (ownsGroup) MutationBus.CommitUndoGroup("Format table text");
         }
