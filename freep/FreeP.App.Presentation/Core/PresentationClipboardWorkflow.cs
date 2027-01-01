@@ -105,7 +105,9 @@ public sealed class PresentationPlatformClipboardSession
     {
         ArgumentNullException.ThrowIfNull(request);
         var written = await WriteAsync(request, cancellationToken);
-        PresentationClipboardWorkflow.CommitCut(request);
+        // A failed native write must not remove content from the presentation.
+        if (written)
+            PresentationClipboardWorkflow.CommitCut(request);
         return written;
     }
 

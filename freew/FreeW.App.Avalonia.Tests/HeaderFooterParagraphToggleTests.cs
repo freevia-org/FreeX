@@ -98,6 +98,99 @@ public sealed class HeaderFooterParagraphToggleTests
         Assert.True(ran);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Inherited_decoration_can_be_disabled_and_tracked(bool footer, bool shading)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var (document, view) = CreateView(footer);
+            var story = (footer ? document.FinalSectionHeadersFooters.Footer : document.FinalSectionHeadersFooters.Header)!;
+            document.Styles["Decor"] = new DocumentStyle
+            {
+                Id = "Decor", Name = "Decor", Type = StyleType.Paragraph,
+                Paragraph = ParagraphFormatting.Default with
+                {
+                    Border = new ParagraphBorder("#123456", 1),
+                    ShadingColorHex = "#123456", ShadingPattern = ShadingPattern.Pct25
+                }
+            };
+            var paragraph = story.Paragraphs[0];
+            paragraph.StyleId = "Decor";
+            document.TrackRevisions = true;
+            view.PlaceCaretInHeaderFooter(footer, 0, 0);
+
+            void Toggle()
+            {
+                if (shading) view.ToggleParagraphShading("#123456");
+                else view.ToggleParagraphBorder();
+            }
+
+            Toggle();
+            Assert.NotNull(paragraph.ParagraphFormatRevision);
+            Assert.Equal(ParagraphFormatting.Default, paragraph.ParagraphFormatRevision!.PreviousParagraphFormatting);
+            var off = FreeW.App.Presentation.DocumentView.DocumentParagraphFormattingResolver.Resolve(document, paragraph);
+            if (shading) Assert.Null(off.ShadingColorHex);
+            else Assert.Null(off.Border);
+            Assert.NotNull(document.Styles["Decor"].Paragraph.Border);
+            view.Undo();
+            Assert.Null(paragraph.ParagraphFormatRevision);
+            var restored = FreeW.App.Presentation.DocumentView.DocumentParagraphFormattingResolver.Resolve(document, paragraph);
+            Assert.NotNull(restored.Border);
+            Assert.Equal("#123456", restored.ShadingColorHex);
+            view.Redo();
+            Assert.NotNull(paragraph.ParagraphFormatRevision);
+            Assert.True(view.RejectAllRevisions());
+            Assert.Null(paragraph.ParagraphFormatRevision);
+            restored = FreeW.App.Presentation.DocumentView.DocumentParagraphFormattingResolver.Resolve(document, paragraph);
+            Assert.NotNull(restored.Border);
+            Assert.Equal("#123456", restored.ShadingColorHex);
+
+            Toggle();
+            Toggle();
+            var on = FreeW.App.Presentation.DocumentView.DocumentParagraphFormattingResolver.Resolve(document, paragraph);
+            if (shading) Assert.Equal("#123456", on.ShadingColorHex);
+            else Assert.NotNull(on.Border);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task Inherited_section_header_edits_the_owning_story()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var owner = new HeaderFooter("Shared header");
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage)
+            {
+                HeadersFooters = new SectionHeadersFooters { Header = owner }
+            };
+            var second = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            document.Blocks.Add(new Paragraph("First") { SectionBreak = first });
+            document.Blocks.Add(new Paragraph("Second") { SectionBreak = second });
+            document.Blocks.Add(new Paragraph("Third"));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 4000));
+            var inherited = view.HeaderFooterItemsFull.Where(item => item.Text == "Shared header").OrderBy(item => item.Y).Last();
+            Assert.True(view.HitTestHeaderFooterForTest(new Point(inherited.X + 5, inherited.Y + 4)));
+            view.ToggleParagraphBorder();
+            Assert.NotNull(owner.Paragraphs[0].Formatting.Border);
+            Assert.Null(second.HeadersFooters.Header);
+            view.Undo();
+            Assert.Null(owner.Paragraphs[0].Formatting.Border);
+            view.Redo();
+            Assert.NotNull(owner.Paragraphs[0].Formatting.Border);
+            Assert.Null(second.HeadersFooters.Header);
+        });
+        Assert.True(ran);
+    }
+
     private static (TextDocument Document, DocumentView View) CreateView(bool footer)
     {
         var document = TextDocument.CreateEmpty();

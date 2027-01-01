@@ -18,6 +18,39 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewInsertFieldUndoRollbackTests
 {
+    [Theory]
+    [InlineData("field")]
+    [InlineData("complex")]
+    [InlineData("page")]
+    [InlineData("column")]
+    public void Insertions_RecordRevisionWhenTrackingIsEnforced(string kind)
+    {
+        var paragraph = new Paragraph("body");
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(paragraph);
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.SetProtection(ProtectionMode.TrackChangesOnly);
+        view.MoveCaretToBlockForTest(0, 2);
+
+        switch (kind)
+        {
+            case "field": view.InsertField(RunFieldKind.Date); break;
+            case "complex": view.InsertComplexField("AUTHOR", "Author"); break;
+            case "page": view.InsertPageBreak(); break;
+            case "column": view.InsertColumnBreak(); break;
+        }
+
+        var inserted = ((Paragraph)view.Document.Blocks[0]).Runs.Single(run => run.Revision == RevisionKind.Inserted);
+        inserted.RevisionAuthor.Should().NotBeNullOrEmpty();
+        inserted.RevisionDateXml.Should().NotBeNullOrEmpty();
+        view.Undo();
+        ((Paragraph)view.Document.Blocks[0]).PlainText.Should().Be("body");
+        view.Redo();
+        ((Paragraph)view.Document.Blocks[0]).Runs.Should().Contain(run => run.Revision == RevisionKind.Inserted);
+    }
+
     private static DocumentView ViewWithFootnoteGuardedParagraph(string text, int footnoteAtOffset = -1)
     {
         var paragraph = new Paragraph(text);

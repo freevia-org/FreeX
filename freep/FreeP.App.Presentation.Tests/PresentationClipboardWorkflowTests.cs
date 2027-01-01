@@ -434,7 +434,7 @@ public sealed class PresentationClipboardWorkflowTests
     }
 
     [Fact]
-    public async Task PlatformSession_WriteFailureOwnsFeedbackAndStillCompletesCut()
+    public async Task PlatformSession_WriteFailureReportsFeedbackWithoutCutting()
     {
         var (editor, slide) = CreateEditor();
         editor.Select(1);
@@ -445,8 +445,9 @@ public sealed class PresentationClipboardWorkflowTests
 
         written.Should().BeFalse();
         session.LastWriteFailureMessage.Should().Be("clipboard locked");
-        slide.Shapes.Select(shape => shape.Id).Should().Equal(2u);
-        editor.CanPaste.Should().BeTrue();
+        slide.Shapes.Select(shape => shape.Id).Should().Equal(1u, 2u);
+        editor.SelectedShapeIds.Should().Equal(1u);
+        editor.CanUndo.Should().BeFalse();
     }
 
     [Fact]
