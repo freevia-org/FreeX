@@ -22857,8 +22857,17 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (SelectedFloatingShapeLocation() is not null)
-            SetFloatingPosition(hOffsetPt, vOffsetPt, hAnchor, vAnchor);
+        if (SelectedFloatingShapeLocation() is { } direct)
+        {
+            InvalidateObjectEdit(
+                MutationObjects.SetShapePosition(
+                    ObjectTarget(direct.BlockIndex, direct.RunIndex),
+                    hOffsetPt,
+                    vOffsetPt,
+                    hAnchor,
+                    vAnchor),
+                direct.Kind);
+        }
     }
 
     /// <summary>
