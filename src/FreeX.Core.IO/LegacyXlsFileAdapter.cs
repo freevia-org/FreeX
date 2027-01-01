@@ -2183,10 +2183,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     {
         foreach (var shape in shapes)
         {
-            if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } comboShape &&
-                (TryGetObjRecord(comboShape)?.SubRecords.OfType<CommonObjectDataSubRecord>().FirstOrDefault()?.ObjectType ?? CommonObjectType.ComboBox) == CommonObjectType.ComboBox)
+            if (shape is HSSFSimpleShape { ShapeType: HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX } controlShape &&
+                MapHssfFormControlKind(controlShape) is not null)
             {
-                yield return comboShape;
+                yield return controlShape;
             }
 
             if (shape is HSSFShapeGroup group)
@@ -2283,7 +2283,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         out FormControlModel control)
     {
         control = new FormControlModel();
-        if (MapHssfFormControlKind(sourceControl.ShapeType) is not { } kind ||
+        if (MapHssfFormControlKind(sourceControl) is not { } kind ||
             sourceControl.Anchor is not HSSFClientAnchor anchor ||
             anchor.Row1 < 0 ||
             anchor.Col1 < 0 ||
@@ -2299,7 +2299,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         control = new FormControlModel
         {
             Kind = kind,
-            Name = FirstNonBlank(sourceControl.Name, sourceControl.ShapeName),
+            Name = FirstNonBlank(sourceControl.Name, sourceControl.ShapeName) ?? DefaultFormControlName(kind, sourceControl),
             ShapeId = sourceControl.ShapeId > 0 ? (uint)sourceControl.ShapeId : null,
             Anchor = new GridRange(
                 new ModelCellAddress(sheet.Id, ToModelIndex(fromRow), ToModelIndex(fromCol)),
@@ -2318,6 +2318,101 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         };
 
         TryPopulateFormControlListMetadata(sourceWorkbook, sourceControl, control);
+        TryPopulateFormControlState(sourceWorkbook, sourceControl, control);
+        return true;
+    }
+
+    // Excel names a control the file gives no name by its kind and object id, as "Check Box 2".
+    private static string? DefaultFormControlName(FormControlKind kind, HSSFSimpleShape sourceControl)
+    {
+        var id = TryGetObjRecord(sourceControl)?.SubRecords.OfType<CommonObjectDataSubRecord>().FirstOrDefault()?.ObjectId;
+        var noun = kind switch
+        {
+            FormControlKind.Button => "Button",
+            FormControlKind.CheckBox => "Check Box",
+            FormControlKind.OptionButton => "Option Button",
+            FormControlKind.DropDown => "Drop Down",
+            FormControlKind.ListBox => "List Box",
+            FormControlKind.GroupBox => "Group Box",
+            FormControlKind.Label => "Label",
+            FormControlKind.ScrollBar => "Scroll Bar",
+            FormControlKind.Spinner => "Spinner",
+            _ => null,
+        };
+        return noun is null || id is not > 0 ? null : noun + " " + id.Value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    // A control's state, from its OBJ sub-records (MS-XLS 2.5.x): the caption from its TXO; the
+    // linked cell from ftCblsFmla (0x0014) or ftSbsFmla (0x000E); the check state from
+    // ftCblsData (0x0012); value, minimum, maximum, step and page from ftSbs (0x000C).
+    private static void TryPopulateFormControlState(
+        HSSFWorkbook sourceWorkbook,
+        HSSFSimpleShape sourceControl,
+        FormControlModel control)
+    {
+        try
+        {
+            if (control.Kind is FormControlKind.Button or FormControlKind.CheckBox or FormControlKind.OptionButton or
+                FormControlKind.GroupBox or FormControlKind.Label)
+            {
+                control.Caption = ReadHssfShapeText(sourceControl)?.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+            }
+
+            if (TryGetObjRecord(sourceControl) is not { } obj)
+                return;
+            foreach (var subRecord in obj.SubRecords)
+            {
+                if (subRecord is CommonObjectDataSubRecord or EndSubRecord or LbsDataSubRecord)
+                    continue;
+                var bytes = subRecord.Serialize();
+                if (bytes.Length < 4)
+                    continue;
+                var sid = BitConverter.ToUInt16(bytes, 0);
+                var data = bytes.AsSpan(4);
+                switch (sid)
+                {
+                    case 0x0014 or 0x000E when TryReadObjectFormula(sourceWorkbook, data, out var linked):
+                        control.LinkedCell = linked;
+                        break;
+                    case 0x0012 when data.Length >= 2 && control.Kind is FormControlKind.CheckBox or FormControlKind.OptionButton:
+                        var state = BitConverter.ToUInt16(data);
+                        control.IsChecked = state == 1;
+                        control.Value = state is <= 2 ? state : null;
+                        break;
+                    case 0x000C when data.Length >= 14:
+                        control.Value = BitConverter.ToInt16(data[4..]);
+                        if (control.Kind is FormControlKind.Spinner or FormControlKind.ScrollBar)
+                        {
+                            control.Min = BitConverter.ToInt16(data[6..]);
+                            control.Max = BitConverter.ToInt16(data[8..]);
+                            control.Increment = BitConverter.ToInt16(data[10..]);
+                            control.PageChange = BitConverter.ToInt16(data[12..]);
+                        }
+                        break;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // What was read stays; the control is still shown.
+        }
+    }
+
+    // An ObjFmla's formula (MS-XLS 2.5.(ObjectParsedFormula)): its token size, four reserved bytes,
+    // then the tokens.
+    private static bool TryReadObjectFormula(HSSFWorkbook sourceWorkbook, ReadOnlySpan<byte> data, out string formula)
+    {
+        formula = "";
+        if (data.Length < 6)
+            return false;
+        var size = BitConverter.ToUInt16(data) & 0x7FFF;
+        if (size == 0 || data.Length < 6 + size)
+            return false;
+        var tokens = NPOI.SS.Formula.PTG.Ptg.ReadTokens(size, new NPOI.Util.LittleEndianByteArrayInputStream(data.Slice(6, size).ToArray()));
+        var text = NormalizeFormula(HSSFFormulaParser.ToFormulaString(sourceWorkbook, tokens)).Trim();
+        if (text.Length == 0)
+            return false;
+        formula = text;
         return true;
     }
 
@@ -2418,12 +2513,37 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         return false;
     }
 
-    private static FormControlKind? MapHssfFormControlKind(int shapeType) =>
-        shapeType switch
+    // NPOI gives every control (and a chart) the drop-down's shape type; the OBJ record says
+    // which one it is. A drop-down whose list is an AutoFilter arrow or a validation list is not
+    // a control placed on the sheet.
+    private static FormControlKind? MapHssfFormControlKind(HSSFSimpleShape shape)
+    {
+        if (shape.ShapeType != HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX)
+            return null;
+        var obj = TryGetObjRecord(shape);
+        var common = obj?.SubRecords.OfType<CommonObjectDataSubRecord>().FirstOrDefault();
+        // fUIObj (MS-XLS 2.5.(FtCmo)): an object Excel made for its own use, such as a
+        // PivotTable field's arrow, not a control placed on the sheet.
+        if ((common?.Option & 0x0100) != 0 && common?.ObjectType == CommonObjectType.ComboBox)
+            return null;
+        return common?.ObjectType switch
         {
-            HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX => FormControlKind.DropDown,
-            _ => null
+            null => FormControlKind.DropDown,
+            // A PivotTable field's or a validation list's arrow is a drop-down too (see
+            // IsSheetDropDownControl), drawn by Excel for the table or the cell. An AutoFilter's
+            // is told by its place (see IsAutoFilterDropDown).
+            CommonObjectType.ComboBox => ListKind(obj!) is 2 or 5 or 6 or 7 ? null : FormControlKind.DropDown,
+            CommonObjectType.Button => FormControlKind.Button,
+            CommonObjectType.Checkbox => FormControlKind.CheckBox,
+            CommonObjectType.OptionButton => FormControlKind.OptionButton,
+            CommonObjectType.ListBox => FormControlKind.ListBox,
+            CommonObjectType.GroupBox => FormControlKind.GroupBox,
+            CommonObjectType.Label => FormControlKind.Label,
+            CommonObjectType.ScrollBar => FormControlKind.ScrollBar,
+            CommonObjectType.Spinner => FormControlKind.Spinner,
+            _ => null,
         };
+    }
 
     private static bool TryCreateDrawingShape(HSSFSimpleShape sourceShape, Sheet sheet, out DrawingShapeModel shape)
     {
