@@ -7638,8 +7638,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var rows = WorksheetBackgroundLayoutPlanner.Rows(sheet, rowMetrics);
         var columns = WorksheetBackgroundLayoutPlanner.Columns(sheet, colMetrics, showFormulas ? 2 : 1);
         var tileSize = backgroundBrush.DestinationRect.Rect.Size;
-        var tileWidth = tileSize.Width * zoomFactor;
-        var tileHeight = tileSize.Height * zoomFactor;
+        // The tiled brush rasterizes each tile to whole pixels. Use the same dimensions
+        // when computing the phase for a separately rendered worksheet section.
+        var tileWidth = Math.Max(1, Math.Round(tileSize.Width * zoomFactor, MidpointRounding.AwayFromZero));
+        var tileHeight = Math.Max(1, Math.Round(tileSize.Height * zoomFactor, MidpointRounding.AwayFromZero));
         foreach (var row in rows)
         foreach (var column in columns)
         {

@@ -50,8 +50,8 @@ public sealed class WorksheetBackgroundDpiIntegrationTests
                 var scale = zoom / 100.0;
                 // PNG pHYs stores pixels per metre. The headless backend may decode a 1x1 bitmap,
                 // so use its actual pixel dimensions just as the live brush does.
-                var width = bitmap.PixelSize.Width * 96.0 / (7560 * 0.0254) * scale;
-                var height = bitmap.PixelSize.Height * 96.0 / (3780 * 0.0254) * scale;
+                var width = Math.Max(1, Math.Round(bitmap.PixelSize.Width * 96.0 / (7560 * 0.0254) * scale, MidpointRounding.AwayFromZero));
+                var height = Math.Max(1, Math.Round(bitmap.PixelSize.Height * 96.0 / (3780 * 0.0254) * scale, MidpointRounding.AwayFromZero));
                 var index = 0;
                 foreach (var row in rows)
                 foreach (var column in columns)
