@@ -213,13 +213,21 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         if (changedObjects.Count > 0)
             warnings.Add(UnmodeledFeatureEditsWarning(changedObjects));
-        else if (source is null && UnwrittenObjectsWarning(workbook, writer.PendingCharts.Count) is { } unwritten)
+        else if (source is null && UnwrittenObjectsWarning(workbook, writer.PendingCharts.Count, writer.FormControlsWritten) is { } unwritten)
         {
             warnings.Add(unwritten);
         }
 
         if (source is null && workbook.HasVbaProjectPackage)
             warnings.Add(MacrosNotCarriedWarning);
+
+        if (writer.MacrosNotWritten.Count > 0)
+        {
+            warnings.Add("[xls-save]: The Excel 97-2003 format could not take the macro assigned to " +
+                         (writer.MacrosNotWritten.Count == 1 ? "a form control" : $"{writer.MacrosNotWritten.Count} form controls") +
+                         $" ({string.Join(", ", writer.MacrosNotWritten.Distinct(StringComparer.Ordinal).Take(10))}), so clicking " +
+                         (writer.MacrosNotWritten.Count == 1 ? "it" : "them") + " runs nothing. Save as .xlsm to keep the assignments.");
+        }
 
         // Excel then calculates every formula when it opens the file, a kept one's included.
         WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues || writer.KeptUnreadFormulas);
@@ -406,12 +414,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     // A workbook that did not come from an .xls is written from the model, and the writer does not
     // write these kinds of objects yet: name each one with its count, so the loss is not silent.
-    private static string? UnwrittenObjectsWarning(Workbook workbook, int chartsWritten)
+    private static string? UnwrittenObjectsWarning(Workbook workbook, int chartsWritten, int formControlsWritten)
     {
         var counts = new (int Count, string One, string Many)[]
         {
             (workbook.Sheets.Sum(sheet => sheet.Charts.Count) - chartsWritten, "chart", "charts"),
-            (workbook.Sheets.Sum(sheet => sheet.FormControls.Count), "form control", "form controls"),
+            (workbook.Sheets.Sum(sheet => sheet.FormControls.Count) - formControlsWritten, "form control", "form controls"),
             (workbook.Sheets.Sum(sheet => sheet.PivotTables.Count), "pivot table", "pivot tables"),
             (workbook.Sheets.Sum(sheet => sheet.Sparklines.Count), "sparkline", "sparklines"),
             (workbook.Sheets.Sum(sheet => sheet.OleObjects.Count), "embedded object", "embedded objects"),
@@ -1151,6 +1159,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
             WriteDrawingObjects(modelSheet, target, drawingKept);
+            // The controls of an .xls are kept as the file has them; others are written here.
+            if (_source is null)
+                WriteFormControls(modelSheet, target);
             if (drawingKept &&
                 (_source?.NotesFingerprint.TryGetValue(modelSheet.Id, out var loadedNotes) != true ||
                  loadedNotes != NotesFingerprint(modelSheet)))
