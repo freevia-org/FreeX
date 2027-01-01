@@ -11,6 +11,32 @@ public sealed class QuickAnalysisSelectionReaderTests
     private static GridRange Range(Sheet sheet, uint startRow, uint startCol, uint endRow, uint endCol) =>
         new(new CellAddress(sheet.Id, startRow, startCol), new CellAddress(sheet.Id, endRow, endCol));
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Describe_SparseDistantRowsMatchesDenseClassificationAndHeaderDetection(bool conflictingTextColumn)
+    {
+        static (bool Header, QuickAnalysisColumnKind[] Kinds) Describe(uint lastRow, bool conflict)
+        {
+            var sheet = CreateSheet();
+            void Set(uint row, uint col, ScalarValue value) => sheet.SetCell(new CellAddress(sheet.Id, row, col), value);
+            Set(1, 1, new TextValue("Sales"));
+            Set(2, 1, new NumberValue(12));
+            Set(lastRow, 1, new NumberValue(42));
+            Set(1, 2, conflict ? new NumberValue(2025) : new TextValue("Region"));
+            Set(lastRow, 2, new TextValue("West"));
+            Set(lastRow, 3, DateTimeValue.FromDateTime(new DateTime(2026, 1, 1)));
+            var description = QuickAnalysisSelectionReader.Describe(sheet, Range(sheet, 1, 1, lastRow, 4));
+            return (description.HasHeaderRow, description.ColumnKinds.ToArray());
+        }
+
+        var dense = Describe(3, conflictingTextColumn);
+        var sparse = Describe(900_000, conflictingTextColumn);
+        sparse.Header.Should().Be(dense.Header);
+        sparse.Kinds.Should().Equal(dense.Kinds);
+        sparse.Header.Should().Be(!conflictingTextColumn);
+    }
+
     [Fact]
     public void Describe_ClassifiesColumnsByContent()
     {
