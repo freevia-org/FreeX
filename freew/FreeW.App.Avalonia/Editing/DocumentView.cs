@@ -27105,6 +27105,24 @@ public sealed partial class DocumentView : Control
         }
 
         var offset = Math.Clamp(caret.Offset, 0, run.Text.Length);
+        if (TrackChangesEnabled && TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex,
+                _activeShapeTextChildPath, out _, out var trackedShape))
+        {
+            var paragraphs = trackedShape.TextParagraphs
+                .Select(p => (Paragraph)DocumentMerge.CloneBlock(p)).ToList();
+            var paragraph = paragraphs[caret.TextParagraphIndex];
+            var nextOffset = RevisionEditPlanner.InsertTrackedText(paragraph, ShapeTextOffset(trackedShape, caret),
+                text, _pendingShapeRunFmt ?? run.Formatting, RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
+            MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(caret.BlockIndex, caret.RunIndex,
+                paragraphs, _activeShapeTextChildPath));
+            var rebuilt = new Shape();
+            rebuilt.TextParagraphs.AddRange(paragraphs);
+            _shapeCaret = ShapeTextPositionAtOffset(rebuilt, caret.BlockIndex, caret.RunIndex,
+                caret.TextParagraphIndex, nextOffset);
+            _shapeSelectionAnchor = _shapeCaret;
+            InvalidateLayoutAndVisual();
+            return;
+        }
         if (_pendingShapeRunFmt is { } pending
             && TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
         {
