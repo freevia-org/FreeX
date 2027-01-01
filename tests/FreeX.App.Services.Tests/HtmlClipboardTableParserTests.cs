@@ -93,6 +93,34 @@ public sealed class HtmlClipboardTableParserTests
     }
 
     [Fact]
+    public void Parse_PreservesBlockLinesWithinTheSameCell()
+    {
+        const string html = """
+            <table><tr><td><div>First <b>line</b></div>
+              <div>Second<br>third</div></td><td>Other</td></tr>
+              <tr><td><p>One</p><p>Two &amp; three</p></td><td>Next</td></tr></table>
+            """;
+
+        var rows = HtmlClipboardTableParser.Parse(html);
+
+        rows.Should().NotBeNull();
+        rows!.Should().HaveCount(2);
+        rows[0].Should().Equal("First line\nSecond\nthird", "Other");
+        rows[1].Should().Equal("One\nTwo & three", "Next");
+    }
+
+    [Theory]
+    [InlineData("<div>One<br></div><div>Two</div>", "One\nTwo")]
+    [InlineData("Before<div>Middle</div>After", "Before\nMiddle\nAfter")]
+    [InlineData("<div><span>Single</span></div>", "Single")]
+    public void Parse_BlockBoundariesDoNotAddTrailingOrDuplicateBreaks(string content, string expected)
+    {
+        var rows = HtmlClipboardTableParser.Parse($"<table><tr><td>{content}</td></tr></table>");
+
+        rows![0].Should().Equal(expected);
+    }
+
+    [Fact]
     public void Parse_HonorsNestedTableAndCellTags()
     {
         const string html = """

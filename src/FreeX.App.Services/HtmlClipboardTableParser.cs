@@ -247,12 +247,25 @@ public static class HtmlClipboardTableParser
     private static string DecodeCellText(string innerHtml)
     {
         var text = new StringBuilder(innerHtml.Length);
+        var pendingBlockBreak = false;
         var i = 0;
         while (i < innerHtml.Length)
         {
             var c = innerHtml[i];
             if (c != '<')
             {
+                if (pendingBlockBreak)
+                {
+                    // Whitespace between block tags is HTML indentation, not cell content.
+                    if (char.IsWhiteSpace(c))
+                    {
+                        i++;
+                        continue;
+                    }
+                    if (text.Length > 0 && text[^1] != '\n')
+                        text.Append('\n');
+                    pendingBlockBreak = false;
+                }
                 text.Append(c);
                 i++;
                 continue;
@@ -263,15 +276,26 @@ public static class HtmlClipboardTableParser
             if (tagEnd < 0)
                 break;
 
-            if (name is "br")
+            if (name is "div" or "p")
             {
+                // Defer the separator so a final closing tag does not add a trailing line.
+                pendingBlockBreak = true;
+            }
+            else if (name is "br" && innerHtml[i + 1] != '/')
+            {
+                pendingBlockBreak = false;
                 text.Append('\n');
             }
             else if (name is "img")
             {
                 var alt = ExtractAttributeValue(innerHtml[(i + 1)..tagEnd], "alt");
                 if (!string.IsNullOrEmpty(alt))
+                {
+                    if (pendingBlockBreak && text.Length > 0 && text[^1] != '\n')
+                        text.Append('\n');
+                    pendingBlockBreak = false;
                     text.Append(alt);
+                }
             }
 
             i = tagEnd + 1;

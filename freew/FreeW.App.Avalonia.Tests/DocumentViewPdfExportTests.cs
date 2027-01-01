@@ -760,6 +760,29 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_CentersUpperAndLowerEquationLimits() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromEquation(new Equation([
+                MathRun.UpperLimit("B", "UpperLimit"), MathRun.LowerLimit("C", "LowerLimit")])));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).OfType<PdfText>().ToArray();
+            var upper = text.Single(t => t.Text == "UpperLimit");
+            var b = text.Single(t => t.Text == "B");
+            var lower = text.Single(t => t.Text == "LowerLimit");
+            var c = text.Single(t => t.Text == "C");
+            upper.Y.Should().BeGreaterThan(b.Y);
+            lower.Y.Should().BeLessThan(c.Y);
+            upper.X.Should().BeLessThan(b.X);
+            lower.X.Should().BeLessThan(c.X);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ClipsNestedAndDirectEquationsToExactRows() =>
         Session.Dispatch(() =>
         {
