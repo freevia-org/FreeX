@@ -100,6 +100,57 @@ public sealed class XlsbDynamicArrayMetadataTests
     }
 
     [Fact]
+    public void AnXlsbWithVolatileDependencies_OpensWithoutAWarning_AndSavesBackToXlsb()
+    {
+        // Excel adds xl/volatileDependencies.bin when a workbook has NOW, RAND, OFFSET or the like.
+        // Like calcChain.bin, it is a list Excel rebuilds on open; FreeX treated it as unknown
+        // content and refused to save the workbook back to .xlsb.
+        var workbook = new Workbook("Volatile");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(2));
+        sheet.SetFormula(new CellAddress(sheet.Id, 1, 2), "RAND()*A1");
+        using var plain = new MemoryStream();
+        new XlsbFileAdapter().Save(workbook, plain);
+
+        using var withVolatile = new MemoryStream();
+        plain.Position = 0;
+        plain.CopyTo(withVolatile);
+        using (var archive = new ZipArchive(withVolatile, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            using (var part = new BinaryWriter(archive.CreateEntry("xl/volatileDependencies.bin").Open()))
+                part.Write(new byte[] { 0x00, 0x00 }); // FreeX drops the part unread, so its bytes do not matter.
+            Rewrite(archive, "[Content_Types].xml", xml => xml.Replace("</Types>",
+                "<Override PartName=\"/xl/volatileDependencies.bin\" ContentType=\"application/vnd.ms-excel.volatileDependencies\"/></Types>", StringComparison.Ordinal));
+            Rewrite(archive, "xl/_rels/workbook.bin.rels", xml => xml.Replace("</Relationships>",
+                "<Relationship Id=\"rIdVolatile\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/volatileDependencies\" Target=\"volatileDependencies.bin\"/></Relationships>", StringComparison.Ordinal));
+        }
+
+        withVolatile.Position = 0;
+        var loaded = new XlsbFileAdapter().LoadWithWarnings(withVolatile);
+        loaded.Warnings.Should().NotContain(warning => warning.Contains("[xlsb]", StringComparison.Ordinal));
+        var loadedSheet = loaded.Workbook.GetSheetAt(0);
+        loadedSheet.SetCell(new CellAddress(loadedSheet.Id, 1, 1), new NumberValue(3));
+
+        using var saved = new MemoryStream();
+        new XlsbFileAdapter().Save(loaded.Workbook, saved);
+        saved.Position = 0;
+        var reloaded = new XlsbFileAdapter().Load(saved).GetSheetAt(0);
+        reloaded.GetValue(1, 1).Should().Be(new NumberValue(3));
+        reloaded.GetCell(1, 2)!.FormulaText.Should().Be("RAND()*A1");
+    }
+
+    private static void Rewrite(ZipArchive archive, string path, Func<string, string> change)
+    {
+        var entry = archive.GetEntry(path)!;
+        string text;
+        using (var reader = new StreamReader(entry.Open()))
+            text = reader.ReadToEnd();
+        entry.Delete();
+        using var writer = new StreamWriter(archive.CreateEntry(path).Open());
+        writer.Write(change(text));
+    }
+
+    [Fact]
     public void ToBinary_FoldsAnOlderFreeXSavesCollapsedEntryIntoTheFirst()
     {
         // The metadata.xml FreeX wrote before: a spilled entry, a collapsed one, and a cell entry for each.
