@@ -7861,7 +7861,7 @@ public sealed partial class DocumentView : RichTextBox
                 BuildFloatingImageVisual(image, snapshot.Rect),
             DocumentFloatingObjectKind.Shape when run.Shape is { IsFloating: true } shape =>
                 BuildFloatingDrawingObjectVisual(
-                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _model),
+                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _model, _renderReviewDisplayPolicy),
                     shape),
             DocumentFloatingObjectKind.Chart when run.Chart is { IsFloating: true } chart =>
                 BuildFloatingChartVisual(chart, snapshot.Rect),
@@ -7873,7 +7873,7 @@ public sealed partial class DocumentView : RichTextBox
                     wordArt),
             DocumentFloatingObjectKind.Group when run.DrawingGroup is { } group =>
                 BuildFloatingGroupVisual(
-                    DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot),
+                DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot, _model, _renderReviewDisplayPolicy),
                     group),
             _ => null!,
         };

@@ -4,6 +4,45 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class LinkedTextBoxFlowTests
 {
+    [Theory]
+    [InlineData(ReviewDisplayMode.AllMarkup, "oldnew")]
+    [InlineData(ReviewDisplayMode.SimpleMarkup, "new")]
+    [InlineData(ReviewDisplayMode.NoMarkup, "new")]
+    [InlineData(ReviewDisplayMode.Original, "old")]
+    public void ReviewModes_ProjectLinkedStoryWithoutChangingSource(ReviewDisplayMode mode, string expected)
+    {
+        var (doc, owner, next) = Chain();
+        var paragraph = owner.TextParagraphs[0];
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run("old") { Revision = RevisionKind.Deleted, RevisionAuthor = "Alice" });
+        paragraph.Runs.Add(new Run("new") { Revision = RevisionKind.Inserted, RevisionAuthor = "Bob" });
+        var policy = new ReviewDisplayPolicy(mode);
+        var first = LinkedTextBoxFlowPlanner.BuildTextPlan(owner, doc, policy)!;
+        var continuation = LinkedTextBoxFlowPlanner.BuildTextPlan(next, doc, policy)!;
+
+        first.Text.Should().Be(expected);
+        continuation.Text.Should().Be(expected);
+        first.Paragraphs[0].Runs.Select(r => r.RunIndex).Should().Equal(0, 1);
+        paragraph.PlainText.Should().Be("oldnew");
+        if (mode == ReviewDisplayMode.AllMarkup)
+        {
+            first.Paragraphs[0].Runs[0].Formatting.Strikethrough.Should().BeTrue();
+            first.Paragraphs[0].Runs[1].Formatting.Underline.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public void OriginalView_UsesPreviousFormattingWithoutMutatingTheRun()
+    {
+        var (doc, owner, _) = Chain();
+        var run = owner.TextParagraphs[0].Runs[0];
+        run.Formatting = RunFormatting.Default with { Bold = true };
+        run.FormatRevision = new(RunFormatting.Default, "Alice", null);
+        var plan = LinkedTextBoxFlowPlanner.BuildTextPlan(owner, doc, new(ReviewDisplayMode.Original))!;
+        plan.Paragraphs[0].Runs[0].Formatting.Bold.Should().BeFalse();
+        run.Formatting.Bold.Should().BeTrue();
+    }
+
     private static (TextDocument Document, Shape Owner, Shape Next) Chain()
     {
         var owner = Shape.TextBoxWith("one\ntwo\nthree", 75, 18);
