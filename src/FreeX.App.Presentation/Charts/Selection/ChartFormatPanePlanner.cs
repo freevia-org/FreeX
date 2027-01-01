@@ -1020,6 +1020,17 @@ public static class ChartFormatPanePlanner
     private static ChartLegendEntryModel? GetLegendEntry(ChartModel chart, ChartElementRef element) =>
         chart.LegendEntries.FirstOrDefault(entry => entry.Index == (element.LegendXmlIndex ?? LegendEntryXmlIndex(chart, element.SeriesIndex)));
 
+    /// <summary>Cycles the selected legend entry's effective font size, retaining other entries.</summary>
+    public static ChartLayoutOptions? PlanLegendEntryQuickFontSize(ChartModel chart, ChartElementRef element)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        if (element.Kind != ChartElementKind.LegendEntry || element.SeriesIndex < 0)
+            return null;
+
+        var size = ChartQuickFormatCycler.NextLegendFontSize(ChartLegendTextStyle.FontSize(chart, GetLegendEntry(chart, element)));
+        return PlanLegendEntry(chart, element, RowFontSize, size.ToString("R", CultureInfo.InvariantCulture), false);
+    }
+
     private static ChartLayoutOptions? PlanLegendEntry(ChartModel chart, ChartElementRef element, string rowId, string value, bool on)
     {
         if (element.SeriesIndex < 0)

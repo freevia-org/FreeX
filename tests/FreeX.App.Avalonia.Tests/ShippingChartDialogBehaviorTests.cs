@@ -547,6 +547,51 @@ public sealed class ShippingChartDialogBehaviorTests
     }, ChartType.Line);
 
     [Fact]
+    public Task LegendEntryQuickFontSize_ChangesOnlySelectedEntry() => Run(async f =>
+    {
+        f.Chart.LegendFontSize = 12;
+        f.Chart.LegendEntries =
+        [
+            new ChartLegendEntryModel(0, null, TextFontSize: 10, TextItalic: true),
+            new ChartLegendEntryModel(1, null, TextFontSize: 16, TextBold: true)
+        ];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForLegendEntry(1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        type.GetMethod("CycleChartLegendFontSize", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.LegendFontSize.Should().Be(12);
+            chart.LegendEntries.Single(e => e.Index == 0).TextFontSize.Should().Be(10);
+            chart.LegendEntries.Single(e => e.Index == 0).TextItalic.Should().BeTrue();
+            var selected = chart.LegendEntries.Single(e => e.Index == 1);
+            selected.TextFontSize.Should().Be(9);
+            selected.TextBold.Should().BeTrue();
+        });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task LegendEntryQuickFontSize_InheritsLegendSizeWhenNoOverrideExists() => Run(async f =>
+    {
+        f.Chart.LegendFontSize = 14;
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForLegendEntry(1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        type.GetMethod("CycleChartLegendFontSize", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.LegendFontSize.Should().Be(14);
+            chart.LegendEntries.Single(e => e.Index == 1).TextFontSize.Should().Be(15);
+        });
+    }, ChartType.Line);
+
+    [Fact]
     public Task LegendEntryPane_FormatsOnlyTheSelectedEntry() => Run(async f =>
     {
         f.Chart.LegendEntries = [new ChartLegendEntryModel(0, null, TextItalic: true)];
