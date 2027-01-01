@@ -584,6 +584,33 @@ public sealed class DocumentViewNoteRenderTests
         Assert.True(ran);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CustomFootnoteSeparator_ReplacesStockRule(bool blank)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "Footnote body");
+            var content = blank ? "" : "<w:r><w:rPr><w:b/><w:color w:val='123456'/></w:rPr><w:t>Customdivider</w:t></w:r>";
+            doc.FootnoteSeparators["separator"] = $"<w:footnote xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' w:type='separator'><w:p>{content}</w:p></w:footnote>";
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            Assert.Empty(view.NoteSeparators);
+            var custom = view.NoteRenderStyledItems.Where(item => item.Text == "Customdivider").ToArray();
+            if (blank) Assert.Empty(custom);
+            else
+            {
+                var item = Assert.Single(custom);
+                Assert.True(item.Format.Bold);
+                Assert.Equal("#123456", item.Format.ColorHex);
+                Assert.True(item.Y < view.NoteRenderItems.First(note => note.Text.StartsWith("Footnote", StringComparison.Ordinal)).Y);
+            }
+        });
+        Assert.True(ran);
+    }
+
     [Fact]
     public async Task FootnoteSeparator_UsesSharedTwoInchWidth()
     {
