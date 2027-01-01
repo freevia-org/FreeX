@@ -2515,9 +2515,18 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (shape.ShapeType != HSSFSimpleShape.OBJECT_TYPE_COMBO_BOX)
             return null;
         var obj = TryGetObjRecord(shape);
-        return obj?.SubRecords.OfType<CommonObjectDataSubRecord>().FirstOrDefault()?.ObjectType switch
+        var common = obj?.SubRecords.OfType<CommonObjectDataSubRecord>().FirstOrDefault();
+        // fUIObj (MS-XLS 2.5.(FtCmo)): an object Excel made for its own use, such as a
+        // PivotTable field's arrow, not a control placed on the sheet.
+        if ((common?.Option & 0x0100) != 0 && common?.ObjectType == CommonObjectType.ComboBox)
+            return null;
+        return common?.ObjectType switch
         {
-            null or CommonObjectType.ComboBox => FormControlKind.DropDown,
+            null => FormControlKind.DropDown,
+            // A PivotTable field's or a validation list's arrow is a drop-down too (see
+            // IsSheetDropDownControl), drawn by Excel for the table or the cell. An AutoFilter's
+            // is told by its place (see IsAutoFilterDropDown).
+            CommonObjectType.ComboBox => ListKind(obj!) is 2 or 5 or 6 or 7 ? null : FormControlKind.DropDown,
             CommonObjectType.Button => FormControlKind.Button,
             CommonObjectType.Checkbox => FormControlKind.CheckBox,
             CommonObjectType.OptionButton => FormControlKind.OptionButton,

@@ -83,6 +83,25 @@ public sealed class LegacyXlsFormControlWriteTests
     }
 
     [Fact]
+    public void ADropDownExcelMadeForItself_IsNotAControl_NorNamedInTheWarning()
+    {
+        using var source = new HSSFWorkbook();
+        var sheet = source.CreateSheet("Sheet1");
+        var patriarch = (HSSFPatriarch)sheet.CreateDrawingPatriarch();
+        var arrow = patriarch.CreateComboBox(new HSSFClientAnchor(0, 0, 0, 0, 1, 3, 2, 4));
+        // A PivotTable field's arrow, as Excel 97 writes it: fUIObj set.
+        var common = LegacyXlsFileAdapter.TryGetObjRecord(arrow)!.SubRecords.OfType<CommonObjectDataSubRecord>().First();
+        common.Option = 0x2101;
+        using var file = new MemoryStream();
+        source.Write(file);
+
+        var loaded = new LegacyXlsFileAdapter().LoadWithWarnings(new MemoryStream(file.ToArray()));
+
+        loaded.Workbook.Sheets[0].FormControls.Should().BeEmpty();
+        loaded.Warnings.Should().NotContain(warning => warning.Contains("form control", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AControlsHiddenStandInShapeFromXlsx_IsNotWrittenAsAShape()
     {
         var workbook = WorkbookWithControls();

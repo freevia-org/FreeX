@@ -51,9 +51,9 @@ public sealed partial class LegacyXlsFileAdapter
                     CommonObjectType.GroupBox or CommonObjectType.Label or CommonObjectType.EditBox:
                     counts.Controls++;
                     break;
-                // A drop-down is also the arrow of an AutoFilter or a validation list; only a
-                // drop-down control placed on the sheet counts.
-                case CommonObjectType.ComboBox when IsSheetDropDownControl(obj):
+                // A drop-down is also the arrow of an AutoFilter, a validation list or a
+                // PivotTable field (fUIObj); only a drop-down control placed on the sheet counts.
+                case CommonObjectType.ComboBox when IsSheetDropDownControl(obj) && (common.Option & 0x0100) == 0:
                     counts.Controls++;
                     break;
             }
@@ -64,15 +64,17 @@ public sealed partial class LegacyXlsFileAdapter
     // The list's lct field: 1 is a drop-down control, 3 an AutoFilter arrow, 6 a validation list,
     // 2, 5 and 7 a PivotTable field or AutoComplete list. Excel 365 writes 0 for a drop-down
     // control placed on a sheet.
-    private static bool IsSheetDropDownControl(ObjRecord obj)
+    private static bool IsSheetDropDownControl(ObjRecord obj) => ListKind(obj) is 0 or 1;
+
+    private static int? ListKind(ObjRecord obj)
     {
         var list = obj.SubRecords.OfType<LbsDataSubRecord>().FirstOrDefault();
         if (list?.GetType().GetField("_flags", BindingFlags) is not { } field ||
             field.GetValue(list) is not { } flags)
         {
-            return false;
+            return null;
         }
-        return ((Convert.ToInt32(flags, CultureInfo.InvariantCulture) >> 8) & 0xFF) is 0 or 1;
+        return (Convert.ToInt32(flags, CultureInfo.InvariantCulture) >> 8) & 0xFF;
     }
 
     private const System.Reflection.BindingFlags BindingFlags =
