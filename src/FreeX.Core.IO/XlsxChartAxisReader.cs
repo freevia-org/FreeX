@@ -739,8 +739,7 @@ internal static class XlsxChartAxisReader
             chart.XAxisMinorGridlineColor = minorColor;
         if (majorGridline.Thickness is { } majorThickness)
             chart.XAxisGridlineThickness = majorThickness;
-        else if (minorGridline.Thickness is { } minorThickness)
-            chart.XAxisGridlineThickness = minorThickness;
+        chart.XAxisMinorGridlineThickness = minorGridline.Thickness;
     }
 
     private static void ApplyYAxisGridlineProperties(
@@ -756,8 +755,7 @@ internal static class XlsxChartAxisReader
             chart.YAxisMinorGridlineColor = minorColor;
         if (majorGridline.Thickness is { } majorThickness)
             chart.YAxisGridlineThickness = majorThickness;
-        else if (minorGridline.Thickness is { } minorThickness)
-            chart.YAxisGridlineThickness = minorThickness;
+        chart.YAxisMinorGridlineThickness = minorGridline.Thickness;
     }
 
     private static AxisGridlineProperties ReadAxisGridline(XElement? gridlineElement)

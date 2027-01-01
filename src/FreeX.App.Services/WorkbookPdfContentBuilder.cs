@@ -2463,6 +2463,9 @@ public static partial class WorkbookPdfContentBuilder
             var majorColor = horizontal ? chart.XAxisMajorGridlineColor : chart.YAxisMajorGridlineColor;
             var minorColor = horizontal ? chart.XAxisMinorGridlineColor : chart.YAxisMinorGridlineColor;
             var thickness = horizontal ? chart.XAxisGridlineThickness : chart.YAxisGridlineThickness;
+            var authoredMinorThickness = horizontal ? chart.XAxisMinorGridlineThickness : chart.YAxisMinorGridlineThickness;
+            var minorThickness = authoredMinorThickness is { } width && double.IsFinite(width)
+                ? Math.Clamp(width, 0.25, 10) : Math.Max(0.25, thickness * 0.75);
             var majorStroke = ToPdfColor(majorColor ?? new CellColor(0xDC, 0xDC, 0xDC));
             var minorStroke = ToPdfColor(minorColor ?? new CellColor(0xEB, 0xEB, 0xEB));
 
@@ -2470,7 +2473,7 @@ public static partial class WorkbookPdfContentBuilder
             if (showMinor && axis.MinorTicks is { Count: > 0 } minorTicks)
             {
                 foreach (var tick in minorTicks)
-                    AddGridLine(tick.Position, minorStroke, Math.Max(0.25, thickness * 0.75), dotted: true);
+                    AddGridLine(tick.Position, minorStroke, minorThickness, dotted: true);
             }
 
             if (showMajor)

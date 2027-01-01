@@ -322,6 +322,8 @@ public sealed class AvaloniaChartLineAreaDefaultsTests
                 YAxisMinorTickStyle = ChartAxisTickStyle.Inside,
                 ShowYAxisMinorGridlines = showGridlines,
                 YAxisMinorGridlineColor = new CellColor(200, 30, 40),
+                YAxisGridlineThickness = 2,
+                YAxisMinorGridlineThickness = 4,
             };
             var request = BuildRequest(chart, ["A", "B"], [Series(0, "S1", 5, 15)]);
             var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
@@ -330,6 +332,9 @@ public sealed class AvaloniaChartLineAreaDefaultsTests
             lines.Any(line => line.Stroke is global::Avalonia.Media.ISolidColorBrush brush &&
                 brush.Color == global::Avalonia.Media.Color.FromRgb(200, 30, 40))
                 .Should().Be(showGridlines);
+            lines.Where(line => line.Stroke is global::Avalonia.Media.ISolidColorBrush brush &&
+                brush.Color == global::Avalonia.Media.Color.FromRgb(200, 30, 40))
+                .Should().OnlyContain(line => line.StrokeThickness == 4);
             lines.Should().Contain(line =>
                 Math.Abs(Math.Abs(line.EndPoint.X - line.StartPoint.X) - 2.4) < 0.01 &&
                 Math.Abs(line.EndPoint.Y - line.StartPoint.Y) < 0.01,
