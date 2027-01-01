@@ -136,6 +136,7 @@ public sealed class Excel95WorkbookTests
 
         var converted = BookRecords(Biff5WorkbookConverter.TryConvert(patched)!.File, "Workbook");
         converted.Where(record => record.Sid == 0x04BC).Should().ContainSingle().Which.Data[6].Should().Be(0);
+        converted.Where(record => record.Sid == 0x007D).Should().NotBeEmpty().And.OnlyContain(record => (record.Data[8] & 0x02) != 0);
         var firstSheet = converted.FindIndex(record => record.Sid == 0x0809 && BitConverter.ToUInt16(record.Data, 2) == 0x0010);
         converted.FindIndex(firstSheet, record => record.Sid == 0x0099).Should()
             .BeLessThan(converted.FindIndex(firstSheet, record => record.Sid == 0x007D));

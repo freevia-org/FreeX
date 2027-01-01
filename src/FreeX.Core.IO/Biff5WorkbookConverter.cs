@@ -543,8 +543,15 @@ internal static class Biff5WorkbookConverter
                             output.Add((record.Sid, data));
                         break;
                     case 0x007D:
-                        output.Add((record.Sid, data.Length >= 12 ? data[..12] : [.. data, .. new byte[12 - data.Length]]));
+                    {
+                        // A BIFF5 column width is always one the user set: BIFF8 marks it so (fUserSet),
+                        // and Excel sets every column without the mark to STANDARDWIDTH, which FreeX
+                        // writes after the columns when it saves an edited sheet.
+                        byte[] column = data.Length >= 12 ? data[..12] : [.. data, .. new byte[12 - data.Length]];
+                        column[8] |= 0x02;
+                        output.Add((record.Sid, column));
                         break;
+                    }
                     case 0x0200:
                         output.Add((record.Sid, [
                             .. Le32(BinaryPrimitives.ReadUInt16LittleEndian(data)),
