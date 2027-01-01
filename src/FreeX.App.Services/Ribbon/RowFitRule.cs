@@ -93,21 +93,20 @@ public static class RowFitRule
         var normalSize = workbook.GetStyle(StyleId.Default).FontSize;
         var plainStyles = new Dictionary<StyleId, bool>();
         var texts = new Dictionary<uint, List<AutoFitCellText>>();
-        foreach (var ((row, col), _) in sheet.GetOccupiedCellMap())
+        foreach (var ((row, col), cell) in sheet.GetOccupiedCellMap())
         {
-            if (!wanted.Contains(row) || sheet.IsColEffectivelyHidden(col))
+            if (!wanted.Contains(row))
                 continue;
-            if (!isPending(row, col))
+            var styleId = cell.StyleId != StyleId.Default ? cell.StyleId : sheet.GetStyleOnly(row, col) ?? StyleId.Default;
+            if (!plainStyles.TryGetValue(styleId, out var plain))
             {
-                var styleId = sheet.GetEffectiveStyleId(row, col);
-                if (!plainStyles.TryGetValue(styleId, out var plain))
-                {
-                    var style = workbook.GetStyle(styleId);
-                    plainStyles[styleId] = plain = !style.WrapText && style.TextRotation == 0 && (style.FontSize <= 0 || style.FontSize <= normalSize);
-                }
-                if (plain && !(sheet.GetValue(row, col) is TextValue { Value: var text } && text.Contains('\n')))
-                    continue;
+                var style = workbook.GetStyle(styleId);
+                plainStyles[styleId] = plain = !style.WrapText && style.TextRotation == 0 && (style.FontSize <= 0 || style.FontSize <= normalSize);
             }
+            if (plain && !(cell.Value is TextValue { Value: var text } && text.Contains('\n')) && !isPending(row, col))
+                continue;
+            if (sheet.IsColEffectivelyHidden(col))
+                continue;
             if (sheet.IsMerged(new CellAddress(sheet.Id, row, col)) || getDisplayText(row, col) is not { } cellText)
                 continue;
             var width = sheet.ColumnWidths.TryGetValue(col, out var explicitWidth) ? explicitWidth : sheet.DefaultColumnWidth;
@@ -144,30 +143,22 @@ public static class RowFitRule
         if (candidates.Count == 0)
             return;
 
-        var texts = new Dictionary<uint, List<AutoFitCellText>>();
-        foreach (var ((row, col), cell) in sheet.GetOccupiedCellMap())
+        var measured = MeasureFromHeldCells(workbook, sheet, candidates.Keys.ToList(), (row, col) =>
         {
-            if (!candidates.ContainsKey(row) || sheet.IsColEffectivelyHidden(col) || sheet.IsMerged(new CellAddress(sheet.Id, row, col)))
-                continue;
             var value = sheet.GetValue(row, col);
             if (value is BlankValue)
-                continue;
+                return null;
             var style = workbook.GetStyle(sheet.GetEffectiveStyleId(row, col));
-            var width = sheet.ColumnWidths.TryGetValue(col, out var explicitWidth) ? explicitWidth : sheet.DefaultColumnWidth;
-            if (!texts.TryGetValue(row, out var list))
-                texts[row] = list = [];
-            list.Add(new AutoFitCellText(
+            return new AutoFitCellText(
                 FreeX.Core.Formula.NumberFormatter.Format(value, style.NumberFormat),
                 style.WrapText,
-                width,
-                style.TextRotation,
-                style.FontSize,
-                style.ResolveEffectiveFontName(workbook.Theme)));
-        }
+                TextRotation: style.TextRotation,
+                FontSize: style.FontSize,
+                FontName: style.ResolveEffectiveFontName(workbook.Theme));
+        }, (_, _) => false);
 
-        foreach (var (row, rowTexts) in texts)
+        foreach (var (row, fitted) in measured)
         {
-            var fitted = AutoFitSizingService.EstimateRowHeight(rowTexts, sheet.DefaultRowHeight);
             if (fitted > sheet.DefaultRowHeight + 0.5 && candidates[row] <= fitted * 1.5 + 1)
                 sheet.AutoFitRowHeights.Add(row);
         }

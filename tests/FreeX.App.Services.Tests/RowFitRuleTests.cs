@@ -137,11 +137,9 @@ public sealed class RowFitRuleTests
         var wrap = workbook.RegisterStyle(new CellStyle { WrapText = true });
         for (uint row = 1; row <= 50_000; row++)
         {
-            for (uint col = 1; col <= 5; col++)
-            {
-                sheet.SetCell(new CellAddress(sheet.Id, row, col), new TextValue(LongText));
-                sheet.GetCell(row, col)!.StyleId = wrap;
-            }
+            for (uint col = 1; col <= 20; col++)
+                sheet.SetCell(new CellAddress(sheet.Id, row, col), new TextValue(col == 1 ? LongText : "v"));
+            sheet.GetCell(row, 1)!.StyleId = wrap;
             sheet.RowHeights[row] = row % 2 == 0 ? 60 : 30;
         }
         sheet.RowFitUnknown = true;
@@ -150,8 +148,10 @@ public sealed class RowFitRuleTests
         FreeX.App.Services.Ribbon.RowFitRule.ResolveUnknownFits(workbook, sheet);
         watch.Stop();
 
-        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+        // About 0.8 s on its own; the bound leaves room for a loaded test machine.
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(15));
         sheet.RowFitUnknown.Should().BeFalse();
+        sheet.AutoFitRowHeights.Should().HaveCount(50_000, "every row is shorter than its wrapped text needs, so 0.9 would have grown it");
     }
 
     [Fact]
@@ -174,7 +174,19 @@ public sealed class RowFitRuleTests
         watch.Stop();
 
         sheet.AutoFitRowHeights.Should().HaveCount(50_000);
-        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        // About 0.6 s on its own; one command per row took 6.4 s. The bound leaves room for a
+        // loaded test machine.
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(15));
+        var fitted = sheet.RowHeights[1];
+        FreeX.App.Services.Ribbon.RowFitRule.CreateRefitCommands(
+                sheet,
+                Enumerable.Range(1, 50_000).Select(row => (uint)row),
+                (row, col) => new FreeX.Core.Commands.AutoFitCellText(col == 1 ? LongText + " " + LongText : "v", col == 1),
+                workbook: workbook,
+                isPending: (_, col) => col == 1)
+            .Should().ContainSingle("rows fitted to one height share one command")
+            .Which.Should().BeOfType<SetRowHeightCommand>();
+        fitted.Should().BeGreaterThan(sheet.DefaultRowHeight);
     }
 
     private static (WorkbookSession Session, Sheet Sheet) WrappedA1()

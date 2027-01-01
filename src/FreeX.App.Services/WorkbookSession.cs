@@ -6741,9 +6741,19 @@ public sealed partial class WorkbookSession : IDisposable
                     : null,
                 minimumHeight,
                 Workbook,
-                (row, col) => sheetRanges.Any(range => range.Contains(new CellAddress(sheetId, row, col)))));
+                (row, col) => IsInRanges(sheetRanges, row, col)));
         }
         return commands;
+    }
+
+    private static bool IsInRanges(List<GridRange> ranges, uint row, uint col)
+    {
+        foreach (var range in ranges)
+        {
+            if (row >= range.Start.Row && row <= range.End.Row && col >= range.Start.Col && col <= range.End.Col)
+                return true;
+        }
+        return false;
     }
 
     public WorkbookCellEditResult SetSelectedRangeCellStylePreset(CellStylePreset preset)
