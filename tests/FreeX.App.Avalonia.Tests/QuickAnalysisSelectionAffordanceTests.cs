@@ -81,6 +81,41 @@ public sealed class QuickAnalysisSelectionAffordanceTests
             .Should().Be(new QuickAnalysisMenuAnchor(94, 54));
     }
 
+    [Fact]
+    public async Task QuickAnalysisPreviewOutlinesEachVisibleSplitPaneFragment()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var session = window.Session;
+                var sheet = session.ActiveSheet;
+                var selection = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
+                session.UpdateViewportSize(881, 1440);
+                session.SetSplitPanes(4, 4).Success.Should().BeTrue();
+                session.SetViewportOrigin(1, 1);
+                session.SelectRange(selection);
+                window.RebuildSheetGridForTest();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, selection,
+                    QuickAnalysisShellCapabilities.DialogBacked, "format.colorscale");
+                item.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [item]);
+                var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                var outlines = layer.Children.OfType<Border>().Where(border => border.BorderThickness == new Thickness(2)).ToArray();
+                outlines.Should().HaveCount(4, "each visible pane fragment needs its own outline");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("format.colorscale")]
     [InlineData("total.sum")]
