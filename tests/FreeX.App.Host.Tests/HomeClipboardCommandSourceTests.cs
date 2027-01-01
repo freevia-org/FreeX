@@ -7,6 +7,14 @@ public sealed class HomeClipboardCommandSourceTests
 {
 
     [Fact]
+    public void ClearCommands_RefreshFormulaBarFromActiveCell()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("MainWindow.ClipboardCommands.cs");
+        const string active = "var activeCell = SheetGrid.ActiveCell ?? selectedRange.Start;";
+        Regex.Matches(source, Regex.Escape(active)).Count.Should().Be(2);
+    }
+
+    [Fact]
     public void KeepSourceColumnWidths_PreservesCopiedAreaGapsInSingleAndMultipleDestinationRoutes()
     {
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.ClipboardCommands.cs");
