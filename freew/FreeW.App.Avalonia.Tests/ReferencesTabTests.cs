@@ -557,6 +557,24 @@ public sealed class ReferencesTabTests
         host.Runs.Should().Contain(r => r.CrossReference != null);
     }
 
+    [Fact]
+    public void InsertCrossReference_uses_caret_inside_paragraph_and_undoes_bookmark()
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See here");
+        var view = ViewWith(target, host);
+        view.MoveCaretToBlockForTest(1, 4);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        host.Runs.Select(run => run.Text).Should().Equal("See ", "Intro", "here");
+        view.Undo();
+        host.PlainText.Should().Be("See here");
+        target.BookmarkNames.Should().BeEmpty();
+        view.Redo();
+        host.Runs.Select(run => run.Text).Should().Equal("See ", "Intro", "here");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
