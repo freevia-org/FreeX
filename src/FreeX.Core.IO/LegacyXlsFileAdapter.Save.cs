@@ -1535,6 +1535,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     _sourceRowHeights.TryGetValue(rowNumber, out var filePoints) && PointsToPixels(filePoints) == heightPixels
                         ? filePoints
                         : (float)PixelsToPoints(heightPixels);
+                // A fitted row is written without fUnsynced, as Excel writes one, so it keeps
+                // growing and shrinking with its content.
+                if (row is HSSFRow { RowRecord: var rowRecord } && modelSheet.AutoFitRowHeights.Contains(rowNumber))
+                    rowRecord.BadFontHeight = false;
             }
             // A row hidden by a filter or by a collapsed outline group is a hidden row in the file, as
             // the .xlsx and .xlsb writers save it and as Excel writes it.

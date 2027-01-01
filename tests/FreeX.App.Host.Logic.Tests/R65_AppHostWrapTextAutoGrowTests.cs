@@ -94,7 +94,7 @@ public sealed class R65_AppHostWrapTextAutoGrowTests
     // Sibling no-regression: turning Wrap Text back OFF must still flip the style bit (as before the
     // fix) and must never touch row height -- the auto-grow only ever applies when enabling wrap.
     [Fact]
-    public void WrapTextBtn_Click_DisablingWrapText_DoesNotTouchRowHeight()
+    public void WrapTextBtn_Click_DisablingWrapText_ShrinksTheFittedRowBack()
     {
         StaTestRunner.Run(() =>
         {
@@ -109,8 +109,8 @@ public sealed class R65_AppHostWrapTextAutoGrowTests
                 window.SheetGrid.SelectedRange = new GridRange(
                     new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 1, 1));
 
-                // Enable first (grows the row), then disable -- disabling must not shrink or
-                // otherwise touch the row height it just grew.
+                // Enable first (grows the row), then disable: the row grew to fit its content, so
+                // Excel fits it again, back to one line (checked in Excel: 72.5pt, then 14.5pt).
                 SetWrapTextRibbonChecked(window, true);
                 R49MainWindowTestHarness.Invoke(window, "WrapTextBtn_Click", null, null);
                 sheet.RowHeights.Should().ContainKey(1u);
@@ -119,7 +119,8 @@ public sealed class R65_AppHostWrapTextAutoGrowTests
                 SetWrapTextRibbonChecked(window, false);
                 R49MainWindowTestHarness.Invoke(window, "WrapTextBtn_Click", null, null);
 
-                sheet.RowHeights[1].Should().Be(grownHeight);
+                grownHeight.Should().BeGreaterThan(sheet.DefaultRowHeight);
+                sheet.RowHeights.Should().NotContainKey(1u);
                 var style = workbook.GetStyle(sheet.GetCell(1, 1)!.StyleId);
                 style.WrapText.Should().BeFalse();
             }

@@ -184,6 +184,9 @@ public sealed partial class NativeJsonAdapter
                     .Where(pair => NativeJsonValueSanitizer.IsValidRowIndex(pair.Key) && NativeJsonValueSanitizer.IsPositiveFinite(pair.Value))
                     .Select(pair => new UIntDoubleDto { Index = pair.Key, Value = pair.Value })
                     .ToList(),
+                FittedRows = s.AutoFitRowHeights.Where(s.RowHeights.ContainsKey).Order().ToList() is { Count: > 0 } fittedRows
+                    ? fittedRows
+                    : null,
                 ColumnWidths = s.ColumnWidths
                     .Where(pair => NativeJsonValueSanitizer.IsValidColumnIndex(pair.Key) && NativeJsonValueSanitizer.IsPositiveFinite(pair.Value))
                     .Select(pair => new UIntDoubleDto { Index = pair.Key, Value = pair.Value })

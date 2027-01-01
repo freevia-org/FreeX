@@ -142,6 +142,9 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
             foreach (var entry in (sDto.RowHeights ?? []).OfType<UIntDoubleDto>())
                 if (NativeJsonValueSanitizer.IsValidRowIndex(entry.Index) && NativeJsonValueSanitizer.IsPositiveFinite(entry.Value))
                     sheet.RowHeights[entry.Index] = entry.Value;
+            foreach (var row in sDto.FittedRows ?? [])
+                if (sheet.RowHeights.ContainsKey(row))
+                    sheet.AutoFitRowHeights.Add(row);
             foreach (var entry in (sDto.ColumnWidths ?? []).OfType<UIntDoubleDto>())
                 if (NativeJsonValueSanitizer.IsValidColumnIndex(entry.Index) && NativeJsonValueSanitizer.IsPositiveFinite(entry.Value))
                     sheet.ColumnWidths[entry.Index] = entry.Value;

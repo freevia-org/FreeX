@@ -265,7 +265,7 @@ public partial class MainWindow
         SheetId sheetId,
         IReadOnlyList<(uint Row, double Height)> plans) =>
         plans
-            .Select(plan => (IWorkbookCommand)new SetRowHeightCommand(sheetId, plan.Row, plan.Row, plan.Height))
+            .Select(plan => (IWorkbookCommand)new SetRowHeightCommand(sheetId, plan.Row, plan.Row, plan.Height, fitted: true))
             .ToList();
 
     /// <summary>
@@ -281,6 +281,26 @@ public partial class MainWindow
     /// </summary>
     private IReadOnlyList<IWorkbookCommand> CreateFormatCellsRowGrowthCommands(SheetId sheetId, GridRange range, StyleDiff diff)
     {
+        // Excel fits each fitted row again, taller or shorter, once the format is applied, and
+        // leaves rows sized by hand alone: the rule the Avalonia shell follows (RowFitRule).
+        if ((diff.WrapText is not null || diff.FontSize is not null || diff.TextRotation is { } and not 0) &&
+            _workbook.GetSheet(sheetId) is { } fitSheet)
+        {
+            var sheetRange = GroupedSheetRangePlanner.RemapRangeToSheet(range, sheetId);
+            return RowFitRule.CreateRefitCommands(
+                fitSheet,
+                RowFitRule.RowsOf(fitSheet, sheetRange),
+                (row, col) => GetAutoFitCellText(fitSheet, row, col) is { } text && sheetRange.Contains(new CellAddress(sheetId, row, col))
+                    ? text with
+                    {
+                        WrapText = diff.WrapText ?? text.WrapText,
+                        TextRotation = diff.TextRotation ?? text.TextRotation,
+                        FontSize = diff.FontSize ?? text.FontSize,
+                    }
+                    : GetAutoFitCellText(fitSheet, row, col),
+                diff.FontSize is { } pendingFontSize ? GetFontSizeFittingRowHeight(pendingFontSize) : 0);
+        }
+
         var heights = new Dictionary<uint, double>();
 
         void Merge(IReadOnlyList<(uint Row, double Height)> plans)

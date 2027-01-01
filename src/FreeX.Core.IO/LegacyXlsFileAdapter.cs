@@ -1092,7 +1092,13 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             if (sourceRow.ZeroHeight)
                 sheet.HiddenRows.Add(rowNumber);
             if (sourceRow.HeightInPoints > 0)
+            {
                 sheet.RowHeights[rowNumber] = PointsToPixels(sourceRow.HeightInPoints);
+                // Without fUnsynced the height is the one Excel fitted the row to, not one set by
+                // hand: the row keeps growing and shrinking with its content.
+                if (sourceRow is HSSFRow { RowRecord.BadFontHeight: false })
+                    sheet.AutoFitRowHeights.Add(rowNumber);
+            }
             if (sourceRow.OutlineLevel > 0)
                 sheet.RowOutlineLevels[rowNumber] = sourceRow.OutlineLevel;
         }

@@ -161,7 +161,7 @@ public sealed class R148_FormatCellsFontSizeRowGrowthTests
     /// flatten the (taller) wrapped height.
     /// </summary>
     [Fact]
-    public void ApplyFormatCellsDialogResult_WrapTextAndSmallerFontSizeTogether_KeepsTallerWrapHeight()
+    public void ApplyFormatCellsDialogResult_WrapTextAndFontSizeTogether_FitTheWrappedTextAtTheNewSize()
     {
         StaTestRunner.Run(() =>
         {
@@ -176,8 +176,10 @@ public sealed class R148_FormatCellsFontSizeRowGrowthTests
 
             var combinedHeight = MeasureRow1AfterApply(new StyleDiff(WrapText: true, FontSize: modestFontSize));
 
-            combinedHeight.Should().Be(wrapOnlyHeight,
-                "applying wrap and a font size together must keep the taller of the two growths");
+            // The row is fitted to its content as it will be, wrapped at 14pt: taller than wrapped
+            // at the default size, as Excel fits it (RowFitRule).
+            combinedHeight.Should().BeGreaterThan(wrapOnlyHeight,
+                "the wrapped text is measured at the font size it is being given");
         });
     }
 
