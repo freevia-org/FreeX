@@ -138,13 +138,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // like the .xlsx adapter does, so an open-and-save leaves the file untouched.
         // Objects the writer does not write (a sparkline added, a validation changed) are named,
         // even when the save writes the file back as it was.
-        var changedObjects = source is null
+        var changedKinds = source is null
             ? []
             : ChangedUnmodeledFeatures(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook));
+        // Pictures, shapes and text boxes are written (LegacyXlsFileAdapter.DrawingObjects), and
+        // the writer names any it could not write.
+        var changedObjects = changedKinds.Except(WrittenObjectKinds).ToList();
+        var drawingChanged = changedKinds.Count != changedObjects.Count;
         var currentModelFingerprint = source is null ? null : TryCreateModelFingerprint(workbook);
         // A save to another folder rewrites the paths of linked workbooks, so it is not a copy.
         var rebaseLinks = workbook.ExternalLinks.Count > 0 && ExternalLinkPathRebase.Folders(workbook) is not null;
-        if (!rebaseLinks && source?.ModelFingerprint is not null &&
+        if (!rebaseLinks && !drawingChanged && source?.ModelFingerprint is not null &&
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
@@ -246,6 +250,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     source.NotesFingerprint));
         }
 
+        foreach (var (model, shape) in writer.WrittenDrawingObjects)
+            RememberDrawingObject(model, shape.ShapeId);
+
         return warnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(warnings.AsReadOnly());
     }
 
@@ -336,6 +343,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         return KindOrder.Where(changed.Contains).ToList();
     }
 
+    private static readonly string[] WrittenObjectKinds = ["pictures", "shapes", "text boxes"];
+
     // Data validations are written (LegacyXlsDataValidations), so their changes are not named.
     private const string ValidationKind = "data validations";
 
@@ -363,9 +372,6 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         var counts = new (int Count, string One, string Many)[]
         {
             (workbook.Sheets.Sum(sheet => sheet.Charts.Count), "chart", "charts"),
-            (workbook.Sheets.Sum(sheet => sheet.Pictures.Count), "picture", "pictures"),
-            (workbook.Sheets.Sum(sheet => sheet.DrawingShapes.Count), "shape", "shapes"),
-            (workbook.Sheets.Sum(sheet => sheet.TextBoxes.Count), "text box", "text boxes"),
             (workbook.Sheets.Sum(sheet => sheet.FormControls.Count), "form control", "form controls"),
             (workbook.Sheets.Sum(sheet => sheet.PivotTables.Count), "pivot table", "pivot tables"),
             (workbook.Sheets.Sum(sheet => sheet.Sparklines.Count), "sparkline", "sparklines"),
@@ -1097,6 +1103,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteCells(modelSheet, target);
             _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            WriteDrawingObjects(modelSheet, target, drawingKept);
             if (drawingKept &&
                 (_source?.NotesFingerprint.TryGetValue(modelSheet.Id, out var loadedNotes) != true ||
                  loadedNotes != NotesFingerprint(modelSheet)))

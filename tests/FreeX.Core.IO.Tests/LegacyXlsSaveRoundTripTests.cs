@@ -343,27 +343,21 @@ public sealed class LegacyXlsSaveRoundTripTests
         adapter.Load(new MemoryStream(saved)).Sheets[0].ConditionalFormats.Should().ContainSingle().Which.Value1.Should().Be("20");
     }
 
-    [Theory]
-    [InlineData("drawing")]
-    public void Save_WarnsWhenAnExistingUnsupportedFeatureChangesWithoutChangingTheCount(string feature)
+    // Shapes are written (XlsDrawingObjectWriterTests), so a resized one is saved, not named.
+    [Fact]
+    public void Save_AResizedShape_IsSavedWithoutAWarning()
     {
         var adapter = new LegacyXlsFileAdapter();
         var workbook = adapter.Load(new MemoryStream(BuildXlsWithRulesAndShape()));
-        var sheet = workbook.Sheets[0];
-        sheet.ConditionalFormats.Should().ContainSingle();
-        sheet.DataValidations.Should().ContainSingle();
-        sheet.DrawingShapes.Should().ContainSingle();
+        var shape = workbook.Sheets[0].DrawingShapes.Should().ContainSingle().Subject;
+        var width = shape.Width + 40;
+        shape.Width = width;
 
-        switch (feature)
-        {
-            case "drawing":
-                sheet.DrawingShapes[0].Width += 10;
-                break;
-        }
+        var saved = SaveToBytes(adapter, workbook, out var result);
 
-        SaveToBytes(adapter, workbook, out var result);
-
-        result.Warnings.Should().ContainSingle(warning => warning.StartsWith("[xls-save]", StringComparison.Ordinal));
+        result.Warnings.Should().BeEmpty();
+        adapter.Load(new MemoryStream(saved)).Sheets[0].DrawingShapes.Should().ContainSingle()
+            .Which.Width.Should().BeApproximately(width, 1.5);
     }
 
     [Fact]
