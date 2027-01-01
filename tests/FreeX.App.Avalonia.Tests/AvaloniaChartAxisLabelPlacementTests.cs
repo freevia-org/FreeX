@@ -403,6 +403,26 @@ public sealed class AvaloniaChartAxisLabelPlacementTests
         new XlsxFileAdapter().Save(workbook, stream);
         stream.Position = 0;
         new XlsxFileAdapter().Load(stream).GetSheetAt(0).Charts.Single().XAxisLabelOffset.Should().Be(offset);
+
+        foreach (var type in new[] { ChartType.Column, ChartType.Bar, ChartType.Scatter })
+        {
+            var chart = sheet.Charts.Single();
+            chart.Type = type;
+            chart.ShowXAxisMajorGridlines = chart.ShowYAxisMajorGridlines = true;
+            chart.ShowXAxisMinorGridlines = chart.ShowYAxisMinorGridlines = true;
+            chart.XAxisGridlineThickness = 2;
+            chart.YAxisGridlineThickness = 3;
+            chart.XAxisMinorGridlineThickness = 4;
+            chart.YAxisMinorGridlineThickness = 5;
+            using var roundTrip = new MemoryStream();
+            new XlsxFileAdapter().Save(workbook, roundTrip);
+            roundTrip.Position = 0;
+            var loaded = new XlsxFileAdapter().Load(roundTrip).GetSheetAt(0).Charts.Single();
+            loaded.XAxisGridlineThickness.Should().Be(2);
+            loaded.YAxisGridlineThickness.Should().Be(3);
+            loaded.XAxisMinorGridlineThickness.Should().Be(4);
+            loaded.YAxisMinorGridlineThickness.Should().Be(5);
+        }
     }
 
     [Theory]

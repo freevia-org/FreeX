@@ -100,6 +100,7 @@ internal static class XlsxChartSanitizer
         chart.XAxisMajorGridlineColor = null;
         chart.XAxisMinorGridlineColor = null;
         chart.XAxisGridlineThickness = 1;
+        chart.XAxisMinorGridlineThickness = null;
         chart.XAxisMajorTickStyle = ChartAxisTickStyle.Outside;
         chart.XAxisMinorTickStyle = ChartAxisTickStyle.None;
         chart.ShowXAxisLabels = true;
@@ -122,6 +123,7 @@ internal static class XlsxChartSanitizer
         chart.YAxisMajorGridlineColor = null;
         chart.YAxisMinorGridlineColor = null;
         chart.YAxisGridlineThickness = 1;
+        chart.YAxisMinorGridlineThickness = null;
         chart.YAxisMajorTickStyle = ChartAxisTickStyle.Outside;
         chart.YAxisMinorTickStyle = ChartAxisTickStyle.None;
         chart.ShowYAxisLabels = true;

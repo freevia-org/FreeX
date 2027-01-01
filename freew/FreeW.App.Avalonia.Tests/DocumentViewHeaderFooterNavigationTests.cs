@@ -293,6 +293,35 @@ public sealed class DocumentViewHeaderFooterNavigationTests
         }));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Gallery_paragraphs_are_tracked_when_protection_requires_it(bool pageNumber)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("Body"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            if (pageNumber) view.InsertPageNumberAtCaret();
+            else view.InsertHorizontalRule();
+
+            var inserted = Assert.IsType<Paragraph>(doc.Blocks[1]);
+            Assert.Equal(RevisionKind.Inserted, inserted.MarkRevision);
+            Assert.False(string.IsNullOrEmpty(inserted.MarkRevisionAuthor));
+            Assert.False(string.IsNullOrEmpty(inserted.MarkRevisionDateXml));
+            if (pageNumber)
+                Assert.Equal(RevisionKind.Inserted, Assert.Single(inserted.Runs).Revision);
+            view.Undo();
+            Assert.Single(doc.Blocks);
+            view.Redo();
+            Assert.Equal(RevisionKind.Inserted, Assert.IsType<Paragraph>(doc.Blocks[1]).MarkRevision);
+        }));
+    }
+
     [Fact]
     public async Task Current_position_page_number_inserts_section_aware_paragraph_and_undoes()
     {

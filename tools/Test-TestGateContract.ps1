@@ -517,9 +517,18 @@ if ($actualGlobalGateSet -ne $expectedGlobalGateSet) {
 # what they guard (tools/Select-PullRequestReleaseGates.ps1). The ribbon command manifest and a
 # localized string must start the WPF gates; a Core-only change must not.
 $pullRequestGates = @($manifest.gates | Where-Object { $_.PSObject.Properties.Name -contains "pullRequestImpactPaths" })
+foreach ($gate in @($manifest.gates | Where-Object { $_.PSObject.Properties.Name -contains "pullRequestPlatforms" -and $_.PSObject.Properties.Name -notcontains "pullRequestImpactPaths" })) {
+    $errors.Add("Gate '$($gate.id)' declares pullRequestPlatforms without pullRequestImpactPaths.")
+}
 foreach ($gate in $pullRequestGates) {
     if ($gate.gate -ne "release") {
         $errors.Add("Gate '$($gate.id)' declares pullRequestImpactPaths but is not a release gate; commit gates always run in ci.yml.")
+    }
+    if ($gate.PSObject.Properties.Name -contains "pullRequestPlatforms") {
+        $prPlatforms = @($gate.pullRequestPlatforms)
+        if ($prPlatforms.Count -eq 0 -or @($prPlatforms | Where-Object { @($gate.platforms) -notcontains $_ }).Count -gt 0) {
+            $errors.Add("Gate '$($gate.id)' has pullRequestPlatforms that are empty or not among its platforms.")
+        }
     }
     foreach ($impactPath in @($gate.pullRequestImpactPaths)) {
         if ($impactPath -isnot [string] -or [string]::IsNullOrWhiteSpace($impactPath) -or $impactPath.Contains('\')) {
