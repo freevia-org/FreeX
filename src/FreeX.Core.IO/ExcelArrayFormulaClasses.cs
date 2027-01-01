@@ -73,8 +73,9 @@ internal static partial class ExcelArrayFormulaClasses
     public static bool Apply(Ptg[] tokens, Func<int, string?> nameAt)
     {
         if (Parse(tokens, nameAt) is not { } root)
-            return false;
+            return ExcelArrayConstantJumps.Fix(tokens);
         AssignArrayFormula(root);
+        ExcelArrayConstantJumps.Fix(tokens);
         return true;
     }
 
@@ -150,7 +151,11 @@ internal static partial class ExcelArrayFormulaClasses
                     stack.Push(new Node
                     {
                         Kind = NodeKind.Operand,
-                        SetClass = token.IsBaseToken ? null : cls => token.PtgClass = PtgClass(cls),
+                        // An array constant is array class wherever it is, as Excel writes it: in
+                        // reference class, as an argument of IF, Excel refuses the file.
+                        SetClass = token.IsBaseToken ? null
+                            : token is ArrayPtg ? _ => token.PtgClass = Ptg.CLASS_ARRAY
+                            : cls => token.PtgClass = PtgClass(cls),
                         Name = token is NamePtg named ? nameAt(named.Index) : null,
                     });
                     break;
