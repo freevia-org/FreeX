@@ -3749,6 +3749,8 @@ public static class ChartLayoutEngine
         {
             var a = points[i];
             var b = points[i + 1];
+            if (!double.IsFinite(a.X) || !double.IsFinite(a.Y) || !double.IsFinite(b.X) || !double.IsFinite(b.Y))
+                continue;
             var dx = b.X - a.X;
             var dy = b.Y - a.Y;
             double t0 = 0, t1 = 1;
@@ -3760,8 +3762,10 @@ public static class ChartLayoutEngine
                 continue;
             }
 
-            var start = new LayoutPoint(a.X + (t0 * dx), a.Y + (t0 * dy));
-            var end = new LayoutPoint(a.X + (t1 * dx), a.Y + (t1 * dy));
+            var start = t0 == 0 ? a : new LayoutPoint(a.X + (t0 * dx), a.Y + (t0 * dy));
+            var end = t1 == 1 ? b : new LayoutPoint(a.X + (t1 * dx), a.Y + (t1 * dy));
+            if (result.Count > 0 && result[^1] != start)
+                result.Add(new LayoutPoint(double.NaN, double.NaN));
             if (result.Count == 0 || result[^1] != start)
                 result.Add(start);
             result.Add(end);

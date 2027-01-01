@@ -225,7 +225,27 @@ public sealed class TrendlineLayout
 
     /// <summary>Zero identifies the primary trendline and subsequent values identify preserved trendlines.</summary>
     public int TrendlineIndex { get; init; }
+    /// <summary>Plot-space points. A non-finite point separates disconnected visible portions.</summary>
     public required IReadOnlyList<LayoutPoint> Points { get; init; }
+
+    /// <summary>Visible runs separated by non-finite points when the trendline crosses the plot boundary.</summary>
+    public IEnumerable<IReadOnlyList<LayoutPoint>> VisibleRuns()
+    {
+        var run = new List<LayoutPoint>();
+        foreach (var point in Points)
+        {
+            if (double.IsFinite(point.X) && double.IsFinite(point.Y))
+                run.Add(point);
+            else
+            {
+                if (run.Count >= 2)
+                    yield return run;
+                run = [];
+            }
+        }
+        if (run.Count >= 2)
+            yield return run;
+    }
 
     /// <summary>The legend text Excel shows for this trendline, e.g. "Linear (Sales)".</summary>
     public string Label { get; init; } = "";
