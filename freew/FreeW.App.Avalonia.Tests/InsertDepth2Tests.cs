@@ -811,8 +811,8 @@ public sealed class InsertDepth2Tests
         script.FontSizeScale.Should().Be(EquationVisualPlanner.ScriptFontSizeScale);
         script.FontFamily.Should().Contain("Cambria Math");
         script.Italic.Should().BeTrue();
-        placedGlyphCount.Should().Be(7,
-            "the rendered default equation should place E = m plus c and 2, without the linear fallback caret");
+        placedGlyphCount.Should().Be(6,
+            "the rendered default equation should place E = m and one structural superscript cell");
         kinds.Should().Equal(MathRunKind.Text, MathRunKind.Superscript);
     }
 
