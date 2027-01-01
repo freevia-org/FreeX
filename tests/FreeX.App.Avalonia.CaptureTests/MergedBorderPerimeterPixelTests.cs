@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using FreeX.Core.Model;
@@ -12,6 +13,35 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection(AvaloniaHeadlessCollectionOrderer.ParityCaptureCollectionName)]
 public sealed class MergedBorderPerimeterPixelTests
 {
+    [Fact]
+    public Task AdjacentWorksheetBordersShareOneRasterEdge() =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            var thick = new CellBorder(BorderStyle.Thick, CellColor.Black);
+            var thin = new CellBorder(BorderStyle.Thin, new CellColor(255, 0, 0));
+            var canvas = new Canvas { Width = 60, Height = 40, Background = Brushes.White };
+            var upper = new CellBorderPanel(new CellStyle { BorderBottom = thick },
+                new CellBorderNeighborEdges(Below: thin), centerEdges: true) { Width = 60, Height = 20 };
+            var lower = new CellBorderPanel(new CellStyle { BorderTop = thin },
+                new CellBorderNeighborEdges(Above: thick), centerEdges: true) { Width = 60, Height = 20 };
+            Canvas.SetTop(lower, 20);
+            canvas.Children.Add(upper);
+            canvas.Children.Add(lower);
+            canvas.Measure(new Size(60, 40));
+            canvas.Arrange(new Rect(0, 0, 60, 40));
+            using var target = new RenderTargetBitmap(new PixelSize(60, 40), new Vector(96, 96));
+            target.Render(canvas);
+            using var png = new MemoryStream();
+            target.Save(png);
+            using var bitmap = SKBitmap.Decode(png.ToArray());
+            Assert.NotNull(bitmap);
+            var inkRows = Enumerable.Range(15, 10)
+                .Where(y => bitmap.GetPixel(30, y).Red < 128).ToArray();
+            Assert.InRange(inkRows.Length, 2, 4);
+            Assert.Contains(inkRows, y => y < 20);
+            Assert.Contains(inkRows, y => y >= 20);
+        }, CancellationToken.None);
+
     [Fact]
     public Task WorksheetBuildAddsPerimeterForMergedCells() =>
         AvaloniaParityCaptureSession.Session.Dispatch(() =>

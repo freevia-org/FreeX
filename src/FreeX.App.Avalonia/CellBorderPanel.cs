@@ -53,6 +53,7 @@ internal sealed class CellBorderPanel : Panel
     private readonly double _zoomFactor;
     private readonly WorkbookTheme _theme;
     private readonly Rect? _diagonalBounds;
+    private readonly bool _centerEdges;
     private Size _lastArrange = new(-1, -1);
     private TopLevel? _subscribedTopLevel;
 
@@ -67,13 +68,15 @@ internal sealed class CellBorderPanel : Panel
         CellBorderNeighborEdges neighbors = default,
         double zoomFactor = 1.0,
         WorkbookTheme? theme = null,
-        Rect? diagonalBounds = null)
+        Rect? diagonalBounds = null,
+        bool centerEdges = false)
     {
         _style = style;
         _neighbors = neighbors;
         _zoomFactor = double.IsFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1.0;
         _theme = theme ?? WorkbookTheme.Office;
         _diagonalBounds = diagonalBounds;
+        _centerEdges = centerEdges;
         IsHitTestVisible = false;
         ClipToBounds = diagonalBounds.HasValue;
     }
@@ -148,10 +151,14 @@ internal sealed class CellBorderPanel : Panel
         // prominent style regardless of which cell's panel happens to be built first — mirrors the
         // WPF GridView.Rendering.cs BorderEdgePrecedence pass. A cell with no neighbor border (the
         // default, all-None CellBorderNeighborEdges) always yields its own style unchanged.
-        var top    = CellBorderVisualPlanner.ResolveEdgeWinner(_style.BorderTop,    _neighbors.Above);
-        var bottom = CellBorderVisualPlanner.ResolveEdgeWinner(_style.BorderBottom, _neighbors.Below);
-        var left   = CellBorderVisualPlanner.ResolveEdgeWinner(_style.BorderLeft,   _neighbors.Left);
-        var right  = CellBorderVisualPlanner.ResolveEdgeWinner(_style.BorderRight,  _neighbors.Right);
+        CellBorder Resolve(CellBorder own, CellBorder neighbor) =>
+            _centerEdges && own.Style == BorderStyle.None
+                ? default
+                : CellBorderVisualPlanner.ResolveEdgeWinner(own, neighbor);
+        var top    = Resolve(_style.BorderTop,    _neighbors.Above);
+        var bottom = Resolve(_style.BorderBottom, _neighbors.Below);
+        var left   = Resolve(_style.BorderLeft,   _neighbors.Left);
+        var right  = Resolve(_style.BorderRight,  _neighbors.Right);
 
         AddEdge(top,    new Point(0, 0),    new Point(w, 0),    isHorizontal: true);
         AddEdge(bottom, new Point(0, h),    new Point(w, h),    isHorizontal: true);
@@ -182,7 +189,14 @@ internal sealed class CellBorderPanel : Panel
         // Inset the line centre by half-thickness so the visible stroke sits exactly on the panel
         // edge (matching WPF, where DrawBorderEdge draws along the outermost pixel of the rect).
         Point start, end;
-        if (isHorizontal)
+        if (_centerEdges)
+        {
+            // Worksheet overlays can paint across cell boundaries. Both adjoining
+            // cells must use the same physical edge as their stroke center.
+            start = p1;
+            end = p2;
+        }
+        else if (isHorizontal)
         {
             // Move the Y coordinate inward by half a stroke width so the line is fully within the cell.
             var y = p1.Y == 0 ? halfThick : p1.Y - halfThick;
@@ -227,6 +241,17 @@ internal sealed class CellBorderPanel : Panel
     {
         if (strokePlan.IsDouble)
         {
+            if (_centerEdges && (Math.Abs(p1.X - p2.X) < 0.0001 || Math.Abs(p1.Y - p2.Y) < 0.0001))
+            {
+                var gap = Math.Max(1, Math.Round(CellBorderVisualPlanner.DoubleEdgeGap * renderScaling,
+                    MidpointRounding.AwayFromZero)) / renderScaling;
+                var offset = (thickness + gap) / 2;
+                var dx = Math.Abs(p1.X - p2.X) < 0.0001 ? offset : 0;
+                var dy = dx == 0 ? offset : 0;
+                Children.Add(MakeLine(new Point(p1.X - dx, p1.Y - dy), new Point(p2.X - dx, p2.Y - dy), stroke, thickness, null));
+                Children.Add(MakeLine(new Point(p1.X + dx, p1.Y + dy), new Point(p2.X + dx, p2.Y + dy), stroke, thickness, null));
+                return;
+            }
             var doubleEdge = CellBorderVisualPlanner.PlanDoubleEdge(
                 p1.X,
                 p1.Y,
