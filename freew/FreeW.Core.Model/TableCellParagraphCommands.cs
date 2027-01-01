@@ -598,7 +598,7 @@ public sealed class SetCellParagraphMarkRevisionCommand(
 /// <summary>Changes one cell paragraph's formatting without replacing its runs.</summary>
 public sealed class SetCellParagraphFormattingCommand(
     int blockIndex, int rowIndex, int cellStartColumn, int paragraphIndex,
-    ParagraphFormatting formatting) : IDocumentCommand
+    ParagraphFormatting formatting, bool forceTracking = false) : IDocumentCommand
 {
     private readonly TableParagraphFormattingChange _change = new();
     public string Label => "Format cell paragraph";
@@ -611,7 +611,7 @@ public sealed class SetCellParagraphFormattingCommand(
     {
         if (!TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, rowIndex, cellStartColumn,
                 paragraphIndex, out var paragraph)) return;
-        _change.Apply(context, paragraph, formatting);
+        _change.Apply(context, paragraph, formatting, forceTracking);
     }
 
     public void Revert(IDocumentCommandContext context)
@@ -624,7 +624,7 @@ public sealed class SetCellParagraphFormattingCommand(
 
 /// <summary>Changes paragraph formatting at a recursive table address.</summary>
 public sealed class SetTableParagraphFormattingCommand(
-    int blockIndex, TableParagraphAddress address, ParagraphFormatting formatting) : IDocumentCommand
+    int blockIndex, TableParagraphAddress address, ParagraphFormatting formatting, bool forceTracking = false) : IDocumentCommand
 {
     private readonly TableParagraphFormattingChange _change = new();
     public string Label => "Format table paragraph";
@@ -636,7 +636,7 @@ public sealed class SetTableParagraphFormattingCommand(
     public void Apply(IDocumentCommandContext context)
     {
         if (!TableCellCommandAddress.TryGetParagraph(context.Document, blockIndex, address, out var paragraph)) return;
-        _change.Apply(context, paragraph, formatting);
+        _change.Apply(context, paragraph, formatting, forceTracking);
     }
 
     public void Revert(IDocumentCommandContext context)
@@ -654,14 +654,15 @@ internal sealed class TableParagraphFormattingChange
     private PreservedNumbering? _previousNumbering;
     private bool _clearedNumbering;
 
-    public void Apply(IDocumentCommandContext context, Paragraph paragraph, ParagraphFormatting formatting)
+    public void Apply(IDocumentCommandContext context, Paragraph paragraph, ParagraphFormatting formatting, bool forceTracking)
     {
         _previous = paragraph.Formatting;
         _previousRevision = paragraph.ParagraphFormatRevision;
         _previousNumbering = paragraph.PreservedNumbering;
         _clearedNumbering = false;
         paragraph.Formatting = formatting;
-        if (TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
+        if ((TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
+                || forceTracking && !context.Document.DoNotTrackFormatting)
             && formatting != _previous && paragraph.ParagraphFormatRevision is null)
             paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(
                 _previous, context.RevisionAuthor, _previousNumbering);

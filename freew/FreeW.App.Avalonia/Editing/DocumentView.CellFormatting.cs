@@ -25,7 +25,8 @@ public sealed partial class DocumentView
         try
         {
             foreach (var command in commands)
-                MutationBus.Execute(new SetTableParagraphFormattingCommand(caret.Block, command.Address, command.Format));
+                MutationBus.Execute(new SetTableParagraphFormattingCommand(caret.Block, command.Address, command.Format,
+                    forceTracking: TrackChangesEnabled));
             if (ownsGroup) MutationBus.CommitUndoGroup("Format nested table paragraphs");
         }
         catch
@@ -72,7 +73,8 @@ public sealed partial class DocumentView
         try
         {
             foreach (var (target, format) in commands)
-                MutationBus.Execute(new SetCellParagraphFormattingCommand(target.Block, target.Row, target.Col, target.Index, format));
+                MutationBus.Execute(new SetCellParagraphFormattingCommand(target.Block, target.Row, target.Col, target.Index,
+                    format, forceTracking: TrackChangesEnabled));
             if (ownsGroup) MutationBus.CommitUndoGroup("Format table paragraphs");
         }
         catch
@@ -214,7 +216,8 @@ public sealed partial class DocumentView
                     p.Runs.AddRange(clone.Runs);
                     RevisionEditPlanner.ApplyFormattingRange(p, r.Start, r.End, transform,
                         TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
-                        TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: clearStyle);
+                        TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: clearStyle,
+                        forceTracking: TrackChangesEnabled);
                 }));
             if (ownsGroup) MutationBus.CommitUndoGroup("Format table text");
         }
