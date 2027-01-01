@@ -38,7 +38,7 @@ public sealed partial class LegacyXlsFileAdapter
                     continue;
                 }
 
-                if (LegacyXlsChartWriter.TryBuild(xml, _hssf, sheetIndex, chart.Width, chart.Height) is not { } records)
+                if (LegacyXlsChartWriter.TryBuild(xml, _hssf, sheetIndex, chart.Width, chart.Height, ToBiffFormula) is not { } records)
                     continue;
                 drawing ??= target.DrawingPatriarch as HSSFPatriarch ?? (HSSFPatriarch)target.CreateDrawingPatriarch();
                 var placeholder = drawing.CreateSimpleShape(ToClientAnchor(modelSheet, chart));

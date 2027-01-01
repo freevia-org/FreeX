@@ -1986,6 +1986,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // SUPBOOK records this save added, with the encoded path and sheet names they must hold.
         private readonly List<(NPOI.HSSF.Record.SupBookRecord Record, string Path, string[] SheetNames, ExternalLinkModel Link)> _addedExternalBooks = [];
 
+        // The EXTERNNAME records of each SUPBOOK this save added, written after it.
+        private readonly Dictionary<NPOI.HSSF.Record.SupBookRecord, List<NPOI.HSSF.Record.ExternalNameRecord>> _addedExternalNames = [];
+
         // Gives every external workbook the model links to a SUPBOOK record, so formulas that use
         // it can be written. A file opened from .xls has its SUPBOOK records already; an .xlsx
         // file's links are added here, with the sheet names the link cached.
@@ -2016,7 +2019,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     _hssf.Workbook.LinkExternalWorkbook(encodedPath, standIn);
                     bookName = FindExternalBook(encodedPath);
                     if (FindExternalBookRecord(encodedPath) is { } added)
+                    {
                         _addedExternalBooks.Add((added, encodedPath, sheetNames, link));
+                        // The linked workbook's names, for formulas that use them ('Book.xlsx'!Total).
+                        var names = LegacyXlsExternalNames.Create(link);
+                        if (names.Count > 0 && LegacyXlsExternalNames.Register(_hssf, added, names))
+                            _addedExternalNames[added] = names;
+                    }
                 }
 
                 if (bookName is not null)
@@ -2141,6 +2150,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
                 records.Remove(index);
                 records.Add(index, NPOI.HSSF.Record.SupBookRecord.CreateExternalReferences(path, sheetNames));
+                if (_addedExternalNames.TryGetValue(added, out var names))
+                {
+                    foreach (var name in names)
+                        records.Add(++index, name);
+                }
+
                 foreach (var cached in CachedValueRecords(link, sheetNames.Length, ref _cachedLinkValuesNotSaved))
                     records.Add(++index, cached);
             }
