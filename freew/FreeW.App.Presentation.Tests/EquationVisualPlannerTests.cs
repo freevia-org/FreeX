@@ -384,6 +384,22 @@ public sealed class EquationVisualPlannerTests
     }
 
     [Fact]
+    public void EquationVisualPlanner_LimitsPreserveNestedBaseAndLimitPlans()
+    {
+        var basis = new Equation([MathRun.Fraction("a", "b")]);
+        var limit = new Equation([MathRun.Subscript("x", "1")]);
+        var plan = EquationVisualPlanner.Build(new Equation([
+            MathRun.LowerLimit(basis, limit), MathRun.UpperLimit(basis, limit)]));
+
+        plan.Elements.Select(e => e.Kind).Should().Equal(EquationVisualElementKind.Limit, EquationVisualElementKind.Limit);
+        plan.Elements[0].ScriptBasePlan!.Elements[0].Kind.Should().Be(EquationVisualElementKind.Fraction);
+        plan.Elements[0].ScriptSubscriptPlan.Should().NotBeNull();
+        plan.Elements[0].ScriptSuperscriptText.Should().BeEmpty();
+        plan.Elements[1].ScriptSuperscriptPlan.Should().NotBeNull();
+        plan.Elements[1].ScriptSubscriptText.Should().BeEmpty();
+    }
+
+    [Fact]
     public void EquationVisualPlanner_NAry_BuildsStructuredLargeOperatorElement()
     {
         var plan = EquationVisualPlanner.Build(new Equation([MathRun.NAry("\u2211", "i=1", "n", "i")]));

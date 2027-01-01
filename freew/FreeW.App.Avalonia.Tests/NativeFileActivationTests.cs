@@ -131,6 +131,7 @@ public sealed class NativeFileActivationTests
     {
         public string FilePath { get; set; } = "";
         public bool Disposed { get; private set; }
+        public int DisposeCount { get; private set; }
 
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
         {
@@ -142,6 +143,7 @@ public sealed class NativeFileActivationTests
 
         private object? DisposeAccess()
         {
+            DisposeCount++;
             Disposed = true;
             return null;
         }
