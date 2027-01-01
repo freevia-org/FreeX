@@ -1398,6 +1398,34 @@ public sealed class ChartEditingPlannerTests
     // ---- ChartSeriesFormatPlanner --------------------------------------------------------------------
 
     [Fact]
+    public void SeriesFormat_ExplicitColorsReplaceDisabledOrCustomPaint_OnlyWhenEdited()
+    {
+        var chart = MultiSeriesChart();
+        var hiddenColor = new CellColor(10, 20, 30);
+        chart.SeriesFormats.Add(new ChartSeriesFormat(0, FillColor: hiddenColor, StrokeColor: hiddenColor,
+            NoFill: true, NoLine: true, RawFillXml: "<gradFill/>"));
+        var original = ChartSeriesFormatPlanner.Read(chart, 0);
+        original.FillColor.Should().BeNull();
+        original.StrokeColor.Should().BeNull();
+
+        var unchangedPaint = ChartSeriesFormatPlanner.PlanEdits(chart,
+            [new(original, original with { StrokeThickness = 2 })]).SeriesFormats!.Single();
+        unchangedPaint.NoFill.Should().BeTrue();
+        unchangedPaint.NoLine.Should().BeTrue();
+        unchangedPaint.RawFillXml.Should().Be("<gradFill/>");
+        unchangedPaint.FillColor.Should().Be(hiddenColor);
+
+        var edited = ChartSeriesFormatPlanner.PlanEdits(chart,
+            [new(original, original with { FillColor = hiddenColor, StrokeColor = hiddenColor })]).SeriesFormats!.Single();
+        edited.NoFill.Should().BeFalse();
+        edited.NoLine.Should().BeFalse();
+        edited.RawFillXml.Should().BeNull();
+        edited.FillColor.Should().Be(hiddenColor);
+        edited.StrokeColor.Should().Be(hiddenColor);
+        chart.SeriesFormats.Single().NoFill.Should().BeTrue();
+    }
+
+    [Fact]
     public void SeriesFormat_Read_ReturnsStoredFormat_ForChosenSeries()
     {
         // A 3-column range (category + two value columns) yields >= 2 data series so index 1 is valid.
