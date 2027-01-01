@@ -73,6 +73,14 @@ internal sealed class XlsbPayloadReader
 
     public ushort U16() => BinaryPrimitives.ReadUInt16LittleEndian(Take(2));
 
+    /// <summary>The next U16, without moving past it.</summary>
+    public ushort PeekU16()
+    {
+        var value = U16();
+        _position -= 2;
+        return value;
+    }
+
     public short I16() => BinaryPrimitives.ReadInt16LittleEndian(Take(2));
 
     public int I32() => BinaryPrimitives.ReadInt32LittleEndian(Take(4));

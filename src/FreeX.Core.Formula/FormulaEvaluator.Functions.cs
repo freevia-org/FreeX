@@ -152,6 +152,9 @@ public sealed partial class FormulaEvaluator
             TryEvaluateSubtotalOffsetArrayArg(node, context, out var subtotalOffsetArrayResult))
             return subtotalOffsetArrayResult;
 
+        if (TryEvaluateReferenceArrayArguments(functionName, node, context, out var referenceArrayResult))
+            return referenceArrayResult;
+
         if (functionName == "SUBTOTAL" &&
             TryEvaluateSubtotalDirectRanges(node, context, out var directSubtotalResult))
             return directSubtotalResult;
