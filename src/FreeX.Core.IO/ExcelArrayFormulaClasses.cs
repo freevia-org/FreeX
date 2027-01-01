@@ -214,7 +214,7 @@ internal static partial class ExcelArrayFormulaClasses
         {
             case NodeKind.Function:
                 node.SetClass?.Invoke('V');
-                AssignArguments(node, inArray: true);
+                AssignArguments(node, inArray: true, atRoot: true);
                 return;
             case NodeKind.AttrSum:
                 AssignArguments(node, inArray: true);
@@ -271,7 +271,11 @@ internal static partial class ExcelArrayFormulaClasses
         }
     }
 
-    private static void AssignArguments(Node node, bool inArray)
+    // atRoot: the call is the whole formula (or an operand of an operator that is). A range given
+    // straight to one of its value arguments stays a value, as Excel writes {=LEN(B1:B3)} and
+    // {=ISNUMBER(B1:B3)} over the cells they fill: each cell takes its own row of the range. As an
+    // array the IS functions give #VALUE! in Excel.
+    private static void AssignArguments(Node node, bool inArray, bool atRoot = false)
     {
         if (node.Kind == NodeKind.AttrSum) // SUM of one argument, which takes a reference
         {
@@ -285,7 +289,16 @@ internal static partial class ExcelArrayFormulaClasses
         if (first == 1 && node.Arguments.Count > 0)
             node.Arguments[0].SetClass?.Invoke('R'); // the function's name
         for (var argument = first; argument < node.Arguments.Count; argument++)
+        {
+            if (atRoot && node.Arguments[argument].Kind == NodeKind.Operand &&
+                ArgumentClass(observed.CellArguments, argument - first) == 'V')
+            {
+                Assign(node.Arguments[argument], 'V', inArray);
+                continue;
+            }
+
             AssignArgument(node.Arguments[argument], ArgumentClass(arguments, argument - first), inArray);
+        }
     }
 
     // A call given directly to an argument that takes a single value (INDEX(B1:B3,MATCH(...))) is
