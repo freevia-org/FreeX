@@ -204,6 +204,10 @@ internal static class XlsxChartSeriesRangeReader
             if (sheetPrefix.Length > 0 && sheetPrefix[0] == '[')
                 return false;
 
+            // #REF!$B$2:$B$4 points into a deleted sheet, not at the chart's own sheet.
+            if (local[..bang].Equals("#REF", StringComparison.OrdinalIgnoreCase))
+                return false;
+
             if (sheetNameResolver is not null)
             {
                 // Also handle doubled single-quotes inside quoted names per OOXML spec

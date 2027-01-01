@@ -152,6 +152,9 @@ public sealed partial class FormulaEvaluator
             TryEvaluateSubtotalOffsetArrayArg(node, context, out var subtotalOffsetArrayResult))
             return subtotalOffsetArrayResult;
 
+        if (TryEvaluateReferenceArrayArguments(functionName, node, context, out var referenceArrayResult))
+            return referenceArrayResult;
+
         if (functionName == "SUBTOTAL" &&
             TryEvaluateSubtotalDirectRanges(node, context, out var directSubtotalResult))
             return directSubtotalResult;
@@ -297,6 +300,11 @@ public sealed partial class FormulaEvaluator
                 }
 
                 expandedArgs.Add(BuildRangeValueOrError(new RangeRefNode(structuredCell, structuredCell, structuredCell.SheetName), context));
+            }
+            else if (arg is FunctionCallNode referenceFunction && IsConditionalAggregateRangeArgument(functionName, argIndex) &&
+                     TryResolveSingleCellReference(referenceFunction, context, depth: 0) is { } singleCell)
+            {
+                expandedArgs.Add(BuildRangeValueOrError(new RangeRefNode(singleCell, singleCell, singleCell.SheetName), context));
             }
             else if (arg is CellRefNode aggregateCell && IsSingleCellReferenceProvenanceArgument(functionName, argIndex, preservesReferenceProvenance))
             {

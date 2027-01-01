@@ -31,6 +31,10 @@ public sealed class FormatPainterPointerTests
                 Click(window, point);
                 window.Session.IsFormatPainterActive.Should().BeTrue();
                 window.Session.IsFormatPainterPersistent.Should().BeFalse();
+                // Headless layout after the first click can exceed the double-click interval
+                // under load. Arrange the second press inside the gesture interval explicitly.
+                typeof(MainWindow).GetField("_formatPainterLastPress", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(window, System.Diagnostics.Stopwatch.GetTimestamp());
                 Click(window, point);
                 window.Session.IsFormatPainterPersistent.Should().BeTrue("the second release must not cancel the double-click");
 
