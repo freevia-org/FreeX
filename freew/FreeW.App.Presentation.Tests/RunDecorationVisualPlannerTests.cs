@@ -5,6 +5,19 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class RunDecorationVisualPlannerTests
 {
     [Fact]
+    public void WaveBorderStrokes_ProjectsOnlyRequestedEdgesOutward()
+    {
+        var strokes = BorderStrokePlanner.WaveBorderStrokes(10, 20, 42, 40, true, false, false, true);
+
+        strokes.Should().NotBeEmpty();
+        strokes.Should().Contain(s => s.Y1 < 20 && s.Y2 < 20);
+        strokes.Should().Contain(s => s.X1 > 42 && s.X2 > 42);
+        strokes.Should().OnlyContain(s => s.Y1 <= 20 && s.Y2 <= 20 || s.X1 >= 42 && s.X2 >= 42);
+        BorderStrokePlanner.WaveBorderStrokes(10, 20, 10, 40, true, true, true, true)
+            .Should().BeEmpty();
+    }
+
+    [Fact]
     public void DoubleBorderStrokes_DrawsInsetAndOuterEdges()
     {
         var strokes = BorderStrokePlanner.DoubleBorderStrokes(
