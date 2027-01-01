@@ -57,7 +57,17 @@ internal static class XlsxWorksheetDimensionDefaultsWriter
                 changed = true;
             }
 
-            if (IsNonDefaultColumnWidth(sheet.DefaultColumnWidth))
+            // A default a whole number of characters gives (one from an .xls DEFCOLWIDTH, say) is
+            // written as that number, baseColWidth, which Excel widens as it does DEFCOLWIDTH. As
+            // defaultColWidth, Excel sizes it by its own font metrics: 10.71 showed as 63pt, not 60.
+            if (IsNonDefaultColumnWidth(sheet.DefaultColumnWidth) &&
+                LegacyXlsFileAdapter.WholeDefaultColumnWidth(sheet.DefaultColumnWidth) is { } baseWidth &&
+                sheetFormat.Attribute("defaultColWidth") is null)
+            {
+                changed |= XlsxXmlNormalizationHelpers.SetAttributeIfChanged(
+                    sheetFormat, "baseColWidth", baseWidth.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else if (IsNonDefaultColumnWidth(sheet.DefaultColumnWidth))
                 changed |= XlsxXmlNormalizationHelpers.SetAttributeIfChanged(
                     sheetFormat,
                     "defaultColWidth",

@@ -1400,6 +1400,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // DEFCOLWIDTH is a whole number of characters without the padding, which Excel widens to a
         // multiple of 8 px: 8 is the familiar 8.43.
         internal static int ToBiffDefaultColumnWidth(double width) =>
+            LegacyXlsFileAdapter.WholeDefaultColumnWidth(width) ??
             Math.Clamp((int)Math.Round((ExcelColumnWidthConverter.ColumnWidthToPixels(width) - 5) / 7.0), 1, 255);
 
         // DEFCOLWIDTH holds whole characters without the padding; any other default (12, say) goes

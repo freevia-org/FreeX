@@ -1245,6 +1245,21 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     internal static double FromBiffDefaultColumnWidth(double characters) =>
         ExcelColumnWidthConverter.PixelsToColumnWidth(Math.Ceiling((characters * 7.0 + 5) / 8) * 8);
 
+    // The whole number of characters (DEFCOLWIDTH, or an .xlsx baseColWidth) Excel shows as this
+    // default width, or null for a width no whole number gives. 10 is shown as 80 px, 10.71: the
+    // widening to 8 px means 10.71 is not rounded to 11, which Excel shows as 88 px.
+    internal static int? WholeDefaultColumnWidth(double width)
+    {
+        var pixels = ExcelColumnWidthConverter.ColumnWidthToPixels(width);
+        var whole = (int)Math.Floor((pixels - 5) / 7.0);
+        if (whole is < 1 or > 255 || Math.Abs(FromBiffDefaultColumnWidth(whole) - width) > 0.005)
+            return null;
+        // 12 and 13 are both widened to 96 px; the smaller is the one a file would hold.
+        while (whole > 1 && Math.Abs(FromBiffDefaultColumnWidth(whole - 1) - width) <= 0.005)
+            whole--;
+        return whole;
+    }
+
     // STANDARDWIDTH: the default column width Excel shows, in 1/256 of a character with the
     // padding. NPOI keeps it as an unknown record.
     private static double? ReadStandardColumnWidth(ISheet sourceSheet)
