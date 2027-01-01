@@ -3,9 +3,10 @@ namespace FreeW.Core.Model;
 /// <summary>Preserves the original style link alongside formatting when recording tracked edits.</summary>
 public static class StyleFormattingRevisionPlanner
 {
-    public static void TrackRunChange(Run source, Run result, TextDocument? document, string? author, string? date)
+    public static void TrackRunChange(Run source, Run result, TextDocument? document, string? author, string? date,
+        bool forceTracking = false)
     {
-        if (document is not { TrackRevisions: true, DoNotTrackFormatting: false })
+        if (document is null || document.DoNotTrackFormatting || (!document.TrackRevisions && !forceTracking))
             return;
         var styleChanged = source.StyleId != result.StyleId;
         if (!styleChanged && source.Formatting == result.Formatting)

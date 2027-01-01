@@ -22534,7 +22534,7 @@ public sealed partial class DocumentView : Control
         }
         if (selection is not { } range
             || !IsValidShapeTextSelection(shape, range, current.BlockIndex, current.RunIndex)
-            || (clearStyle && !CanEditShapeTextSelection(shape, range)))
+            || !CanEditShapeTextSelection(shape, range))
             return;
 
         var startParagraphIndex = range.Start.TextParagraphIndex;
@@ -22554,17 +22554,14 @@ public sealed partial class DocumentView : Control
 
             var from = index == startParagraphIndex ? startOffset : 0;
             var to = index == endParagraphIndex ? endOffset : source.PlainText.Length;
-            if (clearStyle)
-            {
-                var clone = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
-                changed |= RevisionEditPlanner.ApplyFormattingRange(clone, from, to, transform,
-                    TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
-                    TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: true);
-                paragraphs.Add(clone);
-            }
-            else
-                paragraphs.Add(DocumentModelCloner.CloneParagraphTextRange(
-                    source, from, to, RevisionClonePolicy.Preserve, transform, preserveUnselectedText: true));
+            var paragraph = DocumentModelCloner.CloneParagraphTextRange(source, from, to,
+                RevisionClonePolicy.Preserve, preserveUnselectedText: true);
+            changed |= RevisionEditPlanner.ApplyFormattingRange(paragraph, from, to, transform,
+                TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
+                clearStyle: clearStyle,
+                forceTracking: TrackChangesEnabled);
+            paragraphs.Add(paragraph);
         }
 
         if (clearStyle && !changed) return;
