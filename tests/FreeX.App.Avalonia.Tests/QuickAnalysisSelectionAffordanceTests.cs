@@ -64,6 +64,23 @@ public sealed class QuickAnalysisSelectionAffordanceTests
             .Should().Be(new QuickAnalysisMenuAnchor(158, 72));
     }
 
+    [Fact]
+    public void QuickAnalysisAnchorUsesTheLastDisplayedSelectionInSplitPanes()
+    {
+        var viewport = new ViewportModel([],
+            [new RowMetric(1, 10, 0), new RowMetric(5, 10, 10), new RowMetric(6, 10, 20),
+             new RowMetric(2, 10, 30), new RowMetric(3, 10, 40), new RowMetric(4, 10, 50)],
+            [new ColMetric(1, 20, 0), new ColMetric(5, 20, 20), new ColMetric(6, 20, 40),
+             new ColMetric(2, 20, 60), new ColMetric(3, 20, 80), new ColMetric(4, 20, 100)]);
+        var sheet = SheetId.New();
+        var selection = new GridRange(new CellAddress(sheet, 2, 2), new CellAddress(sheet, 3, 3));
+        QuickAnalysisMenuPlacementPlanner.BuildAnchor(selection, viewport, 30, 20)
+            .Should().Be(new QuickAnalysisMenuAnchor(134, 74));
+        var pinned = new GridRange(new CellAddress(sheet, 5, 5), new CellAddress(sheet, 6, 6));
+        QuickAnalysisMenuPlacementPlanner.BuildAnchor(pinned, viewport, 30, 20)
+            .Should().Be(new QuickAnalysisMenuAnchor(94, 54));
+    }
+
     [Theory]
     [InlineData("format.colorscale")]
     [InlineData("total.sum")]
