@@ -53,6 +53,11 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
             return new CommandOutcome(false, CommandFailureMessages.FormatExceptionFailure("Command failed", ex));
         }
 
+        // A command that changed nothing it keeps for undo (such as a row inserted below every
+        // cell) still counts: it cannot be undone, and it may have moved what a formula refers to.
+        if (outcome.Success)
+            CountLayoutEdit(command, ctx, +1);
+
         if (outcome.Success && !outcome.IsNoOp)
         {
             var stack = GetOrCreateStack(workbookId);
@@ -110,6 +115,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
             if (_drawingAnchorKeepers.TryGetValue(command, out var keeper))
                 keeper.Restore();
             turned?.TurnBack();
+            CountLayoutEdit(command, ctx, -1);
         }
         catch (Exception ex)
         {
@@ -181,7 +187,10 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
             : null;
 
         if (outcome.Success && !outcome.IsNoOp)
+        {
+            CountLayoutEdit(command, ctx, +1);
             stack.PushWithoutClearingRedo(entry with { Payload = affectedCells });
+        }
         else
             stack.PushRedo(entry); // restore so the user can retry
 
@@ -334,6 +343,15 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
 
     private void RunBeforeMutation(WorkbookId workbookId, ICommandContext context) =>
         _beforeMutation?.Invoke(workbookId, context);
+
+    // See Workbook.LayoutEditBalance. Only the plain cell edits leave every cell where it was; any
+    // other command counts, so what might move cells is never missed.
+    private static void CountLayoutEdit(IWorkbookCommand command, ICommandContext ctx, int step)
+    {
+        if (command is EditCellsCommand or GroupedEditCellsCommand or ClearContentsCommand or ApplyStyleCommand)
+            return;
+        ctx.Workbook.LayoutEditBalance += step;
+    }
 
     private static void TryRevert(IWorkbookCommand command, ICommandContext ctx)
     {

@@ -306,8 +306,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             .Select(sheet => sheet.Id)
             .ToList();
         RegisterSource(workbook, sourceBytes, sourceSheetIds, styleCache,
-            new UnreadFormulaCells(unreadFormulaCells,
-                unreadFormulaCells.Count == 0 ? UnreadFormulaCells.None.LoadedCells : SnapshotLoadedCells(workbook)));
+            new UnreadFormulaCells(unreadFormulaCells, sourceSheetIds, workbook.LayoutEditBalance));
         return workbook;
     }
 
@@ -2702,8 +2701,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 : string.Join(", ", unreadFormulas.Take(10)) + $" and {unreadFormulas.Count - 10} more";
             warnings.Add($"[formulas]: On sheet '{sheet.Name}', FreeX cannot read the formula in {shown}. " +
                          "Each cell keeps the value it last showed. Saving to the Excel 97-2003 format keeps the formula as the file has it " +
-                         "while every cell that came from the file is unchanged and in its place; after any such cell is changed, moved or deleted, " +
-                         "or in another format, saving writes the value in place of the formula.");
+                         "while the cell is unchanged and no rows, columns or cells have been inserted, deleted, moved or sorted; " +
+                         "otherwise, or in another format, saving writes the value in place of the formula.");
         }
     }
 
