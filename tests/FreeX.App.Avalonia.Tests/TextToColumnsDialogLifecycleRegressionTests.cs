@@ -242,6 +242,14 @@ public sealed class TextToColumnsDialogLifecycleRegressionTests
             // Nine ticks for a ten-character sample plus one line per break position.
             ruler.Children.OfType<global::Avalonia.Controls.Shapes.Line>().Should().HaveCount(9 + 2);
             ruler.Children.Select(child => child.Tag).OfType<int>().Should().Equal(4, 7);
+            var lines = ruler.Children.OfType<global::Avalonia.Controls.Shapes.Line>().ToArray();
+            var contentWidth = ruler.Width - 8;
+            lines.Single(line => Equals(line.Tag, 4)).StartPoint.X
+                .Should().BeApproximately(4 + contentWidth * 0.4, 0.001);
+            lines.Single(line => Equals(line.Tag, 7)).StartPoint.X
+                .Should().BeApproximately(4 + contentWidth * 0.7, 0.001);
+            global::Avalonia.Controls.Canvas.GetLeft(ruler.Children.OfType<TextBlock>().Single())
+                .Should().Be(4);
             return true;
         }, CancellationToken.None);
     }
