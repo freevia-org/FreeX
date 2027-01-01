@@ -3029,7 +3029,7 @@ public static class PptxPackageReader
         // Theme 17: Parse SmartArtData (node tree + family) from data1.xml + layout1.xml
         try
         {
-            smart.Data = ReadSmartArtData(smart);
+            smart.Data = ReadSmartArtData(smart, scheme);
             // Restore cache authority only when the drawing can be paired to the
             // reloaded nodes without relying on drawing order.
             if (smart.FallbackShapes.Count > 0 && dataPartPath is not null &&
@@ -3569,7 +3569,7 @@ public static class PptxPackageReader
         return true;
     }
 
-    private static SmartArtData? ReadSmartArtData(SmartArtShape smart)
+    private static SmartArtData? ReadSmartArtData(SmartArtShape smart, PresentationColorScheme scheme)
     {
         // Find data part (ends with data*.xml)
         var dataEntry = smart.Parts.Values
@@ -3633,6 +3633,10 @@ public static class PptxPackageReader
 
         // Build a dict: modelId → (type, text)
         var points = new Dictionary<string, (string type, string text, bool isAsst)>(StringComparer.OrdinalIgnoreCase);
+        var formattedPoints = new Dictionary<string, SmartArtFormattedText>(StringComparer.OrdinalIgnoreCase);
+        var preserveChevronText = family == SmartArtFamily.Process &&
+            layoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().ToLowerInvariant()
+                is "chevronprocess" or "basicchevronprocess" or "closedchevronprocess";
         foreach (var pt in ptLst.Elements(dgmNsData + "pt"))
         {
             var modelId = pt.Attribute("modelId")?.Value ?? string.Empty;
@@ -3653,7 +3657,11 @@ public static class PptxPackageReader
                     : string.Concat(tEl.Descendants(aNsData + "t").Select(element => element.Value));
 
             if (!string.IsNullOrWhiteSpace(modelId))
+            {
                 points[modelId] = (type, text, type == "asst");
+                if (preserveChevronText && tEl is not null && tEl.Elements(aNsData + "p").Any())
+                    formattedPoints[modelId] = new SmartArtFormattedText(text, ReadTxBody(tEl, scheme));
+            }
         }
 
         // Build parent→children map from cxnLst parOf connections
@@ -3716,6 +3724,8 @@ public static class PptxPackageReader
                 Level      = level,
                 IsAssistant = isAsst
             };
+            if (formattedPoints.TryGetValue(id, out var formatted))
+                node.FormattedText = formatted;
             // r501: buildPath already stops a CYCLE, but nothing stopped DEPTH. A diagram whose
             // points form a long parent-of chain recursed once per link, and a 5,000-node chain --
             // a small file, since each point is a few dozen bytes -- overflowed the stack while

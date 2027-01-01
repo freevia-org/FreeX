@@ -5,6 +5,17 @@ namespace FreeP.App.Host.Tests;
 public sealed class SmartArtDefaultLiveRendererContractTests
 {
     [Fact]
+    public void WpfChevronText_UsesSharedShapeTextBodies()
+    {
+        var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
+        var source = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Rendering.Wpf", "SlideCanvas.cs"));
+        source.Should().Contain("SlideCompositor.Compose(");
+        source.Should().Contain("case DrawOp.Shape shape:");
+        source.Should().Contain("RenderShape(");
+        source.Should().NotContain("LayoutChevronProcess(");
+    }
+
+    [Fact]
     public void WpfAndAvaloniaOrgChartRendering_ConsumeTheSameSharedShapePlan()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
