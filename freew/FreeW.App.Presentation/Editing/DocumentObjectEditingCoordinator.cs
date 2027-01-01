@@ -128,6 +128,20 @@ public sealed class DocumentObjectEditingCoordinator
         return true;
     }
 
+    /// <summary>Inserts an object at a text offset without splitting bookmark or permission boundaries.</summary>
+    public int? InsertObjectRunAtOffset(int paragraphIndex, int offset, Run run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        if (!IsObjectRun(run) || paragraphIndex < 0 || paragraphIndex >= _session.Document.Blocks.Count
+            || _session.Document.Blocks[paragraphIndex] is not Paragraph)
+            return null;
+
+        var insertedAt = offset;
+        _session.Commands.Execute(new ReplaceParagraphRunsCommand(paragraphIndex,
+            paragraph => insertedAt = RevisionEditPlanner.InsertRunWithBoundaries(paragraph, offset, run)));
+        return insertedAt;
+    }
+
     public DocumentObjectEditResult SetImageSize(
         DocumentObjectTarget target,
         double widthPt,

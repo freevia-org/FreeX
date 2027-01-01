@@ -34024,9 +34024,13 @@ public sealed partial class DocumentView : Control
                 }
                 consumed = end;
             }
-            var effectiveOffset = offset;
-            bus.Execute(new ReplaceParagraphRunsCommand(index,
-                target => effectiveOffset = RevisionEditPlanner.InsertRunWithBoundaries(target, offset, run)));
+            if (MutationObjects.InsertObjectRunAtOffset(index, offset, run) is not { } effectiveOffset)
+            {
+                bus.RollbackUndoGroup();
+                _caret = caret;
+                _selectionAnchor = anchor;
+                return;
+            }
             _caret = new DocPosition(index, effectiveOffset + run.Text.Length);
             _selectionAnchor = _caret;
             bus.CommitUndoGroup("Insert Object");
