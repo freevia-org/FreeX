@@ -1545,6 +1545,26 @@ public sealed class ShippingChartDialogBehaviorTests
     }, useXAxis ? ChartType.Scatter : ChartType.Column);
 
     [Fact]
+    public Task SelectData_DefinedRangeUpdatesPreviewAndApplies() => Run(async f =>
+    {
+        var before = f.Capture();
+        f.Session.Workbook.DefineNamedRange("SalesData", f.Chart.DataRange);
+        var shorter = new GridRange(CellAddress.Parse("A1", f.Sheet.Id), CellAddress.Parse("C3", f.Sheet.Id));
+        f.Session.Workbook.DefineNamedRange("ShortData", shorter, null, f.Sheet.Id);
+        var dialog = await f.OpenAsync("data");
+        var range = Find<TextBox>(dialog, "SelectChartDataRangeBox");
+        range.Text = "SalesData";
+        await DrainAsync();
+        Find<Button>(dialog, "SelectChartDataEditSeriesButton").IsEnabled.Should().BeTrue();
+        range.Text = "ShortData";
+        await DrainAsync();
+        Find<ListBox>(dialog, "SelectChartDataSeriesList").Items.Should().HaveCount(2);
+        Click(dialog, "SelectChartDataOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart => AssertSource(chart, "C3", true, false));
+    });
+
+    [Fact]
     public Task SelectData_InvalidRange_UsesOwnedWarning_AndTheSameEditorCanApplyCorrection() => Run(async f =>
     {
         var before = f.Capture();
