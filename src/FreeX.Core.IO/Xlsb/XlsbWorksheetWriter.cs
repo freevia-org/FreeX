@@ -810,13 +810,9 @@ internal sealed class XlsbWorksheetWriter
 
     private void WriteSheetProtection(XElement protection)
     {
-        if (protection.Attribute("hashValue") is not null && protection.Attribute("password") is null)
-            _warnings.Add("[xlsb]: A sheet protection password stored with a modern hash cannot be written to .xlsb; the sheet stays protected without a password.");
+        if (XlsbPasswordHash.HasUnreadable(protection, "") && protection.Attribute("password") is null)
+            _warnings.Add("[xlsb]: A sheet protection password could not be read from its hash; the sheet stays protected without a password.");
 
-        var password = protection.Attr("password") is { } hex && ushort.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hash)
-            ? hash
-            : (ushort)0;
-        var b = B.U16(password).I32(protection.BoolAttr("sheet") ? 1 : 0);
         // Each permission is stored as 1 = allowed / not protected (the inverse of the SpreadsheetML attributes).
         (string Name, bool Default)[] permissions =
         [
@@ -825,6 +821,21 @@ internal sealed class XlsbWorksheetWriter
             ("deleteColumns", true), ("deleteRows", true), ("selectLockedCells", false), ("sort", true),
             ("autoFilter", true), ("pivotTables", true), ("selectUnlockedCells", false),
         ];
+
+        // BrtSheetProtectionIso with the password's hash (SHA-512), before BrtSheetProtection, as
+        // Excel writes it.
+        if (XlsbPasswordHash.From(protection, "") is { } passwordHash)
+        {
+            var iso = B.U32(passwordHash.SpinCount).I32(protection.BoolAttr("sheet") ? 1 : 0);
+            foreach (var (name, fallback) in permissions)
+                iso.I32(protection.BoolAttr(name, fallback) ? 0 : 1);
+            _writer.Write(XlsbRecordType.SheetProtectionIso, XlsbPasswordHash.Write(iso, passwordHash));
+        }
+
+        var password = protection.Attr("password") is { } hex && ushort.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hash)
+            ? hash
+            : (ushort)0;
+        var b = B.U16(password).I32(protection.BoolAttr("sheet") ? 1 : 0);
         foreach (var (name, fallback) in permissions)
             b.I32(protection.BoolAttr(name, fallback) ? 0 : 1);
         _writer.Write(XlsbRecordType.SheetProtection, b);

@@ -169,38 +169,66 @@ public static class DrawingObjectTextLayoutPlanner
         Math.Max(24 * (Math.Clamp(level, 0, DocumentListMarkerSequencePlanner.MaximumDepth - 1) + 1),
             markerWidth + 8);
 
-    public static DrawingObjectTextPlan BuildTextPlan(Shape shape)
+    public static DrawingObjectTextPlan BuildTextPlan(Shape shape, ReviewDisplayPolicy? review = null,
+        IReadOnlyDictionary<string, string>? authorColors = null, TextDocument? document = null)
     {
         ArgumentNullException.ThrowIfNull(shape);
         var markers = new DocumentListMarkerSequencePlanner();
         var paragraphs = shape.TextParagraphs
-            .Select((paragraph, paragraphIndex) => new DrawingObjectTextParagraphPlan(
-                paragraph.Formatting.Alignment,
-                paragraph.Runs
-                    .Select((run, runIndex) => new DrawingObjectTextRunPlan(
-                        run.Text ?? string.Empty,
-                        run.Formatting,
-                        paragraphIndex,
-                        runIndex))
-                    .ToArray(),
-                paragraph.Formatting.ListKind,
-                paragraph.Formatting.ListLevel)
+            .Select((paragraph, paragraphIndex) =>
             {
-                ListMarkerText = paragraph.Formatting.ListKind == ListKind.None
-                    ? null : markers.Advance(paragraph).MarkerText,
-                Rtl = paragraph.Formatting.Rtl,
-                AlignmentIsSet = paragraph.Formatting.AlignmentIsSet,
-                Formatting = paragraph.Formatting,
-                StyleId = paragraph.StyleId
+                var paragraphFormat = document is null ? paragraph.Formatting
+                    : DocumentParagraphFormattingResolver.Resolve(document, paragraph);
+                return new DrawingObjectTextParagraphPlan(
+                    paragraphFormat.Alignment,
+                    paragraph.Runs
+                        .Select((run, runIndex) => new DrawingObjectTextRunPlan(
+                            review is { } policy && !policy.IsRevisionTextVisible(run.Revision)
+                                ? string.Empty : run.Text ?? string.Empty,
+                            ReviewFormatting(run, review, authorColors, document, paragraph),
+                            paragraphIndex,
+                            runIndex))
+                        .ToArray(),
+                    paragraphFormat.ListKind,
+                    paragraphFormat.ListLevel)
+                {
+                    ListMarkerText = paragraphFormat.ListKind == ListKind.None
+                        ? null : markers.Advance(paragraphFormat).MarkerText,
+                    Rtl = paragraphFormat.Rtl,
+                    AlignmentIsSet = paragraphFormat.AlignmentIsSet,
+                    Formatting = paragraphFormat,
+                    StyleId = paragraph.StyleId
+                };
             })
             .ToArray();
         var isCompactPlainText = paragraphs is [{ Runs: [{ } run] }]
             && run.Formatting == RunFormatting.Default
             && run.Text == shape.PlainText
-            && shape.TextParagraphs[0].Formatting == ParagraphFormatting.Default;
-        return new DrawingObjectTextPlan(shape.PlainText, shape.TextDirection)
+            && paragraphs[0].Formatting == ParagraphFormatting.Default;
+        return new DrawingObjectTextPlan(string.Join('\n', paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text)))), shape.TextDirection)
         {
             Paragraphs = isCompactPlainText ? [] : paragraphs
+        };
+    }
+
+    private static RunFormatting ReviewFormatting(Run run, ReviewDisplayPolicy? review,
+        IReadOnlyDictionary<string, string>? authorColors, TextDocument? document, Paragraph paragraph)
+    {
+        var direct = review?.DisplayMode == ReviewDisplayMode.Original && run.FormatRevision is { } change
+            ? change.PreviousFormatting : run.Formatting;
+        var formatting = document is null ? direct : DocumentRunFormattingResolver.ProjectForScript(
+            DocumentRunFormattingResolver.Resolve(document, paragraph, direct, run.StyleId), run.Text);
+        if (review is not { } policy)
+            return formatting;
+        var decision = policy.RevisionDecision(run.Revision);
+        if (!decision.IsRevisionStylingApplied)
+            return formatting;
+        return formatting with
+        {
+            ColorHex = authorColors is null ? ReviewRevisionColorPlanner.FallbackColorHex
+                : ReviewRevisionColorPlanner.ResolveColorHex(authorColors, run.RevisionAuthor),
+            Underline = formatting.Underline || decision.IsInsertionDecorationApplied,
+            Strikethrough = formatting.Strikethrough || decision.IsDeletionDecorationApplied
         };
     }
 
@@ -682,7 +710,8 @@ public static class DrawingObjectVisualPlanner
     public static DrawingObjectVisualPlan BuildVisualPlan(
         Shape shape,
         DocumentFloatingObjectSnapshot snapshot,
-        TextDocument? document = null)
+        TextDocument? document = null,
+        ReviewDisplayPolicy? review = null)
     {
         ArgumentNullException.ThrowIfNull(shape);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -701,7 +730,7 @@ public static class DrawingObjectVisualPlanner
             PresetShapeGeometry.ResolveRenderGeometry(shape),
             BuildFillPlan(shape),
             BuildOutlinePlan(shape),
-            LinkedTextBoxFlowPlanner.BuildTextPlan(shape, document),
+            LinkedTextBoxFlowPlanner.BuildTextPlan(shape, document, review),
             WordArt: null,
             Effects: BuildEffectsPlan(shape.Effects),
             GroupChildren: [],
@@ -889,7 +918,9 @@ public static class DrawingObjectVisualPlanner
 
     public static DrawingObjectVisualPlan BuildVisualPlan(
         DrawingGroup group,
-        DocumentFloatingObjectSnapshot snapshot)
+        DocumentFloatingObjectSnapshot snapshot,
+        TextDocument? document = null,
+        ReviewDisplayPolicy? review = null)
     {
         ArgumentNullException.ThrowIfNull(group);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -905,11 +936,11 @@ public static class DrawingObjectVisualPlanner
             DrawingObjectVisualPlan? childPlan = child switch
             {
                 InlineImage image => BuildVisualPlan(image, ChildSnapshot(snapshot, childSnapshot, image)),
-                Shape shape => BuildVisualPlan(shape, ChildSnapshot(snapshot, childSnapshot, shape)),
+                Shape shape => BuildVisualPlan(shape, ChildSnapshot(snapshot, childSnapshot, shape), document, review),
                 Chart chart => BuildVisualPlan(chart, ChildSnapshot(snapshot, childSnapshot, chart)),
                 WordArt wordArt => BuildVisualPlan(wordArt, ChildSnapshot(snapshot, childSnapshot, wordArt)),
                 SmartArt smartArt => BuildVisualPlan(smartArt, ChildSnapshot(snapshot, childSnapshot, smartArt)),
-                DrawingGroup nestedGroup => BuildVisualPlan(nestedGroup, ChildSnapshot(snapshot, childSnapshot, nestedGroup)),
+                DrawingGroup nestedGroup => BuildVisualPlan(nestedGroup, ChildSnapshot(snapshot, childSnapshot, nestedGroup), document, review),
                 _ => null
             };
 

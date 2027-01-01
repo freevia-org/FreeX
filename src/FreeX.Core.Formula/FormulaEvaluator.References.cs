@@ -232,7 +232,10 @@ public sealed partial class FormulaEvaluator
         {
             return ErrorFromCode(ex.ErrorCode);
         }
-        catch (FormulaParseException)
+        // A name in a linked workbook ([1]!Wide) whose range the link's cache does not hold passes
+        // the cache miss on, so the cell keeps the value Excel saved, as it does for a reference
+        // to the same cells ([1]Sheet1!B3:E9). It used to give #VALUE!.
+        catch (FormulaParseException) when (!name.StartsWith('['))
         {
             return ErrorValue.Value;
         }

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using FreeW.App.Host.Editing;
 using FreeW.App.Presentation.DocumentView;
+using FreeW.App.Presentation.Ribbon;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 
@@ -10,6 +11,26 @@ namespace FreeW.App.Host.Tests;
 
 public sealed class FloatingObjectRenderTests
 {
+    [StaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Floating_path_and_ellipse_keep_their_text_overlay(bool customPath)
+    {
+        var shape = customPath ? PresetShapeFactory.Create("hexagon", 140, 90, "#DCE6F1")
+            : new Shape(ShapeKind.Ellipse, 140, 90);
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("Inside"));
+        shape.TextParagraphs.Add(paragraph);
+        var snapshot = new DocumentFloatingObjectSnapshot(DocumentFloatingObjectKind.Shape, 0, 0,
+            new DocumentFloatRect(0, 0, 187, 120), false, 0, ImageWrapping.InFront);
+        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot);
+        var grid = new DocumentView().BuildDrawingShapeVisual(plan).Should().BeOfType<Grid>().Subject;
+        var overlay = grid.Children.OfType<Border>().Single();
+        var canvas = overlay.Child.Should().BeOfType<Canvas>().Subject;
+        string.Concat(canvas.Children.OfType<TextBlock>().Select(t => t.Text)).Should().Be("Inside");
+        grid.Children.OfType<System.Windows.Shapes.Shape>().Should().ContainSingle();
+    }
+
     [StaTheory]
     [InlineData("lgDashDotDot", new double[] { 8, 3, 1, 3, 1, 3 })]
     [InlineData("sysDash", new double[] { 3, 1 })]
