@@ -2696,6 +2696,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             }
         }
 
+        LoadNotesWithoutCells(sourceSheet, sheet);
+
         if (unreadFormulas.Count > 0)
         {
             var shown = unreadFormulas.Count <= 10 ? string.Join(", ", unreadFormulas)
@@ -3026,6 +3028,38 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
     private static bool IsAsciiLetter(char character) =>
         character is >= 'A' and <= 'Z' or >= 'a' and <= 'z';
+
+    // A note can belong to a cell the file has no record for (Excel writes none for an empty,
+    // unformatted cell, and neither does a save that keeps a sheet's drawing as it was): only its
+    // NOTE record names the cell, so such notes are not reached through the cells above.
+    private static void LoadNotesWithoutCells(ISheet sourceSheet, Sheet sheet)
+    {
+        if (sourceSheet is not HSSFSheet hssfSheet)
+            return;
+        Dictionary<NPOI.SS.Util.CellAddress, IComment> comments;
+        try
+        {
+            comments = hssfSheet.GetCellComments();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The sheet's drawing could not be read; LoadDrawingObjects names that already.
+            return;
+        }
+
+        foreach (var (cell, comment) in comments)
+        {
+            var address = new ModelCellAddress(sheet.Id, ToModelIndex(cell.Row), ToModelIndex(cell.Column));
+            var text = comment.String?.String;
+            if (sheet.Comments.ContainsKey(address) || string.IsNullOrWhiteSpace(text))
+                continue;
+            sheet.Comments[address] = text;
+            if (comment.Visible)
+                sheet.ShownComments.Add(address);
+            if (!string.IsNullOrWhiteSpace(comment.Author))
+                sheet.CommentAuthors[address] = comment.Author;
+        }
+    }
 
     private static void LoadCellAnnotations(NPOICell sourceCell, ModelCellAddress address, Sheet sheet)
     {
