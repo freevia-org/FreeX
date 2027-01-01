@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Paste and AutoFill options anchor to the trailing visible occurrence of the last cell in split panes. Focused Avalonia placement and options checks pass. Native Windows comparison remains open. No WPF tests ran.
+
 - Projected 3D columns and bars honor authored outlines around the solid silhouette in Avalonia and PDF, including per-point border suppression. Focused Avalonia shape checks cover series outlines and point overrides. Native Windows comparison remains open. No WPF tests ran.
 
 - Stock candles use their respective up/down border colors and widths in Avalonia and PDF output. Focused rendering checks cover both directions. Native Windows comparison remains open. No WPF tests ran.

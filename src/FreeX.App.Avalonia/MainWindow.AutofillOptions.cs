@@ -24,7 +24,7 @@ public partial class MainWindow
         _autofillOptionsButton = null;
         if (_session.AutofillOptions is not { } state ||
             state.Fill.Start.Sheet != _session.ActiveSheet.Id ||
-            !TryGetDisplayedCellBounds(viewport, state.Fill.End, showHeadings, zoomFactor, out var left, out var top, out var width, out var height))
+            !TryGetOptionsCellBounds(viewport, state.Fill.End, showHeadings, zoomFactor, out var left, out var top, out var width, out var height))
         {
             return;
         }
