@@ -1400,6 +1400,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // DEFCOLWIDTH is a whole number of characters without the padding, which Excel widens to a
         // multiple of 8 px: 8 is the familiar 8.43.
         internal static int ToBiffDefaultColumnWidth(double width) =>
+            LegacyXlsFileAdapter.WholeDefaultColumnWidth(width) ??
             Math.Clamp((int)Math.Round((ExcelColumnWidthConverter.ColumnWidthToPixels(width) - 5) / 7.0), 1, 255);
 
         // DEFCOLWIDTH holds whole characters without the padding; any other default (12, say) goes
@@ -1438,6 +1439,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             records.Insert(at + 1, new NPOI.HSSF.Record.UnknownRecord(StandardWidthSid, [(byte)(units & 0xFF), (byte)(units >> 8)]));
         }
 
+        private static double? NaturalDefaultRowHeightPoints(Sheet sheet) =>
+            XlsxLoadedSheetLayout.TryGetNaturalDefaultRowHeight(sheet) ??
+            (sheet.SheetFormatMetadata is not null && Math.Abs(sheet.DefaultRowHeight - 19) < 0.01 &&
+                !XmlNativeBagSerializer.Deserialize(sheet.SheetFormatMetadata.Get("sheetFormatPr")).NativeAttributes
+                    .TryGetValue("customHeight", out _)
+                ? 14.5 : null);
+
         private void WriteColumns(Sheet modelSheet, HSSFSheet target)
         {
             if (modelSheet.DefaultColumnWidth > 0)
@@ -1445,7 +1453,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             // FreeX keeps row heights in whole pixels: a height from the file that rounds to the same
             // pixels is kept as the file has it (14.5 pt, not 14.25), so rows and the drawings
             // anchored on them do not move.
-            if (modelSheet.DefaultRowHeight > 0 &&
+            // A natural default (Excel's height for the Normal font, 14.5pt for Aptos Narrow 11 or
+            // 12.5pt for Arial 10) is written as Excel wrote it, not as whole pixels (14.25pt).
+            if (NaturalDefaultRowHeightPoints(modelSheet) is { } naturalPoints)
+                target.DefaultRowHeightInPoints = (float)naturalPoints;
+            else if (modelSheet.DefaultRowHeight > 0 &&
                 PointsToPixels(target.DefaultRowHeightInPoints) != modelSheet.DefaultRowHeight)
             {
                 target.DefaultRowHeightInPoints = (float)PixelsToPoints(modelSheet.DefaultRowHeight);

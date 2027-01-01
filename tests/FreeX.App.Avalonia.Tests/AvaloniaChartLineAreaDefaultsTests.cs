@@ -11,6 +11,8 @@ using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.Charts;
 using FreeX.Core.Model;
 using FreeX.Core.IO;
+using FreeX.Core.Commands;
+using FreeX.App.Services;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -413,6 +415,56 @@ public sealed class AvaloniaChartLineAreaDefaultsTests
             reloaded.ShowYAxisMajorGridlines.Should().BeFalse();
             reloaded.ShowYAxisMinorGridlines.Should().BeFalse();
             reloaded.ShowXAxisMajorGridlines.Should().BeTrue();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SuppressedAxisLineSurvivesXlsxAndCanBeRestoredByUndo()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Axis line");
+            var sheet = workbook.AddSheet("Data");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Value"));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("A"));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = ChartType.Column,
+                DataRange = GridRange.Parse("A1:B2", sheet.Id),
+                XAxisLineSuppressed = true,
+                XAxisMajorTickStyle = ChartAxisTickStyle.None,
+                YAxisMajorTickStyle = ChartAxisTickStyle.None
+            });
+            using var stream = new MemoryStream();
+            new XlsxFileAdapter().Save(workbook, stream);
+            stream.Position = 0;
+            var loaded = new XlsxFileAdapter().Load(stream);
+            var loadedSheet = loaded.GetSheetAt(0);
+            var chart = loadedSheet.Charts.Single();
+            chart.XAxisLineSuppressed.Should().BeTrue();
+            chart.YAxisLineSuppressed.Should().BeFalse();
+
+            bool HasAxisRule()
+            {
+                var layout = ChartLayoutEngine.Layout(BuildRequest(chart, ["A", "B"], [Series(0, "Value", 10, 20)]));
+                var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+                return canvas.Children.OfType<Line>().Any(line =>
+                    line.Stroke is global::Avalonia.Media.ISolidColorBrush brush &&
+                    brush.Color == global::Avalonia.Media.Color.FromRgb(217, 217, 217));
+            }
+
+            HasAxisRule().Should().BeFalse();
+            var context = new WorkbookCommandContext(loaded);
+            var command = new SetChartLayoutCommand(loadedSheet.Id, chart.Id,
+                new ChartLayoutOptions(XAxisLineColor: new CellColor(217, 217, 217)));
+            command.Apply(context).Success.Should().BeTrue();
+            chart.XAxisLineSuppressed.Should().BeFalse();
+            HasAxisRule().Should().BeTrue();
+            command.Revert(context);
+            chart.XAxisLineSuppressed.Should().BeTrue();
+            HasAxisRule().Should().BeFalse();
         }, CancellationToken.None);
     }
 

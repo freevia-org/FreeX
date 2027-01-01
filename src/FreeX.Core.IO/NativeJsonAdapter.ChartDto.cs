@@ -185,6 +185,7 @@ public sealed partial class NativeJsonAdapter
         public ChartDateAxisUnit? XAxisBaseTimeUnit { get; set; }
         public ChartDateAxisUnit? XAxisMajorTimeUnit { get; set; }
         public ChartDateAxisUnit? XAxisMinorTimeUnit { get; set; }
+        public bool XAxisLineSuppressed { get; set; }
         public CellColor? XAxisLineColor { get; set; }
         public double XAxisLineThickness { get; set; } = 1;
         public ChartAxisCrosses XAxisCrosses { get; set; } = ChartAxisCrosses.AutoZero;
@@ -216,6 +217,7 @@ public sealed partial class NativeJsonAdapter
         public ThemeColorReferenceDto? YAxisLabelTextThemeColor { get; set; }
         public double? YAxisLabelFontSize { get; set; }
         public double YAxisLabelAngle { get; set; }
+        public bool YAxisLineSuppressed { get; set; }
         public CellColor? YAxisLineColor { get; set; }
         public double YAxisLineThickness { get; set; } = 1;
         public ChartAxisCrosses YAxisCrosses { get; set; } = ChartAxisCrosses.AutoZero;
@@ -351,6 +353,7 @@ public sealed partial class NativeJsonAdapter
         public double? SecondaryAxisLabelAngle { get; set; }
         public bool? SecondaryAxisShowLabels { get; set; }
         public ChartAxisTickLabelPosition? SecondaryAxisTickLabelPosition { get; set; }
+        public bool? SecondaryAxisLineSuppressed { get; set; }
         public CellColor? SecondaryAxisLineColor { get; set; }
         public double? SecondaryAxisLineThickness { get; set; }
         public CellColor? SecondaryAxisLabelTextColor { get; set; }
