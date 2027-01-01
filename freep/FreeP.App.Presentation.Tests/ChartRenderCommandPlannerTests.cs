@@ -7,6 +7,43 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartRenderCommandPlannerTests
 {
     [Theory]
+    [InlineData(ChartType.ColumnClustered, false)]
+    [InlineData(ChartType.ColumnClustered, true)]
+    [InlineData(ChartType.BarClustered, false)]
+    [InlineData(ChartType.BarClustered, true)]
+    [InlineData(ChartType.Line, false)]
+    public void CategoryMajorGridlines_AlignWithCategoryCentersInBothProfiles(ChartType type, bool reversed)
+    {
+        var chart = new ChartShape { ChartType = type, Categories = { "A", "B", "C" } };
+        chart.CategoryAxis.HasMajorGridlines = true;
+        chart.CategoryAxis.ReverseOrder = reversed;
+        chart.ValueAxis.HasMajorGridlines = false;
+        chart.Series.Add(new ChartSeries { Values = { 1, 2, 3 } });
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var plot = scene.Frame.Plot;
+            var lines = scene.GridLines.GridLines;
+            Assert.Equal(3, lines.Count);
+            for (int i = 0; i < 3; i++)
+            {
+                double fraction = (i + 0.5) / 3;
+                if (type == ChartType.BarClustered)
+                    Assert.Equal(plot.Bottom - fraction * plot.Height, lines[i].Start.Y, 8);
+                else
+                    Assert.Equal(plot.X + fraction * plot.Width, lines[i].Start.X, 8);
+            }
+            foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+            {
+                var commands = ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Line>().ToArray();
+                foreach (var line in lines)
+                    Assert.Contains(commands, c => c.Primitive.Start == line.Start && c.Primitive.End == line.End &&
+                        c.Primitive.Stroke == scene.GridLines.Stroke);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(ChartType.Scatter, false)]
     [InlineData(ChartType.Scatter, true)]
     [InlineData(ChartType.Bubble, false)]
