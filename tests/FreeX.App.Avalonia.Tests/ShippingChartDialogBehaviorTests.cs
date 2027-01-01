@@ -31,6 +31,22 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class ShippingChartDialogBehaviorTests
 {
     [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public Task SeriesDialog_UsesStoredDefaultUnlessASelectedSeriesIsRequested(bool requested, int expected) => Run(async f =>
+    {
+        f.Chart.SeriesFormats = [new ChartSeriesFormat(2, StrokeThickness: 3)];
+        var dialog = requested
+            ? await f.OpenNamedAsync("ShowChartSeriesFormatForSelectionAsync", "ChartSeriesFormatDialog", seriesTarget: true)
+            : await f.OpenNamedAsync("ShowChartSeriesFormatDialog", "ChartSeriesFormatDialog");
+        Find<ComboBox>(dialog, "ChartSeriesFormatSeriesCombo").SelectedIndex.Should().Be(expected);
+        if (!requested)
+            Find<TextBox>(dialog, "ChartSeriesFormatLineWidthBox").Text.Should().Be("3");
+        Click(dialog, "ChartSeriesFormatCancelButton");
+        await f.AwaitClosedAsync();
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task SeriesDialog_PreservesDraftsAcrossSwitchesAndAppliesTogetherOrCancels(bool accept) => Run(async f =>
