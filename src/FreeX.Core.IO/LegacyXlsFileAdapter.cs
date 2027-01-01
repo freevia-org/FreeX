@@ -177,6 +177,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             }
             catch (Exception primaryFailure)
             {
+                // An Excel 5.0/95 workbook: rewritten as Excel 97-2003 records, so its formulas,
+                // names and formatting load rather than its values only.
+                if (Biff5WorkbookConverter.TryConvert(bytes) is { } biff5 && TryLoadBiff5(biff5, warnings) is { } converted)
+                    return new XlsxLoadResult(converted, warnings);
+
+                warnings.Clear();
                 stream.Position = start;
                 using var fallbackStream = new MemoryStream(bytes, writable: false);
                 var workbook = LoadWithExcelDataReaderOrThrowInvalidData(fallbackStream, primaryFailure);
@@ -191,6 +197,43 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         MarkValuesOnly(nonSeekableWorkbook);
         return new XlsxLoadResult(nonSeekableWorkbook, warnings);
     }
+
+    private static Workbook? TryLoadBiff5(Biff5WorkbookConverter.Result biff5, List<string> warnings)
+    {
+        warnings.Clear();
+        Workbook workbook;
+        try
+        {
+            using var converted = new MemoryStream(biff5.File, writable: false);
+            workbook = LoadHssf(converted, biff5.File, warnings);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
+
+        foreach (var note in biff5.Notes)
+        {
+            if (note.Sheet < workbook.Sheets.Count)
+            {
+                var sheet = workbook.Sheets[note.Sheet];
+                sheet.Comments[new FreeX.Core.Model.CellAddress(sheet.Id, (uint)note.Row + 1, (uint)note.Col + 1)] = note.Text;
+            }
+        }
+
+        Biff5Sources.AddOrUpdate(workbook, biff5);
+        var leftOut = biff5.LeftOut.Select(item => item.Value > 1 && !item.Key.StartsWith("the ", StringComparison.Ordinal)
+            ? $"{item.Key} ({item.Value})" : item.Key).ToList();
+        if (biff5.FormulasAsValues > 0)
+            leftOut.Add($"{biff5.FormulasAsValues} {(biff5.FormulasAsValues == 1 ? "formula FreeX could not read, which keeps the value it showed" : "formulas FreeX could not read, which keep the values they showed")}");
+        warnings.Insert(0, "[excel-95]: This workbook is in the Excel 5.0/95 format. FreeX opened its formulas, names and formatting" +
+                           (leftOut.Count == 0 ? "." : $", but not: {string.Join("; ", leftOut)}.") +
+                           " FreeX saves it in a newer format: Excel 97-2003 (.xls) or later, which Excel 5.0 and 95 cannot open.");
+        return workbook;
+    }
+
+    // Workbooks opened from Excel 5.0/95, with what the conversion left out: a save names it.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Workbook, Biff5WorkbookConverter.Result> Biff5Sources = new();
 
     private static Workbook LoadHssf(Stream stream, byte[] sourceBytes, List<string> warnings)
     {
