@@ -13,6 +13,52 @@ public sealed class DocumentViewStoryObjectEditingTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
+    public async Task Text_box_paragraph_formatting_respects_revision_policy(bool tracked, bool omitFormatting)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.DoNotTrackFormatting = omitFormatting;
+            doc.Blocks.Clear();
+            var body = new Paragraph("body");
+            var shape = new Shape(ShapeKind.TextBox, 200, 100)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            shape.TextParagraphs.Add(new Paragraph("alpha"));
+            shape.TextParagraphs.Add(new Paragraph("beta"));
+            var original = shape.TextParagraphs.Select(p => p.Formatting).ToArray();
+            body.Runs.Add(Run.FromShape(shape));
+            doc.Blocks.Add(body);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 3000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            if (tracked) view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetShapeParagraphSelectionForTest(0, 1, 1, 2);
+            view.SetAlignment(TextAlignment.Center);
+            Assert.All(shape.TextParagraphs, p =>
+            {
+                Assert.Equal(TextAlignment.Center, p.Formatting.Alignment);
+                Assert.Equal(tracked && !omitFormatting, p.ParagraphFormatRevision is not null);
+            });
+            view.Undo();
+            Assert.Equal(original, shape.TextParagraphs.Select(p => p.Formatting));
+            view.Redo();
+            if (tracked && !omitFormatting)
+            {
+                view.SetProtection(ProtectionMode.None);
+                view.RejectAllRevisions();
+                Assert.Equal(original, shape.TextParagraphs.Select(p => p.Formatting));
+            }
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
     public async Task Text_box_character_formatting_respects_revision_policy(bool tracked, bool omitFormatting)
     {
         Assert.True(await HeadlessUiThread.Run(() =>
