@@ -184,9 +184,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
-            return changedObjects.Count == 0
-                ? XlsxSaveResult.Clean
-                : new XlsxSaveResult([UnmodeledFeatureEditsWarning(changedObjects)]);
+            List<string> copyWarnings = changedObjects.Count == 0 ? [] : [UnmodeledFeatureEditsWarning(changedObjects)];
+            if (Excel95SaveWarning(workbook) is { } excel95)
+                copyWarnings.Add(excel95);
+            return copyWarnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(copyWarnings.AsReadOnly());
         }
 
         IReadOnlySet<int> moduleSheetIndexes = new HashSet<int>();
@@ -228,6 +229,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                          $" ({string.Join(", ", writer.MacrosNotWritten.Distinct(StringComparer.Ordinal).Take(10))}), so clicking " +
                          (writer.MacrosNotWritten.Count == 1 ? "it" : "them") + " runs nothing. Save as .xlsm to keep the assignments.");
         }
+
+        if (Excel95SaveWarning(workbook) is { } excel95Warning)
+            warnings.Add(excel95Warning);
 
         // Excel then calculates every formula when it opens the file, a kept one's included.
         WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues || writer.KeptUnreadFormulas);
@@ -349,6 +353,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
     }
 
     /// <summary>True when the workbook was loaded through the values-only fallback reader.</summary>
+    // An Excel 5.0/95 workbook is saved in the Excel 97-2003 format, without what FreeX could not
+    // read from it.
+    private static string? Excel95SaveWarning(Workbook workbook) =>
+        Biff5Sources.TryGetValue(workbook, out var biff5)
+            ? "[excel-95]: This workbook was opened from the Excel 5.0/95 format and is saved in the Excel 97-2003 format, which Excel 5.0 and 95 cannot open" +
+              (Excel95LeftOut(biff5) is not { Count: > 0 } leftOut ? "." : $". It is saved without: {string.Join("; ", leftOut)}.")
+            : null;
+
     internal static bool IsValuesOnly(Workbook workbook) => ValuesOnlyWorkbooks.TryGetValue(workbook, out _);
 
     private static void MarkValuesOnly(Workbook workbook) =>
@@ -2714,7 +2726,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private static bool HasFontProperties(CellTextRun run) =>
             run.Bold is not null || run.Italic is not null || run.Underline is not null || run.Strikethrough is not null ||
             run.FontName is not null || run.FontSize is not null || run.FontColor is not null ||
-            run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null;
+            run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null || run.AccountingUnderline is not null;
 
         private ModelCellStyle RunStyle(ModelCellStyle baseStyle, CellTextRun run, WorkbookTheme theme)
         {
@@ -2723,6 +2735,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (run.Italic is { } italic) style.Italic = italic;
             if (run.Underline is { } underline) style.Underline = underline;
             if (run.DoubleUnderline is { } doubleUnderline) style.DoubleUnderline = doubleUnderline && style.Underline;
+            if (run.AccountingUnderline is { } accountingUnderline) style.AccountingUnderline = accountingUnderline && style.Underline;
             if (run.Strikethrough is { } strikethrough) style.Strikethrough = strikethrough;
             if (run.FontName is { } fontName)
             {
@@ -2751,13 +2764,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // a new font past this count keeps the cell's font, and the save warns.
         internal const int MaxRunFonts = 1000;
 
+        private static FontUnderlineType UnderlineType(ModelCellStyle style) =>
+            !style.Underline ? FontUnderlineType.None
+            : style.AccountingUnderline ? style.DoubleUnderline ? FontUnderlineType.DoubleAccounting : FontUnderlineType.SingleAccounting
+            : style.DoubleUnderline ? FontUnderlineType.Double : FontUnderlineType.Single;
+
         private IFont? FindFont(ModelCellStyle style, WorkbookTheme theme)
         {
             var name = style.ResolveEffectiveFontName(theme);
             var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
-            var underline = style.DoubleUnderline
-                ? FontUnderlineType.Double
-                : style.Underline ? FontUnderlineType.Single : FontUnderlineType.None;
+            var underline = UnderlineType(style);
             var typeOffset = style.Superscript
                 ? FontSuperScript.Super
                 : style.Subscript ? FontSuperScript.Sub : FontSuperScript.None;
@@ -2769,9 +2785,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var name = style.ResolveEffectiveFontName(theme);
             var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
             var color = PaletteIndex(style.ResolveFontColor(theme));
-            var underline = style.DoubleUnderline
-                ? FontUnderlineType.Double
-                : style.Underline ? FontUnderlineType.Single : FontUnderlineType.None;
+            var underline = UnderlineType(style);
             var typeOffset = style.Superscript
                 ? FontSuperScript.Super
                 : style.Subscript ? FontSuperScript.Sub : FontSuperScript.None;
@@ -2974,6 +2988,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 ModelHorizontalAlignment.Right => NPOI.SS.UserModel.HorizontalAlignment.Right,
                 ModelHorizontalAlignment.Justify => NPOI.SS.UserModel.HorizontalAlignment.Justify,
                 ModelHorizontalAlignment.Distributed => NPOI.SS.UserModel.HorizontalAlignment.Distributed,
+                ModelHorizontalAlignment.Fill => NPOI.SS.UserModel.HorizontalAlignment.Fill,
+                ModelHorizontalAlignment.CenterAcrossSelection => NPOI.SS.UserModel.HorizontalAlignment.CenterSelection,
                 _ => NPOI.SS.UserModel.HorizontalAlignment.General
             };
 
