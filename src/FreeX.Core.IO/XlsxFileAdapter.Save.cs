@@ -1083,17 +1083,13 @@ public sealed partial class XlsxFileAdapter
         root.SetAttributeValue(XNamespace.Xmlns + "xda", DynamicArrayNs.NamespaceName);
 
         var xldaprTypeIndex = EnsureXldaprMetadataType(root);
-        var markers = new List<(Dictionary<string, List<(uint Row, uint Col)>> Cells, int CellMetadataIndex)>();
-        if (cellsBySheetName is { Count: > 0 })
-        {
-            var collapsedValueIndex = EnsureXldaprFutureMetadataEntry(root, collapsed: true);
-            markers.Add((cellsBySheetName, AppendCellMetadataEntry(root, xldaprTypeIndex, collapsedValueIndex)));
-        }
-        if (spilledCellsBySheetName is { Count: > 0 })
-        {
-            var spilledValueIndex = EnsureXldaprFutureMetadataEntry(root, collapsed: false);
-            markers.Add((spilledCellsBySheetName, AppendCellMetadataEntry(root, xldaprTypeIndex, spilledValueIndex)));
-        }
+        // Excel marks every dynamic-array formula, spilled or 1x1, with the one XLDAPR entry
+        // fDynamic="1" fCollapsed="0". A second, collapsed entry made Excel refuse the .xlsb.
+        var dynamicArrayCellMetadataIndex = AppendCellMetadataEntry(root, xldaprTypeIndex, EnsureXldaprFutureMetadataEntry(root));
+        var markers = new[] { cellsBySheetName, spilledCellsBySheetName }
+            .OfType<Dictionary<string, List<(uint Row, uint Col)>>>()
+            .Select(cells => (Cells: cells, CellMetadataIndex: dynamicArrayCellMetadataIndex))
+            .ToList();
         ReorderMetadataChildren(root);
 
         XlsxPackageXmlEditor.ReplaceXml(archive, DynamicArrayMetadataPartPath, metadataXml);
@@ -1233,12 +1229,10 @@ public sealed partial class XlsxFileAdapter
     }
 
     /// <summary>
-    /// Finds or adds the futureMetadata/XLDAPR bk entry with the given fCollapsed value and returns
-    /// its 0-based index (the value a cellMetadata rc entry's v attribute points at). Collapsed is
-    /// FreeX's marker for a currently-1x1 (or #SPILL!-blocked) dynamic array; not collapsed is how
-    /// Excel marks an ordinary spilled one.
+    /// Finds or adds the futureMetadata/XLDAPR bk entry fDynamic="1" fCollapsed="0" and returns
+    /// its 0-based index (the value a cellMetadata rc entry's v attribute points at).
     /// </summary>
-    private static int EnsureXldaprFutureMetadataEntry(XElement root, bool collapsed)
+    private static int EnsureXldaprFutureMetadataEntry(XElement root)
     {
         var ns = DynamicArrayMetadataMainNs;
         var futureMetadata = root.Elements(ns + "futureMetadata")
@@ -1250,11 +1244,10 @@ public sealed partial class XlsxFileAdapter
         }
 
         var entries = futureMetadata.Elements(ns + "bk").ToList();
-        var wanted = collapsed ? "1" : "0";
         var existing = entries.FindIndex(bk =>
             bk.Descendants(DynamicArrayNs + "dynamicArrayProperties").Any(properties =>
                 properties.Attribute("fDynamic")?.Value == "1" &&
-                (properties.Attribute("fCollapsed")?.Value ?? "0") == wanted));
+                (properties.Attribute("fCollapsed")?.Value ?? "0") == "0"));
         if (existing >= 0)
             return existing;
 
@@ -1268,7 +1261,7 @@ public sealed partial class XlsxFileAdapter
                     new XElement(
                         DynamicArrayNs + "dynamicArrayProperties",
                         new XAttribute("fDynamic", 1),
-                        new XAttribute("fCollapsed", collapsed ? 1 : 0))))));
+                        new XAttribute("fCollapsed", 0))))));
         futureMetadata.SetAttributeValue("count", entries.Count + 1);
         return entries.Count;
     }
