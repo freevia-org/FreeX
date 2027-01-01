@@ -61,4 +61,47 @@ public sealed class PrintPreviewKeyboardSelectionTests
             }
         }, CancellationToken.None);
     }
+    [Fact]
+    public async Task WordSelection_ContinuesAcrossFormattedRuns()
+    {
+        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+        await session.Dispatch(() =>
+        {
+            const string text = "formatting words";
+            var canvas = new PrintPreviewTextCanvas();
+            var first = new SelectableTextBlock { Text = "for" };
+            var second = new SelectableTextBlock { Text = "matting words" };
+            Canvas.SetLeft(second, 30);
+            canvas.Children.Add(first);
+            canvas.Children.Add(second);
+            canvas.RegisterText(0, first, new PreviewTextSource(0, text, 0));
+            canvas.RegisterText(1, second, new PreviewTextSource(0, text, 3));
+            var window = new Window { Width = 300, Height = 100, Content = canvas };
+            try
+            {
+                window.Show();
+                canvas.Focus();
+                void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers)
+                {
+                    window.KeyPress(key, modifiers, physical, null);
+                    window.KeyRelease(key, modifiers, physical, null);
+                }
+
+                var wordSelection = RawInputModifiers.Shift | RawInputModifiers.Alt;
+                Press(Key.Right, PhysicalKey.ArrowRight, wordSelection);
+                canvas.GetSelectedText().Should().Be("formatting ");
+                Press(Key.Right, PhysicalKey.ArrowRight, wordSelection);
+                canvas.GetSelectedText().Should().Be(text);
+                Press(Key.Left, PhysicalKey.ArrowLeft, wordSelection);
+                canvas.GetSelectedText().Should().Be("formatting ");
+                Press(Key.Left, PhysicalKey.ArrowLeft, wordSelection);
+                canvas.HasSelection.Should().BeFalse();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
 }

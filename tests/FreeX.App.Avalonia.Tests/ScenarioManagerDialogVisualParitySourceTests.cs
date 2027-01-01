@@ -124,6 +124,7 @@ public sealed class ScenarioManagerDialogVisualParitySourceTests
             "ConditionalDataBarCellPixelTests",
             "FormulaTraceMarkerPixelTests",
             "WorksheetBackgroundPixelTests",
+            "WorksheetBackgroundClipboardPixelTests",
             "SvgPictureInsertPixelTests",
         }).ToHashSet(StringComparer.Ordinal);
         var captureProjectDirectory = Path.GetDirectoryName(RepoFile(

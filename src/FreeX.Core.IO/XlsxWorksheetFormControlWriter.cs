@@ -278,6 +278,7 @@ internal static class XlsxWorksheetFormControlWriter
                 new XAttribute("autoFill", "0"),
                 new XAttribute("autoLine", "0"),
                 new XAttribute("autoPict", "0"),
+                string.IsNullOrWhiteSpace(control.Macro) ? null : new XAttribute("macro", control.Macro),
                 // As Excel writes them: every control moves with cells, buttons and labels also size.
                 new XElement(WorksheetNs + "anchor",
                     control.MovesWithCells ? new XAttribute("moveWithCells", "1") : null,
@@ -302,8 +303,11 @@ internal static class XlsxWorksheetFormControlWriter
             new XAttribute("style", "position:absolute;margin-left:0;margin-top:0;width:96pt;height:15pt;z-index:" + shapeId.ToString(CultureInfo.InvariantCulture)));
         if (!string.IsNullOrWhiteSpace(control.Caption))
         {
+            // One <div> for each line, as Excel writes a caption of several lines: a line
+            // break inside a <div> is white space in the VML's HTML.
             shape.Add(new XElement(VmlNs + "textbox",
-                new XElement("div", control.Caption)));
+                control.Caption.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
+                    .Select(line => new XElement("div", line))));
         }
 
         var clientData = new XElement(ExcelVmlNs + "ClientData",
@@ -317,6 +321,8 @@ internal static class XlsxWorksheetFormControlWriter
             clientData.Add(new XElement(ExcelVmlNs + "FmlaLink", control.LinkedCell));
         if (!string.IsNullOrWhiteSpace(control.ListFillRange))
             clientData.Add(new XElement(ExcelVmlNs + "FmlaRange", control.ListFillRange));
+        if (!string.IsNullOrWhiteSpace(control.Macro))
+            clientData.Add(new XElement(ExcelVmlNs + "FmlaMacro", control.Macro));
 
         switch (control.Kind)
         {

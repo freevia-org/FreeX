@@ -46,6 +46,23 @@ public class CrossReferenceRoundTripTests
     }
 
     [Fact]
+    public void InsertedCrossReference_PreservesRevisionAndField()
+    {
+        var field = new CrossReferenceField(CrossRefFieldKind.Ref, "_Ref1", CrossRefInsertAs.Text, Hyperlink: true);
+        var doc = WithCrossReference(field, "Chapter One");
+        var source = doc.Blocks.OfType<Paragraph>().Single().Runs.Single();
+        source.Revision = RevisionKind.Inserted;
+        source.RevisionAuthor = "Editor";
+        source.RevisionDateXml = "2027-01-16T12:00:00Z";
+
+        var run = RoundTrip(doc).Blocks.OfType<Paragraph>().Single().Runs.Single();
+        run.CrossReference.Should().Be(field);
+        run.Revision.Should().Be(RevisionKind.Inserted);
+        run.RevisionAuthor.Should().Be("Editor");
+        run.RevisionDateXml.Should().Be("2027-01-16T12:00:00Z");
+    }
+
+    [Fact]
     public void RefField_WithHyperlink_SurvivesRoundTrip()
     {
         var field = new CrossReferenceField(CrossRefFieldKind.Ref, "_Ref1", CrossRefInsertAs.Text, Hyperlink: true);

@@ -232,7 +232,14 @@ public sealed partial class LegacyXlsFileAdapter
     }
 
     private static IEnumerable<object> DrawingObjectsOf(Sheet sheet) =>
-        sheet.Pictures.Cast<object>().Concat(sheet.TextBoxes).Concat(sheet.DrawingShapes);
+        sheet.Pictures.Cast<object>().Concat(sheet.TextBoxes).Concat(sheet.DrawingShapes.Where(shape => !IsFormControlStandIn(sheet, shape)));
+
+    // An .xlsx from Excel 2010 or later draws each form control a second time, as a hidden shape
+    // in the drawing part (a14:compatExt) with the control's shape id. In an .xls the control is
+    // its own shape (see WriteFormControls), so that copy would be a second, plain rectangle.
+    private static bool IsFormControlStandIn(Sheet sheet, DrawingShapeModel shape) =>
+        shape.SourceDrawingObjectId is > 0 and var id &&
+        sheet.FormControls.Any(control => control.ShapeId == (uint)id);
 
     // A two-cell anchor for an object at a cell, an offset into it and a size, all in pixels.
     private static HSSFClientAnchor ToHssfAnchor(Sheet sheet, ModelCellAddress anchor, double x, double y, double width, double height)

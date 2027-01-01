@@ -31533,9 +31533,7 @@ public sealed partial class DocumentView : Control
     public void InsertCrossReference(CrossRefType type, CrossRefTarget target, CrossRefInsertAs insertAs, bool hyperlink)
     {
         var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
-        // The cross-reference command appends a field and may create a bookmark. It does
-        // not yet record either operation as a tracked insertion.
-        if (!permission.IsAllowed || permission.RequiresTrackedChanges || TrackChangesEnabled
+        if (!permission.IsAllowed || permission.RequiresTrackedChanges && !TrackChangesEnabled
             || _hfCaret is not null || _shapeCaret is not null || _cellCaret is not null
             || _nestedCaret is not null || SelectedCellRange is not null)
             return;
@@ -31564,7 +31562,9 @@ public sealed partial class DocumentView : Control
             type,
             target,
             insertAs,
-            hyperlink);
+            hyperlink,
+            TrackChangesEnabled ? RevisionAuthor : null,
+            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
 
         _cellCaret = null;
         _caret = new DocPosition(result.HostBlockIndex, BlockLength(result.HostBlockIndex));
@@ -37091,9 +37091,8 @@ public sealed partial class DocumentView : Control
             element.FunctionName,
             element.FunctionArgument));
 
-        // Keep genuinely two-dimensional OfficeMath forms intact through pagination. Scripts stay
-        // character-level so the normal text/caret path continues to own their inline behavior.
-        if (element.Kind != EquationVisualElementKind.Segments)
+        // Structured scripts need one measured cell so their nested slots and shared anchor survive layout.
+        if (element.Kind != EquationVisualElementKind.Segments || IsStructuredEquationScript(element))
         {
             foreach (var segment in element.Segments)
                 CaptureEquationVisualSegment(segment);
@@ -37439,9 +37438,11 @@ public sealed partial class DocumentView : Control
     {
         return element.Kind switch
         {
+            EquationVisualElementKind.Segments when IsStructuredEquationScript(element) => EquationScriptLayout(element, baseFormatting).Size,
             EquationVisualElementKind.Fraction => MeasureEquationFraction(element, baseFormatting),
             EquationVisualElementKind.Radical => MeasureEquationRadical(element, baseFormatting),
             EquationVisualElementKind.NAry => MeasureEquationNAry(element, baseFormatting),
+            EquationVisualElementKind.Limit => MeasureEquationLimit(element, baseFormatting),
             EquationVisualElementKind.Matrix => MeasureEquationMatrix(element, baseFormatting, includeDelimiters: true),
             EquationVisualElementKind.EquationArray => MeasureEquationMatrix(element, baseFormatting, includeDelimiters: false),
             EquationVisualElementKind.Accent or EquationVisualElementKind.GroupChar => MeasureEquationDecorator(element, baseFormatting),
@@ -37450,6 +37451,46 @@ public sealed partial class DocumentView : Control
             EquationVisualElementKind.FunctionApply => MeasureEquationFunctionApply(element, baseFormatting),
             _ => MeasureEquationSegments(element.Segments, baseFormatting)
         };
+    }
+
+    private static bool IsStructuredEquationScript(EquationVisualElement element) =>
+        element.ScriptBasePlan is not null || !string.IsNullOrEmpty(element.ScriptSubscriptText)
+        || !string.IsNullOrEmpty(element.ScriptSuperscriptText);
+
+    private (Size Base, Size Lower, Size Upper, double BaseY, double LowerY, double UpperY, Size Size)
+        EquationScriptLayout(EquationVisualElement element, RunFormatting formatting)
+    {
+        var basis = MeasureEquationSlot(element.ScriptBasePlan, element.BaseText, formatting, EquationNormalStyle);
+        var lower = string.IsNullOrEmpty(element.ScriptSubscriptText) ? default
+            : MeasureEquationSlot(element.ScriptSubscriptPlan, element.ScriptSubscriptText, formatting, EquationScriptStyle);
+        var upper = string.IsNullOrEmpty(element.ScriptSuperscriptText) ? default
+            : MeasureEquationSlot(element.ScriptSuperscriptPlan, element.ScriptSuperscriptText, formatting, EquationScriptStyle);
+        var em = FontSizePx(formatting);
+        var upperY = upper.Height > 0 ? -em * EquationVisualPlanner.SuperscriptBaselineOffsetEm : 0;
+        var lowerY = -em * EquationVisualPlanner.SubscriptBaselineOffsetEm;
+        if (upper.Height > 0 && lower.Height > 0)
+            lowerY = Math.Max(lowerY, upperY + upper.Height + Math.Max(1, em * 0.05));
+        var shift = -Math.Min(0, upperY);
+        var bottom = Math.Max(basis.Height, Math.Max(upperY + upper.Height,
+            lower.Height > 0 ? lowerY + lower.Height : 0));
+        var scriptWidth = Math.Max(lower.Width, upper.Width);
+        var width = basis.Width + (scriptWidth > 0 ? 1 + scriptWidth : 0);
+        return (basis, lower, upper, shift, lowerY + shift, upperY + shift, new Size(width, bottom + shift));
+    }
+
+    private void DrawEquationScript(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting formatting)
+    {
+        var layout = EquationScriptLayout(element, formatting);
+        var y = bounds.Y + (bounds.Height - layout.Size.Height) / 2;
+        DrawEquationSlot(target, element.ScriptBasePlan, element.BaseText,
+            new Rect(bounds.X, y + layout.BaseY, layout.Base.Width, layout.Base.Height), formatting, EquationNormalStyle);
+        var x = bounds.X + layout.Base.Width + 1;
+        if (layout.Upper.Height > 0)
+            DrawEquationSlot(target, element.ScriptSuperscriptPlan, element.ScriptSuperscriptText,
+                new Rect(x, y + layout.UpperY, layout.Upper.Width, layout.Upper.Height), formatting, EquationScriptStyle);
+        if (layout.Lower.Height > 0)
+            DrawEquationSlot(target, element.ScriptSubscriptPlan, element.ScriptSubscriptText,
+                new Rect(x, y + layout.LowerY, layout.Lower.Width, layout.Lower.Height), formatting, EquationScriptStyle);
     }
 
     private Size MeasureEquationPlan(EquationVisualPlan plan, RunFormatting baseFormatting)
@@ -37500,8 +37541,49 @@ public sealed partial class DocumentView : Control
         return new Size(degree.Width + sign.Width + radicand.Width + 3, Math.Max(sign.Height, radicand.Height + 2) + degree.Height * 0.25);
     }
 
+    private (Size Base, Size Lower, Size Upper, double Gap) EquationLimitMetrics(
+        EquationVisualElement element, RunFormatting formatting)
+    {
+        var baseSize = MeasureEquationSlot(element.ScriptBasePlan, element.BaseText, formatting, EquationStructureStyle);
+        var lower = string.IsNullOrEmpty(element.ScriptSubscriptText) ? default
+            : MeasureEquationSlot(element.ScriptSubscriptPlan, element.ScriptSubscriptText, formatting, EquationScriptStyle);
+        var upper = string.IsNullOrEmpty(element.ScriptSuperscriptText) ? default
+            : MeasureEquationSlot(element.ScriptSuperscriptPlan, element.ScriptSuperscriptText, formatting, EquationScriptStyle);
+        return (baseSize, lower, upper, Math.Max(1, FontSizePx(formatting) * 0.1));
+    }
+
+    private Size MeasureEquationLimit(EquationVisualElement element, RunFormatting formatting)
+    {
+        var (baseSize, lower, upper, gap) = EquationLimitMetrics(element, formatting);
+        return new Size(Math.Max(baseSize.Width, Math.Max(lower.Width, upper.Width)) + 2,
+            baseSize.Height + lower.Height + upper.Height + (lower.Height > 0 ? gap : 0) + (upper.Height > 0 ? gap : 0));
+    }
+
+    private void DrawEquationLimit(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting formatting)
+    {
+        var (baseSize, lower, upper, gap) = EquationLimitMetrics(element, formatting);
+        var y = bounds.Y;
+        if (upper.Height > 0)
+        {
+            DrawEquationSlot(target, element.ScriptSuperscriptPlan, element.ScriptSuperscriptText,
+                new Rect(bounds.X, y, bounds.Width, upper.Height), formatting, EquationScriptStyle, centered: true);
+            y += upper.Height + gap;
+        }
+        DrawEquationSlot(target, element.ScriptBasePlan, element.BaseText,
+            new Rect(bounds.X, y, bounds.Width, baseSize.Height), formatting, EquationStructureStyle, centered: true);
+        if (lower.Height > 0)
+            DrawEquationSlot(target, element.ScriptSubscriptPlan, element.ScriptSubscriptText,
+                new Rect(bounds.X, y + baseSize.Height + gap, bounds.Width, lower.Height), formatting, EquationScriptStyle, centered: true);
+    }
+
     private Size MeasureEquationNAry(EquationVisualElement element, RunFormatting baseFormatting)
     {
+        if (HasStructuredNAryLimits(element))
+        {
+            var (stackLower, stackUpper, stackOp, stackOperand, _, stackHeight) = StructuredNAryMetrics(element, baseFormatting);
+            var stackWidth = Math.Max(stackOp.Width, Math.Max(stackLower.Width, stackUpper.Width));
+            return new Size(stackWidth + stackOperand.Width + 4, Math.Max(stackHeight, stackOperand.Height));
+        }
         var lower = MeasureEquationSlot(element.NAryLowerLimitPlan, element.LowerLimit, baseFormatting, EquationScriptStyle);
         var upper = MeasureEquationSlot(element.NAryUpperLimitPlan, element.UpperLimit, baseFormatting, EquationScriptStyle);
         var op = MeasureEquationText(element.Operator, baseFormatting, EquationLargeOperatorStyle);
@@ -37509,7 +37591,22 @@ public sealed partial class DocumentView : Control
         var operatorWidth = Math.Max(op.Width, Math.Max(lower.Width, upper.Width));
         // Word allows the operator itself to overhang a compact text line; reserving the whole
         // glyph box would push the following equation paragraph down by roughly one script band.
-        return new Size(operatorWidth + operand.Width + 4, Math.Max(1, op.Height - 6));
+        return new Size(operatorWidth + operand.Width + 4, Math.Max(operand.Height, Math.Max(1, op.Height - 6)));
+    }
+
+    private static bool HasStructuredNAryLimits(EquationVisualElement element) =>
+        element.NAryLowerLimitPlan is not null || element.NAryUpperLimitPlan is not null;
+
+    private (Size Lower, Size Upper, Size Operator, Size Operand, double Gap, double StackHeight) StructuredNAryMetrics(
+        EquationVisualElement element, RunFormatting formatting)
+    {
+        var lower = MeasureEquationSlot(element.NAryLowerLimitPlan, element.LowerLimit, formatting, EquationScriptStyle);
+        var upper = MeasureEquationSlot(element.NAryUpperLimitPlan, element.UpperLimit, formatting, EquationScriptStyle);
+        var op = MeasureEquationText(element.Operator, formatting, EquationLargeOperatorStyle);
+        var operand = MeasureEquationSlot(element.NAryOperandPlan, element.Operand, formatting, EquationStructureStyle);
+        var gap = Math.Max(1, FontSizePx(formatting) * 0.08);
+        var height = upper.Height + lower.Height + op.Height + (upper.Height > 0 ? gap : 0) + (lower.Height > 0 ? gap : 0);
+        return (lower, upper, op, operand, gap, height);
     }
 
     private Size MeasureEquationMatrix(EquationVisualElement element, RunFormatting baseFormatting, bool includeDelimiters)
@@ -37589,6 +37686,9 @@ public sealed partial class DocumentView : Control
     {
         switch (element.Kind)
         {
+            case EquationVisualElementKind.Segments when IsStructuredEquationScript(element):
+                DrawEquationScript(target, element, bounds, baseFormatting);
+                return;
             case EquationVisualElementKind.Fraction:
                 DrawEquationFraction(target, element, bounds, baseFormatting);
                 return;
@@ -37597,6 +37697,9 @@ public sealed partial class DocumentView : Control
                 return;
             case EquationVisualElementKind.NAry:
                 DrawEquationNAry(target, element, bounds, baseFormatting);
+                return;
+            case EquationVisualElementKind.Limit:
+                DrawEquationLimit(target, element, bounds, baseFormatting);
                 return;
             case EquationVisualElementKind.Matrix:
                 DrawEquationMatrix(target, element, bounds, baseFormatting, includeDelimiters: true);
@@ -37647,15 +37750,32 @@ public sealed partial class DocumentView : Control
 
     private void DrawEquationNAry(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
     {
+        if (HasStructuredNAryLimits(element))
+        {
+            var (stackLower, stackUpper, stackOp, stackOperand, stackGap, stackHeight) = StructuredNAryMetrics(element, baseFormatting);
+            var stackWidth = Math.Max(stackOp.Width, Math.Max(stackLower.Width, stackUpper.Width));
+            var stackY = bounds.Y + (bounds.Height - stackHeight) / 2;
+            if (stackUpper.Height > 0)
+            {
+                DrawEquationSlot(target, element.NAryUpperLimitPlan, element.UpperLimit, new Rect(bounds.X, stackY, stackWidth, stackUpper.Height), baseFormatting, EquationScriptStyle, centered: true);
+                stackY += stackUpper.Height + stackGap;
+            }
+            DrawEquationText(target, element.Operator, new Rect(bounds.X, stackY, stackWidth, stackOp.Height), baseFormatting, EquationLargeOperatorStyle, centered: true);
+            stackY += stackOp.Height;
+            if (stackLower.Height > 0)
+                DrawEquationSlot(target, element.NAryLowerLimitPlan, element.LowerLimit, new Rect(bounds.X, stackY + stackGap, stackWidth, stackLower.Height), baseFormatting, EquationScriptStyle, centered: true);
+            DrawEquationSlot(target, element.NAryOperandPlan, element.Operand, new Rect(bounds.X + stackWidth + 3, bounds.Y + (bounds.Height - stackOperand.Height) / 2, stackOperand.Width, stackOperand.Height), baseFormatting, EquationStructureStyle);
+            return;
+        }
         var lower = MeasureEquationSlot(element.NAryLowerLimitPlan, element.LowerLimit, baseFormatting, EquationScriptStyle);
         var upper = MeasureEquationSlot(element.NAryUpperLimitPlan, element.UpperLimit, baseFormatting, EquationScriptStyle);
         var op = MeasureEquationText(element.Operator, baseFormatting, EquationLargeOperatorStyle);
         var operand = MeasureEquationSlot(element.NAryOperandPlan, element.Operand, baseFormatting, EquationStructureStyle);
         var operatorWidth = Math.Max(op.Width, Math.Max(lower.Width, upper.Width));
         var limitOverlap = Math.Max(lower.Height, upper.Height) * 0.55;
-        var visualTop = bounds.Y - limitOverlap;
+        var operatorY = bounds.Y + Math.Max(0, (bounds.Height - Math.Max(1, op.Height - 6)) / 2);
+        var visualTop = operatorY - limitOverlap;
         var visualHeight = op.Height + limitOverlap * 2;
-        var operatorY = visualTop + limitOverlap;
         DrawEquationSlot(target, element.NAryUpperLimitPlan, element.UpperLimit, new Rect(bounds.X, visualTop, operatorWidth, upper.Height), baseFormatting, EquationScriptStyle, centered: true);
         DrawEquationText(target, element.Operator, new Rect(bounds.X, operatorY, operatorWidth, op.Height), baseFormatting, EquationLargeOperatorStyle, centered: true);
         DrawEquationSlot(target, element.NAryLowerLimitPlan, element.LowerLimit, new Rect(bounds.X, visualTop + visualHeight - lower.Height, operatorWidth, lower.Height), baseFormatting, EquationScriptStyle, centered: true);

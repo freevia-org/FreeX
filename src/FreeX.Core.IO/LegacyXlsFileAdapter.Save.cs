@@ -87,7 +87,34 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         IReadOnlyDictionary<StyleId, short> SourceXfIndexByStyleId,
         IReadOnlyDictionary<SheetId, string> UnmodeledFeatureFingerprint,
         string? ModelFingerprint,
-        IReadOnlyDictionary<SheetId, string> NotesFingerprint);
+        IReadOnlyDictionary<SheetId, string> NotesFingerprint,
+        UnreadFormulaCells UnreadFormulas);
+
+    /// <summary>
+    /// The cells whose formula FreeX could not read when the file was opened, by sheet, with the
+    /// workbook's sheets and its <see cref="Workbook.LayoutEditBalance"/> then. A save back to .xls
+    /// writes such a formula as the file had it while the cell still holds the value it showed and
+    /// no edit that could move cells is in effect (see KeepsUnreadFormulas). SourceHoldsThem says
+    /// whether the file last opened or saved has them as formulas, or as values.
+    /// </summary>
+    private sealed record UnreadFormulaCells(
+        IReadOnlyDictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), UnreadFormula>> BySheet,
+        IReadOnlyList<SheetId> SheetIdsAtLoad,
+        long LayoutEditBalance,
+        bool SourceHoldsThem = true)
+    {
+        public static readonly UnreadFormulaCells None = new(
+            new Dictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), UnreadFormula>>(), [], 0);
+
+        public bool KeptIn(Workbook workbook) =>
+            BySheet.Count > 0 &&
+            workbook.Sheets.Select(sheet => sheet.Id).SequenceEqual(SheetIdsAtLoad) &&
+            workbook.LayoutEditBalance == LayoutEditBalance;
+    }
+
+    /// <summary>A formula FreeX cannot read: the value it showed and its tokens as the file has them.</summary>
+    private sealed record UnreadFormula(ScalarValue Value, NPOI.SS.Formula.PTG.Ptg[] Tokens);
+
 
     // Same bound the .xlsx no-edit fast path uses: fingerprinting serializes the whole model.
     private const int ModelFingerprintCellLimit = 100_000;
@@ -148,7 +175,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         var currentModelFingerprint = source is null ? null : TryCreateModelFingerprint(workbook);
         // A save to another folder rewrites the paths of linked workbooks, so it is not a copy.
         var rebaseLinks = workbook.ExternalLinks.Count > 0 && ExternalLinkPathRebase.Folders(workbook) is not null;
-        if (!rebaseLinks && !drawingChanged && source?.ModelFingerprint is not null &&
+        // A row inserted where no cell has anything leaves the model as it was, but a formula FreeX
+        // cannot read may refer past it: the copy would keep its old positions. After an undo, the
+        // file last saved may have such formulas as values where they can be kept again.
+        var unreadFormulasMoved = source is not null && source.UnreadFormulas.BySheet.Count > 0 &&
+            source.UnreadFormulas.SourceHoldsThem != source.UnreadFormulas.KeptIn(workbook);
+        if (!rebaseLinks && !drawingChanged && !unreadFormulasMoved && source?.ModelFingerprint is not null &&
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
@@ -175,15 +207,27 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         if (!WriteModuleSheetsAsModules(moduleSheets.Where(sheet => hssf.GetSheetIndex(sheet) >= 0)))
             throw new NotSupportedException(ModuleSheetsNotWrittenMessage);
 
+        // Charts are put into the file after NPOI writes it, which an encrypted file does not allow.
+        if (hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.PasswordRecord.sid) is NPOI.HSSF.Record.PasswordRecord { Password: not 0 })
+            writer.RemovePendingCharts();
+
         if (changedObjects.Count > 0)
             warnings.Add(UnmodeledFeatureEditsWarning(changedObjects));
-        else if (source is null && UnwrittenObjectsWarning(workbook) is { } unwritten)
+        else if (source is null && UnwrittenObjectsWarning(workbook, writer.PendingCharts.Count, writer.FormControlsWritten) is { } unwritten)
         {
             warnings.Add(unwritten);
         }
 
         if (source is null && workbook.HasVbaProjectPackage)
             warnings.Add(MacrosNotCarriedWarning);
+
+        if (writer.MacrosNotWritten.Count > 0)
+        {
+            warnings.Add("[xls-save]: The Excel 97-2003 format could not take the macro assigned to " +
+                         (writer.MacrosNotWritten.Count == 1 ? "a form control" : $"{writer.MacrosNotWritten.Count} form controls") +
+                         $" ({string.Join(", ", writer.MacrosNotWritten.Distinct(StringComparer.Ordinal).Take(10))}), so clicking " +
+                         (writer.MacrosNotWritten.Count == 1 ? "it" : "them") + " runs nothing. Save as .xlsm to keep the assignments.");
+        }
 
         WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues);
 
@@ -212,7 +256,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 hssf.Write(buffer, leaveOpen: true);
-                written = buffer.ToArray();
+                written = InsertChartSubstreams(buffer.ToArray(), writer.PendingCharts);
 
                 // The file a later save starts from keeps the linked workbooks' paths as the opened
                 // file has them (see RestoreExternalBookPaths).
@@ -246,7 +290,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     MergeStyleMaps(source.SourceXfIndexByStyleId, writer.XfIndexByStyleId),
                     source.UnmodeledFeatureFingerprint,
                     warnings.Count == 0 ? currentModelFingerprint : null,
-                    source.NotesFingerprint));
+                    source.NotesFingerprint,
+                    source.UnreadFormulas with { SourceHoldsThem = source.UnreadFormulas.KeptIn(workbook) }));
         }
 
         foreach (var (model, shape) in writer.WrittenDrawingObjects)
@@ -259,7 +304,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         Workbook workbook,
         byte[] bytes,
         IReadOnlyList<SheetId> sheetIdsBySourceIndex,
-        IReadOnlyDictionary<short, StyleId> styleCache)
+        IReadOnlyDictionary<short, StyleId> styleCache,
+        UnreadFormulaCells unreadFormulas)
     {
         var xfByStyleId = new Dictionary<StyleId, short>();
         foreach (var (xfIndex, styleId) in styleCache.OrderBy(pair => pair.Key))
@@ -273,7 +319,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 xfByStyleId,
                 ComputeUnmodeledFeatureFingerprint(workbook),
                 TryCreateModelFingerprint(workbook),
-                workbook.Sheets.ToDictionary(sheet => sheet.Id, NotesFingerprint)));
+                workbook.Sheets.ToDictionary(sheet => sheet.Id, NotesFingerprint),
+                unreadFormulas));
     }
 
     // A sheet's notes as the model has them, to tell whether they changed since the file was
@@ -366,12 +413,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     // A workbook that did not come from an .xls is written from the model, and the writer does not
     // write these kinds of objects yet: name each one with its count, so the loss is not silent.
-    private static string? UnwrittenObjectsWarning(Workbook workbook)
+    private static string? UnwrittenObjectsWarning(Workbook workbook, int chartsWritten, int formControlsWritten)
     {
         var counts = new (int Count, string One, string Many)[]
         {
-            (workbook.Sheets.Sum(sheet => sheet.Charts.Count), "chart", "charts"),
-            (workbook.Sheets.Sum(sheet => sheet.FormControls.Count), "form control", "form controls"),
+            (workbook.Sheets.Sum(sheet => sheet.Charts.Count) - chartsWritten, "chart", "charts"),
+            (workbook.Sheets.Sum(sheet => sheet.FormControls.Count) - formControlsWritten, "form control", "form controls"),
             (workbook.Sheets.Sum(sheet => sheet.PivotTables.Count), "pivot table", "pivot tables"),
             (workbook.Sheets.Sum(sheet => sheet.Sparklines.Count), "sparkline", "sparklines"),
             (workbook.Sheets.Sum(sheet => sheet.OleObjects.Count), "embedded object", "embedded objects"),
@@ -469,6 +516,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (IsModule(targetSheets[index]) || IsHssfChartSheet(targetSheets[index]))
                     continue;
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteCharts(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteConditionalFormats(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteAutoFilter(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
@@ -1092,6 +1140,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var drawingKept = HasEmbeddedChartStream(target);
             var annotations = CaptureLegacyAnnotations(target, drawingKept);
             _sourceRowHeights = CaptureRowHeights(target);
+            _sourceUnreadFormulas = CaptureUnreadFormulas(modelSheet);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
             var (outsideGrid, overLimit) = ReplacePageBreaks(modelSheet, target);
@@ -1105,6 +1154,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
             WriteDrawingObjects(modelSheet, target, drawingKept);
+            // The controls of an .xls are kept as the file has them; others are written here.
+            if (_source is null)
+                WriteFormControls(modelSheet, target);
             if (drawingKept &&
                 (_source?.NotesFingerprint.TryGetValue(modelSheet.Id, out var loadedNotes) != true ||
                  loadedNotes != NotesFingerprint(modelSheet)))
@@ -1144,6 +1196,62 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // The file's own row heights, in points, before the rows are cleared: a height the model
         // still has, to the pixel, is written back as the file had it.
         private Dictionary<uint, float> _sourceRowHeights = [];
+
+        private Dictionary<(uint Row, uint Col), (NPOI.SS.Formula.PTG.Ptg[] Tokens, ScalarValue Value)> _sourceUnreadFormulas = [];
+
+        // The formulas FreeX could not read when the file was opened (see UnreadFormulaCells), for
+        // the cells on this sheet, while nothing could have moved what they refer to.
+        private Dictionary<(uint Row, uint Col), (NPOI.SS.Formula.PTG.Ptg[] Tokens, ScalarValue Value)> CaptureUnreadFormulas(
+            Sheet modelSheet)
+        {
+            var kept = new Dictionary<(uint Row, uint Col), (NPOI.SS.Formula.PTG.Ptg[] Tokens, ScalarValue Value)>();
+            if (_source is null ||
+                !_source.UnreadFormulas.BySheet.TryGetValue(modelSheet.Id, out var cells) ||
+                !KeepsUnreadFormulas())
+                return kept;
+
+            // The tokens are those the file had when it was opened: a save that wrote values in their
+            // place (say, before an undo) does not lose them for the next one.
+            foreach (var ((row, col), unread) in cells)
+                kept[(row, col)] = (unread.Tokens, unread.Value);
+
+            return kept;
+        }
+
+        private bool? _keepsUnreadFormulas;
+
+        // A kept formula's references are the file's own row and column positions (and sheet
+        // indexes), and nothing adjusts them. So it is written only while the workbook's sheets are
+        // the file's own in its order, and every edit since the file was opened that could have
+        // inserted, deleted, moved or sorted cells, on any sheet, has been undone. Plain cell
+        // edits (values, formulas, clearing, formats) leave the cells where they were.
+        private bool KeepsUnreadFormulas() => _keepsUnreadFormulas ??=
+            _source is not null && _source.UnreadFormulas.KeptIn(_workbook);
+
+        // Writes the cell's formula as the opened file had it, when FreeX could not read it and the
+        // cell still holds the value it showed then.
+        private bool TryWriteUnreadFormula(ICell cell, uint row, uint col, Cell modelCell)
+        {
+            if (modelCell.HasFormula ||
+                !_sourceUnreadFormulas.TryGetValue((row, col), out var kept) ||
+                !Equals(kept.Value, modelCell.Value))
+                return false;
+            try
+            {
+                cell.SetCellFormula("0");
+                if (((HSSFCell)cell).CellValueRecord is not NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
+                    return false;
+                formula.SetParsedExpression(kept.Tokens);
+            }
+            catch (Exception exception) when (IsFormulaWriteFailure(exception))
+            {
+                cell.SetBlank();
+                return false;
+            }
+
+            WriteCachedFormulaValue(cell, modelCell.Value);
+            return true;
+        }
 
         private static Dictionary<uint, float> CaptureRowHeights(HSSFSheet target)
         {
@@ -1494,14 +1602,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 }
 
                 var cell = GetOrCreateRow(target, address.Row).CreateCell((int)address.Col - 1);
+                var keptFormula = false;
                 if (modelCell.HasFormula)
                     WriteFormula(cell, modelCell.FormulaText!, modelCell.Value);
-                else
+                else if (!(keptFormula = TryWriteUnreadFormula(cell, address.Row, address.Col, modelCell)))
                     WriteValue(cell, modelCell.Value);
 
                 if (modelCell.StyleId != StyleId.Default && ResolveStyle(modelCell.StyleId) is { } style)
                     cell.CellStyle = style;
-                if (!modelCell.HasFormula)
+                if (!modelCell.HasFormula && !keptFormula)
                     WriteRichTextRuns(modelSheet, address, modelCell, cell);
             }
 
