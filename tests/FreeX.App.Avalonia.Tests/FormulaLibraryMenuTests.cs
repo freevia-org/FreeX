@@ -109,9 +109,18 @@ public sealed class FormulaLibraryMenuTests
                 }
 
                 await DrainAsync();
+                var thirdRange = dialog.GetVisualDescendants().OfType<TextBox>().Single(item =>
+                    AutomationProperties.GetAutomationId(item) == "FunctionArgumentBox5");
+                AutomationProperties.GetName(thirdRange).Should().Be("Criteria_range3");
+                thirdRange.Text = "D1:D3";
+                dialog.GetVisualDescendants().OfType<TextBox>().Single(item =>
+                    AutomationProperties.GetAutomationId(item) == "FunctionArgumentBox6").Text = "\"Yes\"";
+                await DrainAsync();
+                dialog.GetVisualDescendants().OfType<TextBox>().Should().Contain(item =>
+                    AutomationProperties.GetAutomationId(item) == "FunctionArgumentBox7");
                 var preview = dialog.GetVisualDescendants().OfType<TextBlock>().Single(item =>
                     AutomationProperties.GetAutomationId(item) == "FunctionArgumentsPreviewText");
-                preview.Text.Should().Be("=SUMIFS(A1:A3, B1:B3, \">5\", C1:C3, \"East\")");
+                preview.Text.Should().Be("=SUMIFS(A1:A3, B1:B3, \">5\", C1:C3, \"East\", D1:D3, \"Yes\")");
                 var ok = dialog.GetVisualDescendants().OfType<Button>().Single(button =>
                     AutomationProperties.GetAutomationId(button) == "FunctionArgumentsOkButton");
                 ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
