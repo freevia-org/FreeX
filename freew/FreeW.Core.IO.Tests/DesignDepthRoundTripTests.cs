@@ -224,6 +224,41 @@ public class DesignDepthRoundTripTests
         loaded.ZOrder.Should().Be(PageBorderZOrder.Behind);
     }
 
+    [Fact]
+    public void PageBorder_ImportedAsymmetricEdgesAndAbsentSidesSurviveSave()
+    {
+        var doc = new TextDocument();
+        doc.Page.PageBorder = new PageBorder();
+        var w = XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+        var loaded = ReadWithDocumentXmlMutation(doc, xml =>
+        {
+            var borders = xml.Descendants(w + "pgBorders").Single();
+            borders.SetAttributeValue(w + "offsetFrom", "text");
+            borders.Element(w + "top")!.SetAttributeValue(w + "color", "FF0000");
+            borders.Element(w + "top")!.SetAttributeValue(w + "sz", "16");
+            borders.Element(w + "top")!.SetAttributeValue(w + "space", "12");
+            borders.Element(w + "left")!.SetAttributeValue(w + "val", "double");
+            borders.Element(w + "left")!.SetAttributeValue(w + "color", "0000FF");
+            borders.Element(w + "bottom")!.SetAttributeValue(w + "val", "nil");
+            borders.Element(w + "right")!.Remove();
+        });
+
+        var border = loaded.Page.PageBorder!;
+        border.OffsetFrom.Should().Be(PageBorderOffsetFrom.Text);
+        border.Edges!.Top!.ColorHex.Should().Be("#FF0000");
+        border.Edges.Top.WidthPt.Should().Be(2);
+        border.Edges.Top.SpacePt.Should().Be(12);
+        border.Edges.Left!.LineStyle.Should().Be(BorderLineStyle.Double);
+        border.Edges.Bottom.Should().BeNull();
+        border.Edges.Right.Should().BeNull();
+
+        var saved = ReadPartXml(loaded, "word/document.xml").Descendants(w + "pgBorders").Single();
+        saved.Elements().Select(e => e.Name.LocalName).Should().Equal("top", "left");
+        saved.Element(w + "top")!.Attribute(w + "color")!.Value.Should().Be("FF0000");
+        saved.Element(w + "left")!.Attribute(w + "val")!.Value.Should().Be("double");
+        RoundTrip(loaded).Page.PageBorder.Should().Be(border);
+    }
+
     // ── Image watermark round-trip ────────────────────────────────────────────────────────────────
 
     // A small 1x1 PNG (the shortest valid PNG: 67 bytes).

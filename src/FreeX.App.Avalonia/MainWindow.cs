@@ -14010,20 +14010,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     {
         var content = new AvaloniaGrid { ClipToBounds = true };
 
-        // Sparklines and data bars render behind the text; add them first so they sit at the bottom
-        // of the z-order.
+        // The pattern belongs to the cell background, beneath all conditional and sparkline ink.
+        if (patternBrush is not null)
+            content.Children.Add(new AvaloniaRectangle { Fill = patternBrush });
+
         if (sparklineLayer is not null)
             content.Children.Add(sparklineLayer);
 
-        // Data bars render behind the text; add them first so they sit at the bottom of the z-order.
         if (conditionalDataBar is { } bar)
             content.Children.Add(CreateConditionalDataBarLayer(bar, zoomFactor));
-
-        // Pattern fill overlay: rendered on top of the Border background (solid/gradient) but below
-        // the cell text.  A full-cell Rectangle with a DrawingBrush or semi-transparent SolidBrush
-        // produces the hatch/dot pattern.  Mirrors WPF DrawFillPattern compositing order.
-        if (patternBrush is not null)
-            content.Children.Add(new AvaloniaRectangle { Fill = patternBrush });
 
         // Icon-set glyphs occupy a gutter next to the icon and push the cell text away from it —
         // on the cell's left edge for LTR (icon pinned left), or on the RIGHT edge for an RTL sheet
@@ -14275,12 +14270,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool? isSheetRightToLeft = null)
     {
         var content = new AvaloniaGrid { ClipToBounds = true };
+        if (patternBrush is not null)
+            content.Children.Add(new AvaloniaRectangle { Fill = patternBrush });
         if (sparklineLayer is not null)
             content.Children.Add(sparklineLayer);
         if (conditionalDataBar is { } bar)
             content.Children.Add(CreateConditionalDataBarLayer(bar, zoomFactor));
-        if (patternBrush is not null)
-            content.Children.Add(new AvaloniaRectangle { Fill = patternBrush });
 
         // The icon follows the sheet direction even when the cell overrides its reading order.
         var pinIconRight = isSheetRightToLeft ?? isEffectivelyRightToLeft;
