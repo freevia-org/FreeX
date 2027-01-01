@@ -116,6 +116,28 @@ public sealed class FormulaLibraryMenuTests
                     AutomationProperties.GetAutomationId(button) == "FunctionArgumentsOkButton");
                 ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 (await result).Should().Be(preview.Text);
+
+                var aggregate = InsertFunctionCatalogPlanner.BuildCatalog().Single(entry => entry.Name == "AGGREGATE");
+                var aggregateResult = (Task<string?>)show.Invoke(window, [aggregate])!;
+                await DrainAsync();
+                var aggregateDialog = window.OwnedWindows.Single(child =>
+                    AutomationProperties.GetAutomationId(child) == "FunctionArgumentsDialog");
+                var aggregateValues = new[] { "14", "6", "A1:A10", "2" };
+                for (var i = 0; i < aggregateValues.Length; i++)
+                {
+                    var id = $"FunctionArgumentBox{i}";
+                    aggregateDialog.GetVisualDescendants().OfType<TextBox>().Single(item =>
+                        AutomationProperties.GetAutomationId(item) == id).Text = aggregateValues[i];
+                }
+
+                await DrainAsync();
+                var aggregatePreview = aggregateDialog.GetVisualDescendants().OfType<TextBlock>().Single(item =>
+                    AutomationProperties.GetAutomationId(item) == "FunctionArgumentsPreviewText");
+                aggregatePreview.Text.Should().Be("=AGGREGATE(14, 6, A1:A10, 2)");
+                aggregateDialog.GetVisualDescendants().OfType<Button>().Single(button =>
+                    AutomationProperties.GetAutomationId(button) == "FunctionArgumentsOkButton")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                (await aggregateResult).Should().Be(aggregatePreview.Text);
             }
             finally
             {
