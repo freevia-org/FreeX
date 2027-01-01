@@ -760,6 +760,33 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_StacksPairedScriptsAndPreservesNestedBases() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromEquation(new Equation([
+                MathRun.SubSuperscript("BASE", "LOW", "HIGH"),
+                MathRun.Superscript(new Equation([MathRun.Fraction("num", "den")]), Equation.FromText("power"))])));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToArray();
+            var text = ops.OfType<PdfText>().ToArray();
+            var basis = text.Single(t => t.Text == "BASE");
+            var lower = text.Single(t => t.Text == "LOW");
+            var upper = text.Single(t => t.Text == "HIGH");
+            lower.X.Should().BeApproximately(upper.X, 0.01);
+            lower.Y.Should().BeLessThan(basis.Y);
+            upper.Y.Should().BeGreaterThan(basis.Y);
+            text.Should().Contain(t => t.Text == "num");
+            text.Should().Contain(t => t.Text == "den");
+            text.Should().Contain(t => t.Text == "power");
+            ops.OfType<PdfLine>().Should().NotBeEmpty("the nested fraction retains its bar");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_CentersUpperAndLowerEquationLimits() =>
         Session.Dispatch(() =>
         {
