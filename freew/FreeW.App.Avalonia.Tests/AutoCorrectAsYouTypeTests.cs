@@ -83,6 +83,27 @@ public sealed class AutoCorrectAsYouTypeTests
     }
 
     [Fact]
+    public async Task AutoLink_preserves_punctuation_outside_the_link_in_a_cell()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var table = Table.Create(1, 1);
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.AutoCorrectOptions = AutoCorrectOptions.AllOff;
+            view.PlaceCaretInCell(0, 0, 0, 0, 0);
+            view.SimulateTextInputForTest("see https://example.com. ");
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.PlainText.Should().Be("See https://example.com. ");
+            paragraph.Runs.Where(r => r.HyperlinkUrl is not null)
+                .Select(r => r.Text).Should().Equal("https://example.com");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Cell_autocorrection_tracks_only_the_new_text()
     {
         await Session.Dispatch(() =>

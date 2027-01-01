@@ -343,6 +343,21 @@ public class AutoCorrectTests
     }
 
     [Theory]
+    [InlineData("see https://example.com.", "https://example.com.", "https://example.com")]
+    [InlineData("mail me@example.com,", "me@example.com,", "mailto:me@example.com")]
+    [InlineData("visit www.example.com!", "www.example.com!", "http://www.example.com")]
+    public void Hyperlink_PreservesTrailingPunctuationOutsideTheLink(string before, string token, string target)
+    {
+        var result = AutoCorrect.Evaluate(before, ' ');
+
+        result.Outcome.Should().Be(AutoFormatOutcomeKind.Hyperlink);
+        result.DeleteBefore.Should().Be(token.Length);
+        result.Insert.Should().Be(token + " ");
+        result.LinkTarget.Should().Be(target);
+        result.LinkTrailingPunctuationLength.Should().Be(1);
+    }
+
+    [Theory]
     [InlineData("just a word")]
     [InlineData("not.a.url")]      // dots but no scheme/www/@
     [InlineData("@example.com")]   // empty local part
