@@ -60,6 +60,12 @@ public class NTReferenceArgumentTests
         sheet.GetValue(at(2, 5)).Should().Be(ErrorValue.Value);
         sheet.GetValue(at(3, 5)).Should().Be(new NumberValue(1));
 
+        // IFERROR gives values, not a reference, so N takes them one by one.
+        var (values, atValues) = Evaluate("N(IFERROR(A1:A3,0))");
+        values.GetValue(atValues(1, 5)).Should().Be(new NumberValue(5));
+        values.GetValue(atValues(2, 5)).Should().Be(new NumberValue(0));
+        values.GetValue(atValues(3, 5)).Should().Be(new NumberValue(1));
+
         var (constant, atConstant) = Evaluate("N({1,2})");
         constant.GetValue(atConstant(1, 5)).Should().Be(new NumberValue(1));
         constant.GetValue(atConstant(1, 6)).Should().Be(new NumberValue(2));

@@ -127,19 +127,25 @@ public sealed partial class FormulaEvaluator
     /// <summary>Whether a dimension of size <paramref name="source"/> can broadcast to <paramref name="target"/> (equal, or either side is 1).</summary>
     private static bool CanBroadcast(int target, int source) => target == source || target == 1 || source == 1;
 
+    // IFERROR and IFNA give values, never a reference (their arguments are value class in Excel's
+    // function table): =N(IFERROR(A1:A5,0)) takes the five values one by one, where N of the
+    // reference A1:A5 itself reads only A1.
     private ScalarValue EvaluateIfError(FunctionCallNode node, IEvalContext context)
     {
         if (node.Arguments.Count != 2) return ErrorValue.Value;
         var value = EvaluateArrayOperand(node.Arguments[0], context);
         if (value is RangeValue range)
         {
-            if (!RangeHasMatchingError(range, _ => true)) return value;
+            if (!RangeHasMatchingError(range, _ => true)) return AsValues(value);
             var fallback = EvaluateArrayOperand(node.Arguments[1], context);
             return ReplaceRangeErrors(range, fallback, _ => true);
         }
 
-        return value is ErrorValue ? EvaluateArrayOperand(node.Arguments[1], context) : value;
+        return AsValues(value is ErrorValue ? EvaluateArrayOperand(node.Arguments[1], context) : value);
     }
+
+    private static ScalarValue AsValues(ScalarValue value) =>
+        value is RangeValue { IsSheetReference: true } reference ? reference with { IsSheetReference = false } : value;
 
     private ScalarValue EvaluateIfNa(FunctionCallNode node, IEvalContext context)
     {
@@ -147,12 +153,12 @@ public sealed partial class FormulaEvaluator
         var value = EvaluateArrayOperand(node.Arguments[0], context);
         if (value is RangeValue range)
         {
-            if (!RangeHasMatchingError(range, IsNAError)) return value;
+            if (!RangeHasMatchingError(range, IsNAError)) return AsValues(value);
             var fallback = EvaluateArrayOperand(node.Arguments[1], context);
             return ReplaceRangeErrors(range, fallback, IsNAError);
         }
 
-        return value is ErrorValue e && IsNAError(e) ? EvaluateArrayOperand(node.Arguments[1], context) : value;
+        return AsValues(value is ErrorValue e && IsNAError(e) ? EvaluateArrayOperand(node.Arguments[1], context) : value);
     }
 
     private static bool RangeHasMatchingError(RangeValue range, Func<ErrorValue, bool> catches)
