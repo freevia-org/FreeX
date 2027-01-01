@@ -37,9 +37,10 @@ public sealed class LinkedTextBoxFlowTests
         var (doc, owner, _) = Chain();
         var run = owner.TextParagraphs[0].Runs[0];
         run.Formatting = RunFormatting.Default with { Bold = true };
-        run.FormatRevision = new(RunFormatting.Default, "Alice", null);
+        run.FormatRevision = new(RunFormatting.Default with { Italic = true }, "Alice", null);
         var plan = LinkedTextBoxFlowPlanner.BuildTextPlan(owner, doc, new(ReviewDisplayMode.Original))!;
         plan.Paragraphs[0].Runs[0].Formatting.Bold.Should().BeFalse();
+        plan.Paragraphs[0].Runs[0].Formatting.Italic.Should().BeTrue();
         run.Formatting.Bold.Should().BeTrue();
     }
 
