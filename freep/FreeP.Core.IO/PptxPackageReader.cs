@@ -3634,9 +3634,10 @@ public static class PptxPackageReader
         // Build a dict: modelId → (type, text)
         var points = new Dictionary<string, (string type, string text, bool isAsst)>(StringComparer.OrdinalIgnoreCase);
         var formattedPoints = new Dictionary<string, SmartArtFormattedText>(StringComparer.OrdinalIgnoreCase);
-        var preserveChevronText = family == SmartArtFamily.Process &&
-            layoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().ToLowerInvariant()
-                is "chevronprocess" or "basicchevronprocess" or "closedchevronprocess";
+        var layoutName = layoutUniqueId.Replace('\\', '/').Trim().Split('/').Last().ToLowerInvariant();
+        var preserveAuthoredText = (family == SmartArtFamily.Process &&
+            layoutName is "chevronprocess" or "basicchevronprocess" or "closedchevronprocess") ||
+            (family == SmartArtFamily.List && layoutName == "verticalblocklist");
         foreach (var pt in ptLst.Elements(dgmNsData + "pt"))
         {
             var modelId = pt.Attribute("modelId")?.Value ?? string.Empty;
@@ -3659,7 +3660,7 @@ public static class PptxPackageReader
             if (!string.IsNullOrWhiteSpace(modelId))
             {
                 points[modelId] = (type, text, type == "asst");
-                if (preserveChevronText && tEl is not null && tEl.Elements(aNsData + "p").Any())
+                if (preserveAuthoredText && tEl is not null && tEl.Elements(aNsData + "p").Any())
                     formattedPoints[modelId] = new SmartArtFormattedText(text, ReadTxBody(tEl, scheme));
             }
         }
