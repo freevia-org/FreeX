@@ -647,10 +647,11 @@ public sealed class AvaloniaChartRenderer
             var shape = isThreeD ? _chart.ResolveBarShape(series.SeriesIndex) : ChartBarShape.Box;
             if (shape != ChartBarShape.Box)
             {
+                var faces = ChartBarShapeGeometry.BuildPixelFaces(
+                    shape, horizontal, bar.Rect, bar.Value, _plotArea, _threeDBarDepth);
                 if (barColor is { } shapeFill)
                 {
-                    foreach (var face in ChartBarShapeGeometry.BuildPixelFaces(
-                                 shape, horizontal, bar.Rect, bar.Value, _plotArea, _threeDBarDepth))
+                    foreach (var face in faces)
                     {
                         var faceColor = ChartBarShapeGeometry.Shade(shapeFill, face.Shade);
                         canvas.Children.Add(new AvaloniaPolygon
@@ -662,6 +663,21 @@ public sealed class AvaloniaChartRenderer
                         });
                     }
                 }
+                var (outline, thickness) = PointOutline(series.SeriesIndex, bar.PointIndex, stroke, barStrokeThickness);
+                var seriesFormat = FindSeriesFormat(series.SeriesIndex);
+                var pointFormat = ChartStylePlanner.FindPointFillFormat(_chart, series.SeriesIndex, bar.PointIndex);
+                var hasAuthoredOutline = seriesFormat?.ResolveStrokeColor(_theme) is not null ||
+                    seriesFormat?.StrokeThickness is not null || pointFormat?.ResolveStrokeColor(_theme) is not null ||
+                    pointFormat?.StrokeThickness is not null;
+                var silhouette = ChartBarShapeGeometry.Outline(faces);
+                if (hasAuthoredOutline && outline is not null && thickness > 0 && silhouette.Count >= 3)
+                    canvas.Children.Add(new AvaloniaPolygon
+                    {
+                        Points = silhouette.Select(p => new AvaloniaPoint(p.X, p.Y)).ToList(),
+                        Stroke = outline,
+                        StrokeThickness = thickness,
+                        StrokeDashArray = ToAvaloniaStrokeDashArray(seriesFormat?.DashStyle)
+                    });
 
                 continue;
             }
