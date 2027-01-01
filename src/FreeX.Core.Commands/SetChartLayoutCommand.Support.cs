@@ -235,7 +235,7 @@ public sealed partial class SetChartLayoutCommand
 
     private static void EnforcePercentageDataLabelSupport(ChartModel chart)
     {
-        if (ChartTypeSupport.SupportsPercentageDataLabels(chart.Type))
+        if (ChartTypeSupport.SupportsPercentageDataLabels(chart))
             return;
 
         chart.ShowDataLabelPercentage = false;

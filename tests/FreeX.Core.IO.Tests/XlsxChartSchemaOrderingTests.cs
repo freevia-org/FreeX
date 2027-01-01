@@ -46,6 +46,24 @@ public sealed class XlsxChartSchemaOrderingTests
     }
 
     [Fact]
+    public void PercentStackedLine_PreservesPercentageLabelsOnReload()
+    {
+        var workbook = CreateLineChartWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.LineGrouping = ChartLineGrouping.PercentStacked;
+        chart.ShowDataLabelPercentage = true;
+
+        var saved = XlsxPackageTestHelper.SaveToBytes(workbook);
+        SchemaErrors(saved).Should().BeEmpty();
+        var reloaded = AssertReloadedSingleChart(saved, ChartType.Line, "Revenue trend", "A1", "C6");
+        reloaded.LineGrouping.Should().Be(ChartLineGrouping.PercentStacked);
+        reloaded.ShowDataLabelPercentage.Should().BeTrue();
+        LoadChartXml(saved).Descendants(ChartNs + "lineChart").Single()
+            .Element(ChartNs + "dLbls")!.Element(ChartNs + "showPercent")!
+            .Attribute("val")!.Value.Should().Be("1");
+    }
+
+    [Fact]
     public void PieChart_WithLabelsAndFirstSliceAngle_ProducesSchemaValidOrder()
     {
         var saved = XlsxPackageTestHelper.SaveToBytes(CreatePieChartWorkbook());

@@ -239,6 +239,7 @@ internal static class XlsxFormControlMapper
 
     private static readonly XNamespace VmlNs = "urn:schemas-microsoft-com:vml";
     private static readonly XNamespace ExcelVmlNs = "urn:schemas-microsoft-com:office:excel";
+    private static readonly XNamespace OfficeNs = "urn:schemas-microsoft-com:office:office";
     private const string VmlDrawingRelationshipType =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing";
 
@@ -278,11 +279,14 @@ internal static class XlsxFormControlMapper
         if (root is null)
             return null;
 
+        // A renamed control keeps its shape id in o:spid and takes its name as the VML id
+        // (<v:shape id="btnGo" o:spid="_x0000_s1025">), so o:spid is read too.
         var targetSuffix = "s" + shapeId.Value.ToString(CultureInfo.InvariantCulture);
         foreach (var shape in root.Descendants(VmlNs + "shape"))
         {
-            var id = shape.Attribute("id")?.Value;
-            if (string.IsNullOrEmpty(id) || !id.EndsWith(targetSuffix, StringComparison.Ordinal))
+            var matches = new[] { shape.Attribute(OfficeNs + "spid")?.Value, shape.Attribute("id")?.Value }
+                .Any(id => !string.IsNullOrEmpty(id) && id.EndsWith(targetSuffix, StringComparison.Ordinal));
+            if (!matches)
                 continue;
 
             return shape;
@@ -302,10 +306,30 @@ internal static class XlsxFormControlMapper
         if (textbox is null)
             return null;
 
-        // The caption text is the concatenated text of the textbox content (one or more <div> lines,
-        // possibly wrapping <font> runs). XElement.Value already flattens descendant text.
-        return NullIfWhiteSpace(textbox.Value);
+        // The caption is HTML: each <div> is a line, <br/> breaks one, and a run of white space,
+        // line breaks included, is one space (Excel wraps a long caption inside its <font> text
+        // when it writes the part). Taken raw, "Check me" read as "\n   Check\n   me\n   ".
+        var blocks = textbox.Elements().ToList();
+        var lines = blocks.Count == 0
+            ? [CollapseHtmlWhiteSpace(textbox.Value)]
+            : blocks.Select(block => string.Join("\n", HtmlText(block).Split(LineBreak).Select(CollapseHtmlWhiteSpace)));
+        return NullIfWhiteSpace(string.Join("\n", lines));
     }
+
+    private static string HtmlText(XElement element) =>
+        string.Concat(element.Nodes().Select(node => node switch
+        {
+            XText text => text.Value,
+            XElement { Name.LocalName: "br" } => LineBreak.ToString(),
+            XElement child => HtmlText(child),
+            _ => "",
+        }));
+
+    // A <br/>, kept apart from the text's own line breaks, which are white space.
+    private const char LineBreak = '\u2028';
+
+    private static string CollapseHtmlWhiteSpace(string text) =>
+        System.Text.RegularExpressions.Regex.Replace(text, @"[ \t\r\n]+", " ").Trim();
 
     private static string? ResolveVmlDrawingPath(
         ZipArchive archive,

@@ -53,7 +53,8 @@ public enum EquationVisualElementKind
     Bar,
     Delimiter,
     GroupChar,
-    FunctionApply
+    FunctionApply,
+    Limit
 }
 
 public enum EquationVisualBaselineRole
@@ -639,14 +640,12 @@ public static class EquationVisualPlanner
                 AddScriptElement(run, segments, elements, depth, includeSubscript: true, includeSuperscript: true);
                 break;
 
-            // A limit (m:limLow / m:limUpp) is drawn with the script geometry until it has its own
-            // centred-below layout: the limit expression is small and attached to its base.
             case MathRunKind.LowerLimit:
-                AddScriptElement(run, segments, elements, depth, includeSubscript: true, includeSuperscript: false);
+                AddScriptElement(run, segments, elements, depth, includeSubscript: true, includeSuperscript: false, centeredLimit: true);
                 break;
 
             case MathRunKind.UpperLimit:
-                AddScriptElement(run, segments, elements, depth, includeSubscript: false, includeSuperscript: true);
+                AddScriptElement(run, segments, elements, depth, includeSubscript: false, includeSuperscript: true, centeredLimit: true);
                 break;
 
             case MathRunKind.Fraction:
@@ -719,7 +718,8 @@ public static class EquationVisualPlanner
         List<EquationVisualElement> elements,
         int depth,
         bool includeSubscript,
-        bool includeSuperscript)
+        bool includeSuperscript,
+        bool centeredLimit = false)
     {
         var basePlan = BuildSlotPlan(run.ScriptBaseEquation, depth);
         var subscriptPlan = includeSubscript ? BuildSlotPlan(run.ScriptSubEquation, depth) : null;
@@ -739,7 +739,7 @@ public static class EquationVisualPlanner
             return;
 
         segments.AddRange(runSegments);
-        elements.Add(EquationVisualElement.Script(
+        var element = EquationVisualElement.Script(
             run.LinearText,
             baseText,
             includeSubscript ? subscriptText : string.Empty,
@@ -747,7 +747,8 @@ public static class EquationVisualPlanner
             runSegments,
             basePlan,
             subscriptPlan,
-            superscriptPlan));
+            superscriptPlan);
+        elements.Add(centeredLimit ? element with { Kind = EquationVisualElementKind.Limit } : element);
     }
 
     private static void AddFractionElement(
@@ -1394,6 +1395,11 @@ public static class EquationVisualPlanner
                     "operand=" + NormalizeSignatureText(element.Operand),
                     "operatorScale=" + FormatDouble(LargeOperatorFontSizeScale),
                     "operandScale=" + FormatDouble(StructureFontSizeScale)),
+            EquationVisualElementKind.Limit =>
+                string.Join("|", "geometry=limit", "placement=above-below",
+                    "base=" + NormalizeSignatureText(element.BaseText),
+                    "lower=" + NormalizeSignatureText(element.ScriptSubscriptText),
+                    "upper=" + NormalizeSignatureText(element.ScriptSuperscriptText)),
             EquationVisualElementKind.Matrix or EquationVisualElementKind.EquationArray =>
                 string.Join(
                     "|",

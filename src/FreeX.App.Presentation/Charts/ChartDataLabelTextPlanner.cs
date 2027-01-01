@@ -25,7 +25,7 @@ public static class ChartDataLabelTextPlanner
     {
         ArgumentNullException.ThrowIfNull(chart);
         return chart.ShowDataLabelPercentage
-            && ChartTypeSupport.SupportsPercentageDataLabels(chart.Type);
+            && ChartTypeSupport.SupportsPercentageDataLabels(chart);
     }
 
     public static bool IsPercentStackedChart(ChartModel chart)
@@ -197,7 +197,7 @@ public static class ChartDataLabelTextPlanner
     private static string FormatLabelValue(ChartModel chart, double value, string? formatCode, bool showPercentage) =>
         !string.IsNullOrWhiteSpace(formatCode)
             ? NumberFormatter.Format(new NumberValue(value), formatCode)
-            : showPercentage && ChartTypeSupport.SupportsPercentageDataLabels(chart.Type)
+            : showPercentage && ChartTypeSupport.SupportsPercentageDataLabels(chart)
                 ? value.ToString("0%", CultureInfo.InvariantCulture)
                 : FormatAxisValue(chart.DataLabelNumberFormat, value);
 
