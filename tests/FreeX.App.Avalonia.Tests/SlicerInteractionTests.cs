@@ -98,6 +98,13 @@ public sealed class SlicerInteractionTests
                 host.Show();
                 host.UpdateLayout();
                 var tiles = canvas.Children.OfType<Canvas>().Single();
+                var secondTile = tiles.Children.OfType<Border>().Skip(1).First();
+                var tilePoint = secondTile.TranslatePoint(
+                    new Point(secondTile.Bounds.Width / 2, secondTile.Bounds.Height / 2), host)!.Value;
+                host.MouseMove(tilePoint, RawInputModifiers.None);
+                host.MouseDown(tilePoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+                host.MouseUp(tilePoint, MouseButton.Right, RawInputModifiers.None);
+                slicer.SelectedItems.Should().Equal("A");
                 tiles.Children.OfType<Border>().First().Focus().Should().BeTrue();
 
                 void Press(Key key, PhysicalKey physical)
@@ -115,6 +122,12 @@ public sealed class SlicerInteractionTests
                 slicer.SelectedItems.Should().Equal("B");
 
                 var clear = canvas.Children.OfType<Button>().Single(button => button.GetType() == typeof(Button));
+                var clearPoint = clear.TranslatePoint(
+                    new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
+                host.MouseMove(clearPoint, RawInputModifiers.None);
+                host.MouseDown(clearPoint, MouseButton.Right, RawInputModifiers.RightMouseButton);
+                host.MouseUp(clearPoint, MouseButton.Right, RawInputModifiers.None);
+                slicer.SelectedItems.Should().Equal("B");
                 clear.Focus().Should().BeTrue();
                 Press(Key.Enter, PhysicalKey.Enter);
                 slicer.SelectedItems.Should().BeEmpty();

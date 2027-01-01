@@ -25,6 +25,31 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewReviewTests
 {
+    [Fact]
+    public async Task OriginalView_MeasuresPreviousCharacterFormattingWithoutChangingTheModel()
+    {
+        var originalWidth = 0d;
+        var currentWidth = 0d;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            var run = new Run("W", new RunFormatting { FontSizePt = 36 });
+            run.FormatRevision = new(new RunFormatting { FontSizePt = 10 }, "Alice", null);
+            paragraph.Runs.Add(run);
+            doc.Blocks.Add(paragraph);
+            var view = Build(doc);
+            view.ApplyDisplayForReview(ReviewDisplayMode.Original);
+            originalWidth = view.ReviewGlyphsForTest.Single(g => g.Ch == 'W').Rect.Width;
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            currentWidth = view.ReviewGlyphsForTest.Single(g => g.Ch == 'W').Rect.Width;
+            ((Paragraph)view.Document.Blocks[0]).Runs.Single().Formatting.FontSizePt.Should().Be(36);
+        });
+        if (!ran) return;
+        currentWidth.Should().BeGreaterThan(originalWidth * 2);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
