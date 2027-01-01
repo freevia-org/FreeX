@@ -161,6 +161,8 @@ public sealed partial class FormulaEvaluator
             case UnaryOperator.Percent:
                 value /= 100.0;
                 return NumericScalarEvaluationState.Value;
+            case UnaryOperator.Plus:
+                return NumericScalarEvaluationState.Value;
             default:
                 return NumericScalarEvaluationState.Unsupported;
         }
@@ -683,6 +685,9 @@ public sealed partial class FormulaEvaluator
             UnaryOperator.ImplicitIntersection => ImplicitIntersectionOp(node.Operand, operand, context),
             UnaryOperator.Negate => NegateOp(operand),
             UnaryOperator.Percent => PercentOp(operand),
+            UnaryOperator.Plus => operand is RangeValue { IsSheetReference: true } reference
+                ? reference with { IsSheetReference = false }
+                : operand,
             _ => throw new FormulaEvalException("#VALUE!", $"Unknown unary operator: {node.Operator}")
         };
     }
