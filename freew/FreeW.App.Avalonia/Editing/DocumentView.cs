@@ -32886,6 +32886,13 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
+        if (TrackChangesEnabled && run.Revision == RevisionKind.None)
+        {
+            run.Revision = RevisionKind.Inserted;
+            run.RevisionAuthor = RevisionAuthor;
+            run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+        }
+
         if (_nestedCaret is not null)
         {
             var source = new TextDocument();
