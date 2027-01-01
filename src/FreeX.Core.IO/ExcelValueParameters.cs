@@ -81,7 +81,80 @@ internal static class ExcelValueParameters
     /// Sets the classes in place; true when one changed. <paramref name="calledName"/> gives the
     /// function name a by-name call's first token refers to (_xlfn.DECIMAL), or null.
     /// </summary>
-    public static bool UseValueClass(Ptg[] tokens, Func<Ptg, string?> calledName)
+    public static bool UseValueClass(Ptg[] tokens, Func<Ptg, string?> calledName) =>
+        BuildTree(tokens) is { } root && Walk(root, forcedArray: false, calledName);
+
+    /// <summary>
+    /// Whether a formula Excel 365 evaluates as a dynamic array gives another result as a plain
+    /// .xls formula, so that Excel's own .xls save makes it an array formula ({=SUM(LEN(A1:A3))}):
+    /// a range, or a name that may be one, where a value is taken (an operator's operand, a value
+    /// argument, the whole formula), or ROW or COLUMN of a range. A plain formula would take such
+    /// a range for its own row only. =A1+B1, =SUM(A1:A3) and =VLOOKUP(2,A1:B3,2,FALSE) stay plain,
+    /// as Excel keeps them. <paramref name="isRange"/> says whether a name token may stand for more
+    /// than one cell; it is also asked about a cell in another sheet, which may stand for a name in
+    /// a linked workbook. True also for a formula whose tokens cannot be read, which an array keeps as it is.
+    /// </summary>
+    public static bool NeedsArray(Ptg[] tokens, Func<Ptg, string?> calledName, Func<Ptg, bool> isRange) =>
+        BuildTree(tokens) is not { } root || TakesArray(root, Context.Value, calledName, isRange);
+
+    private enum Context { Value, Reference, Array }
+
+    private static bool TakesArray(Node node, Context context, Func<Ptg, string?> calledName, Func<Ptg, bool> isRange)
+    {
+        switch (node.Token)
+        {
+            case AreaPtgBase or Area3DPtg or AreaNPtg:
+                return context == Context.Value;
+            case NamePtg or NameXPtg or Ref3DPtg:
+                return context == Context.Value && isRange(node.Token);
+            case RangePtg or UnionPtg or IntersectionPtg:
+                // A range made by an operator (A1:B1 C1:C3) is taken as a reference.
+                return context == Context.Value ||
+                    node.Arguments.Any(argument => TakesArray(argument, Context.Reference, calledName, isRange));
+            case ParenthesisPtg:
+                return TakesArray(node.Arguments[0], context, calledName, isRange);
+            case AttrPtg:
+                // SUM of one argument, which takes a reference.
+                return TakesArray(node.Arguments[0], Context.Reference, calledName, isRange);
+            case AbstractFunctionPtg function:
+            {
+                var byName = function.FunctionIndex == 255;
+                var name = FunctionName(node, calledName);
+                if (name is "ROW" or "COLUMN" && node.Arguments.Length == 1 &&
+                    node.Arguments[0].Token is AreaPtgBase or Area3DPtg or NamePtg or NameXPtg)
+                {
+                    return true;
+                }
+
+                var classes = name is not null && ExcelClasses.TryGetValue(name, out var known) ? known : null;
+                for (var index = byName ? 1 : 0; index < node.Arguments.Length; index++)
+                {
+                    var argument = byName ? index - 1 : index;
+                    var argumentContext = classes is not null
+                        ? classes[Math.Min(argument, classes.Length - 1)] == 'V' ? Context.Value : Context.Reference
+                        : byName
+                            ? Context.Reference
+                            : function.GetParameterClass(argument) switch
+                            {
+                                Ptg.CLASS_VALUE => Context.Value,
+                                Ptg.CLASS_ARRAY => Context.Array,
+                                _ => Context.Reference,
+                            };
+                    if (TakesArray(node.Arguments[index], argumentContext, calledName, isRange))
+                        return true;
+                }
+
+                return false;
+            }
+            case OperationPtg:
+                // An operator takes values: a range there is evaluated as an array.
+                return node.Arguments.Any(argument => TakesArray(argument, Context.Value, calledName, isRange));
+            default:
+                return false;
+        }
+    }
+
+    private static Node? BuildTree(Ptg[] tokens)
     {
         var stack = new Stack<Node>();
         foreach (var token in tokens)
@@ -89,27 +162,27 @@ internal static class ExcelValueParameters
             switch (token)
             {
                 case MemAreaPtg or MemErrPtg or MemFuncPtg:
-                    return false; // a reference subexpression: left as NPOI writes it
+                    return null; // a reference subexpression: left as NPOI writes it
                 case AttrPtg { IsSum: false }:
                     continue; // IF, CHOOSE and their jumps, spaces, volatile: no operand of their own
                 case AttrPtg:
                     if (!TryPush(stack, token, 1))
-                        return false;
+                        return null;
                     continue; // SUM of one argument, which takes a reference
                 case ParenthesisPtg:
                     if (!TryPush(stack, token, 1))
-                        return false;
+                        return null;
                     continue;
                 case OperationPtg operation:
                     if (!TryPush(stack, token, operation.NumberOfOperands))
-                        return false;
+                        return null;
                     continue;
                 default:
                     stack.Push(new Node(token, []));
                     continue;
             }
         }
-        return stack.Count == 1 && Walk(stack.Pop(), forcedArray: false, calledName);
+        return stack.Count == 1 ? stack.Pop() : null;
     }
 
     private static bool TryPush(Stack<Node> stack, Ptg token, int count)
