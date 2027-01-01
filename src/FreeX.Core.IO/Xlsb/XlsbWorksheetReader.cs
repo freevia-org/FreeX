@@ -57,6 +57,7 @@ internal sealed class XlsbWorksheetReader
         XAttribute[]? strongPassword = null;
         XElement? rowBreaks = null, colBreaks = null, currentBreaks = null, tableParts = null;
         var row = -1;
+        string? defaultRowHeight = null;
 
         for (var i = 0; i < records.Count; i++)
         {
@@ -88,8 +89,12 @@ internal sealed class XlsbWorksheetReader
                     currentView?.Add(ReadSelection(r));
                     break;
                 case XlsbRecordType.WsFmtInfo:
-                    _elements.Add(ReadSheetFormat(r));
+                {
+                    var format = ReadSheetFormat(r);
+                    defaultRowHeight = format.Attr("defaultRowHeight");
+                    _elements.Add(format);
                     break;
+                }
                 case XlsbRecordType.BeginColInfos:
                     cols = new XElement(M("cols"));
                     _elements.Add(cols);
@@ -102,7 +107,7 @@ internal sealed class XlsbWorksheetReader
                     _elements.Add(sheetData);
                     break;
                 case XlsbRecordType.RowHdr:
-                    (row, currentRow) = ReadRow(r);
+                    (row, currentRow) = ReadRow(r, defaultRowHeight);
                     sheetData?.Add(currentRow);
                     break;
                 case XlsbRecordType.CellMeta:
@@ -426,7 +431,7 @@ internal sealed class XlsbWorksheetReader
         return col;
     }
 
-    private static (int Row, XElement Element) ReadRow(XlsbPayloadReader r)
+    private static (int Row, XElement Element) ReadRow(XlsbPayloadReader r, string? defaultRowHeight)
     {
         var index = r.I32();
         var style = r.I32();
@@ -439,10 +444,16 @@ internal sealed class XlsbWorksheetReader
             row.SetAttributeValue("s", style);
             row.SetAttributeValue("customFormat", "1");
         }
+        // Every row holds its height; one Excel fitted to its contents has no fUnsynced, and is
+        // written, as in an .xlsx, as ht without customHeight where it is not the default height.
         if ((flags & 0x2000) != 0)
         {
             row.SetAttributeValue("ht", Num(height / 20.0));
             row.SetAttributeValue("customHeight", "1");
+        }
+        else if (height > 0 && Num(height / 20.0) != defaultRowHeight)
+        {
+            row.SetAttributeValue("ht", Num(height / 20.0));
         }
         if ((flags & 0x1000) != 0) row.SetAttributeValue("hidden", "1");
         var level = (flags >> 8) & 0x7;
