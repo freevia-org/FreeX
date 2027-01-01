@@ -26,7 +26,7 @@ public sealed class InsertCrossReferenceCommand(
             return composite.Commands.All(child => AllowsHistory(child, context, allowReference));
         if (command is not InsertCrossReferenceCommand reference)
             return true;
-        if (!allowReference)
+        if (!allowReference && !reference.IsTrackedInsertion)
             return false;
 
         var host = ParagraphAt(context, reference.HostBlockIndex);
@@ -39,6 +39,7 @@ public sealed class InsertCrossReferenceCommand(
     }
 
     private int HostBlockIndex => hostBlockIndex;
+    private bool IsTrackedInsertion => fieldRun.Revision == RevisionKind.Inserted;
 
     private static bool IsLocked(Paragraph paragraph)
     {

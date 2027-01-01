@@ -496,7 +496,9 @@ public sealed class DocumentReferenceEditingCoordinator
         CrossRefType type,
         CrossRefTarget target,
         CrossRefInsertAs insertAs,
-        bool hyperlink)
+        bool hyperlink,
+        string? revisionAuthor = null,
+        string? revisionDateXml = null)
     {
         var plan = CrossReferences.PlanInsertion(
             _session.Document,
@@ -506,6 +508,12 @@ public sealed class DocumentReferenceEditingCoordinator
             hyperlink,
             sourceBlockIndex);
         var hostBlockIndex = ResolveHostParagraph(preferredHostBlockIndex);
+        if (revisionAuthor is not null)
+        {
+            plan.FieldRun.Revision = RevisionKind.Inserted;
+            plan.FieldRun.RevisionAuthor = revisionAuthor;
+            plan.FieldRun.RevisionDateXml = revisionDateXml;
+        }
         var commands = new List<IDocumentCommand>();
         if (hostBlockIndex < 0)
         {
