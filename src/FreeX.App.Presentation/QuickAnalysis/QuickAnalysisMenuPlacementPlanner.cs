@@ -32,61 +32,21 @@ public static class QuickAnalysisMenuPlacementPlanner
             columnHeaderHeight + (row.TopOffset + row.Height) * zoomFactor + MenuOffset);
     }
 
+    // Split panes can repeat addresses and place the scrollable band after a
+    // higher-numbered pinned band. Metrics are in display order.
     private static RowMetric? FindLastVisibleRowInSelection(IReadOnlyList<RowMetric> metrics, uint startRow, uint endRow)
     {
-        var index = FindLastRowIndexAtOrBefore(metrics, endRow);
-        return index >= 0 && metrics[index].Row >= startRow ? metrics[index] : null;
+        for (var i = metrics.Count - 1; i >= 0; i--)
+            if (metrics[i].Row >= startRow && metrics[i].Row <= endRow)
+                return metrics[i];
+        return null;
     }
 
     private static ColMetric? FindLastVisibleColumnInSelection(IReadOnlyList<ColMetric> metrics, uint startCol, uint endCol)
     {
-        var index = FindLastColumnIndexAtOrBefore(metrics, endCol);
-        return index >= 0 && metrics[index].Col >= startCol ? metrics[index] : null;
-    }
-
-    private static int FindLastRowIndexAtOrBefore(IReadOnlyList<RowMetric> metrics, uint target)
-    {
-        var low = 0;
-        var high = metrics.Count - 1;
-        var result = -1;
-
-        while (low <= high)
-        {
-            var mid = low + ((high - low) / 2);
-            if (metrics[mid].Row <= target)
-            {
-                result = mid;
-                low = mid + 1;
-            }
-            else
-            {
-                high = mid - 1;
-            }
-        }
-
-        return result;
-    }
-
-    private static int FindLastColumnIndexAtOrBefore(IReadOnlyList<ColMetric> metrics, uint target)
-    {
-        var low = 0;
-        var high = metrics.Count - 1;
-        var result = -1;
-
-        while (low <= high)
-        {
-            var mid = low + ((high - low) / 2);
-            if (metrics[mid].Col <= target)
-            {
-                result = mid;
-                low = mid + 1;
-            }
-            else
-            {
-                high = mid - 1;
-            }
-        }
-
-        return result;
+        for (var i = metrics.Count - 1; i >= 0; i--)
+            if (metrics[i].Col >= startCol && metrics[i].Col <= endCol)
+                return metrics[i];
+        return null;
     }
 }
