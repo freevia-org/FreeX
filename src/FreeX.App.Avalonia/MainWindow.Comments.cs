@@ -184,7 +184,7 @@ public sealed partial class MainWindow
         var initialExecution = true;
         var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
         {
-            var target = initialExecution ? address : _session.SelectedRange.Start;
+            var target = initialExecution ? address : _session.ActiveCell;
             initialExecution = false;
             return createCommand(target);
         });

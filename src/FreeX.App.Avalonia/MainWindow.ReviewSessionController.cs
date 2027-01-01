@@ -17,7 +17,7 @@ public sealed partial class MainWindow
             () => _session.ActiveSheet.Id,
             () => targetAddress is { } address
                 ? address.Sheet == _session.ActiveSheet.Id ? new GridRange(address, address) : null
-                : _session.SelectedRange,
+                : new GridRange(_session.ActiveCell, _session.ActiveCell),
             // r176: honour the configured author name, as the WPF shell has always done.
             // Hardcoding Environment.UserName here meant Options > User name silently did
             // nothing for comments in this shell, and every comment inserted on Linux/macOS
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         var initialExecution = true;
         return _session.ExecuteRepeatableCommandPreservingSelection(() =>
         {
-            var start = initialExecution ? fallbackRange.Start : _session.SelectedRange.Start;
+            var start = initialExecution ? fallbackRange.Start : _session.ActiveCell;
             initialExecution = false;
             return plan.CreateCommand(new GridRange(start, start));
         });
