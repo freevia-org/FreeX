@@ -363,7 +363,7 @@ public sealed partial class ChartDialogTests
                 DashStyle: ChartLineDashStyle.Dash,
                 MarkerStyle: ChartMarkerStyle.Diamond,
                 MarkerSize: 9,
-                NoLine: true));
+                NoLine: false));
         options.SeriesFormats.Should().ContainSingle(format => format.SeriesIndex == 0);
     }
 
