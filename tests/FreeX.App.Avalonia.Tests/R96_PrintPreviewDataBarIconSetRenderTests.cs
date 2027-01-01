@@ -41,6 +41,44 @@ public sealed class R96_PrintPreviewDataBarIconSetRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task BlackAndWhitePreviewSuppressesConditionalOverlays(bool icons)
+    {
+        await Session.Dispatch(() =>
+        {
+            var (workbook, sheet) = CreateWorkbook();
+            var first = new CellAddress(sheet.Id, 1, 1);
+            var last = new CellAddress(sheet.Id, 3, 1);
+            for (uint row = 1; row <= 3; row++)
+                sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue((row - 1) * 50));
+            sheet.PrintArea = new GridRange(first, last);
+            sheet.ConditionalFormats.Add(new ConditionalFormat
+            {
+                RuleType = icons ? CfRuleType.IconSet : CfRuleType.DataBar,
+                AppliesTo = new GridRange(first, last),
+                IconSetStyle = "3Arrows",
+                DataBarMinThresholdType = CfThresholdType.AutoMin,
+                DataBarMaxThresholdType = CfThresholdType.AutoMax
+            });
+
+            var color = BuildPreviewCanvas(workbook, sheet);
+            var colorCount = icons
+                ? color.Children.OfType<AvaloniaPolygonShape>().Count(p => p.Fill is not null)
+                : color.Children.OfType<AvaloniaRectangleShape>().Count(r => r.Fill is not null && !IsWhiteFill(r));
+            colorCount.Should().BeGreaterThan(0);
+
+            sheet.PrintBlackAndWhite = true;
+            var monochrome = BuildPreviewCanvas(workbook, sheet);
+            if (icons)
+                monochrome.Children.OfType<AvaloniaPolygonShape>().Where(p => p.Fill is not null).Should().BeEmpty();
+            else
+                monochrome.Children.OfType<AvaloniaRectangleShape>()
+                    .Where(r => r.Fill is not null && !IsWhiteFill(r)).Should().BeEmpty();
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task BuildPreviewPageView_FormulaThresholdsHideValues(bool icons)
     {
         await Session.Dispatch(() =>
