@@ -31567,7 +31567,7 @@ public sealed partial class DocumentView : Control
         {
             if (replacing)
             {
-                DeleteSelection();
+                DeleteSelection(pruneAnchors: false);
                 if (_caret.Block != hostIndex || NormalizedSelection() is not null)
                     return;
 
@@ -31598,6 +31598,9 @@ public sealed partial class DocumentView : Control
                 _caret.Offset);
             if (!result.Applied)
                 return;
+
+            if (replacing && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
+                bus.Execute(new PruneOrphanedNoteAndCommentAnchorsCommand());
 
             _cellCaret = null;
             _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);

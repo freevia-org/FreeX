@@ -576,6 +576,32 @@ public sealed class ReferencesTabTests
         host.PlainText.Should().Be("See Intro tail");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InsertCrossReference_replacing_note_restores_its_record_on_undo(bool endnote)
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See ");
+        host.Runs.Add(endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1));
+        host.Runs.Add(new Run(" tail"));
+        var view = ViewWith(target, host);
+        if (endnote)
+            view.Document.Endnotes[1] = new Endnote(1, "note");
+        else
+            view.Document.Footnotes[1] = new Footnote(1, "note");
+        view.SetBodySelectionForTest(1, 4, 1, 5);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        (endnote ? view.Document.Endnotes.ContainsKey(1) : view.Document.Footnotes.ContainsKey(1)).Should().BeFalse();
+        view.Undo();
+        (endnote ? view.Document.Endnotes.ContainsKey(1) : view.Document.Footnotes.ContainsKey(1)).Should().BeTrue();
+        host.Runs.Should().Contain(run => endnote ? run.EndnoteId == 1 : run.FootnoteId == 1);
+        view.Redo();
+        (endnote ? view.Document.Endnotes.ContainsKey(1) : view.Document.Footnotes.ContainsKey(1)).Should().BeFalse();
+    }
+
     [Fact]
     public void InsertCrossReference_replaces_selection_with_tracked_revisions()
     {
