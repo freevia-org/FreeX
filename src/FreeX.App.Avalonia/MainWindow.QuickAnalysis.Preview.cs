@@ -97,14 +97,25 @@ public sealed partial class MainWindow
         var sheet = _session.ActiveSheet;
         var conditionalPreview = QuickAnalysisConditionalPreview.Create(
             kind, sheet, range, route.ConditionalFormat, _session.Workbook.Uses1904DateSystem);
-        var selectionLeft = columns.Min(metric => metric.LeftOffset) + rowHeaderWidth;
-        var selectionTop = rows.Min(metric => metric.TopOffset) + columnHeaderHeight;
-        var selectionRight = columns.Max(metric => metric.LeftOffset + metric.Width) + rowHeaderWidth;
-        var selectionBottom = rows.Max(metric => metric.TopOffset + metric.Height) + columnHeaderHeight;
+        var spans = ResolveVisibleSelectionGridSpans(range, displayViewport.RowMetrics, displayViewport.ColMetrics).ToArray();
+        if (spans.Length == 0)
+            return;
+
+        // The popup is anchored to the last displayed selection. Keep preview cards near
+        // that same fragment when split panes repeat the selected addresses.
+        var anchorSpan = spans[^1];
+        var anchorFirstRow = displayViewport.RowMetrics[anchorSpan.RowIndex];
+        var anchorLastRow = displayViewport.RowMetrics[anchorSpan.RowIndex + anchorSpan.RowSpan - 1];
+        var anchorFirstColumn = displayViewport.ColMetrics[anchorSpan.ColIndex];
+        var anchorLastColumn = displayViewport.ColMetrics[anchorSpan.ColIndex + anchorSpan.ColSpan - 1];
+        var selectionLeft = anchorFirstColumn.LeftOffset + rowHeaderWidth;
+        var selectionTop = anchorFirstRow.TopOffset + columnHeaderHeight;
+        var selectionRight = anchorLastColumn.LeftOffset + anchorLastColumn.Width + rowHeaderWidth;
+        var selectionBottom = anchorLastRow.TopOffset + anchorLastRow.Height + columnHeaderHeight;
 
         // A split pane can display the same addresses in several bands, with
         // unselected cells between them. Outline each visible fragment separately.
-        foreach (var span in ResolveVisibleSelectionGridSpans(range, displayViewport.RowMetrics, displayViewport.ColMetrics))
+        foreach (var span in spans)
         {
             var firstRow = displayViewport.RowMetrics[span.RowIndex];
             var lastRow = displayViewport.RowMetrics[span.RowIndex + span.RowSpan - 1];
