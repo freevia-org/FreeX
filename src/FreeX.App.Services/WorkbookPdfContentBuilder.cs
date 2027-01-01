@@ -4704,19 +4704,12 @@ public static partial class WorkbookPdfContentBuilder
         double scaleX,
         double scaleY)
     {
-        var usesCandlesticks = chart.ShowUpDownBars && series.StockElements.Any(element => element.HasOpen);
-        var borderColor = usesCandlesticks
-            ? chart.UpBarBorderThemeColor?.Resolve(workbook.Theme)
-              ?? chart.UpBarBorderColor
-              ?? chart.DownBarBorderThemeColor?.Resolve(workbook.Theme)
-              ?? chart.DownBarBorderColor
-              ?? CellColor.Black
-            : new CellColor(0x59, 0x59, 0x59);
-        var strokeColor = ToPdfColor(borderColor);
-        var candleBorderThickness = Math.Max(chart.UpBarBorderThickness ?? 1.5, chart.DownBarBorderThickness ?? 1.5);
-        candleBorderThickness = double.IsFinite(candleBorderThickness)
-            ? Math.Clamp(candleBorderThickness, 1, 20)
-            : 1.5;
+        var upBorder = ToPdfColor(chart.UpBarBorderThemeColor?.Resolve(workbook.Theme) ?? chart.UpBarBorderColor ?? CellColor.Black);
+        var downBorder = ToPdfColor(chart.DownBarBorderThemeColor?.Resolve(workbook.Theme) ?? chart.DownBarBorderColor ?? CellColor.Black);
+        static double BorderThickness(double? value) =>
+            value is { } thickness && double.IsFinite(thickness) ? Math.Clamp(thickness, 1, 20) : 1.5;
+        var upBorderThickness = BorderThickness(chart.UpBarBorderThickness);
+        var downBorderThickness = BorderThickness(chart.DownBarBorderThickness);
         var candleWidthRatio = chart.UpDownBarGapWidth is { } gapWidth
             ? Math.Clamp(100d / (100d + Math.Max(0, gapWidth)), 0.05, 0.95)
             : 0.55;
@@ -4743,7 +4736,10 @@ public static partial class WorkbookPdfContentBuilder
 
         foreach (var element in series.StockElements)
         {
-            var stockStrokeWidth = usesCandlesticks && element.HasOpen ? candleBorderThickness : 1.0;
+            var candle = chart.ShowUpDownBars && element.HasOpen;
+            var strokeColor = candle ? (element.IsUp ? upBorder : downBorder) : ToPdfColor(new CellColor(0x59, 0x59, 0x59));
+            var candleBorderThickness = element.IsUp ? upBorderThickness : downBorderThickness;
+            var stockStrokeWidth = candle ? candleBorderThickness : 1.0;
             AddSeriesLine(
                 ops, chartBounds, new LayoutPoint(element.X, element.HighY), new LayoutPoint(element.X, element.LowY),
                 strokeColor, stockStrokeWidth, pageHeightPoints, scaleX, scaleY);
