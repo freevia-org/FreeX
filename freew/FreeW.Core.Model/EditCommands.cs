@@ -2780,7 +2780,7 @@ public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunForma
     }
 }
 
-internal static class TrackedFormattingRevisionFactory
+public static class TrackedFormattingRevisionFactory
 {
     private const string DefaultAuthor = "FreeW User";
 

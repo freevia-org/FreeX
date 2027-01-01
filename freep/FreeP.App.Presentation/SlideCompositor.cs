@@ -2315,6 +2315,7 @@ public static class SlideCompositor
                     Italic       = run.Italic,
                     Underline    = run.Underline,
                     Strikethrough = run.Strikethrough,
+                    DoubleStrikethrough = run.StrikeStyleToken == "dblStrike",
                     RightToLeft  = run.RightToLeft,
                     Color        = color
                 });
@@ -3062,6 +3063,7 @@ public static class SlideCompositor
                     Italic        = italic,
                     Underline     = run.Underline || run.Field?.Underline == true,
                     Strikethrough = run.Strikethrough || run.Field?.Strikethrough == true,
+                    DoubleStrikethrough = (run.StrikeStyleToken ?? run.Field?.StrikeStyleToken) == "dblStrike",
                     RightToLeft   = run.RightToLeft,
                     Color         = color,
                     TextFill      = resolvedTextFill,

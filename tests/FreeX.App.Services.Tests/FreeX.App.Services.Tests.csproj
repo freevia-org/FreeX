@@ -43,4 +43,7 @@
     <Using Include="Free.Shared.AppServices" />
   </ItemGroup>
   <Import Project="../../third_party/npoi/NPOI.Core.props" />
+  <ItemGroup>
+    <None Include="../FreeX.Core.IO.Tests/Fixtures/Excel95Objects.xls" Link="Fixtures/Excel95Objects.xls" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

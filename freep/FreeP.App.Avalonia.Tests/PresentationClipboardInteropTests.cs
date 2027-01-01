@@ -1031,17 +1031,17 @@ Header\cell Value\cell\row}")),
     }
 
     [Fact]
-    public async Task Read_and_write_failures_degrade_without_losing_internal_cut_data()
+    public async Task Failed_cut_preserves_selection_and_does_not_create_clipboard_data()
     {
         var clipboard = new FakeSystemClipboard { ThrowOnWrite = true, ThrowOnRead = true };
         var editor = CreateEditorWithSelectedShape(out _);
         var service = CreateService(clipboard, new StubRenderer());
 
         (await service.CutAsync(editor)).Should().BeFalse();
-        editor.CurrentSlide!.Shapes.Should().BeEmpty();
-        editor.CanPaste.Should().BeTrue();
-
-        (await service.PasteAsync(editor)).Should().Be(PresentationClipboardPasteSource.Internal);
+        editor.CurrentSlide!.Shapes.Should().ContainSingle();
+        editor.SelectedShapeIds.Should().ContainSingle();
+        editor.CanPaste.Should().BeFalse();
+        (await service.PasteAsync(editor)).Should().Be(PresentationClipboardPasteSource.Nothing);
         editor.CurrentSlide.Shapes.Should().ContainSingle();
     }
 

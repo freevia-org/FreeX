@@ -349,7 +349,7 @@ public sealed partial class MainWindow
 
     private async Task<string?> ShowFunctionArgumentsDialogAsync(InsertFunctionCatalogEntry function)
     {
-        var arguments = FunctionArgumentCatalog.GetArgumentSpecs(function.Name);
+        var arguments = FunctionArgumentCatalog.GetArgumentSpecs(function.Name).ToList();
         var argumentBoxes = new List<TextBox>();
         string? result = null;
 
@@ -387,12 +387,23 @@ public sealed partial class MainWindow
         // (a 28px "..." picker docked left, 6px gap, then the box with Margin = (8, 0, 0, 2)) and the
         // 11px grey help line (8px left margin) share the star column.
         var argumentStack = new StackPanel();
-        for (var argumentIndex = 0; argumentIndex < arguments.Count; argumentIndex++)
+        void AddArgumentRow(FunctionArgumentSpec argument, int argumentIndex)
         {
-            var argument = arguments[argumentIndex];
             var box = new TextBox { Margin = new Thickness(8, 0, 0, 2) };
             ApplyFnTextBoxChrome(box);
-            box.TextChanged += (_, _) => UpdatePreview();
+            box.TextChanged += (_, _) =>
+            {
+                UpdatePreview();
+                if (argumentIndex != argumentBoxes.Count - 1 || string.IsNullOrWhiteSpace(box.Text))
+                    return;
+
+                var next = FunctionArgumentCatalog.GetNextArgumentGroup(function.Name, arguments.Count);
+                foreach (var spec in next)
+                {
+                    arguments.Add(spec);
+                    AddArgumentRow(spec, arguments.Count - 1);
+                }
+            };
             argumentBoxes.Add(box);
             AutomationProperties.SetName(box, argument.Name);
             AutomationProperties.SetAutomationId(box, $"FunctionArgumentBox{argumentIndex}");
@@ -452,6 +463,10 @@ public sealed partial class MainWindow
             argumentRow.Children.Add(argumentHelp);
             argumentStack.Children.Add(argumentRow);
         }
+
+
+        for (var argumentIndex = 0; argumentIndex < arguments.Count; argumentIndex++)
+            AddArgumentRow(arguments[argumentIndex], argumentIndex);
 
         var okButton = new Button
         {
