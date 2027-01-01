@@ -1043,7 +1043,7 @@ public static class FindReplaceBodyPlanner
         var last = projection.ParagraphAt(end);
         var maps = projection.Maps;
         var found = projection.Text.Substring(match.Start, match.Length);
-        var plan = FindReplaceDialogPlanner.PlanReplacement(request, found);
+        var plan = FindReplaceDialogPlanner.PlanReplacement(request, found, projection.Text, match.Start);
 
         // The PlainText range the match covers in each paragraph it touches.
         var ranges = new List<(Paragraph Paragraph, int From, int To)>();
