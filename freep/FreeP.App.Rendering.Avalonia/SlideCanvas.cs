@@ -39,7 +39,7 @@ public sealed partial class SlideCanvas : Control
     // Avalonia's TextDecorations.Underline/Strikethrough are static AvaloniaObjects owned by the
     // dispatcher thread that first touched them; rendering on another UI thread (headless test
     // sessions, offscreen rasters) then throws. Build the decorations for the calling thread.
-    private static TextDecorationCollection? RunDecorations(ResolvedRun run)
+    internal static TextDecorationCollection? RunDecorations(ResolvedRun run)
     {
         if (!run.Underline && !run.Strikethrough) return null;
         var decorations = new TextDecorationCollection();
@@ -47,7 +47,7 @@ public sealed partial class SlideCanvas : Control
         if (run.Strikethrough) decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
         if (run.Strikethrough && run.DoubleStrikethrough)
             decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough,
-                PenOffset = 0.12, PenOffsetUnit = TextDecorationUnit.FontRenderingEmSize });
+                StrokeOffset = 0.12, StrokeOffsetUnit = TextDecorationUnit.FontRenderingEmSize });
         return decorations;
     }
 

@@ -38,6 +38,8 @@ public sealed class DoubleStrikethroughTests
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
         var source = File.ReadAllText(Path.Combine(root, "freep", project, "SlideCanvas.cs"));
         source.Should().Contain("run.DoubleStrikethrough");
-        source.Should().Contain("PenOffsetUnit = TextDecorationUnit.FontRenderingEmSize");
+        var offsetProperty = project.EndsWith(".Avalonia", StringComparison.Ordinal)
+            ? "StrokeOffsetUnit" : "PenOffsetUnit";
+        source.Should().Contain($"{offsetProperty} = TextDecorationUnit.FontRenderingEmSize");
     }
 }
