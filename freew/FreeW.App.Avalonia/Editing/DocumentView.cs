@@ -31519,13 +31519,17 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Insert an inline column break at the body caret.
+    /// Insert an inline column break at the body caret, or after the root table for a cell caret.
     /// </summary>
     public void InsertColumnBreak()
     {
-        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
-            || _cellCaret is not null || _nestedCaret is not null)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null)
             return;
+        if (_cellCaret is not null || _nestedCaret is not null)
+        {
+            InsertColumnBreakAfterCaretTable();
+            return;
+        }
 
         InsertRunAtActiveCaret(Run.ColumnBreak(), "Insert Column Break");
     }
