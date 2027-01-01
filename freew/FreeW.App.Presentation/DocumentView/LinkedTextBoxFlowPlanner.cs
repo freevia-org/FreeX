@@ -16,16 +16,21 @@ public sealed record LinkedTextBoxFramePlan(
 /// </summary>
 public static class LinkedTextBoxFlowPlanner
 {
-    public static DrawingObjectTextPlan? BuildTextPlan(Shape shape, TextDocument? document)
+    public static DrawingObjectTextPlan? BuildTextPlan(Shape shape, TextDocument? document,
+        ReviewDisplayPolicy? review = null)
     {
         var chain = document is null ? null : LinkedTextBoxStory.Resolve(document, shape);
+        var source = chain is null ? shape : chain[0].Shape;
+        var colors = review is { ShouldMarkAllMarkupChangedLines: true } && document is not null
+            && source.TextParagraphs.Any(p => p.Runs.Any(r => r.Revision != RevisionKind.None))
+            ? ReviewRevisionColorPlanner.BuildAuthorColors(document) : null;
         if (chain is null)
-            return shape.HasText ? DrawingObjectTextLayoutPlanner.BuildTextPlan(shape) : null;
+            return shape.HasText ? DrawingObjectTextLayoutPlanner.BuildTextPlan(shape, review, colors, document) : null;
 
         var index = Enumerable.Range(0, chain.Count).First(i => ReferenceEquals(chain[i].Shape, shape));
         var owner = chain[0];
         static bool Rotated(Shape frame) => frame.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
-        return DrawingObjectTextLayoutPlanner.BuildTextPlan(owner.Shape) with
+        return DrawingObjectTextLayoutPlanner.BuildTextPlan(owner.Shape, review, colors, document) with
         {
             Direction = shape.TextDirection,
             LinkedFrame = new(index, chain.Select(f => (Rotated(f.Shape) ? f.Shape.WidthPt : f.Shape.HeightPt) * (96.0 / 72)).ToArray(),

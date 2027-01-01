@@ -56,13 +56,25 @@ internal static class XlsbWorkbookPartWriter
         // BrtBookProtection.
         if (root.Element(M("workbookProtection")) is { } protection)
         {
-            if (protection.Attribute("workbookHashValue") is not null && protection.Attribute("workbookPassword") is null)
-                warnings.Add("[xlsb]: A workbook protection password stored with a modern hash cannot be written to .xlsb; the workbook stays protected without a password.");
+            if (XlsbPasswordHash.HasUnreadable(protection, "workbook") && protection.Attribute("workbookPassword") is null)
+                warnings.Add("[xlsb]: A workbook protection password could not be read from its hash; the workbook stays protected without a password.");
             var bookPassword = ParseHex(protection.Attr("workbookPassword"));
             var revPassword = ParseHex(protection.Attr("revisionsPassword"));
             var protectionFlags = (protection.BoolAttr("lockStructure") ? 0x1 : 0)
                 | (protection.BoolAttr("lockWindows") ? 0x2 : 0)
                 | (protection.BoolAttr("lockRevision") ? 0x4 : 0);
+
+            // BrtBookProtectionIso with the passwords' hashes (SHA-512), before BrtBookProtection,
+            // as Excel writes it.
+            var bookHash = XlsbPasswordHash.From(protection, "workbook");
+            var revisionsHash = XlsbPasswordHash.From(protection, "revisions");
+            if (bookHash is not null || revisionsHash is not null)
+            {
+                var iso = b.Clear().U32(bookHash?.SpinCount ?? 0).U32(revisionsHash?.SpinCount ?? 0).U16(protectionFlags);
+                XlsbPasswordHash.Write(XlsbPasswordHash.Write(iso, bookHash), revisionsHash);
+                writer.Write(XlsbRecordType.BookProtectionIso, iso);
+            }
+
             writer.Write(XlsbRecordType.BookProtection, b.Clear().U16(bookPassword).U16(revPassword).U16(protectionFlags));
         }
 

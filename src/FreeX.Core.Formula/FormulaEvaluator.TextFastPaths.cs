@@ -129,12 +129,12 @@ public sealed partial class FormulaEvaluator
         StringBuilder builder,
         ref bool hasPart)
     {
-        if (context is SheetEvalContext sheetContext)
+        // A sheet of a linked workbook has no local sheet: its cells are read one by one below,
+        // from the link's cached values, as the other functions read them. It used to give #REF!.
+        if (context is SheetEvalContext sheetContext &&
+            sheetContext.ResolveSheetForFastRange(range.SheetName) is { } sheet)
         {
-            var sheet = sheetContext.ResolveSheetForFastRange(range.SheetName);
-            return sheet is null
-                ? ErrorValue.Ref
-                : AppendTextjoinSheetRange(sheet, range, delimiter, ignoreEmpty, builder, ref hasPart);
+            return AppendTextjoinSheetRange(sheet, range, delimiter, ignoreEmpty, builder, ref hasPart);
         }
 
         for (var row = range.StartRow; row <= range.EndRow; row++)
