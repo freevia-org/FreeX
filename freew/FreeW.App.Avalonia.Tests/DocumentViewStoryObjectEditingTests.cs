@@ -14,6 +14,52 @@ public sealed class DocumentViewStoryObjectEditingTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
+    public async Task Tracked_header_picture_replaces_multiline_selection(bool reverse, bool accept)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("alpha");
+            story.Paragraphs.Add(new Paragraph("beta"));
+            story.Paragraphs.Add(new Paragraph("gamma"));
+            doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            if (reverse) view.SetHeaderSelectionForTest(2, 2, 0, 1);
+            else view.SetHeaderSelectionForTest(0, 1, 2, 2);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            Assert.Equal(RevisionKind.Deleted, story.Paragraphs[0].MarkRevision);
+            Assert.Equal(RevisionKind.Deleted, story.Paragraphs[1].MarkRevision);
+            Assert.Contains(story.Paragraphs[1].Runs, run => run.Text == "beta" && run.Revision == RevisionKind.Deleted);
+            Assert.Contains(story.Paragraphs.SelectMany(p => p.Runs), run => ReferenceEquals(run.Image, image));
+            view.Undo();
+            Assert.All(story.Paragraphs, p => Assert.Equal(RevisionKind.None, p.MarkRevision));
+            Assert.DoesNotContain(story.Paragraphs.SelectMany(p => p.Runs), run => run.Image is not null);
+            view.Redo();
+            view.SetProtection(ProtectionMode.None);
+            if (accept)
+            {
+                view.AcceptAllRevisions();
+                Assert.Equal("amma", Assert.Single(story.Paragraphs).PlainText);
+                Assert.Contains(story.Paragraphs[0].Runs, run => run.Image is not null);
+            }
+            else
+            {
+                view.RejectAllRevisions();
+                Assert.Equal(new[] { "alpha", "beta", "gamma" }, story.Paragraphs.Select(p => p.PlainText));
+                Assert.DoesNotContain(story.Paragraphs.SelectMany(p => p.Runs), run => run.Image is not null);
+            }
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
     public async Task Text_box_picture_replaces_directed_multiline_selection(bool tracked, bool reverse)
     {
         Assert.True(await HeadlessUiThread.Run(() =>
