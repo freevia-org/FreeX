@@ -233,7 +233,7 @@ internal static class XlsbPackageReader
                 keptSheets.Add(i);
                 var chartsheetPath = XlsbPackageWriter.ChangeExtension(rel.TargetPath, ".xml");
                 renamed[rel.TargetPath] = chartsheetPath;
-                converted[chartsheetPath] = (Serialize(XlsbChartsheetPart.Read(package.ReadBytes(rel.TargetPath))), XlsbChartsheetPart.XmlContentType);
+                converted[chartsheetPath] = (Serialize(XlsbChartsheetPart.Read(package.ReadBytes(rel.TargetPath), warnings, name)), XlsbChartsheetPart.XmlContentType);
                 continue;
             }
             if (rel is null || !rel.Type.EndsWith("/worksheet", StringComparison.Ordinal) || !package.Exists(rel.TargetPath))

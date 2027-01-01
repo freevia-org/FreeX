@@ -87,6 +87,7 @@ internal static class XlsbRecordType
     public const int SupBookSrc = 0x0163;
     public const int ExternSheet = 0x016A;
     public const int BookProtection = 0x0216;
+    public const int BookProtectionIso = 0x02A5;
     public const int FileSharing = 0x0224;
 
     // Worksheet
@@ -121,6 +122,7 @@ internal static class XlsbRecordType
     public const int WsFmtInfo = 0x01E5;
     public const int HLink = 0x01EE;
     public const int SheetProtection = 0x0217;
+    public const int SheetProtectionIso = 0x02A6;
     public const int RangeProtection = 0x0218;
     public const int RangeProtectionIso = 0x02A8;
     public const int Drawing = 0x0226;
@@ -213,6 +215,7 @@ internal static class XlsbRecordType
     public const int EndISXVIs = 0x0185;
     public const int CsPageSetup = 0x028C;
     public const int CsProtection = 0x029D;
+    public const int CsProtectionIso = 0x02A7;
     public const int BeginListParts = 0x0294;
 
     // Table part ([MS-XLSB] 2.1.7.51); numbers as Excel writes them
