@@ -94,8 +94,38 @@ public sealed class AvaloniaStockChartRenderingTests
         Canvas.GetLeft(candleBody).Should().Be(30);
         Canvas.GetTop(candleBody).Should().Be(40);
         candleBody.Height.Should().Be(20);
-        candleBody.StrokeThickness.Should().Be(2.5,
-            "the body border should use the larger configured up/down border thickness");
+        candleBody.StrokeThickness.Should().Be(1,
+            "the rising candle uses the configured up border thickness");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Candles_UseTheirOwnDirectionBorder(bool rising)
+    {
+        var up = new CellColor(20, 140, 50);
+        var down = new CellColor(180, 30, 40);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Stock, ShowUpDownBars = true,
+            UpBarBorderColor = up, DownBarBorderColor = down,
+            UpBarBorderThickness = 1, DownBarBorderThickness = 3
+        };
+        var layout = new ChartLayout
+        {
+            Type = ChartType.Stock, PlotArea = new LayoutRect(0, 0, 100, 100),
+            Series = [new SeriesLayout
+            {
+                SeriesIndex = 0, Name = "Price", Kind = SeriesGeometryKind.StockBars,
+                StockElements = [new StockElement(0, 50, 20, 80, 40, 60,
+                    101, 110, 90, rising ? 105 : 95, HasOpen: true)]
+            }]
+        };
+        var body = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 100, 100)
+            .Children.OfType<Rectangle>().Single(rectangle => rectangle.Height == 20);
+        ((ISolidColorBrush)body.Stroke!).Color.Should().Be(rising
+            ? Color.FromRgb(20, 140, 50) : Color.FromRgb(180, 30, 40));
+        body.StrokeThickness.Should().Be(rising ? 1 : 3);
     }
 
     [Fact]
@@ -265,12 +295,16 @@ public sealed class AvaloniaStockChartRenderingTests
             UpBarFillColor = upFill,
             DownBarFillColor = downFill,
             UpBarBorderColor = border,
+            DownBarBorderColor = new CellColor(200, 30, 40),
+            UpBarBorderThickness = 1,
+            DownBarBorderThickness = 3,
         });
         var plottedOps = Flatten(page.Ops).ToArray();
 
         plottedOps.OfType<PdfFillRect>().Should().Contain(rectangle => rectangle.Color == ToPdfColor(upFill));
         plottedOps.OfType<PdfFillRect>().Should().Contain(rectangle => rectangle.Color == ToPdfColor(downFill));
         plottedOps.OfType<PdfStrokeRect>().Should().Contain(rectangle => rectangle.Color == ToPdfColor(border));
+        plottedOps.OfType<PdfStrokeRect>().Should().Contain(rectangle => rectangle.Color == ToPdfColor(new CellColor(200, 30, 40)));
     }
 
     private static Canvas RenderStock(ChartModel chart, bool withPriceAxis = false)

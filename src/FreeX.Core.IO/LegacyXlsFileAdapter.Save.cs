@@ -222,6 +222,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         if (source is null && workbook.HasVbaProjectPackage)
             warnings.Add(MacrosNotCarriedWarning);
 
+        if (writer.MacrosNotWritten.Count > 0)
+        {
+            warnings.Add("[xls-save]: The Excel 97-2003 format could not take the macro assigned to " +
+                         (writer.MacrosNotWritten.Count == 1 ? "a form control" : $"{writer.MacrosNotWritten.Count} form controls") +
+                         $" ({string.Join(", ", writer.MacrosNotWritten.Distinct(StringComparer.Ordinal).Take(10))}), so clicking " +
+                         (writer.MacrosNotWritten.Count == 1 ? "it" : "them") + " runs nothing. Save as .xlsm to keep the assignments.");
+        }
+
         if (Excel95SaveWarning(workbook) is { } excel95Warning)
             warnings.Add(excel95Warning);
 

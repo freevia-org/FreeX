@@ -278,6 +278,7 @@ internal static class XlsxWorksheetFormControlWriter
                 new XAttribute("autoFill", "0"),
                 new XAttribute("autoLine", "0"),
                 new XAttribute("autoPict", "0"),
+                string.IsNullOrWhiteSpace(control.Macro) ? null : new XAttribute("macro", control.Macro),
                 // As Excel writes them: every control moves with cells, buttons and labels also size.
                 new XElement(WorksheetNs + "anchor",
                     control.MovesWithCells ? new XAttribute("moveWithCells", "1") : null,
@@ -320,6 +321,8 @@ internal static class XlsxWorksheetFormControlWriter
             clientData.Add(new XElement(ExcelVmlNs + "FmlaLink", control.LinkedCell));
         if (!string.IsNullOrWhiteSpace(control.ListFillRange))
             clientData.Add(new XElement(ExcelVmlNs + "FmlaRange", control.ListFillRange));
+        if (!string.IsNullOrWhiteSpace(control.Macro))
+            clientData.Add(new XElement(ExcelVmlNs + "FmlaMacro", control.Macro));
 
         switch (control.Kind)
         {
