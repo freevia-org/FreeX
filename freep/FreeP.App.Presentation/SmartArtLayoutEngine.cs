@@ -2125,10 +2125,12 @@ public static class SmartArtLayoutEngine
         for (int i = 0; i < n; i++)
         {
             var style = stylePlan.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.List);
-            shapes.Add(MakeBox(
+            var shape = MakeBox(
                 (uint)(760 + i), nodes[i].Text, style,
                 fx + outerPadX, curY, boxW, boxH,
-                NodeFontSizePt, DrawingShapeKind.DownArrow));
+                NodeFontSizePt, DrawingShapeKind.DownArrow);
+            ApplyAuthoredNodeText(shape, nodes[i], style, NodeFontSizePt);
+            shapes.Add(shape);
             curY += boxH + gapY;
         }
 
