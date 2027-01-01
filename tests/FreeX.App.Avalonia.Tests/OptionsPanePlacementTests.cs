@@ -1,10 +1,29 @@
 using FreeX.App.Avalonia;
 using FreeX.Core.Model;
+using Avalonia;
 
 namespace FreeX.App.Avalonia.Tests;
 
 public sealed class OptionsPanePlacementTests
 {
+    [Theory]
+    [InlineData(520, 425, 500, 400, 500, 400)]
+    [InlineData(520, 425, 600, 500, 520, 425)]
+    [InlineData(520, 425, 0, 0, 520, 425)]
+    public void OptionsUseVisibleHostSizeWhenSheetExtendsBeyondIt(
+        double projectedWidth, double projectedHeight, double hostWidth, double hostHeight,
+        double expectedWidth, double expectedHeight)
+    {
+        var size = MainWindow.GetVisibleOptionsSize(
+            new Size(projectedWidth, projectedHeight), new Size(hostWidth, hostHeight));
+        size.Should().Be(new Size(expectedWidth, expectedHeight));
+        if (hostWidth > 0 && hostHeight > 0)
+        {
+            var position = MainWindow.ClampPasteOptionsButtonPosition(510, 420, 40, size.Width, size.Height);
+            position.Should().Be((Math.Min(510, size.Width - 40), Math.Min(420, size.Height - 20)));
+        }
+    }
+
     [Fact]
     public void OptionsUseTrailingDisplayedCellInSplitPanes()
     {
