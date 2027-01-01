@@ -273,7 +273,7 @@ public partial class MainWindow
     /// apply owes its selection. Wrap Text growth was already wired up here (R65-render-cell-overflow-6-1);
     /// a Font Size change was NOT, so bumping the font size from the dialog left rows clipped in the
     /// WPF host while the Avalonia shell auto-fitted them (WorkbookSession.ApplySelectedRangeCompactFormat
-    /// -> CreateSetFontSizeCommand -> CreateFontSizeRowGrowthCommands). Both plans only ever grow a
+    /// -> CreateSetFontSizeCommand, which refits the rows). Both plans only ever grow a
     /// row and skip hidden rows; because the dialog can set both in one apply, and both plans are
     /// computed against the same pre-apply row heights, they are merged per row by taking the taller
     /// height -- emitting them as two commands would let whichever ran second flatten the other's
@@ -909,7 +909,11 @@ public partial class MainWindow
             return;
 
         if (!outcome.IsNoOp)
+        {
             _session.NoteAutofill(sourceRange, fillRange, ctrlHeld);
+            // The filled rows that follow their content are fitted again, in the fill's undo step.
+            _session.RefitRowsAfterCellChanges(outcome.AffectedCells ?? []);
+        }
         SelectCompletedAutofillRange(sourceRange, fillRange);
         UpdateViewport();
         RefreshStatusBar();

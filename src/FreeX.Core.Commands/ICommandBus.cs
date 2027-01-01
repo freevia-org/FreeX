@@ -12,6 +12,13 @@ public interface ICommandBus
     /// <summary>Execute a command and push it onto the undo stack.</summary>
     CommandOutcome Execute(WorkbookId workbookId, IWorkbookCommand command);
 
+    /// <summary>
+    /// Executes a command that follows from the last one, such as a row refit after a cell edit,
+    /// as part of that command's undo step: Undo reverts both, Redo applies both. A bus without
+    /// this support runs it as a step of its own.
+    /// </summary>
+    CommandOutcome ExecuteJoiningLast(WorkbookId workbookId, IWorkbookCommand command) => Execute(workbookId, command);
+
     /// <summary>Execute a command that can be repeated with F4-style semantics.</summary>
     CommandOutcome ExecuteRepeatable(WorkbookId workbookId, Func<IWorkbookCommand> commandFactory);
 

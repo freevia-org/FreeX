@@ -1225,7 +1225,7 @@ public partial class MainWindow
                 {
                     CompletePasteSelectionPreservingMultiArea();
                     if (!outcome.IsNoOp)
-                        RecordCompletedCellPaste(clip.IsCut);
+                        RecordCompletedCellPaste(clip.IsCut, outcome);
                     if (clip.IsCut)
                     {
                         _workbookClipboardSession.CompletePaste(clip);
@@ -1234,7 +1234,7 @@ public partial class MainWindow
                 };
                 CompletePasteSelectionPreservingMultiArea();
                 if (!pasteOutcome.IsNoOp)
-                    RecordCompletedCellPaste(clip.IsCut);
+                    RecordCompletedCellPaste(clip.IsCut, pasteOutcome);
                 if (clip.IsCut)
                 {
                     _workbookClipboardSession.CompletePaste(clip);
@@ -1287,12 +1287,12 @@ public partial class MainWindow
         {
             CompleteExternalPasteSelection(capturedRows, expandToSelectedRange: true);
             if (!outcome.IsNoOp)
-                RecordCompletedCellPaste(clipboardCutMoveCompleted: false);
+                RecordCompletedCellPaste(clipboardCutMoveCompleted: false, outcome);
         };
 
         CompleteExternalPasteSelection(capturedRows, expandToSelectedRange: true);
         if (!externalPasteOutcome.IsNoOp)
-            RecordCompletedCellPaste(clipboardCutMoveCompleted: false);
+            RecordCompletedCellPaste(clipboardCutMoveCompleted: false, externalPasteOutcome);
         UpdateViewport();
         RefreshToolbar();
     }
@@ -1306,9 +1306,11 @@ public partial class MainWindow
             : ClipboardSerializer.Deserialize(text).Select(row => (IReadOnlyList<string>)row).ToList();
     }
 
-    private void RecordCompletedCellPaste(bool clipboardCutMoveCompleted)
+    private void RecordCompletedCellPaste(bool clipboardCutMoveCompleted, CommandOutcome outcome)
     {
         SynchronizeWorkbookSessionSelection();
+        // The pasted rows that follow their content are fitted again, in the paste's undo step.
+        _session.RefitRowsAfterCellChanges(outcome.AffectedCells ?? []);
         _session.RecordCompletedPaste(clipboardCutMoveCompleted);
     }
 

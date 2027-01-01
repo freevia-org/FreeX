@@ -552,6 +552,12 @@ public sealed class LegacyXlsFileAdapterTests
         GetWorkbookProtectionMetadataAttribute(workbook, "lockWindows").Should().Be("1");
     }
 
+    // Out of date: this test compares FreeX with a second reading of each file through NPOI,
+    // and CI never runs it (the corpus is not downloaded there). The calculation flag and the
+    // column widths are read as Excel reads them. The test is still out of date on these, each
+    // checked in Excel 365 on Balanced_Scorecard_Templates.xls, where FreeX matches Excel: the print zoom when fit-to-page
+    // is off, line shapes' default outline and fill, cells with no fill, and the Excel 5.0/95
+    // files, which are no longer values only. The release check compares these files in Excel.
     [Fact]
     public void Load_ExinfmLegacyXlsCorpusFiles_WhenDownloaded()
     {
@@ -1333,10 +1339,14 @@ public sealed class LegacyXlsFileAdapterTests
                 NormalizeSourceSheetVisibility(hssf.GetSheetVisibility(sheetIndex))));
             if (ReadHssfSheetCodeName(sheet) is { } codeName)
                 sheetCodeNameFingerprints.Add(CreateSheetCodeNameFingerprint(sheetIndex, sheet.SheetName, codeName));
+            // Excel widens DEFCOLWIDTH's whole characters by the padding and rounds up to 8 px:
+            // a default of 8 characters is 64 px, shown as 8.43.
+            var sourceDefaultColumnWidth = ReadSourceStandardColumnWidth(sheet)
+                ?? LegacyXlsFileAdapter.FromBiffDefaultColumnWidth(sheet.DefaultColumnWidth);
             defaultDimensionFingerprints.Add(CreateDefaultDimensionFingerprint(
                 sheetIndex,
                 sheet.SheetName,
-                sheet.DefaultColumnWidth,
+                sourceDefaultColumnWidth,
                 PointsToPixels(sheet.DefaultRowHeightInPoints)));
             merges += sheet.NumMergedRegions;
             for (var mergeIndex = 0; mergeIndex < sheet.NumMergedRegions; mergeIndex++)
@@ -1430,7 +1440,12 @@ public sealed class LegacyXlsFileAdapterTests
                 }
             }
 
-            var maxColumn = FindLastSourceColumn(sheet);
+            // A width is the COLINFO record's, in file units, which hold the padding Excel adds
+            // to the characters; a column at the default width (Excel writes a COLINFO for every
+            // column when the default is not whole characters) has no width of its own.
+            var columnInfos = ((HSSFSheet)sheet).Sheet.ColumnInfos;
+            var defaultFileWidth = (int)Math.Round(ExcelColumnWidthConverter.ColumnWidthToFileWidth(sourceDefaultColumnWidth) * 256);
+            var maxColumn = Math.Min(Math.Max(FindLastSourceColumn(sheet), columnInfos?.MaxColumnIndex ?? 0), 255);
             for (var columnIndex = 0; columnIndex <= maxColumn; columnIndex++)
             {
                 var hidden = sheet.IsColumnHidden(columnIndex);
@@ -1443,13 +1458,17 @@ public sealed class LegacyXlsFileAdapterTests
 
                 if (hidden)
                     dimensionFingerprints.Add(CreateDimensionFingerprint(sheetIndex, sheet.SheetName, "HiddenCol", (uint)columnIndex + 1, "true"));
-                if (width > 0)
+                if (width > 0 &&
+                    columnInfos?.FindColumnInfo(columnIndex) is not null &&
+                    width != defaultFileWidth)
+                {
                     dimensionFingerprints.Add(CreateDimensionFingerprint(
                         sheetIndex,
                         sheet.SheetName,
                         "ColWidth",
                         (uint)columnIndex + 1,
-                        FormatDouble(width / 256.0)));
+                        FormatDouble(ExcelColumnWidthConverter.FileWidthToColumnWidth(width / 256.0))));
+                }
             }
 
             for (var columnIndex = 0; columnIndex <= LegacyXlsMaxColumnIndex; columnIndex++)
@@ -2154,6 +2173,17 @@ public sealed class LegacyXlsFileAdapterTests
             workbook.MaxCalculationChange)
     ];
 
+    // STANDARDWIDTH (0x99), when present, is the default width in file units and wins over
+    // DEFCOLWIDTH.
+    private static double? ReadSourceStandardColumnWidth(ISheet sheet)
+    {
+        if (((HSSFSheet)sheet).Sheet.FindFirstRecordBySid(0x99) is not UnknownRecord record)
+            return null;
+        var data = record.Serialize();
+        var units = data.Length >= 6 ? data[4] | (data[5] << 8) : 0;
+        return units > 0 ? ExcelColumnWidthConverter.FileWidthToColumnWidth(units / 256.0) : null;
+    }
+
     private static IReadOnlyList<string> ReadSourceWorkbookCalculationFingerprints(HSSFWorkbook hssf)
     {
         var mode = FindSourceCalculationRecord<CalcModeRecord>(hssf, CalcModeRecord.sid) is { } calcMode &&
@@ -2176,7 +2206,11 @@ public sealed class LegacyXlsFileAdapterTests
         [
             CreateWorkbookCalculationFingerprint(
                 mode,
-                hssf.ForceFormulaRecalculation,
+                // RECALCID's engine id 0 asks for a full calculation on open; any other id is the
+                // engine that last calculated the file (MS-XLS 2.4.215). NPOI's
+                // ForceFormulaRecalculation reads it the other way round.
+                hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.RecalcIdRecord.sid)
+                    is NPOI.HSSF.Record.RecalcIdRecord { EngineId: 0 },
                 iterative,
                 maxIterations,
                 maxChange)

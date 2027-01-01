@@ -210,6 +210,73 @@ public sealed class DataTableStructuralEditTests
             .Should().AllBeEquivalentTo(ErrorValue.Ref);
     }
 
+    // A table reads its formula cell on every calculation. With no formula there (cut away,
+    // cleared, or overwritten with a constant) each result is that cell's value, 0 when it is
+    // empty, as Excel 365 shows for these same tables. FreeX kept the old formula's results.
+    // Undo puts them back, and redo takes them away again.
+    [Theory]
+    [InlineData("cut the two-input formula", "C4=20 C5=30 F4=0 G4=0 F5=0 G5=0")]
+    [InlineData("clear the two-input formula", "C4=20 C5=30 F4=0 G4=0 F5=0 G5=0")]
+    [InlineData("type 5 over the two-input formula", "C4=20 C5=30 F4=5 G4=5 F5=5 G5=5")]
+    [InlineData("type x over the two-input formula", "C4=20 C5=30 F4=x G4=x F5=x G5=x")]
+    [InlineData("clear the one-input formula", "C4=0 C5=0 F4=24 G4=30 F5=28 G5=35")]
+    [InlineData("type 5 over the one-input formula", "C4=5 C5=5 F4=24 G4=30 F5=28 G5=35")]
+    [InlineData("paste 9 onto the one-input formula", "C4=9 C5=9 F4=24 G4=30 F5=28 G5=35")]
+    public void ATableWhoseFormulaCellHasNoFormula_ShowsThatCellsValue_AsExcelDoes(string edit, string results)
+    {
+        var workbook = Load(Save(CreateTables()));
+        var sheet = workbook.Sheets[0];
+        var ctx = new TestCommandContext(workbook);
+        CellAddress At(string reference) => CellAddress.Parse(reference, sheet.Id);
+        sheet.SetCell(At("I1"), new NumberValue(9));
+        IWorkbookCommand command = edit switch
+        {
+            "cut the two-input formula" => new MoveRangeCommand(sheet.Id, new GridRange(At("E3"), At("E3")), At("I10")),
+            "clear the two-input formula" => new EditCellsCommand(sheet.Id, [(At("E3"), Cell.FromValue(BlankValue.Instance))]),
+            "type 5 over the two-input formula" => new EditCellsCommand(sheet.Id, At("E3"), new NumberValue(5)),
+            "type x over the two-input formula" => new EditCellsCommand(sheet.Id, At("E3"), new TextValue("x")),
+            "clear the one-input formula" => new EditCellsCommand(sheet.Id, [(At("C3"), Cell.FromValue(BlankValue.Instance))]),
+            "type 5 over the one-input formula" => new EditCellsCommand(sheet.Id, At("C3"), new NumberValue(5)),
+            "paste 9 onto the one-input formula" => new MoveRangeCommand(sheet.Id, new GridRange(At("I1"), At("I1")), At("C3")),
+            _ => throw new ArgumentOutOfRangeException(nameof(edit)),
+        };
+        var recalc = new RecalcEngine(new DependencyGraph(), new FormulaEvaluator());
+        string Results(Sheet s) => string.Join(" ", new[] { "C4", "C5", "F4", "G4", "F5", "G5" }
+            .Select(a => a + "=" + DisplayValue(s.GetValue(CellAddress.Parse(a, s.Id).Row, CellAddress.Parse(a, s.Id).Col))));
+        const string Before = "C4=20 C5=30 F4=24 G4=30 F5=28 G5=35";
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        recalc.RecalculateAllFormulas(workbook);
+        Results(sheet).Should().Be(results);
+        sheet.DataTableRegistrations.Select(table => table.TableRange.ToString().Split('!').Last())
+            .Should().BeEquivalentTo("B3:C5", "E3:G5");
+        var reloaded = Load(Save(workbook)).Sheets[0];
+        Results(reloaded).Should().Be(results);
+        reloaded.DataTableRegistrations.Select(table => table.TableRange.ToString().Split('!').Last())
+            .Should().BeEquivalentTo("B3:C5", "E3:G5");
+        // The .xls save wrote a text result by reading it as a number, and failed.
+        using (var xls = new MemoryStream())
+        {
+            new LegacyXlsFileAdapter().Save(workbook, xls);
+            Results(new LegacyXlsFileAdapter().Load(new MemoryStream(xls.ToArray())).Sheets[0]).Should().Be(results);
+        }
+
+        command.Revert(ctx);
+        recalc.RecalculateAllFormulas(workbook);
+        Results(sheet).Should().Be(Before);
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        recalc.RecalculateAllFormulas(workbook);
+        Results(sheet).Should().Be(results);
+    }
+
+    private static string DisplayValue(ScalarValue value) => value switch
+    {
+        NumberValue number => number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        TextValue text => text.Value,
+        _ => value.ToString() ?? "",
+    };
+
     private static IEnumerable<string> Inputs(Sheet sheet) =>
         sheet.DataTableRegistrations.Select(table =>
             table.TableRange.ToString().Split('!').Last() + " " + table.InputCell.ToA1() +

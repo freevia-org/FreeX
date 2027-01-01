@@ -6633,8 +6633,9 @@ public sealed class WorkbookSessionTests
         var b1StyleOnly = sheet.GetStyleOnly(b1.Row, b1.Col);
         b1StyleOnly.Should().NotBeNull();
         workbook.GetStyle(b1StyleOnly!.Value).FontSize.Should().Be(24);
-        sheet.RowHeights[1].Should().Be(41);
-        session.Viewport.RowMetrics.Single(metric => metric.Row == 1).Height.Should().Be(41);
+        // Excel fits one line of Aptos Narrow 24 to 31pt (41.33px), above the flat estimate of 41px.
+        sheet.RowHeights[1].Should().BeApproximately(31 * 96.0 / 72.0, 0.01);
+        session.Viewport.RowMetrics.Single(metric => metric.Row == 1).Height.Should().BeApproximately(31 * 96.0 / 72.0, 0.01);
         session.Viewport.Cells.Single(cell => cell.Row == 1 && cell.Col == 1)
             .Style!.FontSize.Should().Be(24);
 
@@ -9758,7 +9759,8 @@ public sealed class WorkbookSessionTests
         var detailsA1 = new CellAddress(details.Id, 1, 1);
         summary.SetCell(summaryA1, new TextValue("summary"));
         details.SetCell(detailsA1, new TextValue("details"));
-        var expectedRowHeight = Math.Min(409.5, FontSizePlanner.EstimateFittingRowHeight(24));
+        // Excel fits one line of Aptos Narrow 24 to 31pt (41.33px), above the flat estimate of 41px.
+        var expectedRowHeight = 31 * 96.0 / 72.0;
         var session = CreateSession(new StartupWorkbookLoadResult(
             workbook,
             "Book.fxl",
@@ -9772,8 +9774,8 @@ public sealed class WorkbookSessionTests
         result.Success.Should().BeTrue();
         GetStyle(workbook, summary, summaryA1).FontSize.Should().Be(24);
         GetStyle(workbook, details, detailsA1).FontSize.Should().Be(24);
-        summary.RowHeights[1].Should().Be(expectedRowHeight);
-        details.RowHeights[1].Should().Be(expectedRowHeight);
+        summary.RowHeights[1].Should().BeApproximately(expectedRowHeight, 0.01);
+        details.RowHeights[1].Should().BeApproximately(expectedRowHeight, 0.01);
         session.ActiveSheet.Should().BeSameAs(summary);
         session.IsWorkbookGrouped.Should().BeTrue();
 

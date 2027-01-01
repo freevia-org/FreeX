@@ -137,9 +137,10 @@ internal static class LegacyXlsDataTables
                 {
                     var cell = (HSSFCell)(targetRow.GetCell((int)column - 1) ?? targetRow.CreateCell((int)column - 1));
                     var value = sheet.GetValue(row, column);
-                    // NPOI turns an error cell into a formula by reading it as a number, which fails
-                    // (a table whose input was deleted holds #REF!): start from a blank cell.
-                    if (cell.CellType == CellType.Error)
+                    // NPOI turns an error, text or logical cell into a formula by reading it as a
+                    // number, which fails (a table whose input was deleted holds #REF!; one whose
+                    // formula cell holds text repeats it): start from a blank cell.
+                    if (cell.CellType is not (CellType.Blank or CellType.Numeric or CellType.Formula))
                         cell.SetCellType(CellType.Blank);
                     cell.SetCellType(CellType.Formula);
                     ((FormulaRecordAggregate)cell.CellValueRecord).FormulaRecord.ParsedExpression =
