@@ -31477,15 +31477,25 @@ public sealed partial class DocumentView : Control
     public void InsertPageNumberAtCaret()
     {
         if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
-            || _cellCaret is not null || _nestedCaret is not null)
+            || !AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit))
             return;
 
+        // Nested caret placement can leave the body caret at an earlier block.
+        // Resolve the section from the containing root table in either cell story.
+        var block = _nestedCaret?.Block ?? _cellCaret?.TableBlock ?? _caret.Block;
+        var sectionIndex = PageSettingsSectionResolver.ResolveSectionIndex(_doc, block);
+        var section = PageSettingsSectionResolver.Resolve(_doc, sectionIndex);
         var paragraph = new Paragraph();
-        paragraph.Runs.Add(new Run(DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc, CurrentSectionPageSettings()))
+        paragraph.Runs.Add(new Run(DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc, section))
         {
             FieldKind = RunFieldKind.PageNumber
         });
         MarkTrackedInsertedParagraph(paragraph);
+        if (_cellCaret is not null || _nestedCaret is not null)
+        {
+            InsertPageNumberAfterCaretTable(paragraph);
+            return;
+        }
         _editingSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
