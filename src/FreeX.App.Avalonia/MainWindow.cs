@@ -7645,6 +7645,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         foreach (var row in rows)
         foreach (var column in columns)
         {
+            // In an RTL grid the brush starts at the physical left edge of the section.
+            // Anchor that edge to its worksheet position measured from the right.
+            var columnOrigin = sheet.IsRightToLeft
+                ? -(column.Offset * zoomFactor + Enumerable.Range(column.Start, column.Count)
+                    .Sum(index => GetDisplayedColumnWidth(colMetrics[index], zoomFactor)))
+                : column.Offset * zoomFactor;
             var brush = new ImageBrush(backgroundImage)
             {
                 TileMode = TileMode.Tile,
@@ -7652,7 +7658,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 AlignmentX = AlignmentX.Left,
                 AlignmentY = AlignmentY.Top,
                 DestinationRect = new RelativeRect(
-                    WorksheetBackgroundLayoutPlanner.TileOrigin(column.Offset * zoomFactor, tileWidth),
+                    WorksheetBackgroundLayoutPlanner.TileOrigin(columnOrigin, tileWidth),
                     WorksheetBackgroundLayoutPlanner.TileOrigin(row.Offset * zoomFactor, tileHeight),
                     tileWidth, tileHeight, RelativeUnit.Absolute)
             };
