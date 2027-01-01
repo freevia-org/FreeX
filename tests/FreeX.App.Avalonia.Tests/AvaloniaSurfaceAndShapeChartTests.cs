@@ -122,6 +122,30 @@ public sealed class AvaloniaSurfaceAndShapeChartTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task ShapedColumns_UseOneAuthoredOutlinePerSolid()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.ThreeDColumn, ShowLegend = false, BarShape = ChartBarShape.Cylinder
+            };
+            chart.SeriesFormats.Add(new ChartSeriesFormat(0,
+                StrokeColor: new CellColor(210, 30, 45), StrokeThickness: 3));
+            chart.PointFillColors.Add(new ChartPointFillFormat(0, 1, NoLine: true));
+            var canvas = Render(chart, [[10, 20, 30]]);
+            var outlines = canvas.Children.OfType<Polygon>()
+                .Where(p => p.StrokeThickness == 3).ToArray();
+            outlines.Should().HaveCount(2, "the middle point explicitly has no border");
+            foreach (var outline in outlines)
+            {
+                outline.Fill.Should().BeNull();
+                ((ISolidColorBrush)outline.Stroke!).Color.Should().Be(Color.FromRgb(210, 30, 45));
+            }
+        }, CancellationToken.None);
+    }
+
     private static Canvas Render(ChartModel chart, double?[][] rows)
     {
         var request = new ChartLayoutRequest

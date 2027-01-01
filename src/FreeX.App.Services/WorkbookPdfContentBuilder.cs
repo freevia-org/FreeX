@@ -3741,18 +3741,37 @@ public static partial class WorkbookPdfContentBuilder
                 : ChartBarShape.Box;
             if (shape != ChartBarShape.Box)
             {
+                var faces = ChartBarShapeGeometry.BuildPixelFaces(
+                    shape, chart.Type == ChartType.ThreeDBar, bar.Rect, bar.Value, plotArea, chartDepth);
                 if (fill is { } shapeFill)
                 {
-                    foreach (var face in ChartBarShapeGeometry.BuildPixelFaces(
-                                 shape, chart.Type == ChartType.ThreeDBar, bar.Rect, bar.Value, plotArea, chartDepth))
+                    foreach (var face in faces)
                     {
                         var faceColor = ToPdfColor(ChartBarShapeGeometry.Shade(shapeFill, face.Shade));
                         AddSeriesFillOp(ops, new PdfPath(
                             [BuildSeriesContour(chartBounds, face.Points, scaleX, scaleY, pageHeightPoints)],
-                            faceColor,
-                            faceColor,
-                            Math.Max(0.25, 0.5 * Math.Min(scaleX, scaleY))), fillOpacity);
+                            faceColor, faceColor, Math.Max(0.25, 0.5 * Math.Min(scaleX, scaleY))), fillOpacity);
                     }
+                }
+                var outline = pointFillFormat?.NoLine == true ? null :
+                    pointFillFormat?.ResolveStrokeColor(workbook.Theme) ?? paint.StrokeColor;
+                var thickness = pointFillFormat?.StrokeThickness ??
+                    (paint.StrokeThickness > 0 ? paint.StrokeThickness :
+                     pointFillFormat?.ResolveStrokeColor(workbook.Theme) is not null ? 0.75 : 0);
+                var seriesFormat = ChartStylePlanner.FindSeriesFormat(chart, series.SeriesIndex);
+                var hasAuthoredOutline = seriesFormat?.ResolveStrokeColor(workbook.Theme) is not null ||
+                    seriesFormat?.StrokeThickness is not null || pointFillFormat?.ResolveStrokeColor(workbook.Theme) is not null ||
+                    pointFillFormat?.StrokeThickness is not null;
+                var silhouette = ChartBarShapeGeometry.Outline(faces);
+                if (hasAuthoredOutline && outline is { } outlineColor && thickness > 0 && silhouette.Count >= 3)
+                {
+                    var pdfWidth = Math.Max(0.25, thickness * Math.Min(scaleX, scaleY));
+                    var path = new PdfPath([BuildSeriesContour(chartBounds, silhouette, scaleX, scaleY, pageHeightPoints)],
+                        null, ToPdfColor(outlineColor), pdfWidth, ChartPdfDash(seriesFormat?.DashStyle, pdfWidth));
+                    if (pointFillFormat?.ResolveStrokeColor(workbook.Theme) is not null || pointFillFormat?.StrokeAlpha is not null)
+                        AddSeriesStrokeOp(ops, path, ResolvePointStrokeOpacity(pointFillFormat));
+                    else
+                        AddSeriesStrokeOp(ops, path, chart, series.SeriesIndex, workbook.Theme);
                 }
 
                 continue;
