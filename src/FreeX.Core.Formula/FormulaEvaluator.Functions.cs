@@ -301,6 +301,11 @@ public sealed partial class FormulaEvaluator
 
                 expandedArgs.Add(BuildRangeValueOrError(new RangeRefNode(structuredCell, structuredCell, structuredCell.SheetName), context));
             }
+            else if (arg is FunctionCallNode referenceFunction && IsConditionalAggregateRangeArgument(functionName, argIndex) &&
+                     TryResolveSingleCellReference(referenceFunction, context, depth: 0) is { } singleCell)
+            {
+                expandedArgs.Add(BuildRangeValueOrError(new RangeRefNode(singleCell, singleCell, singleCell.SheetName), context));
+            }
             else if (arg is CellRefNode aggregateCell && IsSingleCellReferenceProvenanceArgument(functionName, argIndex, preservesReferenceProvenance))
             {
                 if (aggregateCell.SheetName is not null && !context.SheetExists(aggregateCell.SheetName))

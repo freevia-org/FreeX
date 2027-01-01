@@ -232,8 +232,8 @@ public static class FormulaSerializer
                 }
                 break;
 
-            case UnaryOpNode u when u.Operator == UnaryOperator.Negate:
-                sb.Append('-');
+            case UnaryOpNode u when u.Operator is UnaryOperator.Negate or UnaryOperator.Plus:
+                sb.Append(u.Operator == UnaryOperator.Negate ? '-' : '+');
                 if (u.Operand is BinaryOpNode)
                 {
                     sb.Append('(');
