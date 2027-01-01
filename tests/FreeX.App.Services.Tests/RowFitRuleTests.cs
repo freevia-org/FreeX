@@ -72,6 +72,83 @@ public sealed class RowFitRuleTests
     }
 
     [Fact]
+    public void TypingAndItsRefit_AreOneUndoStep()
+    {
+        var (session, sheet) = WrappedA1();
+        var stepsBefore = session.UndoStackDepth;
+
+        session.CommitCellText(LongText).Success.Should().BeTrue();
+        sheet.RowHeights.Should().ContainKey(1u);
+        session.UndoStackDepth.Should().Be(stepsBefore + 1, "Excel undoes the text and the row height together");
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetValue(1, 1).Should().Be(new TextValue("x"));
+        sheet.RowHeights.Should().NotContainKey(1u);
+
+        session.RedoLastEdit().Success.Should().BeTrue();
+        sheet.GetValue(1, 1).Should().Be(new TextValue(LongText));
+        sheet.AutoFitRowHeights.Should().Contain(1u);
+        sheet.RowHeights.Should().ContainKey(1u);
+    }
+
+    [Fact]
+    public void AFillAndItsRefit_AreOneUndoStep()
+    {
+        var (session, sheet) = WrappedA1();
+        session.CommitCellText(LongText).Success.Should().BeTrue();
+        session.SelectRange(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 1)));
+        session.FillSelectedRange(FillCellsDirection.Down).Success.Should().BeTrue();
+        sheet.RowHeights.Should().ContainKey(2u);
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+
+        sheet.GetCell(2, 1).Should().BeNull();
+        sheet.RowHeights.Should().NotContainKey(2u);
+        sheet.GetValue(1, 1).Should().Be(new TextValue(LongText), "only the fill is undone");
+    }
+
+    [Fact]
+    public void ASmallerFontSize_ShrinksAFittedRowBack_AndLeavesARowSetByHand()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.ActiveSheetIndex = 0;
+        sheet.DefaultRowHeight = 20;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("x"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("x"));
+        sheet.RowHeights[2] = 40;
+        var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240,
+            viewportWidth: 320);
+        session.SelectRange(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 1)));
+
+        session.SetSelectedRangeFontSize(24).Success.Should().BeTrue();
+        sheet.RowHeights[1].Should().BeGreaterThan(sheet.DefaultRowHeight);
+        sheet.AutoFitRowHeights.Should().Contain(1u);
+
+        session.SetSelectedRangeFontSize(11).Success.Should().BeTrue();
+
+        sheet.RowHeights.Should().NotContainKey(1u, "Excel: font 24 gives 31pt, back to 11 gives 14.5pt");
+        sheet.AutoFitRowHeights.Should().NotContain(1u);
+        sheet.RowHeights[2].Should().Be(40, "a row set by hand keeps its height");
+    }
+
+    [Fact]
+    public void ASmallerFontSize_KeepsWhatTheRestOfTheRowNeeds()
+    {
+        var (session, sheet) = WrappedA1();
+        session.CommitCellText(LongText).Success.Should().BeTrue();
+        var wrappedHeight = sheet.RowHeights[1];
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("y"));
+        session.SelectRange(new GridRange(new CellAddress(sheet.Id, 1, 2), new CellAddress(sheet.Id, 1, 2)));
+
+        session.SetSelectedRangeFontSize(8).Success.Should().BeTrue();
+
+        sheet.RowHeights[1].Should().Be(wrappedHeight, "the wrapped text in A1 still needs its height");
+    }
+
+    [Fact]
     public void AFill_FitsTheFittedRowsItFills()
     {
         var (session, sheet) = WrappedA1();
