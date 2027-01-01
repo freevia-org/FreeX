@@ -14,6 +14,32 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class MergedBorderPerimeterPixelTests
 {
     [Fact]
+    public Task CopyScreenPicture_PreservesSharedWorksheetBorder() =>
+        ChartClipboardPixelTests.Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var workbook = window.Session.Workbook;
+            sheet.SetStyleOnly(1, 1, workbook.RegisterStyle(new CellStyle
+            {
+                BorderRight = new CellBorder(BorderStyle.Thick, CellColor.Black)
+            }));
+            sheet.SetStyleOnly(1, 2, workbook.RegisterStyle(new CellStyle
+            {
+                BorderLeft = new CellBorder(BorderStyle.Thin, new CellColor(255, 0, 0))
+            }));
+            window.Session.SelectRange(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 2)));
+            var copy = typeof(MainWindow).GetMethod("CopySelectedRangeAsShownOnScreenPictureAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)copy.Invoke(window, null)!;
+            using var bitmap = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            var middle = bitmap.Width / 2;
+            var ink = Enumerable.Range(middle - 5, 11)
+                .Select(x => bitmap.GetPixel(x, bitmap.Height / 2)).ToArray();
+            Assert.InRange(ink.Count(color => color.Red < 100), 2, 4);
+            Assert.DoesNotContain(ink, color => color.Red > 200 && color.Green < 100);
+        });
+
+    [Fact]
     public Task AdjacentWorksheetBordersShareOneRasterEdge() =>
         AvaloniaParityCaptureSession.Session.Dispatch(() =>
         {

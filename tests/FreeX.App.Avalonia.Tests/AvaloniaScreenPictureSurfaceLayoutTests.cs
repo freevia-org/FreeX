@@ -278,6 +278,32 @@ public sealed class AvaloniaScreenPictureSurfaceLayoutTests
         });
 
     [Fact]
+    public Task CaptureSurface_PaintsSharedAndSelectionBoundaryBorders() =>
+        WithWindow(window =>
+        {
+            var sheet = AddSheet(window);
+            var workbook = window.Session.Workbook;
+            var thick = new CellBorder(BorderStyle.Thick, CellColor.Black);
+            var thin = new CellBorder(BorderStyle.Thin, new CellColor(255, 0, 0));
+            sheet.SetStyleOnly(1, 1, workbook.RegisterStyle(new CellStyle { BorderRight = thick }));
+            sheet.SetStyleOnly(1, 2, workbook.RegisterStyle(new CellStyle { BorderLeft = thin, BorderRight = thick }));
+            var plan = Plan(window, Range(sheet, 1, 2));
+            WithSurface(window, window.Session.BuildScreenPictureViewport(plan), plan, 1, surface =>
+            {
+                var panels = surface.Children.OfType<CellBorderPanel>().OrderBy(Grid.GetColumn).ToArray();
+                panels.Should().HaveCount(2);
+                panels.Should().OnlyContain(panel => panel.ZIndex == 40 && !panel.IsHitTestVisible);
+                var first = panels[0].Children.OfType<global::Avalonia.Controls.Shapes.Line>().Single();
+                var second = panels[1].Children.OfType<global::Avalonia.Controls.Shapes.Line>().ToArray();
+                first.StartPoint.X.Should().BeApproximately(panels[0].Bounds.Width, 0.001);
+                second.Should().Contain(line => line.StartPoint.X == 0 &&
+                    line.StrokeThickness == first.StrokeThickness);
+                second.Should().Contain(line => line.StartPoint.X == panels[1].Bounds.Width,
+                    "the last selected column retains its outside border");
+            });
+        });
+
+    [Fact]
     public Task CaptureSurface_PaintsMergedCellPerimeter() =>
         WithWindow(window =>
         {

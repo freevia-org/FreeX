@@ -5541,13 +5541,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 if (colSpan > 1)
                     AvaloniaGrid.SetColumnSpan(cellControl, colSpan);
                 AddGridChild(grid, cellControl, rowIndex + headerOffset, colIndex + headerOffset);
-                if (mergeRegion is null && GetWorksheetBorderStyle(row, col) is { } cellStyle && HasVisibleCellBorder(cellStyle))
+                if (mergeRegion is null && CreateWorksheetBorderLayer(address, zoomFactor) is { } borderLayer)
                 {
                     // Paint outside the clipped cell content so adjoining edges share
                     // one center line, including thick and double borders.
-                    var borderLayer = new CellBorderPanel(
-                        cellStyle, ResolveCellBorderNeighborEdges(address), zoomFactor,
-                        _session.Workbook.Theme, centerEdges: true) { ZIndex = 40 };
                     AddGridChild(grid, borderLayer, rowIndex + headerOffset, colIndex + headerOffset);
                 }
                 if (mergeRegion is { } borderedMerge && borderedMerge.Start != borderedMerge.End)
@@ -7467,7 +7464,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             if (style is { } borderStyle && HasVisibleCellBorder(borderStyle))
             {
-                var borderOverlay = new CellBorderPanel(borderStyle, ResolvePictureCellBorderNeighborEdges(cell, cellLookup), theme: theme)
+                var borderOverlay = new CellBorderPanel(borderStyle, ResolvePictureCellBorderNeighborEdges(cell, cellLookup), theme: theme, centerEdges: true)
                 {
                     Width = cellWidth,
                     Height = cellHeight,
@@ -10604,6 +10601,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             end.Row < CellAddress.MaxRow ? GetWorksheetBorderStyle(end.Row + 1, start.Col)?.BorderTop ?? default : default,
             start.Col > 1 ? GetWorksheetBorderStyle(start.Row, start.Col - 1)?.BorderRight ?? default : default,
             end.Col < CellAddress.MaxCol ? GetWorksheetBorderStyle(start.Row, end.Col + 1)?.BorderLeft ?? default : default);
+    }
+
+    private CellBorderPanel? CreateWorksheetBorderLayer(CellAddress address, double zoomFactor)
+    {
+        var style = GetWorksheetBorderStyle(address.Row, address.Col);
+        if (style is null || !HasVisibleCellBorder(style))
+            return null;
+
+        return new CellBorderPanel(style, ResolveCellBorderNeighborEdges(address), zoomFactor,
+            _session.Workbook.Theme, centerEdges: true) { ZIndex = 40 };
     }
 
     /// <summary>
