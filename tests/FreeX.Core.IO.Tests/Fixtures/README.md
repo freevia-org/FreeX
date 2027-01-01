@@ -30,3 +30,13 @@ last 1,024-byte block, counted from the previous block, read as a BOF header (`0
 a length over 8,224. NPOI 2.8.1 reads those stale bytes as another record and failed on the file
 (about one encrypted file in 65,536). The file itself is valid: msoffcrypto-tool decrypts it and
 xlrd reads it. Sheet1!A1 holds 1 and A5 holds 43889.
+
+`XlsCharts.xls` was made in Excel 365 through its object model and saved as Excel 97-2003. Sheet
+`Data` holds A1:C5 (Month, North, South; Jan to Apr; North 10 to 40, South 1000 to 4000). Sheet
+`Charts` holds three charts and a shape: `Sales`, a clustered column of Data!A1:B5 titled "Sales",
+axis titles "Month" and "Units", value axis 0 to 50, legend at the bottom; `Share`, a pie of the
+same range with value and percent labels and no legend; `Both`, a column of North with South as a
+line on a secondary axis; and `Box`, a rectangle reading "Note". Sheet `Bars` is a chart sheet: a
+bar chart of Data!A1:B5 titled "Bars". The user name Excel wrote (WRITEACCESS and the summary
+information's author fields) was overwritten with spaces; Excel opens the file and lists the same
+charts.

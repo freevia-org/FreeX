@@ -4,6 +4,27 @@ namespace FreeX.Core.IO;
 
 public sealed partial class NativeJsonAdapter
 {
+    /// <summary>
+    /// FreeX 0.9.x read Excel's autoTitleDeleted="0", which Excel writes on every chart, as "show an
+    /// automatic title", and saved that in .fxl. An untitled Excel chart with several series then
+    /// showed "Chart Title", which Excel does not show. Such a file is told apart by the field newer
+    /// versions write with the flag. On a chart with one series the flag gives the series name, as
+    /// Excel shows for a one-series chart with a title element, so it is kept there.
+    /// </summary>
+    private static void DropLegacyAutomaticTitle(ChartModel chart, ChartDto chartDto)
+    {
+        if (!chart.AutoTitleKept || chartDto.AutoTitleKeptFromTitleElement == true ||
+            chart.Title is not null || !string.IsNullOrWhiteSpace(chart.TitleFormula) ||
+            !string.IsNullOrWhiteSpace(chart.TitleVerbatimXml))
+            return;
+
+        var seriesCount = chart.EmbeddedSeriesData is { Count: > 0 } embedded
+            ? embedded.Count
+            : ChartTypeSupport.GetDataSeriesCount(chart);
+        if (seriesCount > 1)
+            chart.AutoTitleKept = false;
+    }
+
     private static ChartModel? TryLoadChart(ChartDto? chartDto, SheetId sheetId)
     {
         if (chartDto?.DataRange is null)
@@ -389,6 +410,7 @@ public sealed partial class NativeJsonAdapter
             MigrateLegacyChartWideAdornments(chart, chartDto);
             SanitizeLoadedChart(chart);
             DropUnmappableLegacyAdornments(chart, chartDto);
+            DropLegacyAutomaticTitle(chart, chartDto);
             return chart;
         }
         catch (FormatException)

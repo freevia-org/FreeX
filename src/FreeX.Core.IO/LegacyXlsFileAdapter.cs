@@ -198,7 +198,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (hasVbaProjectPackage)
             warnings.Add(MacroProjectNotPreservedWarning);
 
-        using var hssf = new HSSFWorkbook(OpenHssfFileSystem(sourceBytes, out var moduleSheetIndexes), preserveNodes: true);
+        using var hssf = OpenHssfWorkbook(sourceBytes, out var moduleSheetIndexes);
         // Reading adds nothing to the lists; a save checks it could isolate them.
         NpoiSharedValues.TryIsolate(hssf);
         var workbook = new Workbook("Untitled")
@@ -222,16 +222,29 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         var styleCache = new Dictionary<short, StyleId>();
         var palette = hssf.GetCustomPalette();
         var sheetObjects = new List<(SheetObjectCounts File, Sheet Sheet)>();
+        var embeddedCharts = new List<(Sheet Sheet, HSSFSheet Source, IReadOnlyList<EmbeddedChartStream> Charts)>();
+        var chartSheets = new List<(Sheet Sheet, HSSFSheet Source)>();
         for (var sheetIndex = 0; sheetIndex < hssf.NumberOfSheets; sheetIndex++)
         {
             var sourceSheet = hssf.GetSheetAt(sheetIndex);
             var sheet = workbook.AddSheet(string.IsNullOrWhiteSpace(sourceSheet.SheetName)
                 ? $"Sheet{sheetIndex + 1}"
                 : sourceSheet.SheetName);
+            if (IsHssfChartSheet(sourceSheet))
+            {
+                // A chart sheet has no cells: its records are its chart's. It is read after the
+                // worksheets, whose names its series refer to.
+                var chartVisibility = hssf.GetSheetVisibility(sheetIndex);
+                sheet.Kind = SheetKind.Chartsheet;
+                sheet.IsHidden = chartVisibility is SheetVisibility.Hidden or SheetVisibility.VeryHidden;
+                sheet.IsVeryHidden = chartVisibility is SheetVisibility.VeryHidden;
+                chartSheets.Add((sheet, (HSSFSheet)sourceSheet));
+                continue;
+            }
             if (sourceSheet is HSSFSheet objectSheet)
             {
                 sheetObjects.Add((CountSheetObjects(objectSheet), sheet));
-                SetAsideEmbeddedChartStreams(objectSheet);
+                embeddedCharts.Add((sheet, objectSheet, SetAsideEmbeddedChartStreams(objectSheet)));
             }
 
             var visibility = hssf.GetSheetVisibility(sheetIndex);
@@ -251,7 +264,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
             LoadSheetLayout(sourceSheet, sheet, palette);
             LoadMergedRegions(sourceSheet, sheet);
-            LoadCells(hssf, sourceSheet, workbook, sheet, styleCache);
+            LoadCells(hssf, sourceSheet, workbook, sheet, styleCache, warnings);
             if (sourceSheet is HSSFSheet dataTableSheet)
                 LegacyXlsDataTables.Load(dataTableSheet, sheet, warnings);
             if (sourceSheet is HSSFSheet hssfSheet)
@@ -265,6 +278,11 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (workbook.Sheets.Count == 0)
             workbook.AddSheet("Sheet1");
 
+        // A chart named by the chart reader is not counted again among the objects not shown.
+        var chartsNamed = LoadEmbeddedCharts(hssf, workbook, embeddedCharts, warnings);
+        foreach (var (counts, countedSheet) in sheetObjects)
+            counts.Charts -= chartsNamed.GetValueOrDefault(countedSheet);
+        LoadChartSheets(hssf, workbook, chartSheets, warnings);
         LoadConditionalFormats(hssf, workbook);
         LoadDataValidations(hssf, workbook);
         LoadDefinedNames(hssf, workbook);
@@ -292,8 +310,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     // Excel wrote after the chart was lost, and a note lost its text. The reader works on its own
     // copy of the file (the save starts again from the file), so the chart streams are taken out
     // of the copy before anything reads the drawing.
-    private static void SetAsideEmbeddedChartStreams(HSSFSheet sheet)
+    private static IReadOnlyList<EmbeddedChartStream> SetAsideEmbeddedChartStreams(HSSFSheet sheet)
     {
+        var charts = new List<EmbeddedChartStream>();
         var records = sheet.Sheet.Records;
         for (var index = 1; index < records.Count; index++)
         {
@@ -311,10 +330,17 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             }
 
             if (end >= records.Count - 1)
-                return;
+                return charts;
+            // The chart's OBJ record comes right before its substream.
+            if (records[index - 1] is ObjRecord obj &&
+                obj.SubRecords.OfType<CommonObjectDataSubRecord>().FirstOrDefault() is { ObjectType: CommonObjectType.Chart } common)
+            {
+                charts.Add(new EmbeddedChartStream(common.ObjectId, records.GetRange(index, end - index + 1)));
+            }
             records.RemoveRange(index, end - index + 1);
             index--;
         }
+        return charts;
     }
 
     // True when the sheet's records hold an embedded chart's substream. The drawing of such a
@@ -471,6 +497,125 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     }
 
     private const string WorkbookStreamName = "Workbook";
+
+    /// <summary>
+    /// The file as NPOI reads it. NPOI 2.8.1 cannot read some chart records Excel writes (a
+    /// CHARTFRTINFO longer than it expects, a short SHTPROPS) and then fails on the whole file, which
+    /// opened as values only. FreeX shows no chart from these records, so a chart record NPOI cannot
+    /// read is given to it under a record number it does not know, kept as raw bytes, and put back
+    /// under its own number before anything reads or writes the records: a save writes it as the
+    /// file had it.
+    /// </summary>
+    internal static HSSFWorkbook OpenHssfWorkbook(byte[] bytes, out IReadOnlySet<int> moduleSheetIndexes)
+    {
+        try
+        {
+            return new HSSFWorkbook(OpenHssfFileSystem(bytes, out moduleSheetIndexes), preserveNodes: true);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            var fileSystem = OpenHssfFileSystem(bytes, out moduleSheetIndexes);
+            var masked = MaskUnreadableChartRecords(fileSystem);
+            if (masked.Count == 0)
+                throw;
+            var hssf = new HSSFWorkbook(fileSystem, preserveNodes: true);
+            RestoreMaskedChartRecords(hssf, masked);
+            return hssf;
+        }
+    }
+
+    // Record numbers BIFF8 does not use, one for each record number masked in a file.
+    private const int MaskedRecordSidBase = 0x7F00;
+
+    private static List<int> MaskUnreadableChartRecords(POIFSFileSystem fileSystem)
+    {
+        var masked = new List<int>();
+        if (!fileSystem.Root.HasEntry(WorkbookStreamName))
+            return masked;
+        byte[] stream;
+        using (var input = fileSystem.CreateDocumentInputStream(WorkbookStreamName))
+        {
+            using var copy = new MemoryStream();
+            input.CopyTo(copy);
+            stream = copy.ToArray();
+        }
+
+        var chartDepth = 0;
+        var position = 0;
+        var changed = false;
+        while (position + 4 <= stream.Length)
+        {
+            int sid = BitConverter.ToUInt16(stream, position);
+            int length = BitConverter.ToUInt16(stream, position + 2);
+            if (position + 4 + length > stream.Length)
+                break;
+            if (sid == FilePassRecord.sid)
+                return [];
+            if (sid == BOFRecord.sid)
+            {
+                if (length >= 4 && BitConverter.ToUInt16(stream, position + 6) == 0x20)
+                    chartDepth++;
+            }
+            else if (sid == EOFRecord.sid)
+            {
+                if (chartDepth > 0)
+                    chartDepth--;
+            }
+            else if (chartDepth > 0 && sid != ContinueRecord.sid && !CanNpoiReadRecord(stream, position, length))
+            {
+                var slot = masked.IndexOf(sid);
+                if (slot < 0)
+                {
+                    if (masked.Count == 0xFF)
+                        break;
+                    masked.Add(sid);
+                    slot = masked.Count - 1;
+                }
+                BitConverter.TryWriteBytes(stream.AsSpan(position, 2), (ushort)(MaskedRecordSidBase + slot));
+                changed = true;
+            }
+            position += 4 + length;
+        }
+
+        if (!changed)
+            return [];
+        fileSystem.Root.CreateOrUpdateDocument(WorkbookStreamName, new MemoryStream(stream, writable: false));
+        return masked;
+    }
+
+    private static bool CanNpoiReadRecord(byte[] stream, int position, int length)
+    {
+        try
+        {
+            var input = new RecordInputStream(new MemoryStream(stream, position, 4 + length, writable: false));
+            input.NextRecord();
+            RecordFactory.CreateSingleRecord(input);
+            return input.Remaining == 0;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    private static void RestoreMaskedChartRecords(HSSFWorkbook hssf, List<int> masked)
+    {
+        for (var index = 0; index < hssf.NumberOfSheets; index++)
+        {
+            if (hssf.GetSheetAt(index) is not HSSFSheet sheet)
+                continue;
+            var records = sheet.Sheet.Records;
+            for (var position = 0; position < records.Count; position++)
+            {
+                if (records[position] is UnknownRecord unknown &&
+                    unknown.Sid - MaskedRecordSidBase is var slot && slot >= 0 && slot < masked.Count)
+                {
+                    var data = UnknownRecordRawDataField?.GetValue(unknown) as byte[] ?? [];
+                    records[position] = new UnknownRecord(masked[slot], data);
+                }
+            }
+        }
+    }
 
     private static bool TryHasVbaProjectPackage(Stream stream)
     {
@@ -1737,12 +1882,18 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         Read(EnumeratePictures(patriarch.Children), sourcePicture =>
         {
             if (TryCreatePicture(sourcePicture, sheet, out var picture))
+            {
                 sheet.Pictures.Add(picture);
+                RememberDrawingObject(picture, sourcePicture.ShapeId);
+            }
         });
         Read(EnumerateTextBoxes(patriarch.Children), sourceTextBox =>
         {
             if (TryCreateTextBox(sourceTextBox, sheet, out var textBox))
+            {
                 sheet.TextBoxes.Add(textBox);
+                RememberDrawingObject(textBox, sourceTextBox.ShapeId);
+            }
         });
         Read(EnumerateFormControls(patriarch.Children), sourceControl =>
         {
@@ -1752,7 +1903,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         Read(EnumerateSimpleShapes(patriarch.Children), sourceShape =>
         {
             if (TryCreateDrawingShape(sourceShape, sheet, out var shape))
+            {
                 sheet.DrawingShapes.Add(shape);
+                RememberDrawingObject(shape, sourceShape.ShapeId);
+            }
         });
 
         if (unread.Count > 0)
@@ -2058,10 +2212,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             Name = FirstNonBlank(sourcePicture.Name, sourcePicture.ShapeName, sourcePicture.FileName),
             ImageBytes = bytes.ToArray(),
             ContentType = NormalizePictureContentType(data.MimeType),
-            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, Math.Min(anchor.Dx1, anchor.Dx2)),
-            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, Math.Min(anchor.Dy1, anchor.Dy2)),
-            FlipHorizontal = anchor.IsHorizontallyFlipped,
-            FlipVertical = anchor.IsVerticallyFlipped
+            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, HssfAnchorBounds(anchor).FromDx),
+            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, HssfAnchorBounds(anchor).FromDy),
+            FlipHorizontal = anchor.IsHorizontallyFlipped || sourcePicture.FlipHorizontal,
+            FlipVertical = anchor.IsVerticallyFlipped || sourcePicture.FlipVertical
         };
 
         var (width, height) = GetHssfAnchorSize(sheet, anchor);
@@ -2090,8 +2244,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             Anchor = new ModelCellAddress(sheet.Id, anchorRow, anchorCol),
             Name = FirstNonBlank(sourceTextBox.Name, sourceTextBox.ShapeName),
             Text = ReadHssfShapeText(sourceTextBox) ?? "",
-            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, Math.Min(anchor.Dx1, anchor.Dx2)),
-            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, Math.Min(anchor.Dy1, anchor.Dy2)),
+            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, HssfAnchorBounds(anchor).FromDx),
+            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, HssfAnchorBounds(anchor).FromDy),
             RotationDegrees = sourceTextBox.RotationDegree,
             FlipHorizontal = anchor.IsHorizontallyFlipped || sourceTextBox.FlipHorizontal || sourceTextBox.IsFlipHorizontal,
             FlipVertical = anchor.IsVerticallyFlipped || sourceTextBox.FlipVertical || sourceTextBox.IsFlipVertical,
@@ -2147,14 +2301,14 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             AnchorOffsets = new DrawingAnchorRange(
                 new DrawingAnchorPoint(
                     (uint)fromCol,
-                    DrawingMlCoordinateUnits.PixelsToEmu(HssfColumnOffsetToPixels(sheet, ToModelIndex(fromCol), Math.Min(anchor.Dx1, anchor.Dx2))),
+                    DrawingMlCoordinateUnits.PixelsToEmu(HssfColumnOffsetToPixels(sheet, ToModelIndex(fromCol), HssfAnchorBounds(anchor).FromDx)),
                     (uint)fromRow,
-                    DrawingMlCoordinateUnits.PixelsToEmu(HssfRowOffsetToPixels(sheet, ToModelIndex(fromRow), Math.Min(anchor.Dy1, anchor.Dy2)))),
+                    DrawingMlCoordinateUnits.PixelsToEmu(HssfRowOffsetToPixels(sheet, ToModelIndex(fromRow), HssfAnchorBounds(anchor).FromDy))),
                 new DrawingAnchorPoint(
                     (uint)toCol,
-                    DrawingMlCoordinateUnits.PixelsToEmu(HssfColumnOffsetToPixels(sheet, ToModelIndex(toCol), Math.Max(anchor.Dx1, anchor.Dx2))),
+                    DrawingMlCoordinateUnits.PixelsToEmu(HssfColumnOffsetToPixels(sheet, ToModelIndex(toCol), HssfAnchorBounds(anchor).ToDx)),
                     (uint)toRow,
-                    DrawingMlCoordinateUnits.PixelsToEmu(HssfRowOffsetToPixels(sheet, ToModelIndex(toRow), Math.Max(anchor.Dy1, anchor.Dy2)))))
+                    DrawingMlCoordinateUnits.PixelsToEmu(HssfRowOffsetToPixels(sheet, ToModelIndex(toRow), HssfAnchorBounds(anchor).ToDy))))
         };
 
         TryPopulateFormControlListMetadata(sourceWorkbook, sourceControl, control);
@@ -2283,8 +2437,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             Anchor = new ModelCellAddress(sheet.Id, anchorRow, anchorCol),
             Kind = kind,
             Name = FirstNonBlank(sourceShape.Name, sourceShape.ShapeName),
-            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, Math.Min(anchor.Dx1, anchor.Dx2)),
-            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, Math.Min(anchor.Dy1, anchor.Dy2)),
+            AnchorOffsetX = HssfColumnOffsetToPixels(sheet, anchorCol, HssfAnchorBounds(anchor).FromDx),
+            AnchorOffsetY = HssfRowOffsetToPixels(sheet, anchorRow, HssfAnchorBounds(anchor).FromDy),
             RotationDegrees = sourceShape.RotationDegree,
             FlipHorizontal = anchor.IsHorizontallyFlipped || sourceShape.FlipHorizontal || sourceShape.IsFlipHorizontal,
             FlipVertical = anchor.IsVerticallyFlipped || sourceShape.FlipVertical || sourceShape.IsFlipVertical,
@@ -2350,15 +2504,6 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         return new DrawingArrowhead(type, Size(Value(sizes.Width)), Size(Value(sizes.Length)));
     }
 
-    private static DrawingShapeKind? MapHssfShapeKind(int shapeType) =>
-        shapeType switch
-        {
-            HSSFSimpleShape.OBJECT_TYPE_RECTANGLE => DrawingShapeKind.Rectangle,
-            HSSFSimpleShape.OBJECT_TYPE_OVAL => DrawingShapeKind.Ellipse,
-            HSSFSimpleShape.OBJECT_TYPE_LINE => DrawingShapeKind.Line,
-            _ => null
-        };
-
     // A drawing colour is RGB, or (with 0x08000000 set, fSchemeIndex in MS-ODRAW 2.2.2) an index
     // into the workbook's colours: 0x40 the window text, black, 0x41 its background, white, and
     // 8 to 63 the palette. A shape whose colour is left at its default has such an index (NPOI
@@ -2403,16 +2548,31 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     private static string NormalizePictureContentType(string? contentType) =>
         string.IsNullOrWhiteSpace(contentType) ? "image/png" : contentType;
 
+    // The anchor's top-left and bottom-right points, each a cell and the offset into it. An offset
+    // goes with its own cell: an object from E2 + 230 to E5 + 168 starts 230 into E2, not 168.
+    // A point given second that lies before the first (NPOI keeps a flipped anchor that way) is
+    // swapped whole.
+    private static (int FromDx, int FromDy, int ToDx, int ToDy) HssfAnchorBounds(HSSFClientAnchor anchor)
+    {
+        var (fromDx, toDx) = anchor.Col1 < anchor.Col2 || (anchor.Col1 == anchor.Col2 && anchor.Dx1 <= anchor.Dx2)
+            ? (anchor.Dx1, anchor.Dx2)
+            : (anchor.Dx2, anchor.Dx1);
+        var (fromDy, toDy) = anchor.Row1 < anchor.Row2 || (anchor.Row1 == anchor.Row2 && anchor.Dy1 <= anchor.Dy2)
+            ? (anchor.Dy1, anchor.Dy2)
+            : (anchor.Dy2, anchor.Dy1);
+        return (fromDx, fromDy, toDx, toDy);
+    }
+
     private static (double Width, double Height) GetHssfAnchorSize(Sheet sheet, HSSFClientAnchor anchor)
     {
         var fromColumn = ToModelIndex(Math.Min(anchor.Col1, anchor.Col2));
         var toColumn = ToModelIndex(Math.Max(anchor.Col1, anchor.Col2));
         var fromRow = ToModelIndex(Math.Min(anchor.Row1, anchor.Row2));
         var toRow = ToModelIndex(Math.Max(anchor.Row1, anchor.Row2));
-        var fromColumnOffset = HssfColumnOffsetToPixels(sheet, fromColumn, Math.Min(anchor.Dx1, anchor.Dx2));
-        var toColumnOffset = HssfColumnOffsetToPixels(sheet, toColumn, Math.Max(anchor.Dx1, anchor.Dx2));
-        var fromRowOffset = HssfRowOffsetToPixels(sheet, fromRow, Math.Min(anchor.Dy1, anchor.Dy2));
-        var toRowOffset = HssfRowOffsetToPixels(sheet, toRow, Math.Max(anchor.Dy1, anchor.Dy2));
+        var fromColumnOffset = HssfColumnOffsetToPixels(sheet, fromColumn, HssfAnchorBounds(anchor).FromDx);
+        var toColumnOffset = HssfColumnOffsetToPixels(sheet, toColumn, HssfAnchorBounds(anchor).ToDx);
+        var fromRowOffset = HssfRowOffsetToPixels(sheet, fromRow, HssfAnchorBounds(anchor).FromDy);
+        var toRowOffset = HssfRowOffsetToPixels(sheet, toRow, HssfAnchorBounds(anchor).ToDy);
 
         var width = WorksheetMetricSpanCalculator.SumColumnPixels(sheet, fromColumn, toColumn - fromColumn) + toColumnOffset - fromColumnOffset;
         var height = WorksheetMetricSpanCalculator.SumRowPixels(sheet, fromRow, toRow - fromRow) + toRowOffset - fromRowOffset;
@@ -2436,9 +2596,11 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         ISheet sourceSheet,
         Workbook workbook,
         Sheet sheet,
-        Dictionary<short, StyleId> styleCache)
+        Dictionary<short, StyleId> styleCache,
+        List<string> warnings)
     {
         var uses1904DateSystem = workbook.Uses1904DateSystem;
+        var unreadFormulas = new List<string>();
         for (var rowIndex = sourceSheet.FirstRowNum; rowIndex <= sourceSheet.LastRowNum; rowIndex++)
         {
             var sourceRow = sourceSheet.GetRow(rowIndex);
@@ -2449,6 +2611,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             {
                 var address = new ModelCellAddress(sheet.Id, ToModelIndex(sourceCell.RowIndex), ToModelIndex(sourceCell.ColumnIndex));
                 var cell = MapCell(sourceCell, uses1904DateSystem);
+                if (sourceCell.CellType == CellType.Formula && !cell.HasFormula && !LegacyXlsDataTables.IsResultCell(sourceCell))
+                    unreadFormulas.Add(new CellReference(sourceCell.RowIndex, sourceCell.ColumnIndex).FormatAsString());
                 var styleId = GetStyleId(sourceWorkbook, workbook, sourceCell.CellStyle, styleCache);
                 LoadCellAnnotations(sourceCell, address, sheet);
 
@@ -2518,6 +2682,14 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
                 sheet.SetCell(address, cell);
             }
+        }
+
+        if (unreadFormulas.Count > 0)
+        {
+            var shown = unreadFormulas.Count <= 10 ? string.Join(", ", unreadFormulas)
+                : string.Join(", ", unreadFormulas.Take(10)) + $" and {unreadFormulas.Count - 10} more";
+            warnings.Add($"[formulas]: On sheet '{sheet.Name}', FreeX cannot read the formula in {shown}. " +
+                         "Each cell keeps the value it last showed, and saving the workbook writes that value in place of the formula.");
         }
     }
 
@@ -3012,7 +3184,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         if (sourceCell.CellType == CellType.Formula)
         {
-            var formulaText = NormalizeFormula(sourceCell.CellFormula);
+            if (ReadFormulaText(sourceCell) is not { } sourceFormula)
+                return Cell.FromValue(MapCachedFormulaValue(sourceCell, uses1904DateSystem));
+            var formulaText = NormalizeFormula(sourceFormula);
             var cell = Cell.FromFormula(formulaText);
             cell.ArrayMode = FormulaArrayMode.Implicit;
             cell.Value = MapCachedFormulaValue(sourceCell, uses1904DateSystem);
@@ -3020,6 +3194,40 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
 
         return Cell.FromValue(MapNpoiValue(sourceCell, sourceCell.CellType, uses1904DateSystem));
+    }
+
+    /// <summary>
+    /// The cell's formula. A formula naming a defined name the file does not have (a NAME index
+    /// past the end of the name table) shows #REF! in its place in Excel; NPOI throws on it, which
+    /// cost the whole workbook its formulas. It is rendered with #REF! for that name. Null when the
+    /// formula still cannot be read: the cell keeps its last value and is named in a warning.
+    /// </summary>
+    private static string? ReadFormulaText(NPOICell sourceCell)
+    {
+        try
+        {
+            return sourceCell.CellFormula;
+        }
+        catch (Exception exception) when (exception is ArgumentOutOfRangeException or IndexOutOfRangeException or InvalidOperationException or NotImplementedException)
+        {
+            // Rendered again below with the names it cannot find replaced.
+        }
+
+        try
+        {
+            if (sourceCell is not HSSFCell { CellValueRecord: NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate aggregate } ||
+                sourceCell.Sheet.Workbook is not HSSFWorkbook hssf)
+                return null;
+            var nameCount = hssf.Workbook.NumNames;
+            var tokens = aggregate.FormulaTokens
+                .Select(token => token is NPOI.SS.Formula.PTG.NamePtg name && name.Index >= nameCount ? NPOI.SS.Formula.PTG.ErrPtg.REF_INVALID : token)
+                .ToArray();
+            return HSSFFormulaParser.ToFormulaString(hssf, tokens);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     private static ScalarValue MapCachedFormulaValue(NPOICell sourceCell, bool uses1904DateSystem) =>
