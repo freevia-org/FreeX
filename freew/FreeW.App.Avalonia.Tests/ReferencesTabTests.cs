@@ -558,6 +558,43 @@ public sealed class ReferencesTabTests
     }
 
     [Fact]
+    public void InsertCrossReference_replaces_selected_text_as_one_undo()
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See old tail");
+        var view = ViewWith(target, host);
+        view.SetBodySelectionForTest(1, 4, 1, 7);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        host.PlainText.Should().Be("See Intro tail");
+        host.Runs.Should().Contain(run => run.CrossReference != null);
+        view.Undo();
+        host.PlainText.Should().Be("See old tail");
+        target.BookmarkNames.Should().BeEmpty();
+        view.Redo();
+        host.PlainText.Should().Be("See Intro tail");
+    }
+
+    [Fact]
+    public void InsertCrossReference_replaces_selection_with_tracked_revisions()
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See old tail");
+        var view = ViewWith(target, host);
+        view.ToggleTrackChanges();
+        view.SetBodySelectionForTest(1, 4, 1, 7);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        host.Runs.Should().Contain(run => run.Revision == RevisionKind.Deleted);
+        host.Runs.Single(run => run.CrossReference != null).Revision.Should().Be(RevisionKind.Inserted);
+        view.Undo();
+        host.PlainText.Should().Be("See old tail");
+        target.BookmarkNames.Should().BeEmpty();
+    }
+
+    [Fact]
     public void InsertCrossReference_uses_caret_inside_paragraph_and_undoes_bookmark()
     {
         var target = Heading("Intro", 1);
