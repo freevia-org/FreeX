@@ -31,11 +31,17 @@ public sealed partial class SlideCanvas : FrameworkElement
 {
     private static TextDecorationCollection? RunDecorations(ResolvedRun run)
     {
-        if (!run.Underline) return run.Strikethrough ? TextDecorations.Strikethrough : null;
-        if (!run.Strikethrough) return TextDecorations.Underline;
+        if (!run.Underline && !run.Strikethrough) return null;
         var decorations = new TextDecorationCollection();
-        foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
-        foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
+        if (run.Underline)
+            foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
+        if (run.Strikethrough)
+        {
+            foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
+            if (run.DoubleStrikethrough)
+                decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough,
+                    PenOffset = 0.12, PenOffsetUnit = TextDecorationUnit.FontRenderingEmSize });
+        }
         return decorations;
     }
 

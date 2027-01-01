@@ -60,18 +60,21 @@ public sealed class WpfClipboardCommandTests
     }
 
     [StaFact]
-    public void Cut_WhenClipboardIsLocked_StillCutsAndKeepsInternalPasteData()
+    public void Cut_WhenClipboardIsLocked_PreservesSelectionAndDoesNotCreatePasteData()
     {
         var fixture = CreateFixture();
+        var shape = fixture.Slide.Shapes.Single();
         fixture.Clipboard.ThrowOnWrite = true;
+        string? failure = null;
 
-        fixture.Service.Cut(fixture.Editor);
+        fixture.Service.Cut(fixture.Editor, error => failure = error);
 
-        fixture.Slide.Shapes.Should().BeEmpty();
-        fixture.Editor.CanPaste.Should().BeTrue();
+        fixture.Slide.Shapes.Should().ContainSingle().Which.Should().BeSameAs(shape);
+        fixture.Editor.SelectedShapeIds.Should().Equal(shape.Id);
+        fixture.Editor.CanPaste.Should().BeFalse();
+        fixture.Editor.CanUndo.Should().BeFalse();
         fixture.Clipboard.WriteCount.Should().Be(0);
-        fixture.Editor.Undo();
-        fixture.Slide.Shapes.Should().ContainSingle();
+        failure.Should().Contain("clipboard locked");
     }
 
     [StaFact]
