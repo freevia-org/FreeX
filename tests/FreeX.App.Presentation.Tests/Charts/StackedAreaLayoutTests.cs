@@ -14,6 +14,61 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class StackedAreaLayoutTests
 {
     [Theory]
+    [InlineData(ChartType.StackedColumn, false)]
+    [InlineData(ChartType.StackedBar, false)]
+    [InlineData(ChartType.StackedArea, false)]
+    [InlineData(ChartType.Line, false)]
+    [InlineData(ChartType.PercentStackedColumn, true)]
+    [InlineData(ChartType.PercentStackedBar, true)]
+    [InlineData(ChartType.PercentStackedArea, true)]
+    [InlineData(ChartType.Line, true)]
+    public void Stacks_secondary_series_on_their_own_axis(ChartType type, bool percent)
+    {
+        var chart = Chart(type, c =>
+        {
+            if (type == ChartType.Line)
+                c.LineGrouping = percent ? ChartLineGrouping.PercentStacked : ChartLineGrouping.Stacked;
+            c.ShowSecondaryAxis = true;
+            c.SecondaryAxisSeriesIndexes = [1, 3];
+            c.ShowDataLabels = true;
+            c.ShowDataLabelValue = !percent;
+            c.ShowDataLabelPercentage = percent;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Primary", 10, 20), Series(1, "Secondary", 100, 200),
+             Series(2, "Primary top", 30, 20), Series(3, "Secondary top", 300, 200)]));
+
+        layout.SecondaryValueAxis.Should().NotBeNull();
+        layout.Series.Select(s => s.UsesSecondaryAxis).Should().Equal(false, true, false, true);
+        if (!percent)
+        {
+            layout.ValueAxis!.Scale.Maximum.Should().BeLessThan(100);
+            layout.SecondaryValueAxis!.Scale.Maximum.Should().BeGreaterThanOrEqualTo(400);
+        }
+        if (type is ChartType.StackedBar or ChartType.PercentStackedBar or ChartType.StackedColumn or ChartType.PercentStackedColumn)
+        {
+            var axis = layout.SecondaryValueAxis!.Scale;
+            var rect = layout.Series[3].Bars[0].Rect;
+            var start = axis.Transform(percent ? 25 : 100);
+            var end = axis.Transform(percent ? 100 : 400);
+            if (type is ChartType.StackedBar or ChartType.PercentStackedBar)
+            {
+                rect.Left.Should().BeApproximately(Math.Min(start, end), 1e-6);
+                rect.Right.Should().BeApproximately(Math.Max(start, end), 1e-6);
+            }
+            else
+            {
+                rect.Top.Should().BeApproximately(Math.Min(start, end), 1e-6);
+                rect.Bottom.Should().BeApproximately(Math.Max(start, end), 1e-6);
+            }
+        }
+        else
+            layout.Series[3].Points.Select(p => p.DataY).Should().Equal(percent ? 100 : 400, percent ? 100 : 400);
+        if (percent)
+            layout.DataLabels.Single(label => label.SeriesIndex == 3 && label.PointIndex == 0).Text.Should().Be("75%");
+    }
+
+    [Theory]
     [InlineData(ChartType.PercentStackedArea)]
     [InlineData(ChartType.PercentStackedColumn)]
     [InlineData(ChartType.PercentStackedBar)]
