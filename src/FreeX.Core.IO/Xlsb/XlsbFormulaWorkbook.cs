@@ -184,6 +184,16 @@ internal sealed class XlsbFormulaWorkbook : IXlsbFormulaWorkbook
 
     public int GetExternSheetIndex(int firstSheet, int lastSheet) => GetLinkedSheetIndex(0, firstSheet, lastSheet);
 
+    /// <summary>
+    /// True for an extern-sheet entry of this workbook whose sheet was deleted: Excel keeps the
+    /// entry with -1 for the sheet, and shows a reference through it as #REF!.
+    /// </summary>
+    public bool IsDeletedSheet(int externSheetIndex) =>
+        externSheetIndex >= 0 && externSheetIndex < _externSheets.Count &&
+        _externSheetBooks[externSheetIndex] == 0 && !_otherWorkbookSheets.Contains(externSheetIndex) &&
+        !_externalSheets.ContainsKey(externSheetIndex) &&
+        (_externSheets[externSheetIndex].First == -1 || _externSheets[externSheetIndex].Last == -1);
+
     public bool TryGetExternSheet(int externSheetIndex, out int firstSheet, out int lastSheet)
     {
         if (externSheetIndex >= 0 && externSheetIndex < _externSheets.Count)
