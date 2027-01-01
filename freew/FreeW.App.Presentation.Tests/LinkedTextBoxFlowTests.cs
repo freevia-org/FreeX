@@ -4,6 +4,75 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class LinkedTextBoxFlowTests
 {
+    [Fact]
+    public void OriginalView_RestoresParagraphStyleAndFormattingInEveryLinkedFrame()
+    {
+        var (doc, owner, next) = Chain();
+        doc.Styles["Old"] = new DocumentStyle
+        {
+            Id = "Old", Name = "Old", Run = new RunFormatting { Bold = true }
+        };
+        doc.Styles["New"] = new DocumentStyle
+        {
+            Id = "New", Name = "New", Run = new RunFormatting { Italic = true }
+        };
+        var paragraph = owner.TextParagraphs[0];
+        paragraph.StyleId = "New";
+        paragraph.Formatting = new ParagraphFormatting { Alignment = TextAlignment.Right, AlignmentIsSet = true };
+        paragraph.ParagraphFormatRevision = new(
+            new ParagraphFormatting { Alignment = TextAlignment.Center, AlignmentIsSet = true }, "Alice", null)
+        {
+            HasPreviousStyleId = true, PreviousStyleId = "Old"
+        };
+        foreach (var frame in new[] { owner, next })
+        {
+            var original = LinkedTextBoxFlowPlanner.BuildTextPlan(frame, doc, new(ReviewDisplayMode.Original))!;
+            var current = LinkedTextBoxFlowPlanner.BuildTextPlan(frame, doc, new(ReviewDisplayMode.NoMarkup))!;
+            original.Paragraphs[0].Alignment.Should().Be(TextAlignment.Center);
+            original.Paragraphs[0].Runs[0].Formatting.Bold.Should().BeTrue();
+            original.Paragraphs[0].Runs[0].Formatting.Italic.Should().BeFalse();
+            current.Paragraphs[0].Alignment.Should().Be(TextAlignment.Right);
+            current.Paragraphs[0].Runs[0].Formatting.Italic.Should().BeTrue();
+        }
+        paragraph.StyleId.Should().Be("New");
+        paragraph.Formatting.Alignment.Should().Be(TextAlignment.Right);
+    }
+
+    [Fact]
+    public void LinkedStory_ResolvesParagraphAndCharacterStylesBeforeDirectFormatting()
+    {
+        var (doc, owner, next) = Chain();
+        doc.DefaultRun = new RunFormatting { FontFamily = "Calibri", FontSizePt = 11 };
+        doc.Styles["Box"] = new DocumentStyle
+        {
+            Id = "Box", Name = "Box", Run = new RunFormatting { Bold = true, FontSizePt = 16 },
+            Paragraph = new ParagraphFormatting { Alignment = TextAlignment.Center, AlignmentIsSet = true }
+        };
+        doc.Styles["Em"] = new DocumentStyle
+        {
+            Id = "Em", Name = "Em", Run = new RunFormatting { Italic = true, ColorHex = "#4472C4" }
+        };
+        var paragraph = owner.TextParagraphs[0];
+        paragraph.StyleId = "Box";
+        var run = paragraph.Runs[0];
+        run.StyleId = "Em";
+        run.Formatting = new RunFormatting { FontSizePt = 18, ExplicitlyOff = RunToggleOverrides.Bold };
+
+        foreach (var frame in new[] { owner, next })
+        {
+            var plan = LinkedTextBoxFlowPlanner.BuildTextPlan(frame, doc)!;
+            var projected = plan.Paragraphs[0];
+            projected.Alignment.Should().Be(TextAlignment.Center);
+            var format = projected.Runs[0].Formatting;
+            format.FontFamily.Should().Be("Calibri");
+            format.FontSizePt.Should().Be(18);
+            format.Bold.Should().BeFalse();
+            format.Italic.Should().BeTrue();
+            format.ColorHex.Should().Be("#4472C4");
+        }
+        run.Formatting.FontFamily.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(ReviewDisplayMode.AllMarkup, "oldnew")]
     [InlineData(ReviewDisplayMode.SimpleMarkup, "new")]
