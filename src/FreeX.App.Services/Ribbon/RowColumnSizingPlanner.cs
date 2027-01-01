@@ -117,7 +117,7 @@ public static class RowColumnSizingPlanner
     public static IWorkbookCommand? CreateAutoFitRowHeightCommand(
         SheetId sheetId,
         IReadOnlyList<RowColumnSizePlan> plans) =>
-        CreateAutoFitCommand(plans, "Auto Row Height", plan => new SetRowHeightCommand(sheetId, plan.Index, plan.Index, plan.Size));
+        CreateAutoFitCommand(plans, "Auto Row Height", plan => new SetRowHeightCommand(sheetId, plan.Index, plan.Index, plan.Size, fitted: true));
 
     public static IWorkbookCommand? CreateAutoFitColumnWidthCommand(
         SheetId sheetId,

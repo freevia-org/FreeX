@@ -116,12 +116,15 @@ public static class SparklineLayoutPlanner
         bool winLoss,
         ref TConsumer consumer,
         double? overrideMaxAbs,
-        bool rightToLeft)
+        bool rightToLeft,
+        double? overrideMin = null,
+        double? overrideMax = null)
         where TConsumer : struct, ISparklineColumnLayoutConsumer
     {
         var bridge = new ColumnConsumerBridge<TConsumer>(consumer);
         SparklineLayoutEngine.VisitColumnLayout(
-            values, ToLayoutRect(rect), winLoss, ref bridge, overrideMaxAbs, rightToLeft);
+            values, ToLayoutRect(rect), winLoss, ref bridge, overrideMaxAbs, rightToLeft,
+            overrideMin: overrideMin, overrideMax: overrideMax);
         consumer = bridge.Inner;
     }
 

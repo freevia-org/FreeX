@@ -372,6 +372,45 @@ public sealed class SparklinePanelRenderTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task ColumnSparklineUsesIndependentBoundsAndClipsBarsAtTheAxis()
+    {
+        await Session.Dispatch(() =>
+        {
+            var model = new SparklineModel { Kind = SparklineKind.Column, ShowAxis = true };
+            var panel = new SparklineCellPanel([-20, -5, 10, 30], model,
+                overrideMin: -10, overrideMax: 20);
+            panel.Measure(new Size(66, 26));
+            panel.Arrange(new Rect(0, 0, 66, 26));
+
+            var axis = panel.Children.OfType<Line>().Single();
+            axis.StartPoint.Y.Should().BeApproximately(3 + 20 * (20d / 30), 0.001);
+            var bars = panel.Children.OfType<Rectangle>().ToArray();
+            bars.Should().HaveCount(4);
+            bars.Select(bar => bar.Height).Should().Equal(
+                new[] { 20d / 3, 10d / 3, 20d / 3, 40d / 3 },
+                (actual, expected) => Math.Abs(actual - expected) < 0.001);
+            bars[0].Margin.Top.Should().BeApproximately(axis.StartPoint.Y, 0.001);
+            bars[3].Margin.Top.Should().BeApproximately(3, 0.001);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ColumnSparklineOmitsBarsOutsidePositiveCustomBounds()
+    {
+        await Session.Dispatch(() =>
+        {
+            var model = new SparklineModel { Kind = SparklineKind.Column, ShowAxis = true };
+            var panel = new SparklineCellPanel([1, 10, 30], model, overrideMin: 5, overrideMax: 20);
+            panel.Measure(new Size(66, 26));
+            panel.Arrange(new Rect(0, 0, 66, 26));
+            panel.Children.OfType<Line>().Single().StartPoint.Y.Should().BeApproximately(23, 0.001);
+            panel.Children.OfType<Rectangle>().Select(bar => bar.Height).Should().Equal(
+                new[] { 20d / 3, 20d },
+                (actual, expected) => Math.Abs(actual - expected) < 0.001);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SparklineCellPanel_MeasureReturnsZero_DoesNotInfluenceParentLayout()
     {
         await Session.Dispatch(() =>

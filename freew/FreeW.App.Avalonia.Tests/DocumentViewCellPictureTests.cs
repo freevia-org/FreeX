@@ -11,6 +11,101 @@ public sealed class DocumentViewCellPictureTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Object_insertion_preserves_bookmark_boundaries_and_undo(bool inCell)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, table) = Create();
+            var paragraph = inCell ? table.Rows[0].Cells[0].Paragraphs[0] : (Paragraph)document.Blocks[0];
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 0, "Target"));
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.End, 1));
+            if (inCell) view.PlaceCaretInCell(1, 0, 0, 0, 2);
+            else view.SetBodySelectionForTest(0, 2, 0, 2);
+            view.InsertInlineImage(Picture());
+            var end = paragraph.BookmarkBoundaries.Single(boundary => boundary.Kind == BookmarkBoundaryKind.End);
+            Assert.Equal(paragraph.PlainText.Length, paragraph.Runs.Take(end.RunIndex).Sum(run => run.Text.Length));
+            Assert.Contains(paragraph.Runs.Take(end.RunIndex), run => run.Image is not null);
+            view.Undo();
+            Assert.Equal(1, paragraph.BookmarkBoundaries.Single(boundary => boundary.Kind == BookmarkBoundaryKind.End).RunIndex);
+            Assert.Single(paragraph.Runs);
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Body_picture_uses_caret_and_replaces_selection_as_one_undo(bool selection, bool reverse)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, _) = Create();
+            view.SetBodySelectionForTest(0, selection ? (reverse ? 3 : 1) : 2,
+                0, selection ? (reverse ? 1 : 3) : 2);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            var paragraph = (Paragraph)document.Blocks[0];
+            var index = paragraph.Runs.FindIndex(run => ReferenceEquals(run.Image, image));
+            Assert.True(index >= 0);
+            Assert.Equal(selection ? "b" : "bo", string.Concat(paragraph.Runs.Take(index).Select(run => run.Text)));
+            Assert.Equal(selection ? "by" : "body", paragraph.PlainText);
+            view.Undo();
+            Assert.Equal("body", ((Paragraph)document.Blocks[0]).PlainText);
+            Assert.DoesNotContain(((Paragraph)document.Blocks[0]).Runs, run => run.Image is not null);
+            view.Redo();
+            Assert.Contains(((Paragraph)document.Blocks[0]).Runs, run => ReferenceEquals(run.Image, image));
+        }));
+    }
+
+    [Theory]
+    [InlineData("picture", false)]
+    [InlineData("shape", false)]
+    [InlineData("wordart", false)]
+    [InlineData("chart", false)]
+    [InlineData("smartart", false)]
+    [InlineData("embedded", false)]
+    [InlineData("picture", true)]
+    [InlineData("shape", true)]
+    [InlineData("wordart", true)]
+    [InlineData("chart", true)]
+    [InlineData("smartart", true)]
+    [InlineData("embedded", true)]
+    public async Task Enforced_tracking_records_object_insertions(string kind, bool inCell)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, document, table) = Create();
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            if (inCell) view.PlaceCaretInCell(1, 0, 0, 0, 2);
+            switch (kind)
+            {
+                case "picture": view.InsertInlineImage(Picture()); break;
+                case "shape": view.InsertShape(); break;
+                case "wordart": view.InsertWordArt(); break;
+                case "chart": view.InsertChart(); break;
+                case "smartart": view.InsertSmartArt(); break;
+                case "embedded": view.InsertEmbeddedObject(); break;
+            }
+            var paragraph = inCell ? table.Rows[0].Cells[0].Paragraphs[0] : (Paragraph)document.Blocks[0];
+            var inserted = Assert.Single(paragraph.Runs, run => run.Revision == RevisionKind.Inserted);
+            Assert.False(string.IsNullOrEmpty(inserted.RevisionAuthor));
+            Assert.False(string.IsNullOrEmpty(inserted.RevisionDateXml));
+            view.Undo();
+            Assert.DoesNotContain(paragraph.Runs, run => run.Revision == RevisionKind.Inserted);
+            view.Redo();
+            view.SetProtection(ProtectionMode.None);
+            view.RejectAllRevisions();
+            var restored = inCell ? ((Table)document.Blocks[1]).Rows[0].Cells[0].Paragraphs[0]
+                : (Paragraph)document.Blocks[0];
+            Assert.DoesNotContain(restored.Runs, run => run.Revision == RevisionKind.Inserted
+                || run.Image is not null || run.Shape is not null || run.WordArt is not null
+                || run.Chart is not null || run.SmartArt is not null || run.EmbeddedObject is not null);
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Locked_table_control_blocks_picture_and_text_mutations(bool inherited)
     {
         Assert.True(await HeadlessUiThread.Run(() =>

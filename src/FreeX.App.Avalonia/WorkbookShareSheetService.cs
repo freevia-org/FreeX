@@ -1,6 +1,7 @@
 using System.Diagnostics;
 
 using Avalonia.Controls;
+using Free.Shared.AppServices;
 
 namespace FreeX.App.Avalonia;
 
@@ -47,8 +48,41 @@ internal static class WorkbookShareSheetServiceFactory
 internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetService
 {
     private readonly string? _emailCommand;
+    private readonly Func<Window, string, Task<bool>> _openFolder;
 
-    internal LinuxEmailWorkbookShareService(string? emailCommand = null) => _emailCommand = emailCommand;
+    internal LinuxEmailWorkbookShareService(
+        string? emailCommand = null,
+        Func<Window, string, Task<bool>>? openFolder = null)
+    {
+        _emailCommand = emailCommand;
+        _openFolder = openFolder ?? OpenFolderAsync;
+    }
+
+    private static async Task<bool> OpenFolderAsync(Window owner, string directory)
+    {
+        var launcher = owner.Launcher;
+        var result = await DesktopPathLauncher.OpenDirectoryAsync(
+            directory, target => launcher.LaunchUriAsync(target.LaunchUri));
+        return result.Outcome == DesktopPathLaunchOutcome.Launched;
+    }
+
+    private async Task<WorkbookShareSheetResult> TryOpenFolderAsync(Window owner, string filePath)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(filePath));
+        if (directory is not null)
+        {
+            try
+            {
+                if (await _openFolder(owner, directory))
+                    return WorkbookShareSheetResult.Shown();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                // The caller reports the original sharing failure if the desktop handoff also fails.
+            }
+        }
+        return WorkbookShareSheetResult.Unavailable(UiText.Get("LinuxShare_EmailUnavailable"));
+    }
 
     public WorkbookShareSheetCapability Capability { get; } = new(
         UiText.Get("LinuxShare_EmailAttachment"),
@@ -82,12 +116,12 @@ internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetServic
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            return WorkbookShareSheetResult.Unavailable(UiText.Get("LinuxShare_EmailUnavailable"));
+            return await TryOpenFolderAsync(owner, filePath);
         }
 
         using var process = started;
         if (process is null)
-            return WorkbookShareSheetResult.Unavailable(UiText.Get("LinuxShare_EmailUnavailable"));
+            return await TryOpenFolderAsync(owner, filePath);
 
         try
         {
@@ -102,7 +136,7 @@ internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetServic
 
         return process.ExitCode == 0
             ? WorkbookShareSheetResult.Shown()
-            : WorkbookShareSheetResult.Unavailable(UiText.Get("LinuxShare_EmailUnavailable"));
+            : await TryOpenFolderAsync(owner, filePath);
     }
 }
 

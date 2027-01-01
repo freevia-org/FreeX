@@ -434,6 +434,8 @@ public sealed class ReplaceCellParagraphRunsCommand(
     Action<Paragraph> rebuild) : IDocumentCommand
 {
     private List<Run>? _previous;
+    private List<BookmarkBoundary>? _previousBookmarks;
+    private List<PermissionBoundary>? _previousPermissions;
 
     public string Label => "Edit table cell";
 
@@ -451,6 +453,8 @@ public sealed class ReplaceCellParagraphRunsCommand(
         }
 
         _previous = [.. paragraph.Runs];
+        _previousBookmarks = [.. paragraph.BookmarkBoundaries];
+        _previousPermissions = [.. paragraph.PermissionBoundaries];
         rebuild(paragraph);
     }
 
@@ -470,6 +474,10 @@ public sealed class ReplaceCellParagraphRunsCommand(
 
         paragraph.Runs.Clear();
         paragraph.Runs.AddRange(_previous);
+        paragraph.BookmarkBoundaries.Clear();
+        paragraph.BookmarkBoundaries.AddRange(_previousBookmarks ?? []);
+        paragraph.PermissionBoundaries.Clear();
+        paragraph.PermissionBoundaries.AddRange(_previousPermissions ?? []);
         _previous = null;
     }
 }

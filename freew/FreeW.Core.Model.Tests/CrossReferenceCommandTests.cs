@@ -162,6 +162,54 @@ public sealed class CrossReferenceCommandTests
         marker.BookmarkBoundaries.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InsertCrossReference_RedoAfterParagraphReplacement_ResolvesNestedNoteAndHonorsAncestorLock(bool footnote)
+    {
+        var host = new Paragraph("See ");
+        var second = new Paragraph("this");
+        var merged = new Paragraph("See this");
+        var marker = new Paragraph("Note");
+        marker.Runs.Add(footnote ? Run.FootnoteReference(2) : Run.EndnoteReference(2));
+        var outer = Table.Create(1, 1);
+        var nested = Table.Create(1, 1);
+        nested.Rows[0].Cells[0].Paragraphs[0] = marker;
+        outer.Rows[0].Cells[0].NestedTables.Add(nested);
+        var document = new TextDocument();
+        document.Blocks.AddRange([host, second, outer]);
+        var bus = new DocumentCommandBus(new TestContext(document));
+        var field = Run.CrossReferenceFieldRun(
+            new CrossReferenceField(CrossRefFieldKind.NoteRef, "_Ref1", CrossRefInsertAs.Text, true), "1");
+        var command = new CompositeDocumentCommand("Insert reference", [
+            new ReplaceBlocksCommand(0, 2, [merged]),
+            new InsertCrossReferenceCommand(0, field, null, "_Ref1", targetRunIndex: 1,
+                targetNoteId: 2, targetIsFootnote: footnote, hostBeforeReplacement: host)
+        ]);
+
+        bus.Execute(command);
+        merged.Runs.Should().Contain(field);
+        marker.BookmarkNames.Should().Contain("_Ref1");
+        bus.TryUndoAuthorized((c, ctx) => InsertCrossReferenceCommand.AllowsHistory(c, ctx)).Should().BeTrue();
+        document.Blocks.Should().Equal(host, second, outer);
+        marker.BookmarkNames.Should().BeEmpty();
+
+        outer.BlockContentControl = BlockContentControl.GroupRegion() with
+        {
+            LockMode = ContentControlLockMode.ContentLocked
+        };
+        bus.TryRedoAuthorized((c, ctx) => InsertCrossReferenceCommand.AllowsHistory(c, ctx)).Should().BeFalse();
+        document.Blocks.Should().Equal(host, second, outer);
+        marker.BookmarkNames.Should().BeEmpty();
+
+        outer.BlockContentControl = null;
+        bus.TryRedoAuthorized((c, ctx) => InsertCrossReferenceCommand.AllowsHistory(c, ctx)).Should().BeTrue();
+        document.Blocks.Should().Equal(merged, outer);
+        merged.Runs.Should().Contain(field);
+        marker.BookmarkNames.Should().Contain("_Ref1");
+        marker.BookmarkBoundaries.Should().Contain(boundary => boundary.PairKey == "auto:_Ref1");
+    }
+
     [Fact]
     public void InsertCrossReference_WrapsCaptionTextWithoutItsSeparatorAndRestoresRuns()
     {

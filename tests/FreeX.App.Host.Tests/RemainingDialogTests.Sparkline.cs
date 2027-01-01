@@ -115,7 +115,7 @@ public sealed partial class RemainingDialogTests
         source.Should().Contain("BeginDialogRangeSelection(");
         source.Should().Contain("request.CollapseDialog");
         source.Should().Contain("request.Target == SparklineRangeSelectionTarget.Location");
-        source.Should().Contain("FormatCellReference(selectedRange.Start)");
+        source.Should().Contain("FormatCellReference(SheetGrid.ActiveCell is { } active && selectedRange.Contains(active) ? active : selectedRange.Start)");
         source.Should().Contain("FormatWorkbookRange(selectedRange)");
         source.Should().Contain("dialog.ApplyRangeSelection(request.Target, rangeText);");
     }

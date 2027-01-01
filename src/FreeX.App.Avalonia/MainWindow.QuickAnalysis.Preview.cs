@@ -97,14 +97,25 @@ public sealed partial class MainWindow
         var sheet = _session.ActiveSheet;
         var conditionalPreview = QuickAnalysisConditionalPreview.Create(
             kind, sheet, range, route.ConditionalFormat, _session.Workbook.Uses1904DateSystem);
-        var selectionLeft = columns.Min(metric => metric.LeftOffset) + rowHeaderWidth;
-        var selectionTop = rows.Min(metric => metric.TopOffset) + columnHeaderHeight;
-        var selectionRight = columns.Max(metric => metric.LeftOffset + metric.Width) + rowHeaderWidth;
-        var selectionBottom = rows.Max(metric => metric.TopOffset + metric.Height) + columnHeaderHeight;
+        var spans = ResolveVisibleSelectionGridSpans(range, displayViewport.RowMetrics, displayViewport.ColMetrics).ToArray();
+        if (spans.Length == 0)
+            return;
+
+        // The popup is anchored to the last displayed selection. Keep preview cards near
+        // that same fragment when split panes repeat the selected addresses.
+        var anchorSpan = spans[^1];
+        var anchorFirstRow = displayViewport.RowMetrics[anchorSpan.RowIndex];
+        var anchorLastRow = displayViewport.RowMetrics[anchorSpan.RowIndex + anchorSpan.RowSpan - 1];
+        var anchorFirstColumn = displayViewport.ColMetrics[anchorSpan.ColIndex];
+        var anchorLastColumn = displayViewport.ColMetrics[anchorSpan.ColIndex + anchorSpan.ColSpan - 1];
+        var selectionLeft = anchorFirstColumn.LeftOffset + rowHeaderWidth;
+        var selectionTop = anchorFirstRow.TopOffset + columnHeaderHeight;
+        var selectionRight = anchorLastColumn.LeftOffset + anchorLastColumn.Width + rowHeaderWidth;
+        var selectionBottom = anchorLastRow.TopOffset + anchorLastRow.Height + columnHeaderHeight;
 
         // A split pane can display the same addresses in several bands, with
         // unselected cells between them. Outline each visible fragment separately.
-        foreach (var span in ResolveVisibleSelectionGridSpans(range, displayViewport.RowMetrics, displayViewport.ColMetrics))
+        foreach (var span in spans)
         {
             var firstRow = displayViewport.RowMetrics[span.RowIndex];
             var lastRow = displayViewport.RowMetrics[span.RowIndex + span.RowSpan - 1];
@@ -538,8 +549,11 @@ public sealed partial class MainWindow
         double columnHeaderHeight,
         double zoom)
     {
-        var targetColumn = columns.FirstOrDefault(column => column.Col == sourceRange.End.Col + 1);
-        if (targetColumn is null || sourceRange.End.Col >= CellAddress.MaxCol)
+        if (sourceRange.End.Col >= CellAddress.MaxCol)
+            return;
+        // Split panes can display the destination column more than once.
+        var targetColumns = columns.Where(column => column.Col == sourceRange.End.Col + 1).ToArray();
+        if (targetColumns.Length == 0)
             return;
 
         var sheet = _session.ActiveSheet;
@@ -559,22 +573,27 @@ public sealed partial class MainWindow
         {
             if (row.Row < dataRows.Start.Row || row.Row > dataRows.End.Row)
                 continue;
-            var width = targetColumn.Width;
             var height = row.Height;
-            if (width <= 0 || height <= 0)
+            if (height <= 0)
                 continue;
 
             var model = new SparklineModel
             {
                 DataRange = new GridRange(new CellAddress(sheet.Id, row.Row, firstCol), new CellAddress(sheet.Id, row.Row, lastCol)),
-                Location = new CellAddress(sheet.Id, row.Row, targetColumn.Col),
+                Location = new CellAddress(sheet.Id, row.Row, sourceRange.End.Col + 1),
                 Kind = sparklineKind
             };
             var values = SparklineSeriesReader.ReadSeries(_session.Workbook, sheet, model);
-            var panel = new SparklineCellPanel(values, model, zoomFactor: zoom) { Width = width, Height = height };
-            Canvas.SetLeft(panel, targetColumn.LeftOffset + rowHeaderWidth);
-            Canvas.SetTop(panel, row.TopOffset + columnHeaderHeight);
-            canvas.Children.Add(panel);
+            foreach (var targetColumn in targetColumns)
+            {
+                if (targetColumn.Width <= 0)
+                    continue;
+                var panel = new SparklineCellPanel(values, model, zoomFactor: zoom)
+                    { Width = targetColumn.Width, Height = height };
+                Canvas.SetLeft(panel, targetColumn.LeftOffset + rowHeaderWidth);
+                Canvas.SetTop(panel, row.TopOffset + columnHeaderHeight);
+                canvas.Children.Add(panel);
+            }
         }
     }
 

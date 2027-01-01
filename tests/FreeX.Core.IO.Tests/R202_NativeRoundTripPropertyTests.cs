@@ -39,6 +39,8 @@ public sealed class R202_NativeRoundTripPropertyTests
     {
         ["Sheet.Name"] = "the workbook enforces uniqueness and sanitises it; covered by its own tests",
         ["Sheet.Id"] = "identity is reassigned by the loader by design",
+        ["Sheet.RowFitUnknown"] = "carried as a missing FittedRows list, and only meaningful on a sheet with "
+            + "row heights; covered by FittedRowMarkTests",
         ["Workbook.Name"] = "set from the file name by the caller, not from the payload",
         ["Workbook.ActiveSheetIndex"] = "must stay in range of the sheets actually present",
         ["Workbook.FilePath"] = "not serialized (see R201's exemption list)",

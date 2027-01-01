@@ -184,6 +184,9 @@ public sealed partial class NativeJsonAdapter
                     .Where(pair => NativeJsonValueSanitizer.IsValidRowIndex(pair.Key) && NativeJsonValueSanitizer.IsPositiveFinite(pair.Value))
                     .Select(pair => new UIntDoubleDto { Index = pair.Key, Value = pair.Value })
                     .ToList(),
+                // Written even when empty, so the file does not read as one from 0.9 or earlier. A
+                // sheet still waiting for that decision (opened without an app) keeps waiting.
+                FittedRows = s.RowFitUnknown ? null : s.AutoFitRowHeights.Where(s.RowHeights.ContainsKey).Order().ToList(),
                 ColumnWidths = s.ColumnWidths
                     .Where(pair => NativeJsonValueSanitizer.IsValidColumnIndex(pair.Key) && NativeJsonValueSanitizer.IsPositiveFinite(pair.Value))
                     .Select(pair => new UIntDoubleDto { Index = pair.Key, Value = pair.Value })

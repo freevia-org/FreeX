@@ -53,6 +53,36 @@ public sealed class R63_ChartSeriesDataLabelDeleteRoundTripTests
     }
 
     [Fact]
+    public void HiddenSeriesFormattingSurvivesPromotionOfAnotherSeriesAndRepeatedSaves()
+    {
+        var workbook = CreateColumnChartWorkbook(chart =>
+        {
+            chart.DataRange = new GridRange(
+                chart.DataRange.Start,
+                new CellAddress(chart.DataRange.Start.Sheet, 3, 3));
+            chart.ShowDataLabels = false;
+            chart.SeriesDataLabelFormats =
+            [
+                new ChartSeriesDataLabelFormat(0, FontSize: 12),
+                new ChartSeriesDataLabelFormat(1, FontSize: 16, ShowValue: true)
+            ];
+        });
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            using var saved = SaveToStream(workbook);
+            workbook = new XlsxFileAdapter().Load(saved);
+            var chart = workbook.GetSheetAt(0).Charts.Should().ContainSingle().Subject;
+            chart.ShowDataLabels.Should().BeTrue();
+            var hidden = chart.SeriesDataLabelFormats.Should().ContainSingle(f => f.SeriesIndex == 0).Subject;
+            hidden.FontSize.Should().Be(12);
+            hidden.IsDeleted.Should().NotBeTrue();
+            hidden.ShowValue.Should().BeFalse();
+            chart.SeriesDataLabelFormats.Should().ContainSingle(f => f.SeriesIndex == 1 && f.FontSize == 16 && f.ShowValue == true);
+        }
+    }
+
+    [Fact]
     public void XlsxAdapter_SaveLoad_SeriesLevelShowValOnly_StillRoundTripsUnaffected()
     {
         // Sibling no-regression case: an ordinary (non-delete) series-level data-label format --

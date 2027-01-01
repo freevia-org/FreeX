@@ -93,7 +93,9 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 var sheet = session.ActiveSheet;
                 var selection = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
                 sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
-                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(2));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(3));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(4));
                 session.UpdateViewportSize(881, 1440);
                 session.SetSplitPanes(4, 4).Success.Should().BeTrue();
                 session.SetViewportOrigin(1, 1);
@@ -107,6 +109,17 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
                 var outlines = layer.Children.OfType<Border>().Where(border => border.BorderThickness == new Thickness(2)).ToArray();
                 outlines.Should().HaveCount(4, "each visible pane fragment needs its own outline");
+
+                var sparkline = new QuickAnalysisShellSession().FindOpenItem(sheet, selection,
+                    QuickAnalysisShellCapabilities.DialogBacked, "sparkline.line");
+                sparkline.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [sparkline]);
+                layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                var panels = layer.Children.OfType<SparklineCellPanel>().ToArray();
+                panels.Should().HaveCount(8, "both source rows and both destination column copies are visible");
+                panels.Select(Canvas.GetLeft).Distinct().Should().HaveCount(2);
+                panels.Select(Canvas.GetTop).Distinct().Should().HaveCount(4);
             }
             finally
             {
@@ -163,6 +176,58 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 window.Close();
             }
             return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuickAnalysisCardsFollowTheLastDisplayedSplitPaneFragment()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var session = window.Session;
+                var sheet = session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Product"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("A"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("B"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
+                var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2));
+                session.UpdateViewportSize(881, 1440);
+                session.SetSplitPanes(4, 4).Success.Should().BeTrue();
+                session.SetViewportOrigin(1, 1);
+                session.SelectRange(range);
+                window.RebuildSheetGridForTest();
+                var show = typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                foreach (var id in new[] { "chart.clusteredcolumn", "table.pivottable" })
+                {
+                    var item = new QuickAnalysisShellSession().FindOpenItem(sheet, range,
+                        QuickAnalysisShellCapabilities.DialogBacked, id);
+                    item.Should().NotBeNull();
+                    show.Invoke(window, [item]);
+                    var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                    var outlines = layer.Children.OfType<Border>().Where(b => b.BorderThickness == new Thickness(2)).ToArray();
+                    outlines.Should().HaveCount(4);
+                    var fragment = outlines[^1];
+                    var card = layer.Children.OfType<Border>().Single(b => b.Child is Viewbox);
+                    var left = Canvas.GetLeft(fragment);
+                    var top = Canvas.GetTop(fragment);
+                    var bottom = top + fragment.Height;
+                    Canvas.GetLeft(card).Should().BeApproximately(
+                        Math.Clamp(left, 0, Math.Max(0, layer.Width - card.Width)), 0.01);
+                    var preferredTop = bottom + card.Height <= layer.Height ? bottom : top - card.Height;
+                    Canvas.GetTop(card).Should().BeApproximately(
+                        Math.Clamp(preferredTop, 0, Math.Max(0, layer.Height - card.Height)), 0.01);
+                }
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
         }, CancellationToken.None);
     }
 

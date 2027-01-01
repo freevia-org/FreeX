@@ -314,6 +314,10 @@ public sealed partial class WorkbookSession : IDisposable
             throw new ArgumentException("A sibling session already supplies the shared document state.", nameof(documentState));
 
         _source = source;
+        // Sheets from a file that does not mark its fitted rows (FreeX's own format from 0.9) have
+        // them decided here, where both apps open a workbook.
+        foreach (var openedSheet in source.Workbook.Sheets)
+            Ribbon.RowFitRule.ResolveUnknownFits(source.Workbook, openedSheet);
         _adapters = adapters;
         _cellEditService = cellEditService;
         _sheetSelectionService = sheetSelectionService;
@@ -922,7 +926,10 @@ public sealed partial class WorkbookSession : IDisposable
     private WorkbookCellEditResult RecordPaste(WorkbookCellEditResult result)
     {
         if (result.Success && !result.IsNoOp)
+        {
+            RefitRowsAfterCellChanges(result.AffectedCells);
             RecordCompletedPaste(result.ClipboardCutMoveCompleted);
+        }
 
         return result;
     }
@@ -4415,44 +4422,63 @@ public sealed partial class WorkbookSession : IDisposable
     }
 
     /// <summary>
-    /// Excel re-measures an auto-height row on every edit of a cell that already has Wrap Text on
-    /// -- not just on the WrapText style flag's off-to-on transition (that one-time grow is handled
-    /// separately by <see cref="SetSelectedRangeWrapText"/>).
-    /// Runs after the edit (and its recalculation) has landed, so the cell's committed value/formula
-    /// result is what gets measured. Matches the existing "only ever grows a row" contract shared with
-    /// the wrap-toggle-on path: a row a user has manually resized taller (or that already fits) is
-    /// never shrunk back down just because a shorter value was typed.
+    /// Excel fits a fitted row to its content again after an edit in it, taller or shorter
+    /// (Ribbon.RowFitRule); a row whose height was set by hand keeps it, and a merged cell does not
+    /// count. Runs after the edit (and its recalculation) has landed, so the cell's committed
+    /// value/formula result is what gets measured.
     /// </summary>
+    // After a paste or a fill, the fitted rows it changed are fitted again (Ribbon.RowFitRule):
+    // Excel grows a fitted row that receives wrapped text, and one that is pasted over shrinks.
+    private void RefitRowsAfterCellChanges(IReadOnlyList<CellAddress> changed)
+    {
+        if (changed.Count == 0 || changed.Count > PasteCommandFactory.MaxTiledPasteCellCount)
+            return;
+
+        var commands = new List<IWorkbookCommand>();
+        foreach (var sheetCells in changed.GroupBy(address => address.Sheet))
+        {
+            if (Workbook.GetSheet(sheetCells.Key) is not { } sheet)
+                continue;
+            var rows = sheetCells
+                .Where(address => !sheet.IsMerged(address))
+                .Where(address => sheet.AutoFitRowHeights.Contains(address.Row) ||
+                    sheet.GetCell(address.Row, address.Col) is { } cell && Workbook.GetStyle(cell.StyleId).WrapText)
+                .Select(address => address.Row);
+            var changedCells = sheetCells.ToHashSet();
+            commands.AddRange(Ribbon.RowFitRule.CreateRefitCommands(
+                sheet, rows, (row, col) => GetAutoFitDisplayText(sheet, row, col),
+                workbook: Workbook, isPending: (row, col) => changedCells.Contains(new CellAddress(sheet.Id, row, col))));
+        }
+        if (commands.Count == 0)
+            return;
+
+        var fitResult = _cellEditService.ExecuteEditCommand(Workbook, ToCommand("Row Height", commands));
+        if (fitResult.Success)
+        {
+            MarkDirty();
+            RefreshViewport();
+        }
+    }
+
     private void GrowRowHeightForAlreadyWrappedCellIfNeeded(CellAddress address)
     {
         var sheet = Workbook.GetSheet(address.Sheet);
         if (sheet is null)
             return;
-        if (sheet.GetCell(address.Row, address.Col) is not { } cell)
+        if (sheet.IsMerged(address))
             return;
-        if (!Workbook.GetStyle(cell.StyleId).WrapText)
-            return;
-        if (sheet.IsMerged(address) || sheet.IsRowEffectivelyHidden(address.Row))
-            return;
-
-        var singleCellRange = new GridRange(address, address);
-        var plans = Ribbon.RowColumnSizingPlanner.PlanAutoFitRowHeights(
-            sheet,
-            singleCellRange,
-            usedRange: singleCellRange,
-            (row, col) => GetAutoFitDisplayText(sheet, row, col),
-            sheet.DefaultRowHeight);
-
-        if (plans.Count != 1)
+        // Only a row whose height follows wrapped text, or that already holds a fitted height, can
+        // need another: FreeX measures wrapped text, and a row of plain text at the default height
+        // stays there.
+        var wraps = sheet.GetCell(address.Row, address.Col) is { } cell && Workbook.GetStyle(cell.StyleId).WrapText;
+        if (!wraps && !sheet.AutoFitRowHeights.Contains(address.Row))
             return;
 
-        var currentHeight = sheet.RowHeights.TryGetValue(address.Row, out var height) ? height : sheet.DefaultRowHeight;
-        if (plans[0].Size <= currentHeight)
+        var refit = Ribbon.RowFitRule.CreateRefitCommands(sheet, [address.Row], (row, col) => GetAutoFitDisplayText(sheet, row, col));
+        if (refit.Count == 0)
             return;
 
-        var growResult = _cellEditService.ExecuteEditCommand(
-            Workbook,
-            new SetRowHeightCommand(sheet.Id, address.Row, address.Row, plans[0].Size));
+        var growResult = _cellEditService.ExecuteEditCommand(Workbook, refit[0]);
         if (growResult.Success)
         {
             MarkDirty();
@@ -6334,6 +6360,7 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulSelectionEditResult(result, range, selectedRanges, activeCell);
+        RefitRowsAfterCellChanges(result.AffectedCells);
         return result;
     }
 
@@ -6629,8 +6656,7 @@ public sealed partial class WorkbookSession : IDisposable
                 new StyleDiff(WrapText: enabled),
                 "Wrap Text"),
         };
-        if (enabled)
-            commands.AddRange(CreatePendingStyleRowGrowthCommands(ranges, text => text with { WrapText = true }));
+        commands.AddRange(CreatePendingStyleRowGrowthCommands(ranges, text => text with { WrapText = enabled }));
 
         return ToCommand("Wrap Text", commands);
     }
@@ -6684,7 +6710,7 @@ public sealed partial class WorkbookSession : IDisposable
                         new StyleDiff(TextRotation: textRotation),
                         "Orientation"),
                 };
-                commands.AddRange(CreatePendingStyleRowGrowthCommands(ranges, text => text with { TextRotation = textRotation }, preserveCustomHeights: true));
+                commands.AddRange(CreatePendingStyleRowGrowthCommands(ranges, text => text with { TextRotation = textRotation }));
                 return ToCommand("Orientation", commands);
             });
         if (!result.Success)
@@ -6694,11 +6720,11 @@ public sealed partial class WorkbookSession : IDisposable
         return result;
     }
 
-    // Grows (never shrinks) rows whose content will need more height once the pending style is
-    // applied; rows a user sized by hand keep their height.
+    // Fits each fitted row of the ranges to its content once the pending style is applied, taller
+    // or shorter, as Excel does (Ribbon.RowFitRule); rows a user sized by hand keep their height.
     private IReadOnlyList<IWorkbookCommand> CreatePendingStyleRowGrowthCommands(
         IReadOnlyList<GridRange> ranges, Func<AutoFitCellText, AutoFitCellText> pending,
-        bool preserveCustomHeights = false, double minimumHeight = 0)
+        double minimumHeight = 0)
     {
         var commands = new List<IWorkbookCommand>();
         foreach (var sheetId in CurrentGroupedEditSheetIds())
@@ -6706,29 +6732,28 @@ public sealed partial class WorkbookSession : IDisposable
             if (Workbook.GetSheet(sheetId) is not { } sheet)
                 continue;
 
-            var heights = new Dictionary<uint, double>();
-            foreach (var selectedRange in ranges)
-            {
-                var range = RemapRangeToSheet(selectedRange, sheetId);
-                var plans = Ribbon.RowColumnSizingPlanner.PlanAutoFitRowHeights(
-                    sheet, range, sheet.GetUsedRange(),
-                    (row, col) => GetAutoFitDisplayText(sheet, row, col) is { } text
-                        ? range.Contains(new CellAddress(sheetId, row, col)) ? pending(text) : text
-                        : null,
-                    sheet.DefaultRowHeight);
-                foreach (var plan in plans)
-                {
-                    if (sheet.IsRowEffectivelyHidden(plan.Index) || (preserveCustomHeights && sheet.RowHeights.ContainsKey(plan.Index)))
-                        continue;
-                    var current = Math.Max(minimumHeight, sheet.RowHeights.GetValueOrDefault(plan.Index, sheet.DefaultRowHeight));
-                    if (plan.Size > current && plan.Size > heights.GetValueOrDefault(plan.Index))
-                        heights[plan.Index] = plan.Size;
-                }
-            }
-            foreach (var (row, height) in heights.OrderBy(entry => entry.Key))
-                commands.Add(new SetRowHeightCommand(sheetId, row, row, height));
+            var sheetRanges = ranges.Select(range => RemapRangeToSheet(range, sheetId)).ToList();
+            commands.AddRange(Ribbon.RowFitRule.CreateRefitCommands(
+                sheet,
+                sheetRanges.SelectMany(range => Ribbon.RowFitRule.RowsOf(sheet, range)),
+                (row, col) => GetAutoFitDisplayText(sheet, row, col) is { } text
+                    ? sheetRanges.Any(range => range.Contains(new CellAddress(sheetId, row, col))) ? pending(text) : text
+                    : null,
+                minimumHeight,
+                Workbook,
+                (row, col) => IsInRanges(sheetRanges, row, col)));
         }
         return commands;
+    }
+
+    private static bool IsInRanges(List<GridRange> ranges, uint row, uint col)
+    {
+        foreach (var range in ranges)
+        {
+            if (row >= range.Start.Row && row <= range.End.Row && col >= range.Start.Col && col <= range.End.Col)
+                return true;
+        }
+        return false;
     }
 
     public WorkbookCellEditResult SetSelectedRangeCellStylePreset(CellStylePreset preset)
@@ -6839,7 +6864,6 @@ public sealed partial class WorkbookSession : IDisposable
                     TextRotation = diff.TextRotation ?? text.TextRotation,
                     FontSize = diff.FontSize ?? text.FontSize,
                 },
-                preserveCustomHeights: diff.WrapText != true,
                 minimumHeight: fittingRowHeight));
         }
 
@@ -8029,17 +8053,17 @@ public sealed partial class WorkbookSession : IDisposable
         for (var row = rows.Start.Row; row <= rows.End.Row; row++)
         {
             var currentHeight = sheet.RowHeights.TryGetValue(row, out var height) ? height : sheet.DefaultRowHeight;
-            var needsGrowth = !sheet.IsRowEffectivelyHidden(row) && rowHeight > currentHeight;
+            var needsGrowth = !sheet.IsRowEffectivelyHidden(row) && Ribbon.RowFitRule.IsFitted(sheet, row) && rowHeight > currentHeight;
             if (needsGrowth)
                 runStart ??= row;
             else if (runStart is { } start)
             {
-                commands.Add(new SetRowHeightCommand(sheetId, start, row - 1, rowHeight));
+                commands.Add(new SetRowHeightCommand(sheetId, start, row - 1, rowHeight, fitted: true));
                 runStart = null;
             }
         }
         if (runStart is { } finalStart)
-            commands.Add(new SetRowHeightCommand(sheetId, finalStart, rows.End.Row, rowHeight));
+            commands.Add(new SetRowHeightCommand(sheetId, finalStart, rows.End.Row, rowHeight, fitted: true));
 
         return commands;
     }

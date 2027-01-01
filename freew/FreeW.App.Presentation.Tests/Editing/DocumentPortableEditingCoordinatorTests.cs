@@ -1368,6 +1368,54 @@ public sealed class DocumentReferenceEditingCoordinatorTests
     }
 
     [Fact]
+    public void CrossReferenceInsertionRejectsEnclosingTableLocksBeforeMutation()
+    {
+        var marker = new Paragraph("Cell");
+        marker.Runs.Add(Run.FootnoteReference(1));
+        var innerCell = new TableCell();
+        innerCell.Paragraphs.Add(marker);
+        var innerRow = new TableRow();
+        innerRow.Cells.Add(innerCell);
+        var inner = new Table();
+        inner.Rows.Add(innerRow);
+        var outerCell = new TableCell("Outer");
+        outerCell.NestedTables.Add(inner);
+        var outerRow = new TableRow();
+        outerRow.Cells.Add(outerCell);
+        var outer = new Table();
+        outer.Rows.Add(outerRow);
+        var host = new Paragraph("See ");
+        var document = new TextDocument();
+        document.Blocks.Add(outer);
+        document.Blocks.Add(host);
+        document.Footnotes[1] = new Footnote(1, "note");
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+        var target = CrossReferences.Targets(document, CrossRefType.Footnote).Single();
+        outer.BlockContentControl = BlockContentControl.GroupRegion() with { LockMode = ContentControlLockMode.ContentLocked };
+
+        var denied = session.References.InsertCrossReference(1, 1, CrossRefType.Footnote, target, CrossRefInsertAs.Text, true);
+        denied.Applied.Should().BeFalse();
+        marker.BookmarkNames.Should().BeEmpty();
+        host.PlainText.Should().Be("See ");
+        session.Commands.CanUndo.Should().BeFalse();
+
+        outer.BlockContentControl = null;
+        session.References.InsertCrossReference(1, 1, CrossRefType.Footnote, target, CrossRefInsertAs.Text, true)
+            .Applied.Should().BeTrue();
+        marker.BookmarkNames.Should().NotBeEmpty();
+        session.Commands.Undo().Should().BeTrue();
+        marker.BookmarkNames.Should().BeEmpty();
+
+        document.Blocks.Remove(host);
+        var fallback = session.References.InsertCrossReference(0, 0, CrossRefType.Footnote, target, CrossRefInsertAs.Text, true);
+        fallback.Applied.Should().BeTrue();
+        fallback.HostBlockIndex.Should().Be(1);
+        session.Commands.Undo().Should().BeTrue();
+        document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(outer);
+    }
+
+    [Fact]
     public void CrossReferenceInsertionPreservesPlannedCaptionBookmarkScope()
     {
         var caption = Captions.BuildCaption(CaptionLabel.Figure, 1, "Sample caption text");

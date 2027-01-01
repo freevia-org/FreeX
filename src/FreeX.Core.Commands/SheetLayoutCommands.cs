@@ -12,6 +12,7 @@ public sealed class SetRowHeightCommand : IWorkbookCommand, IRowColumnLayoutComm
     private readonly uint _startRow;
     private readonly uint _endRow;
     private readonly double? _height;
+    private readonly bool _fitted;
     private Dictionary<uint, double>? _previousHeights;
     private HashSet<uint>? _previousHiddenRows;
     private HashSet<uint>? _previousAutoFitRows;
@@ -21,12 +22,18 @@ public sealed class SetRowHeightCommand : IWorkbookCommand, IRowColumnLayoutComm
 
     public string Label => _height.HasValue ? "Set Row Height" : "AutoFit Row Height";
 
-    public SetRowHeightCommand(SheetId sheetId, uint startRow, uint endRow, double? height)
+    /// <param name="fitted">
+    /// The height is the one the rows' content needs, as Excel fits a row it was not told the
+    /// height of: the rows stay fitted (<see cref="Sheet.AutoFitRowHeights"/>), and a height equal
+    /// to the sheet's default leaves them at the default. Otherwise the height is the user's.
+    /// </param>
+    public SetRowHeightCommand(SheetId sheetId, uint startRow, uint endRow, double? height, bool fitted = false)
     {
         _sheetId = sheetId;
         _startRow = Math.Min(startRow, endRow);
         _endRow = Math.Max(startRow, endRow);
         _height = height;
+        _fitted = fitted;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -70,6 +77,25 @@ public sealed class SetRowHeightCommand : IWorkbookCommand, IRowColumnLayoutComm
 
         for (uint row = _startRow; row <= _endRow; row++)
         {
+            if (_fitted)
+            {
+                // A fitted height is stored as given (AutoFit can fit a row to the default height);
+                // none leaves the row at the default. Either way a height this command gives
+                // shows the row, as AutoFit across hidden rows does in Excel.
+                if (_height is { } fittedHeight && fittedHeight > 0)
+                {
+                    sheet.RowHeights[row] = fittedHeight;
+                    sheet.AutoFitRowHeights.Add(row);
+                    sheet.HiddenRows.Remove(row);
+                }
+                else
+                {
+                    sheet.RowHeights.Remove(row);
+                    sheet.AutoFitRowHeights.Remove(row);
+                }
+                continue;
+            }
+
             // A height set here is the user's, no longer one Excel auto-fitted.
             sheet.AutoFitRowHeights.Remove(row);
             if (_height == 0)

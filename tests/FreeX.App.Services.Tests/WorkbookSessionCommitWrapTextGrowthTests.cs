@@ -35,10 +35,10 @@ public sealed class WorkbookSessionCommitWrapTextGrowthTests
     }
 
     [Fact]
-    public void CommitCellText_TypingShortValueIntoAlreadyWrappedCell_DoesNotShrinkRow()
+    public void CommitCellText_TypingShortValueIntoAlreadyWrappedCell_ShrinksTheFittedRowBack()
     {
-        // Sibling no-regression case: an edit that needs LESS height than the row already has must
-        // leave the row alone (matching Excel/the wrap-toggle-on path never shrinking a row).
+        // The row grew to fit its wrapped text, so it is fitted: Excel fits it again after the edit,
+        // and short text takes it back to the default height (checked in Excel: 72.5pt, then 14.5pt).
         var workbook = CreateWorkbook();
         var sheet = workbook.Sheets.Single();
         sheet.DefaultRowHeight = 20;
@@ -54,7 +54,8 @@ public sealed class WorkbookSessionCommitWrapTextGrowthTests
         var result = session.CommitCellText("short");
 
         result.Success.Should().BeTrue();
-        sheet.RowHeights[1].Should().Be(grownHeight);
+        sheet.RowHeights.Should().NotContainKey(1u);
+        sheet.AutoFitRowHeights.Should().NotContain(1u);
     }
 
     [Fact]

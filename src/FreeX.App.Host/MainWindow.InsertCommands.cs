@@ -170,7 +170,7 @@ public partial class MainWindow
             selectedRange =>
             {
                 var rangeText = request.Target == SparklineRangeSelectionTarget.Location
-                    ? FormatCellReference(selectedRange.Start)
+                    ? FormatCellReference(SheetGrid.ActiveCell is { } active && selectedRange.Contains(active) ? active : selectedRange.Start)
                     : FormatWorkbookRange(selectedRange);
                 dialog.ApplyRangeSelection(request.Target, rangeText);
             });
