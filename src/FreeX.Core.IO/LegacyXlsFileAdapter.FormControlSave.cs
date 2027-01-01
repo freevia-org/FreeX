@@ -80,10 +80,19 @@ public sealed partial class LegacyXlsFileAdapter
             // The OBJ record: parsed from the bytes Excel writes, so NPOI serializes it as read.
             var body = new List<byte>();
             AddSubRecord(body, 0x0015, Cmo(objectType, objectId, CmoOptions(model.Kind)));
+            // ftMacro goes after ftCbls, ftRbo and ftSbs and before the formulas (MS-XLS 2.4.181):
+            // Excel will not open a file with it elsewhere.
+            var macro = MacroTokens(model.Macro);
+            void AddMacro()
+            {
+                if (macro is not null)
+                    AddSubRecord(body, 0x0004, ObjectFormula(macro));
+            }
             switch (model.Kind)
             {
                 case FormControlKind.CheckBox:
                     AddSubRecord(body, 0x000A, new byte[12]);
+                    AddMacro();
                     AddFormulaSubRecord(body, 0x0014, linkedCell, sheetIndex);
                     AddSubRecord(body, 0x0012, CheckData(model));
                     break;
@@ -91,6 +100,7 @@ public sealed partial class LegacyXlsFileAdapter
                     var (next, first) = radio is { } r ? (r.Next, r.First) : (objectId, true);
                     AddSubRecord(body, 0x000A, new byte[12]);
                     AddSubRecord(body, 0x000B, [0, 0, 0, 0, first ? (byte)1 : (byte)0, 0]);
+                    AddMacro();
                     if (first)
                         AddFormulaSubRecord(body, 0x0014, linkedCell, sheetIndex);
                     AddSubRecord(body, 0x0012, CheckData(model));
@@ -98,15 +108,21 @@ public sealed partial class LegacyXlsFileAdapter
                     break;
                 case FormControlKind.Spinner or FormControlKind.ScrollBar:
                     AddSubRecord(body, 0x000C, ScrollData(model));
+                    AddMacro();
                     AddFormulaSubRecord(body, 0x000E, linkedCell, sheetIndex);
                     break;
                 case FormControlKind.DropDown or FormControlKind.ListBox:
                     AddSubRecord(body, 0x000C, ScrollData(model));
+                    AddMacro();
                     AddFormulaSubRecord(body, 0x000E, linkedCell, sheetIndex);
                     body.AddRange(ListData(model, sheetIndex));
                     break;
                 case FormControlKind.GroupBox:
+                    AddMacro();
                     AddSubRecord(body, 0x000F, [0, 0, 0, 0, 1, 0]);
+                    break;
+                default:
+                    AddMacro();
                     break;
             }
             // A list's data runs to the end of the record (MS-XLS 2.4.181): Excel writes no ftEnd after it.
@@ -313,13 +329,55 @@ public sealed partial class LegacyXlsFileAdapter
         {
             if (ObjectFormulaTokens(formula, sheetIndex, area: false) is not { } tokens)
                 return;
+            AddSubRecord(body, sid, ObjectFormula(tokens));
+        }
+
+        // An ObjFmla: the tokens' size, four reserved bytes, the tokens, padded to an even length.
+        private static byte[] ObjectFormula(byte[] tokens)
+        {
             var data = new List<byte>();
             data.AddRange(Le16(tokens.Length));
             data.AddRange(new byte[4]);
             data.AddRange(tokens);
             if (data.Count % 2 == 1)
                 data.Add(0);
-            AddSubRecord(body, sid, data.ToArray());
+            return data.ToArray();
+        }
+
+        public List<string> MacrosNotWritten { get; } = [];
+
+        // The assigned macro as Excel writes it: a name with no formula, which a PtgName refers to.
+        // A macro in this workbook may be written "[0]!Macro1" in an .xlsx; an .xls names it plain.
+        private byte[]? MacroTokens(string? macro)
+        {
+            if (string.IsNullOrWhiteSpace(macro))
+                return null;
+            var name = macro.StartsWith("[0]!", StringComparison.Ordinal) ? macro[4..] : macro;
+            try
+            {
+                var index = -1;
+                for (var i = 0; i < _hssf.NumberOfNames; i++)
+                {
+                    if (_hssf.GetNameAt(i) is { } existing && existing.SheetIndex < 0 &&
+                        string.Equals(existing.NameName, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+                if (index < 0)
+                {
+                    var created = _hssf.CreateName();
+                    created.NameName = name;
+                    index = _hssf.NumberOfNames - 1;
+                }
+                return [0x23, .. Le16(index + 1), 0, 0];
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                MacrosNotWritten.Add(macro);
+                return null;
+            }
         }
 
         // The tokens of a cell or range reference, in the reference class Excel writes in an OBJ.

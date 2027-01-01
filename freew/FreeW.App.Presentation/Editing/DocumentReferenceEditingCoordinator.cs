@@ -9,7 +9,8 @@ namespace FreeW.App.Presentation.Editing;
 public readonly record struct DocumentReferenceEditResult(
     bool Applied,
     int HostBlockIndex,
-    int InsertedBlockIndex);
+    int InsertedBlockIndex,
+    int TextOffset = -1);
 
 public readonly record struct DocumentReferenceRegionEditResult(
     bool Applied,
@@ -496,7 +497,11 @@ public sealed class DocumentReferenceEditingCoordinator
         CrossRefType type,
         CrossRefTarget target,
         CrossRefInsertAs insertAs,
-        bool hyperlink)
+        bool hyperlink,
+        string? revisionAuthor = null,
+        string? revisionDateXml = null,
+        int? hostTextOffset = null,
+        Paragraph? hostBeforeReplacement = null)
     {
         var plan = CrossReferences.PlanInsertion(
             _session.Document,
@@ -506,13 +511,19 @@ public sealed class DocumentReferenceEditingCoordinator
             hyperlink,
             sourceBlockIndex);
         var hostBlockIndex = ResolveHostParagraph(preferredHostBlockIndex);
+        if (revisionAuthor is not null)
+        {
+            plan.FieldRun.Revision = RevisionKind.Inserted;
+            plan.FieldRun.RevisionAuthor = revisionAuthor;
+            plan.FieldRun.RevisionDateXml = revisionDateXml;
+        }
         var commands = new List<IDocumentCommand>();
         if (hostBlockIndex < 0)
         {
             hostBlockIndex = _session.Document.Blocks.Count;
             commands.Add(new InsertParagraphCommand(hostBlockIndex, new Paragraph()));
         }
-        commands.Add(new InsertCrossReferenceCommand(
+        var insertion = new InsertCrossReferenceCommand(
             hostBlockIndex,
             plan.FieldRun,
             plan.Target.BlockIndex,
@@ -521,9 +532,12 @@ public sealed class DocumentReferenceEditingCoordinator
             plan.TargetNoteId,
             plan.TargetIsFootnote,
             plan.TargetTextStartOffset,
-            plan.TargetTextEndOffset));
+            plan.TargetTextEndOffset,
+            hostTextOffset,
+            hostBeforeReplacement);
+        commands.Add(insertion);
         DocumentUndoGroupExecutor.Execute(_session.Commands, commands, "Insert Cross-reference");
-        return new DocumentReferenceEditResult(true, hostBlockIndex, -1);
+        return new DocumentReferenceEditResult(true, hostBlockIndex, -1, insertion.InsertedEndOffset);
     }
 
     public DocumentGeneratedReferenceEditResult InsertBibliography(DocumentTextPosition caret)

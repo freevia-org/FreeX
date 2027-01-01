@@ -2342,7 +2342,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     }
 
     // A control's state, from its OBJ sub-records (MS-XLS 2.5.x): the caption from its TXO; the
-    // linked cell from ftCblsFmla (0x0014) or ftSbsFmla (0x000E); the check state from
+    // assigned macro from ftMacro (0x0004); the linked cell from ftCblsFmla (0x0014) or ftSbsFmla (0x000E); the check state from
     // ftCblsData (0x0012); value, minimum, maximum, step and page from ftSbs (0x000C).
     private static void TryPopulateFormControlState(
         HSSFWorkbook sourceWorkbook,
@@ -2372,6 +2372,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 {
                     case 0x0014 or 0x000E when TryReadObjectFormula(sourceWorkbook, data, out var linked):
                         control.LinkedCell = linked;
+                        break;
+                    // ftMacro: the assigned macro, a name (Excel writes one with no formula).
+                    case 0x0004 when TryReadObjectFormula(sourceWorkbook, data, out var macro):
+                        control.Macro = macro;
                         break;
                     case 0x0012 when data.Length >= 2 && control.Kind is FormControlKind.CheckBox or FormControlKind.OptionButton:
                         var state = BitConverter.ToUInt16(data);
@@ -2822,7 +2826,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var shown = unreadFormulas.Count <= 10 ? string.Join(", ", unreadFormulas)
                 : string.Join(", ", unreadFormulas.Take(10)) + $" and {unreadFormulas.Count - 10} more";
             warnings.Add($"[formulas]: On sheet '{sheet.Name}', FreeX cannot read the formula in {shown}. " +
-                         "Each cell keeps the value it last showed. Saving to the Excel 97-2003 format keeps the formula as the file has it " +
+                         "Each cell keeps the value it last showed, and FreeX does not update that value when cells the formula uses change; " +
+                         "Excel calculates it again when it opens the file. Saving to the Excel 97-2003 format keeps the formula as the file has it " +
                          "while the cell is unchanged and no rows, columns or cells have been inserted, deleted, moved or sorted; " +
                          "otherwise, or in another format, saving writes the value in place of the formula.");
         }

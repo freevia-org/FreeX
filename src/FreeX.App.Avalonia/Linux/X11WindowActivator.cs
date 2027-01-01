@@ -26,7 +26,7 @@ internal static class X11WindowActivator
             return;
 
         var platformHandle = window.TryGetPlatformHandle();
-        if (platformHandle is null || platformHandle.Handle == IntPtr.Zero)
+        if (!IsX11WindowHandle(platformHandle?.HandleDescriptor, platformHandle?.Handle ?? IntPtr.Zero))
             return;
 
         var display = XOpenDisplay(IntPtr.Zero);
@@ -35,7 +35,7 @@ internal static class X11WindowActivator
 
         try
         {
-            var targetWindow = (UIntPtr)platformHandle.Handle.ToInt64();
+            var targetWindow = (UIntPtr)platformHandle!.Handle.ToInt64();
             if (!XGetGeometry(
                     display,
                     targetWindow,
@@ -90,6 +90,9 @@ internal static class X11WindowActivator
             XCloseDisplay(display);
         }
     }
+
+    internal static bool IsX11WindowHandle(string? descriptor, IntPtr handle) =>
+        descriptor == "XID" && handle != IntPtr.Zero;
 
     [DllImport("libX11.so.6", EntryPoint = "XOpenDisplay")]
     private static extern IntPtr XOpenDisplay(IntPtr displayName);

@@ -102,6 +102,12 @@ public sealed class FormControlModel
     public int? SelectedIndex { get; set; }
 
     /// <summary>
+    /// The macro the control runs when clicked or changed (Excel's "Assign Macro", <c>OnAction</c>),
+    /// as the file names it, such as <c>Macro1</c> or <c>Module1.Macro1</c>.
+    /// </summary>
+    public string? Macro { get; set; }
+
+    /// <summary>
     /// For list/dropdown controls: the resolved display text of the currently selected item
     /// (the <see cref="SelectedIndex"/>-th cell value of <see cref="ListFillRange"/>). This is a
     /// render-time projection populated by the host before the control is handed to the renderer

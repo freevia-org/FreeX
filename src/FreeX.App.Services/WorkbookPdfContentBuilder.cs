@@ -3741,18 +3741,37 @@ public static partial class WorkbookPdfContentBuilder
                 : ChartBarShape.Box;
             if (shape != ChartBarShape.Box)
             {
+                var faces = ChartBarShapeGeometry.BuildPixelFaces(
+                    shape, chart.Type == ChartType.ThreeDBar, bar.Rect, bar.Value, plotArea, chartDepth);
                 if (fill is { } shapeFill)
                 {
-                    foreach (var face in ChartBarShapeGeometry.BuildPixelFaces(
-                                 shape, chart.Type == ChartType.ThreeDBar, bar.Rect, bar.Value, plotArea, chartDepth))
+                    foreach (var face in faces)
                     {
                         var faceColor = ToPdfColor(ChartBarShapeGeometry.Shade(shapeFill, face.Shade));
                         AddSeriesFillOp(ops, new PdfPath(
                             [BuildSeriesContour(chartBounds, face.Points, scaleX, scaleY, pageHeightPoints)],
-                            faceColor,
-                            faceColor,
-                            Math.Max(0.25, 0.5 * Math.Min(scaleX, scaleY))), fillOpacity);
+                            faceColor, faceColor, Math.Max(0.25, 0.5 * Math.Min(scaleX, scaleY))), fillOpacity);
                     }
+                }
+                var outline = pointFillFormat?.NoLine == true ? null :
+                    pointFillFormat?.ResolveStrokeColor(workbook.Theme) ?? paint.StrokeColor;
+                var thickness = pointFillFormat?.StrokeThickness ??
+                    (paint.StrokeThickness > 0 ? paint.StrokeThickness :
+                     pointFillFormat?.ResolveStrokeColor(workbook.Theme) is not null ? 0.75 : 0);
+                var seriesFormat = ChartStylePlanner.FindSeriesFormat(chart, series.SeriesIndex);
+                var hasAuthoredOutline = seriesFormat?.ResolveStrokeColor(workbook.Theme) is not null ||
+                    seriesFormat?.StrokeThickness is not null || pointFillFormat?.ResolveStrokeColor(workbook.Theme) is not null ||
+                    pointFillFormat?.StrokeThickness is not null;
+                var silhouette = ChartBarShapeGeometry.Outline(faces);
+                if (hasAuthoredOutline && outline is { } outlineColor && thickness > 0 && silhouette.Count >= 3)
+                {
+                    var pdfWidth = Math.Max(0.25, thickness * Math.Min(scaleX, scaleY));
+                    var path = new PdfPath([BuildSeriesContour(chartBounds, silhouette, scaleX, scaleY, pageHeightPoints)],
+                        null, ToPdfColor(outlineColor), pdfWidth, ChartPdfDash(seriesFormat?.DashStyle, pdfWidth));
+                    if (pointFillFormat?.ResolveStrokeColor(workbook.Theme) is not null || pointFillFormat?.StrokeAlpha is not null)
+                        AddSeriesStrokeOp(ops, path, ResolvePointStrokeOpacity(pointFillFormat));
+                    else
+                        AddSeriesStrokeOp(ops, path, chart, series.SeriesIndex, workbook.Theme);
                 }
 
                 continue;
@@ -4704,19 +4723,12 @@ public static partial class WorkbookPdfContentBuilder
         double scaleX,
         double scaleY)
     {
-        var usesCandlesticks = chart.ShowUpDownBars && series.StockElements.Any(element => element.HasOpen);
-        var borderColor = usesCandlesticks
-            ? chart.UpBarBorderThemeColor?.Resolve(workbook.Theme)
-              ?? chart.UpBarBorderColor
-              ?? chart.DownBarBorderThemeColor?.Resolve(workbook.Theme)
-              ?? chart.DownBarBorderColor
-              ?? CellColor.Black
-            : new CellColor(0x59, 0x59, 0x59);
-        var strokeColor = ToPdfColor(borderColor);
-        var candleBorderThickness = Math.Max(chart.UpBarBorderThickness ?? 1.5, chart.DownBarBorderThickness ?? 1.5);
-        candleBorderThickness = double.IsFinite(candleBorderThickness)
-            ? Math.Clamp(candleBorderThickness, 1, 20)
-            : 1.5;
+        var upBorder = ToPdfColor(chart.UpBarBorderThemeColor?.Resolve(workbook.Theme) ?? chart.UpBarBorderColor ?? CellColor.Black);
+        var downBorder = ToPdfColor(chart.DownBarBorderThemeColor?.Resolve(workbook.Theme) ?? chart.DownBarBorderColor ?? CellColor.Black);
+        static double BorderThickness(double? value) =>
+            value is { } thickness && double.IsFinite(thickness) ? Math.Clamp(thickness, 1, 20) : 1.5;
+        var upBorderThickness = BorderThickness(chart.UpBarBorderThickness);
+        var downBorderThickness = BorderThickness(chart.DownBarBorderThickness);
         var candleWidthRatio = chart.UpDownBarGapWidth is { } gapWidth
             ? Math.Clamp(100d / (100d + Math.Max(0, gapWidth)), 0.05, 0.95)
             : 0.55;
@@ -4743,7 +4755,10 @@ public static partial class WorkbookPdfContentBuilder
 
         foreach (var element in series.StockElements)
         {
-            var stockStrokeWidth = usesCandlesticks && element.HasOpen ? candleBorderThickness : 1.0;
+            var candle = chart.ShowUpDownBars && element.HasOpen;
+            var strokeColor = candle ? (element.IsUp ? upBorder : downBorder) : ToPdfColor(new CellColor(0x59, 0x59, 0x59));
+            var candleBorderThickness = element.IsUp ? upBorderThickness : downBorderThickness;
+            var stockStrokeWidth = candle ? candleBorderThickness : 1.0;
             AddSeriesLine(
                 ops, chartBounds, new LayoutPoint(element.X, element.HighY), new LayoutPoint(element.X, element.LowY),
                 strokeColor, stockStrokeWidth, pageHeightPoints, scaleX, scaleY);

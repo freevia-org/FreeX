@@ -10,7 +10,9 @@ public sealed class InsertCrossReferenceCommand(
     int? targetNoteId = null,
     bool? targetIsFootnote = null,
     int? targetTextStartOffset = null,
-    int? targetTextEndOffset = null) : IDocumentCommand
+    int? targetTextEndOffset = null,
+    int? hostTextOffset = null,
+    Paragraph? hostBeforeReplacement = null) : IDocumentCommand
 {
     private Run[]? _previousHostRuns;
     private Run[]? _previousTargetRuns;
@@ -18,6 +20,10 @@ public sealed class InsertCrossReferenceCommand(
     private BookmarkBoundary[]? _previousTargetBookmarkBoundaries;
     private Paragraph? _hostOwner;
     private Paragraph? _targetOwner;
+    private BookmarkBoundary[]? _previousHostBookmarkBoundaries;
+    private PermissionBoundary[]? _previousHostPermissionBoundaries;
+
+    public int InsertedEndOffset { get; private set; }
 
     /// <summary>Checks cross-reference owners in an undo/redo entry before changing them.</summary>
     public static bool AllowsHistory(IDocumentCommand command, IDocumentCommandContext context, bool allowReference = true)
@@ -26,19 +32,31 @@ public sealed class InsertCrossReferenceCommand(
             return composite.Commands.All(child => AllowsHistory(child, context, allowReference));
         if (command is not InsertCrossReferenceCommand reference)
             return true;
-        if (!allowReference)
+        if (!allowReference && !reference.IsTrackedInsertion)
             return false;
 
         var host = ParagraphAt(context, reference.HostBlockIndex);
-        if (host is null || !ReferenceEquals(host, reference._hostOwner) || IsLocked(host))
+        // Redo preflights the composite before its structural deletion replaces the host.
+        var beforeReplacement = host is not null && !ReferenceEquals(host, reference._hostOwner)
+            && ReferenceEquals(host, reference.HostBeforeReplacement);
+        if (host is null || (!ReferenceEquals(host, reference._hostOwner) && !beforeReplacement) || IsLocked(host))
             return false;
         if (reference._targetOwner is null)
             return true;
+        if (beforeReplacement)
+        {
+            var originalTarget = ReferenceEquals(reference._targetOwner, reference._hostOwner)
+                ? host
+                : context.Document.Blocks.OfType<Paragraph>().FirstOrDefault(p => ReferenceEquals(p, reference._targetOwner));
+            return originalTarget is not null && !IsLocked(originalTarget);
+        }
         var target = reference.TargetParagraph(context);
         return ReferenceEquals(target, reference._targetOwner) && target is not null && !IsLocked(target);
     }
 
     private int HostBlockIndex => hostBlockIndex;
+    private bool IsTrackedInsertion => fieldRun.Revision == RevisionKind.Inserted;
+    private Paragraph? HostBeforeReplacement => hostBeforeReplacement;
 
     private static bool IsLocked(Paragraph paragraph)
     {
@@ -59,6 +77,8 @@ public sealed class InsertCrossReferenceCommand(
         _hostOwner = host;
         _targetOwner = null;
         _previousHostRuns = [.. host.Runs];
+        _previousHostBookmarkBoundaries = [.. host.BookmarkBoundaries];
+        _previousHostPermissionBoundaries = [.. host.PermissionBoundaries];
         if (!string.IsNullOrWhiteSpace(bookmarkName)
             && TargetParagraph(context) is { } target)
         {
@@ -90,7 +110,31 @@ public sealed class InsertCrossReferenceCommand(
             }
         }
 
-        host.Runs.Add(fieldRun);
+        if (hostTextOffset is { } requested)
+        {
+            var boundaries = BookmarkBoundaryMapper.Capture(host);
+            var offset = Math.Clamp(requested, 0, host.PlainText.Length);
+            var start = 0;
+            foreach (var run in host.Runs)
+            {
+                var end = start + run.Text.Length;
+                if (offset > start && offset < end && RevisionEditPlanner.RunCarriesNonTextContent(run))
+                {
+                    offset = end;
+                    break;
+                }
+                start = end;
+            }
+            var actual = RevisionEditPlanner.InsertRunAtOffset(host, offset, fieldRun);
+            BookmarkBoundaryMapper.Restore(host, boundaries, position =>
+                position > actual ? position + fieldRun.Text.Length : position);
+            InsertedEndOffset = actual + fieldRun.Text.Length;
+        }
+        else
+        {
+            host.Runs.Add(fieldRun);
+            InsertedEndOffset = host.PlainText.Length;
+        }
     }
 
     public void Revert(IDocumentCommandContext context)
@@ -100,6 +144,10 @@ public sealed class InsertCrossReferenceCommand(
 
         host.Runs.Clear();
         host.Runs.AddRange(_previousHostRuns);
+        host.BookmarkBoundaries.Clear();
+        host.BookmarkBoundaries.AddRange(_previousHostBookmarkBoundaries ?? []);
+        host.PermissionBoundaries.Clear();
+        host.PermissionBoundaries.AddRange(_previousHostPermissionBoundaries ?? []);
 
         if (_previousTargetBookmarks is not null
             && TargetParagraph(context) is { } target)

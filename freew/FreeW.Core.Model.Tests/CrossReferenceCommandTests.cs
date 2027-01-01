@@ -3,6 +3,30 @@ namespace FreeW.Core.Model.Tests;
 public sealed class CrossReferenceCommandTests
 {
     [Fact]
+    public void InsertCrossReference_MapsHostBoundariesAndRestoresThemOnUndo()
+    {
+        var host = new Paragraph("abcd");
+        host.BookmarkBoundaries.Add(new BookmarkBoundary("host", BookmarkBoundaryKind.Start, 0, "host"));
+        host.BookmarkBoundaries.Add(new BookmarkBoundary("host", BookmarkBoundaryKind.End, 1));
+        var document = new TextDocument();
+        document.Blocks.Add(host);
+        var bus = new DocumentCommandBus(new TestContext(document));
+        var field = Run.CrossReferenceFieldRun(
+            new CrossReferenceField(CrossRefFieldKind.Ref, "_Ref1", CrossRefInsertAs.Text, true), "X");
+        var command = new InsertCrossReferenceCommand(0, field, null, null, hostTextOffset: 2);
+
+        bus.Execute(command);
+        host.PlainText.Should().Be("abXcd");
+        command.InsertedEndOffset.Should().Be(3);
+        host.BookmarkBoundaries.Last().RunIndex.Should().Be(3);
+        bus.Undo().Should().BeTrue();
+        host.PlainText.Should().Be("abcd");
+        host.BookmarkBoundaries.Last().RunIndex.Should().Be(1);
+        bus.Redo().Should().BeTrue();
+        host.PlainText.Should().Be("abXcd");
+    }
+
+    [Fact]
     public void InsertCrossReference_RestoresHostRunsAndTargetBookmarksOnUndo()
     {
         var target = new Paragraph("Heading");

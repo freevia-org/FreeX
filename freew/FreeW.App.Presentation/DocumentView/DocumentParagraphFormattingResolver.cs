@@ -23,12 +23,12 @@ public static class DocumentParagraphFormattingResolver
     /// </summary>
     private static ParagraphFormatting ApplyNumberingLevelIndent(ParagraphFormatting resolved, ParagraphFormatting direct)
     {
-        if (direct.ListLevelIndentLeftPt is null && direct.ListLevelFirstLineIndentPt is null)
+        if (resolved.ListLevelIndentLeftPt is null && resolved.ListLevelFirstLineIndentPt is null)
             return resolved;
-        var left = !direct.IndentLeftIsSet && direct.ListLevelIndentLeftPt is { } levelLeft
+        var left = !direct.IndentLeftIsSet && resolved.ListLevelIndentLeftPt is { } levelLeft
             ? levelLeft
             : resolved.IndentLeftPt;
-        var first = !direct.FirstLineIndentIsSet && direct.ListLevelFirstLineIndentPt is { } levelFirst
+        var first = !direct.FirstLineIndentIsSet && resolved.ListLevelFirstLineIndentPt is { } levelFirst
             ? levelFirst
             : resolved.FirstLineIndentPt;
         return resolved with { IndentLeftPt = left, FirstLineIndentPt = first };
@@ -56,7 +56,7 @@ public static class DocumentParagraphFormattingResolver
                 : document.DefaultParagraph.LineSpacingIsSet
                     ? document.DefaultParagraph
                     : direct;
-        var shadingFrom = direct.ShadingColorHex is not null ? direct : style;
+        var shadingFrom = direct.ShadingIsSet || direct.ShadingColorHex is not null ? direct : style;
         var listFrom = direct.ListKindIsSet || direct.ListKind != ListKind.None ? direct : style;
 
         return direct with
@@ -68,6 +68,8 @@ public static class DocumentParagraphFormattingResolver
             ListMarkerText = listFrom.ListMarkerText,
             ListNumberFormat = listFrom.ListNumberFormat,
             ImportedMultiLevelList = listFrom.ImportedMultiLevelList,
+            ListLevelIndentLeftPt = listFrom.ListLevelIndentLeftPt,
+            ListLevelFirstLineIndentPt = listFrom.ListLevelFirstLineIndentPt,
             MirrorIndents = direct.MirrorIndents ?? style.MirrorIndents ?? document.DefaultParagraph.MirrorIndents,
             ContextualSpacing = direct.ContextualSpacing
                 ?? style.ContextualSpacing
@@ -126,7 +128,8 @@ public static class DocumentParagraphFormattingResolver
             IndentLeftIsSet = direct.IndentLeftIsSet || style.IndentLeftIsSet,
             IndentRightIsSet = direct.IndentRightIsSet || style.IndentRightIsSet,
             FirstLineIndentIsSet = direct.FirstLineIndentIsSet || style.FirstLineIndentIsSet,
-            Border = direct.Border ?? style.Border,
+            Border = direct.BorderIsSet ? direct.Border : direct.Border ?? style.Border,
+            BorderIsSet = direct.BorderIsSet || style.BorderIsSet,
             // Flow-control toggles (w:keepNext, w:keepLines, w:pageBreakBefore) inherited from the style apply
             // even when the paragraph carries other direct formatting: a heading style's keep-with-next must not
             // vanish just because the heading also states its own spacing, or it strands at a page bottom.
@@ -137,6 +140,7 @@ public static class DocumentParagraphFormattingResolver
             WidowControlIsSet = direct.WidowControlIsSet || style.WidowControlIsSet,
             ShadingColorHex = shadingFrom.ShadingColorHex,
             ShadingPattern = shadingFrom.ShadingPattern,
+            ShadingIsSet = shadingFrom.ShadingIsSet,
             TabStops = MergeTabStops(style.TabStops, direct.TabStops),
         };
     }
@@ -200,7 +204,7 @@ public static class DocumentParagraphFormattingResolver
 
         var defaults = ParagraphFormatting.Default;
         var lineFrom = over.LineSpacingIsSet ? over : inherited;
-        var shadingFrom = over.ShadingColorHex is not null ? over : inherited;
+        var shadingFrom = over.ShadingIsSet || over.ShadingColorHex is not null ? over : inherited;
         var listFrom = over.ListKindIsSet || over.ListKind != ListKind.None ? over : inherited;
         return over with
         {
@@ -240,7 +244,10 @@ public static class DocumentParagraphFormattingResolver
             ListMarkerText = listFrom.ListMarkerText,
             ListNumberFormat = listFrom.ListNumberFormat,
             ImportedMultiLevelList = listFrom.ImportedMultiLevelList,
-            Border = over.Border ?? inherited.Border,
+            ListLevelIndentLeftPt = listFrom.ListLevelIndentLeftPt,
+            ListLevelFirstLineIndentPt = listFrom.ListLevelFirstLineIndentPt,
+            Border = over.BorderIsSet ? over.Border : over.Border ?? inherited.Border,
+            BorderIsSet = over.BorderIsSet || inherited.BorderIsSet,
             PageBreakBefore = inherited.PageBreakBefore || over.PageBreakBefore,
             KeepWithNext = inherited.KeepWithNext || over.KeepWithNext,
             KeepLinesTogether = inherited.KeepLinesTogether || over.KeepLinesTogether,
@@ -259,6 +266,7 @@ public static class DocumentParagraphFormattingResolver
             SuppressLineNumbersIsSet = inherited.SuppressLineNumbersIsSet || over.SuppressLineNumbersIsSet,
             ShadingColorHex = shadingFrom.ShadingColorHex,
             ShadingPattern = shadingFrom.ShadingPattern,
+            ShadingIsSet = shadingFrom.ShadingIsSet,
             TabStops = MergeTabStops(inherited.TabStops, over.TabStops),
         };
     }
