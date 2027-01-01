@@ -1638,7 +1638,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 var cell = GetOrCreateRow(target, address.Row).CreateCell((int)address.Col - 1);
                 var keptFormula = false;
                 if (modelCell.HasFormula)
-                    WriteFormula(cell, modelCell.FormulaText!, modelCell.Value);
+                    WriteFormula(cell, modelCell.FormulaText!, modelCell.Value, modelCell.ArrayMode == FormulaArrayMode.Implicit);
                 else if (!(keptFormula = TryWriteUnreadFormula(cell, address.Row, address.Col, modelCell)))
                     WriteValue(cell, modelCell.Value);
 
@@ -1756,7 +1756,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return true;
         }
 
-        private void WriteFormula(ICell cell, string formulaText, ScalarValue cachedValue)
+        private void WriteFormula(ICell cell, string formulaText, ScalarValue cachedValue, bool implicitIntersection)
         {
             var namesBefore = _hssf.NumberOfNames;
             try
@@ -1767,7 +1767,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     if (((HSSFCell)cell).CellValueRecord is NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
                     {
                         var tokens = formula.FormulaTokens;
-                        if (ExcelNamedCallArguments.UseReferenceClass(tokens))
+                        // A formula read as a plain one keeps Excel's implicit intersection; one
+                        // written in FreeX is a dynamic formula, which Excel evaluates whole.
+                        if (ExcelNamedCallArguments.UseReferenceClass(tokens) |
+                            (implicitIntersection && ExcelValueParameters.UseValueClass(tokens, CalledFunctionName)))
                             formula.SetParsedExpression(tokens);
                     }
                 }
@@ -1785,6 +1788,20 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
             WriteCachedFormulaValue(cell, cachedValue);
         }
+
+        // The name a by-name call's first token refers to, such as _xlfn.DECIMAL.
+        private string? CalledFunctionName(NPOI.SS.Formula.PTG.Ptg token)
+        {
+            _renderingBook ??= HSSFEvaluationWorkbook.Create(_hssf);
+            return token switch
+            {
+                NPOI.SS.Formula.PTG.NameXPtg nameX => _renderingBook.ResolveNameXText(nameX),
+                NPOI.SS.Formula.PTG.NamePtg name => _renderingBook.GetNameText(name),
+                _ => null,
+            };
+        }
+
+        private HSSFEvaluationWorkbook? _renderingBook;
 
         private static bool IsFormulaWriteFailure(Exception exception) =>
             exception is ArgumentException or InvalidOperationException
