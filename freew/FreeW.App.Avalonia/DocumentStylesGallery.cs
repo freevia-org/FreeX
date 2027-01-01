@@ -131,7 +131,17 @@ internal static class DocumentStylesGallery
             var item = new MenuItem { Header = planned.Label, IsEnabled = planned.IsEnabled };
             AutomationProperties.SetAutomationId(item, planned.AutomationId);
             var command = planned.Command;
-            item.Click += async (_, _) => await RunStyleCommand(editor, styleId, command);
+            item.Click += async (_, _) =>
+            {
+                try
+                {
+                    await RunStyleCommand(editor, styleId, command);
+                }
+                catch (Exception exception)
+                {
+                    System.Diagnostics.Trace.TraceError("FreeW style command failed: {0}", exception);
+                }
+            };
             menu.Items.Add(item);
         }
         return menu;
