@@ -520,7 +520,9 @@ public partial class MainWindow
     private void RefreshReviewCommentNoteCommandStates()
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
-        var selectedAddress = SheetGrid.SelectedRange?.Start;
+        var selectedAddress = SheetGrid.SelectedRange is { } selection
+            ? SheetGrid.ActiveCell is { } active && selection.Contains(active) ? active : selection.Start
+            : (CellAddress?)null;
         var hasSelection = selectedAddress is not null;
         var selectedHasThreadedComment = selectedAddress is { } threadedAddress &&
             SheetHasThreadedCommentAtSelection(sheet, threadedAddress);
