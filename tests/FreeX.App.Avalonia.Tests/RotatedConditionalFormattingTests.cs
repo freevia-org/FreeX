@@ -15,6 +15,42 @@ public sealed class RotatedConditionalFormattingTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CellPatternIsBelowSparklineAndDataBar(bool rotated)
+    {
+        await Session.Dispatch(() =>
+        {
+            var text = new TextBlock { Text = "42" };
+            var sparkline = new Border();
+            var bar = new CfDataBarRenderInstruction(0, 0.6, new PresentationRgb(30, 100, 200),
+                true, false, 2, 2);
+            Grid content;
+            if (rotated)
+                content = MainWindow.CreateOrientedCellContent(
+                    text, 120, 80, FreeX.Core.Model.HorizontalAlignment.General, null, false, 0, 45,
+                    TextWrapping.NoWrap, null, conditionalDataBar: bar,
+                    sparklineLayer: sparkline, patternBrush: Brushes.Gray);
+            else
+            {
+                var method = typeof(MainWindow).GetMethod("CreateDefaultCellContent",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+                var args = method.GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray();
+                args[0] = text;
+                args[2] = bar;
+                args[6] = sparkline;
+                args[7] = Brushes.Gray;
+                content = (Grid)method.Invoke(null, args)!;
+            }
+
+            var layers = content.Children.ToArray();
+            layers[0].Should().BeOfType<global::Avalonia.Controls.Shapes.Rectangle>();
+            layers[1].Should().BeSameAs(sparkline);
+            layers[2].Should().BeOfType<ConditionalDataBarPanel>();
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -67,7 +103,8 @@ public sealed class RotatedConditionalFormattingTests
                 conditionalDataBar: bar, conditionalIcon: icon, sparklineLayer: sparkline,
                 patternBrush: Brushes.Gray, isSheetRightToLeft: !rtl);
 
-            content.Children[0].Should().BeSameAs(sparkline);
+            content.Children[0].Should().BeOfType<global::Avalonia.Controls.Shapes.Rectangle>();
+            content.Children[1].Should().BeSameAs(sparkline);
             content.Children.OfType<ConditionalDataBarPanel>().Should().ContainSingle();
             var canvases = content.Children.OfType<Canvas>().ToArray();
             if (showValue)
