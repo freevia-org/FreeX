@@ -12,6 +12,8 @@ namespace FreeX.Core.IO;
 /// followed by its arguments and PtgFuncVar 255. NPOI gives the name and the references passed to
 /// it value class, which Excel shows as SUMIFS(@B1:B3,...) and calculates as #VALUE!; Excel stores
 /// them as reference class, leaving each function to take a reference or a value as it needs.
+/// NPOI also gives an array constant ({1,2;3,4}) reference class, which Excel reads as #N/A:
+/// Excel stores it as array class.
 /// </summary>
 internal static class ExcelNamedCallArguments
 {
@@ -19,7 +21,7 @@ internal static class ExcelNamedCallArguments
     public static bool UseReferenceClass(Ptg[] tokens)
     {
         var operands = new Stack<int>(); // the first token of each operand on the stack
-        var changed = false;
+        var changed = UseArrayClass(tokens);
         for (var index = 0; index < tokens.Length; index++)
         {
             switch (tokens[index])
@@ -79,6 +81,17 @@ internal static class ExcelNamedCallArguments
         return changed;
     }
 
+    private static bool UseArrayClass(Ptg[] tokens)
+    {
+        var changed = false;
+        foreach (var constant in tokens.OfType<ArrayPtg>().Where(constant => constant.PtgClass == Ptg.CLASS_REF))
+        {
+            constant.PtgClass = Ptg.CLASS_ARRAY;
+            changed = true;
+        }
+        return ExcelArrayConstantJumps.Fix(tokens) | changed;
+    }
+
     public static void UseReferenceClass(NameRecord? name)
     {
         if (name?.NameDefinition is { Length: > 0 } tokens && UseReferenceClass(tokens))
@@ -95,4 +108,47 @@ internal static class ExcelNamedCallArguments
 
     private static bool IsReference(Ptg token) =>
         token is RefPtgBase or AreaPtgBase or NamePtg or NameXPtg;
+}
+
+/// <summary>
+/// The values of an array constant follow the formula's tokens, so the jumps of IF and its skips
+/// pass only the constant's 8-byte token. NPOI counts its values too, and Excel then jumps into the
+/// middle of the formula and shows #N/A, as for =IF(A1&gt;5,{1},{"no"}).
+/// </summary>
+internal static class ExcelArrayConstantJumps
+{
+    /// <summary>Sets the jumps in place; true when one changed.</summary>
+    public static bool Fix(Ptg[] tokens)
+    {
+        if (!tokens.Any(token => token is ArrayPtg) || !tokens.Any(token => token is AttrPtg { IsOptimizedIf: true } or AttrPtg { IsSkip: true }))
+            return false;
+
+        // Where each token starts, as NPOI counts and as Excel counts.
+        var counted = new int[tokens.Length + 1];
+        var stored = new int[tokens.Length + 1];
+        for (var index = 0; index < tokens.Length; index++)
+        {
+            counted[index + 1] = counted[index] + tokens[index].Size;
+            stored[index + 1] = stored[index] + (tokens[index] is ArrayPtg ? ArrayPtg.PLAIN_TOKEN_SIZE : tokens[index].Size);
+        }
+
+        var changed = false;
+        for (var index = 0; index < tokens.Length; index++)
+        {
+            if (tokens[index] is not AttrPtg attr || !(attr.IsOptimizedIf || attr.IsSkip))
+                continue;
+            // A skip jumps one byte further than it says.
+            var extra = attr.IsSkip ? 1 : 0;
+            var target = Array.IndexOf(counted, counted[index + 1] + attr.Data + extra, index + 1);
+            if (target < 0)
+                continue; // not at a token: left as NPOI wrote it
+            var data = stored[target] - stored[index + 1] - extra;
+            if (data != attr.Data)
+            {
+                attr.Data = (short)data;
+                changed = true;
+            }
+        }
+        return changed;
+    }
 }

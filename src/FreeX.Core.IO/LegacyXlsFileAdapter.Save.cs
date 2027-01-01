@@ -229,7 +229,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                          (writer.MacrosNotWritten.Count == 1 ? "it" : "them") + " runs nothing. Save as .xlsm to keep the assignments.");
         }
 
-        WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues);
+        // Excel then calculates every formula when it opens the file, a kept one's included.
+        WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues || writer.KeptUnreadFormulas);
 
         byte[] written;
         byte[] sourceBytes;
@@ -458,6 +459,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         /// <summary>True when a formula .xls cannot hold was written as its value.</summary>
         public bool StoredFormulasAsValues => _formulasStoredAsValues > 0;
+
+        // A kept formula's cached value is the one the file had: FreeX cannot calculate it again
+        // after an edit to a cell it uses.
+        public bool KeptUnreadFormulas { get; private set; }
         private int _textTruncated;
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
@@ -1250,6 +1255,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             WriteCachedFormulaValue(cell, modelCell.Value);
+            KeptUnreadFormulas = true;
             return true;
         }
 
