@@ -207,6 +207,7 @@ public sealed class LiveChartAxisNumberFormatTests
         {
             Type = ChartType.Column, DataRange = GridRange.Parse("A1:C3", host.Id),
             YAxisNumberFormatSourceLinked = true, SecondaryAxisNumberFormatSourceLinked = true,
+            ShowSecondaryAxis = true,
             SecondaryAxisSeriesIndexes = [1],
             VerbatimSeriesFormulas = [new(0, "Data!$B$2:$B$3", null, null), new(1, "Data!$C$2:$C$3", null, null)]
         };
@@ -219,5 +220,43 @@ public sealed class LiveChartAxisNumberFormatTests
         Assert.Equal("0.0", projected.YAxisNumberFormatCode);
         Assert.Equal("0%", projected.SecondaryAxisNumberFormatCode);
         Assert.Null(chart.SecondaryAxisNumberFormatCode);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void LinkedValueAxesUseTheFirstSeriesActuallyAssignedToEachAxis(bool implicitAssignment, bool referenced)
+    {
+        var workbook = new Workbook("Axis assignments");
+        var sheet = workbook.AddSheet("Data");
+        for (uint col = 2; col <= 4; col++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, 2, col), new NumberValue(1));
+            sheet.GetCell(2, col)!.StyleId = workbook.RegisterStyle(new CellStyle
+            {
+                NumberFormat = col == 2 ? "0.00" : col == 3 ? "0%" : "0.000"
+            });
+        }
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:D3", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true,
+            ShowSecondaryAxis = true, SecondaryAxisSeriesIndexes = implicitAssignment ? [] : [0],
+            YAxisNumberFormatSourceLinked = true, SecondaryAxisNumberFormatSourceLinked = true,
+            VerbatimSeriesFormulas = referenced
+                ? [new(0, "Data!$B$2:$B$3", null, null), new(1, "Data!$C$2:$C$3", null, null),
+                   new(2, "Data!$D$2:$D$3", null, null)] : null
+        };
+        var request = new ChartLayoutRequest
+        {
+            Chart = chart, Categories = [], Series = [],
+            PlotArea = new PlotRect(0, 0, 200, 100), TextMeasurer = new AvaloniaTextMeasurer()
+        };
+        var projected = LiveChartAxisNumberFormatResolver.Apply(workbook, request).Chart;
+        Assert.Equal(implicitAssignment ? "0.00" : "0%", projected.YAxisNumberFormatCode);
+        Assert.Equal(implicitAssignment ? "0%" : "0.00", projected.SecondaryAxisNumberFormatCode);
+        Assert.Null(chart.YAxisNumberFormatCode);
     }
 }

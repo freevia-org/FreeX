@@ -74,6 +74,72 @@ public partial class MainWindow
 
     private Button? _pasteOptionsButton;
     private Button? _quickAnalysisSelectionButton;
+    private const double EstimatedPasteOptionsWidth = 66;
+
+    // The projected sheet can extend past the visible host by a partial row or
+    // column. Options must stay inside the host's clipped viewport.
+    internal static Size GetVisibleOptionsSize(Size projected, Size host) => new(
+        host.Width > 0 ? Math.Min(projected.Width, host.Width) : projected.Width,
+        host.Height > 0 ? Math.Min(projected.Height, host.Height) : projected.Height);
+
+    private Size GetVisibleOptionsSize(Canvas overlay) =>
+        GetVisibleOptionsSize(new Size(overlay.Width, overlay.Height), _sheetGridHost.Bounds.Size);
+
+    internal static Point PlaceOptionsBeside(Point desired, Size button, Size visible, Rect? occupied)
+    {
+        var maxX = Math.Max(0, visible.Width - button.Width);
+        var maxY = Math.Max(0, visible.Height - button.Height);
+        var point = new Point(Math.Clamp(desired.X, 0, maxX), Math.Clamp(desired.Y, 0, maxY));
+        if (occupied is not { } other)
+            return point;
+
+        static bool Overlaps(Point p, Size size, Rect rect) =>
+            p.X < rect.Right && p.X + size.Width > rect.Left &&
+            p.Y < rect.Bottom && p.Y + size.Height > rect.Top;
+        if (!Overlaps(point, button, other))
+            return point;
+
+        const double gap = 2;
+        var right = new Point(other.Right + gap, point.Y);
+        if (right.X <= maxX) return right;
+        var left = new Point(other.Left - button.Width - gap, point.Y);
+        if (left.X >= 0) return left;
+        var below = new Point(point.X, other.Bottom + gap);
+        if (below.Y <= maxY) return below;
+        var above = new Point(point.X, other.Top - button.Height - gap);
+        return above.Y >= 0 ? above : point;
+    }
+
+    private Rect? GetOccupiedOptionsBounds()
+    {
+        var button = _pasteOptionsButton ?? _autofillOptionsButton;
+        if (button is null)
+            return null;
+        var x = Canvas.GetLeft(button);
+        var y = Canvas.GetTop(button);
+        if (!double.IsFinite(x) || !double.IsFinite(y))
+            return null;
+        var width = button.Bounds.Width > 0 ? button.Bounds.Width :
+            ReferenceEquals(button, _pasteOptionsButton) ? EstimatedPasteOptionsWidth : AutofillOptionsPlanner.ButtonWidth;
+        var height = button.Bounds.Height > 0 ? button.Bounds.Height :
+            ReferenceEquals(button, _pasteOptionsButton) ? PasteOptionsPlanner.ButtonHeight : AutofillOptionsPlanner.ButtonHeight;
+        return new Rect(x, y, width, height);
+    }
+
+    private void TrackOptionsViewport(Canvas overlay, Button button, Action reclamp)
+    {
+        void OnBoundsChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == BoundsProperty)
+                reclamp();
+        }
+
+        overlay.PropertyChanged += OnBoundsChanged;
+        button.PropertyChanged += OnBoundsChanged;
+        overlay.AttachedToVisualTree += (_, _) => _sheetGridHost.PropertyChanged += OnBoundsChanged;
+        overlay.DetachedFromVisualTree += (_, _) => _sheetGridHost.PropertyChanged -= OnBoundsChanged;
+        reclamp();
+    }
 
     // Options belong beside the trailing displayed occurrence of the last cell.
     // Split panes can show that cell twice, and the grid applies minimum sizes before zoom.
@@ -132,26 +198,18 @@ public partial class MainWindow
         // so re-clamp once either reports one.
         void Reclamp()
         {
+            var visible = GetVisibleOptionsSize(overlay);
             var (clampedLeft, clampedTop) = ClampPasteOptionsButtonPosition(
                 desiredLeft,
                 desiredTop,
-                button.Bounds.Width,
-                overlay.Bounds.Width,
-                overlay.Bounds.Height);
+                button.Bounds.Width > 0 ? button.Bounds.Width : EstimatedPasteOptionsWidth,
+                visible.Width,
+                visible.Height);
             Canvas.SetLeft(button, clampedLeft);
             Canvas.SetTop(button, clampedTop);
         }
 
-        overlay.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == BoundsProperty)
-                Reclamp();
-        };
-        button.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == BoundsProperty)
-                Reclamp();
-        };
+        TrackOptionsViewport(overlay, button, Reclamp);
         if (!_pasteOptionsKeysHooked)
         {
             _pasteOptionsKeysHooked = true;
@@ -171,13 +229,12 @@ public partial class MainWindow
         }
 
         const double buttonSize = 24;
-        const double pasteOptionsWidth = 66;
         var anchor = QuickAnalysisMenuPlacementPlanner.BuildAnchor(
             range,
             CreateQuickAnalysisDisplayViewport(viewport, zoomFactor),
             showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
             showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0);
-        var desiredLeft = anchor.X + (_pasteOptionsButton is null ? 0 : pasteOptionsWidth + 2);
+        var desiredLeft = anchor.X;
         var desiredTop = anchor.Y;
         var button = new Button
         {
@@ -214,22 +271,21 @@ public partial class MainWindow
 
         void Reclamp()
         {
-            var maxLeft = overlay.Bounds.Width > 0 ? Math.Max(0, overlay.Bounds.Width - button.Bounds.Width) : desiredLeft;
-            var maxTop = overlay.Bounds.Height > 0 ? Math.Max(0, overlay.Bounds.Height - button.Bounds.Height) : desiredTop;
-            Canvas.SetLeft(button, Math.Max(0, Math.Min(desiredLeft, maxLeft)));
-            Canvas.SetTop(button, Math.Max(0, Math.Min(desiredTop, maxTop)));
+            var visible = GetVisibleOptionsSize(overlay);
+            var position = PlaceOptionsBeside(new Point(desiredLeft, desiredTop),
+                new Size(buttonSize, buttonSize), visible, GetOccupiedOptionsBounds());
+            Canvas.SetLeft(button, position.X);
+            Canvas.SetTop(button, position.Y);
         }
 
-        overlay.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == BoundsProperty)
-                Reclamp();
-        };
-        button.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == BoundsProperty)
-                Reclamp();
-        };
+        TrackOptionsViewport(overlay, button, Reclamp);
+        var adjacent = _pasteOptionsButton ?? _autofillOptionsButton;
+        if (adjacent is not null)
+            adjacent.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == BoundsProperty)
+                    Reclamp();
+            };
     }
 
     private void RefreshQuickAnalysisSelectionVisibilityForSharedOptions()

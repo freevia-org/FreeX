@@ -191,10 +191,13 @@ public sealed partial class MainWindow
                 global::Avalonia.Controls.Grid.SetRow(cellControl, rowIndex);
                 global::Avalonia.Controls.Grid.SetColumn(cellControl, colIndex);
                 grid.Children.Add(cellControl);
+                if (mergeRegion is null && CreateWorksheetBorderLayer(address, zoomFactor, sheet.IsRightToLeft) is { } borderLayer)
+                    AddGridChild(grid, borderLayer, rowIndex, colIndex);
                 if (mergeRegion is { } borderedMerge && borderedMerge.Start != borderedMerge.End)
                 {
                     var perimeter = CreateMergedBorderPerimeter(
-                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor, cell.Style);
+                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor, cell.Style,
+                        sheet.IsRightToLeft);
                     if (perimeter.Children.Count > 0)
                     {
                         global::Avalonia.Controls.Grid.SetRowSpan(perimeter, rowSpan);

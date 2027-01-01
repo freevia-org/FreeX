@@ -737,7 +737,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         var plans = new List<(uint Row, double Height)>();
         for (var row = sheetRange.Start.Row; row <= sheetRange.End.Row; row++)
         {
-            if (sheet.IsRowEffectivelyHidden(row))
+            if (sheet.IsRowEffectivelyHidden(row) || !RowFitRule.IsFitted(sheet, row))
                 continue;
 
             var currentHeight = sheet.RowHeights.TryGetValue(row, out var height) ? height : sheet.DefaultRowHeight;

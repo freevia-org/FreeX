@@ -68,6 +68,8 @@ public sealed class R201_NativeDtoCoverageContractTests
     {
         ["Cell.FormulaText"] = "Formula",
         ["Cell.ArrayMode"] = "FormulaArrayMode",
+        // Written as a missing FittedRows list: the sheet's fitted rows are still to be decided.
+        ["Sheet.RowFitUnknown"] = "FittedRows",
     };
 
     [Fact]

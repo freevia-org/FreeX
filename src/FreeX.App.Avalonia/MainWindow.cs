@@ -5541,10 +5541,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 if (colSpan > 1)
                     AvaloniaGrid.SetColumnSpan(cellControl, colSpan);
                 AddGridChild(grid, cellControl, rowIndex + headerOffset, colIndex + headerOffset);
+                if (mergeRegion is null && CreateWorksheetBorderLayer(address, zoomFactor, _session.ActiveSheet.IsRightToLeft) is { } borderLayer)
+                {
+                    // Paint outside the clipped cell content so adjoining edges share
+                    // one center line, including thick and double borders.
+                    AddGridChild(grid, borderLayer, rowIndex + headerOffset, colIndex + headerOffset);
+                }
                 if (mergeRegion is { } borderedMerge && borderedMerge.Start != borderedMerge.End)
                 {
                     var perimeter = CreateMergedBorderPerimeter(
-                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor, cell.Style);
+                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor, cell.Style,
+                        _session.ActiveSheet.IsRightToLeft);
                     if (perimeter.Children.Count > 0)
                     {
                         if (rowSpan > 1)
@@ -5625,9 +5632,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AddDataValidationDropdownOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddErrorSmartTagOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddPasteOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
+        AddAutofillOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddQuickAnalysisSelectionOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddInsertOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
-        AddAutofillOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
 
         var pageBreakOverlay = WorksheetViewModeUiStatePlanner.Build(_session.ViewMode).UsesPageBreakPreviewOverlay
             ? BuildPageBreakPreviewOverlay(viewport, showHeadings, zoomFactor)
@@ -7458,7 +7465,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             if (style is { } borderStyle && HasVisibleCellBorder(borderStyle))
             {
-                var borderOverlay = new CellBorderPanel(borderStyle, ResolvePictureCellBorderNeighborEdges(cell, cellLookup), theme: theme)
+                var borderOverlay = new CellBorderPanel(borderStyle, ResolvePictureCellBorderNeighborEdges(cell, cellLookup), theme: theme, centerEdges: true)
                 {
                     Width = cellWidth,
                     Height = cellHeight,
@@ -10597,6 +10604,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             end.Col < CellAddress.MaxCol ? GetWorksheetBorderStyle(start.Row, end.Col + 1)?.BorderLeft ?? default : default);
     }
 
+    private CellBorderPanel? CreateWorksheetBorderLayer(CellAddress address, double zoomFactor, bool reverseDiagonals = false)
+    {
+        var style = GetWorksheetBorderStyle(address.Row, address.Col);
+        if (style is null || !HasVisibleCellBorder(style))
+            return null;
+
+        return new CellBorderPanel(style, ResolveCellBorderNeighborEdges(address), zoomFactor,
+            _session.Workbook.Theme, centerEdges: true, reverseDiagonals: reverseDiagonals) { ZIndex = 40 };
+    }
+
     /// <summary>
     /// A merged cell collapses to a single rendered <see cref="Border"/> spanning the whole region
     /// (<c>CreateCell</c> only ever renders the true/substitute anchor's own Border — every other
@@ -10640,9 +10657,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private Canvas CreateMergedBorderPerimeter(
         GridRange merge, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns,
-        int rowIndex, int colIndex, int rowSpan, int colSpan, double zoomFactor, CellStyle? anchorStyle)
+        int rowIndex, int colIndex, int rowSpan, int colSpan, double zoomFactor, CellStyle? anchorStyle,
+        bool reverseDiagonals = false)
     {
-        var canvas = new Canvas { IsHitTestVisible = false, ClipToBounds = false };
+        var canvas = new Canvas { IsHitTestVisible = false, ClipToBounds = false, ZIndex = 40 };
         AutomationProperties.SetAutomationId(canvas, "WorksheetMergedBorderPerimeter");
         var sheet = _session.ActiveSheet;
         var workbook = _session.Workbook;
@@ -10692,7 +10710,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (!HasVisibleCellBorder(perimeterStyle))
                 return;
 
-            var panel = new CellBorderPanel(perimeterStyle, zoomFactor: zoomFactor, theme: workbook.Theme)
+            var panel = new CellBorderPanel(perimeterStyle, zoomFactor: zoomFactor, theme: workbook.Theme, centerEdges: true)
             {
                 Width = xOffsets[c + 1] - xOffsets[c],
                 Height = yOffsets[r + 1] - yOffsets[r]
@@ -10731,7 +10749,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 BorderDiagonalDown = diagonalStyle.BorderDiagonalDown,
                 BorderDiagonalUp = diagonalStyle.BorderDiagonalUp
             };
-            var panel = new CellBorderPanel(diagonals, zoomFactor: zoomFactor, theme: workbook.Theme, diagonalBounds: bounds)
+            var panel = new CellBorderPanel(diagonals, zoomFactor: zoomFactor, theme: workbook.Theme,
+                diagonalBounds: bounds, reverseDiagonals: reverseDiagonals)
             {
                 Width = xOffsets[colSpan],
                 Height = yOffsets[rowSpan]
@@ -10786,6 +10805,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             mergeRegion?.Contains(_session.ActiveCell) != true;
         var borderNeighbors = ResolveCellBorderNeighborEdges(address, mergeRegion);
         var borderStyle = ResolveMergedOuterBorderStyle(style, mergeRegion);
+        if (!renderOnly && borderStyle is not null && HasVisibleCellBorder(borderStyle))
+        {
+            // Worksheet borders are painted in the grid layer. Preserve the rest
+            // of the style for cell text, fills and alignment.
+            borderStyle = borderStyle.Clone();
+            borderStyle.BorderTop = borderStyle.BorderBottom = borderStyle.BorderLeft = borderStyle.BorderRight = default;
+            borderStyle.BorderDiagonalDown = borderStyle.BorderDiagonalUp = default;
+        }
         if (borderStyle is not null && mergeRegion is { } merged && merged.Start != merged.End)
         {
             // Perimeter edges and diagonals are drawn by the merge overlay.

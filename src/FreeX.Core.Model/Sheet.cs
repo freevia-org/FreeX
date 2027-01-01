@@ -279,6 +279,13 @@ public sealed partial class Sheet
     public HashSet<uint> AutoFitRowHeights { get; } = [];
 
     /// <summary>
+    /// The sheet came from a file that does not say which of its row heights are fitted (FreeX's own
+    /// format from 0.9 and earlier, which grew rows without marking them), so the app decides when it
+    /// opens the sheet: a row whose height is the one its content fits to is fitted. Not saved.
+    /// </summary>
+    public bool RowFitUnknown { get; set; }
+
+    /// <summary>
     /// For an auto-fitted row (<see cref="AutoFitRowHeights"/>) whose height came from the loaded
     /// file, the row of the file that height is from (current row → loaded row), so a save writes
     /// the file's own value back while the height is unchanged, even after the row moved. Shifted by
