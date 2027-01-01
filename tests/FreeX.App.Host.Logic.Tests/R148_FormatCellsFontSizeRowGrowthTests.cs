@@ -28,6 +28,18 @@ public sealed class R148_FormatCellsFontSizeRowGrowthTests
     private static double FittingRowHeight(double fontSize) =>
         Math.Min(AutoFitSizingService.MaximumRowHeight, FontSizePlanner.EstimateFittingRowHeight(fontSize));
 
+    // The height a fitted row gets for one line in the cell's font: Excel's own line height for a
+    // font FreeX has metrics for (Aptos Narrow 36 is 47.5 pt, 63.33 px, in Excel), and never below
+    // the flat estimate for the size. The workbook's default font depends on the machine's Office
+    // theme, so the expectation is worked out for whichever font the cell has.
+    private static double FittedRowHeight(Workbook workbook, Sheet sheet, double fontSize)
+    {
+        var fontName = workbook.GetStyle(sheet.GetCell(1, 1)!.StyleId).ResolveEffectiveFontName(workbook.Theme);
+        var measured = AutoFitSizingService.EstimateRowHeight(
+            [new AutoFitCellText("Tall", FontSize: fontSize, FontName: fontName)], sheet.DefaultRowHeight);
+        return Math.Max(FittingRowHeight(fontSize), measured);
+    }
+
     private static void ApplyFormatCells(
         MainWindow window,
         GridRange range,
@@ -66,7 +78,7 @@ public sealed class R148_FormatCellsFontSizeRowGrowthTests
 
                 workbook.GetStyle(sheet.GetCell(1, 1)!.StyleId).FontSize.Should().Be(SeedFontSize);
                 sheet.RowHeights.Should().ContainKey(1u);
-                sheet.RowHeights[1].Should().Be(FittingRowHeight(SeedFontSize),
+                sheet.RowHeights[1].Should().BeApproximately(FittedRowHeight(workbook, sheet, SeedFontSize), 0.001,
                     "a Font Size change made from the Format Cells dialog must auto-fit the row, " +
                     "matching the ribbon's Font Size controls and the Avalonia shell");
             }
@@ -102,7 +114,7 @@ public sealed class R148_FormatCellsFontSizeRowGrowthTests
                     new FormatCellsDialogBorderSelection(Clear: true, Outline: null, Inside: null));
 
                 sheet.RowHeights.Should().ContainKey(1u);
-                sheet.RowHeights[1].Should().Be(FittingRowHeight(SeedFontSize));
+                sheet.RowHeights[1].Should().BeApproximately(FittedRowHeight(workbook, sheet, SeedFontSize), 0.001);
             }
             finally
             {
