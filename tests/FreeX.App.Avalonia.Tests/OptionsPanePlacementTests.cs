@@ -7,6 +7,27 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class OptionsPanePlacementTests
 {
     [Theory]
+    [InlineData(490, 380, 460, 380, 40, 20, 434, 376)]
+    [InlineData(100, 50, 100, 50, 40, 20, 142, 50)]
+    [InlineData(10, 10, 10, 10, 40, 20, 52, 10)]
+    public void QuickAnalysisAvoidsAdjacentOptionsAfterClamping(
+        double x, double y, double occupiedX, double occupiedY,
+        double occupiedWidth, double occupiedHeight, double expectedX, double expectedY)
+    {
+        var position = MainWindow.PlaceOptionsBeside(new Point(x, y), new Size(24, 24),
+            new Size(500, 400), new Rect(occupiedX, occupiedY, occupiedWidth, occupiedHeight));
+        position.Should().Be(new Point(expectedX, expectedY));
+    }
+
+    [Fact]
+    public void QuickAnalysisCanMoveBelowOptionsInANarrowViewport()
+    {
+        var position = MainWindow.PlaceOptionsBeside(new Point(5, 5), new Size(24, 24),
+            new Size(45, 100), new Rect(0, 5, 40, 20));
+        position.Should().Be(new Point(5, 27));
+    }
+
+    [Theory]
     [InlineData(520, 425, 500, 400, 500, 400)]
     [InlineData(520, 425, 600, 500, 520, 425)]
     [InlineData(520, 425, 0, 0, 520, 425)]
