@@ -248,6 +248,7 @@ public static partial class XlsxChartPartReader
         var result = new ChartModel
         {
             Type = ChartType.Line,
+            LineGrouping = ReadLineGrouping(lineCharts.FirstOrDefault()),
             Title = XlsxChartLevelReader.ReadTitle(chartXml)
         };
 

@@ -1292,6 +1292,17 @@ public sealed class ChartEditingPlannerTests
     }
 
     [Fact]
+    public void Axis_PlanSecondaryAxisToggle_AssignsLastSeriesWhenEnabling()
+    {
+        var chart = MakeChartWithSeries(ChartType.Column, columns: 4);
+
+        var enabled = ChartAxisPlanner.PlanSecondaryAxisToggle(chart);
+
+        enabled.ShowSecondaryAxis.Should().BeTrue();
+        enabled.SecondaryAxisSeriesIndexes.Should().Equal(2);
+    }
+
+    [Fact]
     public void Axis_PlanSecondaryAxisToggle_ClearsSeriesIndexes()
     {
         var chart = MakeChartWithSeries(ChartType.Column, columns: 4);

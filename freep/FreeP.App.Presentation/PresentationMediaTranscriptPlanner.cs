@@ -1745,7 +1745,7 @@ public static class PresentationMediaTranscriptPlanner
             cues.Add(new PresentationMediaTranscriptCueDescriptor(start, end, cueText)
             {
                 Spans = ParseWebVttSpans(cueLines, styles),
-                WebVttMarkup = string.Join(" ", cueLines),
+                WebVttMarkup = string.Join("\r\n", cueLines),
                 PositionPercent = positionPercent,
                 LinePercent = linePercent,
                 LineNumber = lineNumber,
