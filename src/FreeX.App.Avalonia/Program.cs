@@ -1,5 +1,4 @@
 using Avalonia;
-using Avalonia.Fonts.Inter;
 using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Services;
@@ -83,8 +82,5 @@ internal static partial class Program
     }
 
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
-            .UsePlatformDetect()
-            .WithInterFont()
-            .LogToTrace();
+        SisterAvaloniaStandardDesktopFactory.CreateAppBuilder<App>(enableLinuxIme: true);
 }

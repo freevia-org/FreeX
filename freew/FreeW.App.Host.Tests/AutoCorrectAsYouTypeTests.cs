@@ -45,6 +45,20 @@ public sealed class AutoCorrectAsYouTypeTests
     }
 
     [StaFact]
+    public void AutoLink_LeavesSentencePunctuationOutsideTheLink()
+    {
+        var view = NewEditor(autoCorrect: AutoCorrectOptions.AllOff);
+        view.SimulateTypeText("see https://example.com. ");
+        view.CommitToModel();
+
+        view.Model.PlainText.Should().Be("See https://example.com. ");
+        var links = view.Model.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
+            .Where(r => r.HyperlinkUrl is not null).ToList();
+        links.Should().ContainSingle();
+        links[0].Text.Should().Be("https://example.com");
+    }
+
+    [StaFact]
     public void ReplaceTable_GlyphEntry_AppliedWhileTyping()
     {
         // Symbols-as-text rule on the AutoFormat tab is independent; here we drive the AutoCorrect table

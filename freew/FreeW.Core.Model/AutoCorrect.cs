@@ -65,6 +65,9 @@ public readonly record struct AutoCorrectResult(int DeleteBefore, string Insert)
     /// address this is the <c>mailto:</c> form). Null for every other outcome.
     /// </summary>
     public string? LinkTarget { get; init; }
+
+    /// <summary>Number of punctuation characters between the link text and the typed space.</summary>
+    public int LinkTrailingPunctuationLength { get; init; }
 }
 
 /// <summary>
@@ -328,16 +331,19 @@ public static class AutoCorrect
     /// </summary>
     public static AutoCorrectResult HyperlinkOnSpace(string textBefore)
     {
-        var word = LastWord(textBefore);
-        if (word.Length == 0)
+        var token = LastWord(textBefore);
+        if (token.Length == 0)
             return AutoCorrectResult.None;
+        var trailing = token.Length > 1 && token[^1] is '.' or ',' or ';' or ':' or '!' or '?' ? 1 : 0;
+        var word = token[..(token.Length - trailing)];
         var target = LinkTargetFor(word);
         if (target is null)
             return AutoCorrectResult.None;
-        return new AutoCorrectResult(word.Length, word + " ")
+        return new AutoCorrectResult(token.Length, token + " ")
         {
             Outcome = AutoFormatOutcomeKind.Hyperlink,
             LinkTarget = target,
+            LinkTrailingPunctuationLength = trailing,
         };
     }
 
@@ -426,18 +432,14 @@ public static class AutoCorrect
         ("3/4", "¾"),
     };
 
-    // The trailing run of non-whitespace characters before the caret (the word the just-typed space ended),
-    // trimmed of a single trailing sentence-punctuation char so "http://x.com." links "http://x.com".
+    // The complete token is needed for replacement even when its punctuation is not linked.
     private static string LastWord(string textBefore)
     {
         var end = textBefore.Length;
         var start = end;
         while (start > 0 && !char.IsWhiteSpace(textBefore[start - 1]))
             start--;
-        var word = textBefore[start..end];
-        if (word.Length > 1 && word[^1] is '.' or ',' or ';' or ':' or '!' or '?')
-            word = word[..^1];
-        return word;
+        return textBefore[start..end];
     }
 
     // True when "<digits><suffix>" is a valid English ordinal (1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st…).

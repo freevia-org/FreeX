@@ -12,6 +12,113 @@ public sealed class DocumentViewStoryObjectEditingTests
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Header_footer_paragraph_formatting_tracks_previous_values(bool footer, bool omitFormatting)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.DoNotTrackFormatting = omitFormatting;
+            var story = new HeaderFooter("alpha");
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var original = story.Paragraphs[0].Formatting;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.PlaceCaretInHeaderFooter(footer, 0, 2);
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetAlignment(TextAlignment.Center);
+            Assert.Equal(TextAlignment.Center, story.Paragraphs[0].Formatting.Alignment);
+            Assert.Equal(!omitFormatting, story.Paragraphs[0].ParagraphFormatRevision is not null);
+            view.Undo();
+            Assert.Equal(original, story.Paragraphs[0].Formatting);
+            view.Redo();
+            if (!omitFormatting)
+            {
+                view.SetProtection(ProtectionMode.None);
+                view.RejectAllRevisions();
+                Assert.Equal(original, story.Paragraphs[0].Formatting);
+            }
+        }));
+    }
+
+    [Fact]
+    public async Task Header_character_formatting_records_revision_under_protection()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("alpha");
+            doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetHeaderSelectionForTest(0, 1, 0, 4);
+            view.ToggleBold();
+            var run = Assert.Single(story.Paragraphs[0].Runs, r => r.Text == "lph");
+            Assert.True(run.Formatting.Bold);
+            Assert.NotNull(run.FormatRevision);
+            view.Undo();
+            Assert.All(story.Paragraphs[0].Runs, r => Assert.False(r.Formatting.Bold));
+            view.Redo();
+            view.SetProtection(ProtectionMode.None);
+            view.RejectAllRevisions();
+            Assert.All(story.Paragraphs[0].Runs, r => Assert.False(r.Formatting.Bold));
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Text_box_paragraph_formatting_respects_revision_policy(bool tracked, bool omitFormatting)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.DoNotTrackFormatting = omitFormatting;
+            doc.Blocks.Clear();
+            var body = new Paragraph("body");
+            var shape = new Shape(ShapeKind.TextBox, 200, 100)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            shape.TextParagraphs.Add(new Paragraph("alpha"));
+            shape.TextParagraphs.Add(new Paragraph("beta"));
+            var original = shape.TextParagraphs.Select(p => p.Formatting).ToArray();
+            body.Runs.Add(Run.FromShape(shape));
+            doc.Blocks.Add(body);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 3000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            if (tracked) view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetShapeParagraphSelectionForTest(0, 1, 1, 2);
+            view.SetAlignment(TextAlignment.Center);
+            Assert.All(shape.TextParagraphs, p =>
+            {
+                Assert.Equal(TextAlignment.Center, p.Formatting.Alignment);
+                Assert.Equal(tracked && !omitFormatting, p.ParagraphFormatRevision is not null);
+            });
+            view.Undo();
+            Assert.Equal(original, shape.TextParagraphs.Select(p => p.Formatting));
+            view.Redo();
+            if (tracked && !omitFormatting)
+            {
+                view.SetProtection(ProtectionMode.None);
+                view.RejectAllRevisions();
+                Assert.Equal(original, shape.TextParagraphs.Select(p => p.Formatting));
+            }
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task Text_box_character_formatting_respects_revision_policy(bool tracked, bool omitFormatting)
     {
