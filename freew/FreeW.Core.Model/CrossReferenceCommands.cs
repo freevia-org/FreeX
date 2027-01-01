@@ -11,7 +11,8 @@ public sealed class InsertCrossReferenceCommand(
     bool? targetIsFootnote = null,
     int? targetTextStartOffset = null,
     int? targetTextEndOffset = null,
-    int? hostTextOffset = null) : IDocumentCommand
+    int? hostTextOffset = null,
+    Paragraph? hostBeforeReplacement = null) : IDocumentCommand
 {
     private Run[]? _previousHostRuns;
     private Run[]? _previousTargetRuns;
@@ -35,16 +36,27 @@ public sealed class InsertCrossReferenceCommand(
             return false;
 
         var host = ParagraphAt(context, reference.HostBlockIndex);
-        if (host is null || !ReferenceEquals(host, reference._hostOwner) || IsLocked(host))
+        // Redo preflights the composite before its structural deletion replaces the host.
+        var beforeReplacement = host is not null && !ReferenceEquals(host, reference._hostOwner)
+            && ReferenceEquals(host, reference.HostBeforeReplacement);
+        if (host is null || (!ReferenceEquals(host, reference._hostOwner) && !beforeReplacement) || IsLocked(host))
             return false;
         if (reference._targetOwner is null)
             return true;
+        if (beforeReplacement)
+        {
+            var originalTarget = ReferenceEquals(reference._targetOwner, reference._hostOwner)
+                ? host
+                : context.Document.Blocks.OfType<Paragraph>().FirstOrDefault(p => ReferenceEquals(p, reference._targetOwner));
+            return originalTarget is not null && !IsLocked(originalTarget);
+        }
         var target = reference.TargetParagraph(context);
         return ReferenceEquals(target, reference._targetOwner) && target is not null && !IsLocked(target);
     }
 
     private int HostBlockIndex => hostBlockIndex;
     private bool IsTrackedInsertion => fieldRun.Revision == RevisionKind.Inserted;
+    private Paragraph? HostBeforeReplacement => hostBeforeReplacement;
 
     private static bool IsLocked(Paragraph paragraph)
     {
