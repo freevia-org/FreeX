@@ -2700,7 +2700,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var shown = unreadFormulas.Count <= 10 ? string.Join(", ", unreadFormulas)
                 : string.Join(", ", unreadFormulas.Take(10)) + $" and {unreadFormulas.Count - 10} more";
             warnings.Add($"[formulas]: On sheet '{sheet.Name}', FreeX cannot read the formula in {shown}. " +
-                         "Each cell keeps the value it last showed. Saving to the Excel 97-2003 format keeps the formula as the file has it " +
+                         "Each cell keeps the value it last showed, and FreeX does not update that value when cells the formula uses change; " +
+                         "Excel calculates it again when it opens the file. Saving to the Excel 97-2003 format keeps the formula as the file has it " +
                          "while the cell is unchanged and no rows, columns or cells have been inserted, deleted, moved or sorted; " +
                          "otherwise, or in another format, saving writes the value in place of the formula.");
         }
