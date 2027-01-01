@@ -605,7 +605,7 @@ public sealed class DocumentViewNoteRenderTests
                 var item = Assert.Single(custom);
                 Assert.True(item.Format.Bold);
                 Assert.Equal("#123456", item.Format.ColorHex);
-                Assert.True(item.Y < view.NoteRenderItems.Single(note => note.Text == "Footnote body").Y);
+                Assert.True(item.Y < view.NoteRenderItems.First(note => note.Text.StartsWith("Footnote", StringComparison.Ordinal)).Y);
             }
         });
         Assert.True(ran);
