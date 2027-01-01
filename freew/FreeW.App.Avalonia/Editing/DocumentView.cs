@@ -26258,7 +26258,7 @@ public sealed partial class DocumentView : Control
         {
             var link = new LinkInfo(linkTarget, null, null);
             var linkStart = deleteStart;
-            var linkEnd = deleteStart + result.Insert.Length - 1; // exclude the trailing space
+            var linkEnd = deleteStart + result.Insert.Length - 1 - result.LinkTrailingPunctuationLength;
             Replace(p =>
             {
                 var live = ParaCells(p);
