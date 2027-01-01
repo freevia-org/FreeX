@@ -310,6 +310,8 @@ public static class ChartQuickCommandPlanner
                     ? 9 : (current.FontSize ?? chart.DataLabelFontSize) + 1
             }
         };
+        if (!ChartDataLabelTextPlanner.ShouldRenderLabel(chart, seriesIndex, -1))
+            updated = updated with { IsDeleted = false, ShowValue = true };
         if (index < 0)
             formats.Add(updated);
         else

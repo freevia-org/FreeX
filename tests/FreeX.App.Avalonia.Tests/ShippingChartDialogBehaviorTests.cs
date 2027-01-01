@@ -285,6 +285,40 @@ public sealed class ShippingChartDialogBehaviorTests
     [InlineData("CycleChartDataLabelFill", true)]
     [InlineData("CycleChartDataLabelText", false)]
     [InlineData("CycleChartDataLabelBorder", false)]
+    public Task DataLabelQuickFormatting_UsesSelectedSeriesWithoutChangingOtherLabels(string method, bool hidden) => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var existing = new ChartSeriesDataLabelFormat(0, FontSize: 12);
+        var point = new ChartPointDataLabelFormat(0, 0, FontSize: 14);
+        f.Chart.SeriesDataLabelFormats = hidden ? [existing, new ChartSeriesDataLabelFormat(1, IsDeleted: true)] : [existing];
+        f.Chart.PointDataLabelFormats = [point];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForSeries(1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.SeriesDataLabelFormats.Should().Contain(existing);
+            chart.PointDataLabelFormats.Should().Contain(point);
+            var actual = chart.SeriesDataLabelFormats.Single(format => format.SeriesIndex == 1);
+            if (method == "CycleChartDataLabelFill")
+                actual.FillColor.Should().Be(ChartQuickFormatCycler.DefaultSeriesColor);
+            else if (method == "CycleChartDataLabelText")
+                actual.TextColor.Should().Be(ChartQuickFormatCycler.DefaultSeriesColor);
+            else
+                actual.BorderColor.Should().Be(ChartQuickFormatCycler.DefaultSeriesColor);
+            ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 0).Should().BeTrue();
+            chart.ShowDataLabels.Should().BeTrue();
+        });
+    }, ChartType.Line);
+
+    [Theory]
+    [InlineData("CycleChartDataLabelFill", true)]
+    [InlineData("CycleChartDataLabelText", false)]
+    [InlineData("CycleChartDataLabelBorder", false)]
     public Task DataLabelQuickFormatting_UsesSelectedDataPoint(string method, bool hidden) => Run(async f =>
     {
         f.Chart.ShowDataLabels = !hidden;
