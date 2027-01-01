@@ -19,7 +19,7 @@ public static class TextSearch
     /// <paramref name="matchCase"/> (ordinal when true, ordinal-ignore-case when false) and, when
     /// <paramref name="wholeWord"/> is set, only yields matches whose surrounding characters are word
     /// boundaries (see <see cref="IsWholeWordMatch"/>). When <paramref name="useWildcards"/> is true
-    /// the needle is interpreted as a Word-style wildcard pattern (*, ?, [set], &lt;, &gt;) and translated
+    /// the needle is interpreted as a Word-style wildcard pattern and translated
     /// to a regex; <paramref name="wholeWord"/> is ignored in that mode (word-boundary anchors can be
     /// expressed with &lt; and &gt; directly). An empty needle yields no matches.
     /// </summary>
@@ -125,6 +125,8 @@ public static class TextSearch
     /// <item><c>[!abc]</c> → negated class (<c>[^abc]</c>).</item>
     /// <item><c>&lt;</c> → word-start boundary (<c>\b(?=\w)</c>).</item>
     /// <item><c>&gt;</c> → word-end boundary (<c>\b(?&lt;=\w)</c>).</item>
+    /// <item><c>@</c> and <c>{n,m}</c> repeat the preceding character, class or group.</item>
+    /// <item>Parentheses group expressions; a backslash quotes the next character.</item>
     /// <item>All other regex metacharacters are escaped so they are treated as literals.</item>
     /// </list>
     /// </summary>
@@ -132,9 +134,7 @@ public static class TextSearch
     /// Ceiling on a single wildcard match, mirroring the sibling app's formula-regex limit.
     /// </summary>
     /// <remarks>
-    /// r287 judged a timeout unnecessary, reasoning that wildcard syntax cannot express a
-    /// catastrophically backtracking expression because it has no grouping and no counted quantifier,
-    /// so the <c>(a+)+</c> shape cannot be written. That much is true, but the classic exponential
+    /// Word groups and repeats can express nested repetition. The classic exponential
     /// case needs no group at all: <c>.*?a.*?a.*?a...b</c>, which the user writes as
     /// <c>*a*a*a...*b</c>. Each wildcard can split the text in many ways and the failures multiply.
     /// r287's measurement used TEN CONSECUTIVE stars, which collapses immediately; stars SEPARATED by
@@ -169,6 +169,8 @@ public static class TextSearch
 
         var sb = new System.Text.StringBuilder();
         var i = 0;
+        var groups = 0;
+        var canRepeat = false;
         while (i < pattern.Length)
         {
             var c = pattern[i];
@@ -176,23 +178,57 @@ public static class TextSearch
             {
                 case '*':
                     sb.Append(".*?");
+                    canRepeat = false;
                     i++;
                     break;
 
                 case '?':
                     sb.Append('.');
+                    canRepeat = true;
                     i++;
                     break;
 
+                case '\\':
+                    if (++i == pattern.Length)
+                        throw new ArgumentException("Incomplete wildcard escape.", nameof(pattern));
+                    sb.Append(Regex.Escape(pattern[i++].ToString()));
+                    canRepeat = true;
+                    break;
+                case '(':
+                    sb.Append("(?:");
+                    groups++;
+                    canRepeat = false;
+                    i++;
+                    break;
+                case ')':
+                    if (groups == 0)
+                        throw new ArgumentException("Unmatched wildcard group.", nameof(pattern));
+                    sb.Append(')');
+                    groups--;
+                    canRepeat = true;
+                    i++;
+                    break;
+                case '@' when canRepeat:
+                    sb.Append('+');
+                    canRepeat = false;
+                    i++;
+                    break;
+                case '{' when canRepeat && TryReadRepeat(pattern, i, out var end):
+                    sb.Append(pattern, i, end - i);
+                    canRepeat = false;
+                    i = end;
+                    break;
                 case '<':
                     // Word-start boundary: position where a word character follows.
                     sb.Append(@"\b(?=\w)");
+                    canRepeat = false;
                     i++;
                     break;
 
                 case '>':
                     // Word-end boundary: position preceded by a word character.
                     sb.Append(@"\b(?<=\w)");
+                    canRepeat = false;
                     i++;
                     break;
 
@@ -225,17 +261,42 @@ public static class TextSearch
                         sb.Append(@"\[");
                         i++;
                     }
+                    canRepeat = true;
                     break;
                 }
 
                 default:
                     // Escape any regex metacharacter so it is treated as a literal.
                     sb.Append(Regex.Escape(c.ToString()));
+                    canRepeat = true;
                     i++;
                     break;
             }
         }
+        if (groups != 0)
+            throw new ArgumentException("Unclosed wildcard group.", nameof(pattern));
         return sb.ToString();
+    }
+
+    private static bool TryReadRepeat(string pattern, int start, out int end)
+    {
+        end = start;
+        var i = start + 1;
+        var digits = i;
+        while (i < pattern.Length && char.IsAsciiDigit(pattern[i]))
+            i++;
+        if (i == digits)
+            return false;
+        if (i < pattern.Length && pattern[i] == ',')
+        {
+            i++;
+            while (i < pattern.Length && char.IsAsciiDigit(pattern[i]))
+                i++;
+        }
+        if (i >= pattern.Length || pattern[i] != '}')
+            return false;
+        end = i + 1;
+        return true;
     }
 
     /// <summary>
