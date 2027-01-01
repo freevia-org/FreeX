@@ -207,6 +207,35 @@ public static class ChartBarShapeGeometry
         return BuildFaces(shape, origin, width, height, depth, ResolveTipScale(shape, length, fullLength));
     }
 
+    /// <summary>Outer silhouette of the projected convex solid, without internal face seams.</summary>
+    public static IReadOnlyList<LayoutPoint> Outline(IReadOnlyList<ChartShapeFace> faces)
+    {
+        var points = faces.SelectMany(face => face.Points).Distinct()
+            .OrderBy(point => point.X).ThenBy(point => point.Y).ToArray();
+        if (points.Length < 3) return points;
+
+        static double Cross(LayoutPoint a, LayoutPoint b, LayoutPoint c) =>
+            (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+
+        var hull = new List<LayoutPoint>();
+        foreach (var point in points)
+        {
+            while (hull.Count >= 2 && Cross(hull[^2], hull[^1], point) <= 0)
+                hull.RemoveAt(hull.Count - 1);
+            hull.Add(point);
+        }
+        var lowerCount = hull.Count;
+        for (var i = points.Length - 2; i >= 0; i--)
+        {
+            var point = points[i];
+            while (hull.Count > lowerCount && Cross(hull[^2], hull[^1], point) <= 0)
+                hull.RemoveAt(hull.Count - 1);
+            hull.Add(point);
+        }
+        hull.RemoveAt(hull.Count - 1);
+        return hull;
+    }
+
     /// <summary>Scales a colour channel-wise by <paramref name="shade"/> (the face light factor).</summary>
     public static CellColor Shade(CellColor color, double shade) =>
         new(
