@@ -3110,7 +3110,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaNormalDistributionFunctionContrastLocations("PHI($A$1:$A$2)>0");
         AssertFormulaNormalDistributionFunctionContrastLocations("GAUSS(KURT($A1))>0");
         AssertFormulaNormalDistributionFunctionContrastLocations("STANDARDIZE($A1,$C1,$D1,1)>0");
-        AssertFormulaNormalDistributionFunctionContrastLocations("NORM.DIST($A1,$C1,$D1,\"TRUE\")>0");
+        AssertFormulaNormalDistributionFunctionContrastLocations("NORM.DIST($A1,$C1,$D1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B6", "B7");
     }
 
     [Fact]
@@ -3180,10 +3180,10 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A1,$C1)>0");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("TDIST($A1,$C1,3)>0");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST(KURT($A1),$C1,TRUE)>0");
-        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A1,$C1,\"TRUE\")>0");
+        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A1,$C1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B5", "B7", "B10");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A$1:$A$2,$C1,$D1,TRUE)>0");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A1,$C1,$D1)>0");
-        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A1,$C1,$D1,\"TRUE\")>0");
+        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A1,$C1,$D1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B10");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("CHISQ.DIST($A$1:$A$2,$C1,TRUE)>0");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("CHISQ.DIST($A1,$C1)>0");
     }
@@ -3239,7 +3239,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaContinuousDistributionFunctionContrastLocations("BETA.DIST($A$1:$A$2,2,2,TRUE)>0");
         AssertFormulaContinuousDistributionFunctionContrastLocations("GAMMA.INV($E1,$C1)>0");
         AssertFormulaContinuousDistributionFunctionContrastLocations("LOGNORM.DIST($A1,$J1,$K1)>0");
-        AssertFormulaContinuousDistributionFunctionContrastLocations("EXPON.DIST($A1,$L1,\"TRUE\")>0");
+        AssertFormulaContinuousDistributionFunctionContrastLocations("EXPON.DIST($A1,$L1,\"TRUE\")>0", "B1", "B2", "B5");
         AssertFormulaContinuousDistributionFunctionContrastLocations("WEIBULL.DIST($A1,$C1,$D1,$F1,1)>0");
     }
 
@@ -3281,7 +3281,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERR(BINOM.DIST($A1,$C1,$D1,TRUE))", "B5", "B6", "B7", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(HYPGEOM.DIST($A1,$C1,2,$H1,TRUE))", "B5", "B6", "B8", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(NEGBINOM.DIST($A1,$C1,$D1,TRUE))", "B5", "B6", "B7", "B8", "B9");
-        AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(POISSON.DIST($A1,$C1,TRUE))", "B5", "B6", "B8", "B9");
+        AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(POISSON.DIST($A1,$C1,TRUE))", "B5", "B8", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(SERIESSUM($A1,$I1,$J1,$K1))", "B8", "B9");
     }
 
@@ -3293,7 +3293,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("BINOM.DIST($A1,$C1,$D1)>0");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("HYPGEOM.DIST($A1,$C1,2,$H1)>0");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("NEGBINOM.DIST($A1,$C1,$D1)>0");
-        AssertFormulaDiscreteStatisticalFunctionContrastLocations("POISSON.DIST($A1,$C1,\"TRUE\")>0");
+        AssertFormulaDiscreteStatisticalFunctionContrastLocations("POISSON.DIST($A1,$C1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B6", "B7");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("SERIESSUM($A1,$I1,$J1,$K$1:$K$2)>0", "B1", "B2", "B3", "B6", "B7");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("SERIESSUM($A1,$I1,$J1)>0");
     }
