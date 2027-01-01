@@ -7187,7 +7187,7 @@ public sealed partial class DocumentView : Control
         double pageTopDip,
         double pageHeightPt)
     {
-        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot);
+        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot, _doc, CurrentReviewDisplayPolicy);
         var childOps = new List<PdfDrawOp>();
 
         // The shared visual plan already resolves each child to page-space geometry in group-list
@@ -8334,7 +8334,7 @@ public sealed partial class DocumentView : Control
         double pageTopDip,
         double pageHeightPt)
     {
-        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot);
+        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc, CurrentReviewDisplayPolicy);
         return BuildPdfShapeOps(plan, snapshot, sourceRect, pageTopDip, pageHeightPt);
     }
 
@@ -16892,7 +16892,7 @@ public sealed partial class DocumentView : Control
                     shape.FlipH,
                     shape.FlipV);
                 var shapeData = BuildFloatingShapeData(
-                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot),
+                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc, CurrentReviewDisplayPolicy),
                     blockIndex,
                     runIndex);
                 shapeData.Model = shape;
@@ -17146,7 +17146,7 @@ public sealed partial class DocumentView : Control
 
                 case DocumentFloatingObjectKind.Shape when run.Shape is { IsFloating: true } shape:
                     var shapeData = BuildFloatingShapeData(
-                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc),
+                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc, CurrentReviewDisplayPolicy),
                         snapshot.BlockIndex,
                         snapshot.RunIndex);
                     shapeData.TextLayout = BuildFloatingShapeTextLayout(shapeData, rect);
@@ -39663,7 +39663,7 @@ public sealed partial class DocumentView : Control
         IReadOnlyList<int>? pathPrefix = null)
     {
         var children = new List<FloatingGroupChildData>();
-        var planChildren = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot)
+        var planChildren = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot, _doc, CurrentReviewDisplayPolicy)
             .GroupChildren
             .ToDictionary(child => child.ChildIndex);
         foreach (var childSnapshot in DocumentViewLayoutPlanner.BuildFloatingGroupChildSnapshots(group, snapshot.Rect))

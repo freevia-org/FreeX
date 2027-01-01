@@ -32,15 +32,18 @@ internal static class LegacyXlsChartWriter
 
     /// <summary>The records of the chart's substream, BOF to EOF, or null when it cannot be written.</summary>
     public static List<(ushort Sid, byte[] Data)>? TryBuild(
-        XDocument chartXml, HSSFWorkbook workbook, int hostSheetIndex, double widthPixels, double heightPixels)
+        XDocument chartXml, HSSFWorkbook workbook, int hostSheetIndex, double widthPixels, double heightPixels,
+        Func<string, string>? toBiffFormula = null)
     {
         try
         {
-            return Build(chartXml, workbook, hostSheetIndex, widthPixels, heightPixels);
+            return Build(chartXml, workbook, hostSheetIndex, widthPixels, heightPixels, toBiffFormula);
         }
         catch (Exception exception) when (exception is FormulaParseException or ArgumentException or
                                               InvalidOperationException or FormatException or NotSupportedException or
-                                              NotImplementedException)
+                                              NotImplementedException
+                                              // NPOI's link table throws this for a workbook it has no link for.
+                                              or NPOI.Util.RuntimeException)
         {
             return null;
         }
@@ -55,7 +58,8 @@ internal static class LegacyXlsChartWriter
         bool NoLine, bool NoMarker, bool Smooth);
 
     private static List<(ushort Sid, byte[] Data)>? Build(
-        XDocument chartXml, HSSFWorkbook workbook, int hostSheetIndex, double widthPixels, double heightPixels)
+        XDocument chartXml, HSSFWorkbook workbook, int hostSheetIndex, double widthPixels, double heightPixels,
+        Func<string, string>? toBiffFormula)
     {
         var chartSpace = chartXml.Root;
         var chart = chartSpace?.Element(C + "chart");
@@ -77,7 +81,7 @@ internal static class LegacyXlsChartWriter
         var series = new List<SeriesData>();
         foreach (var ser in group.Elements(C + "ser").OrderBy(ser => IntValue(ser.Element(C + "order"), 0)))
         {
-            if (ReadSeries(ser, kind, workbook, hostSheetIndex) is not { } data)
+            if (ReadSeries(ser, kind, workbook, hostSheetIndex, toBiffFormula) is not { } data)
                 return null;
             series.Add(data);
         }
@@ -184,10 +188,14 @@ internal static class LegacyXlsChartWriter
         return records;
     }
 
-    private static SeriesData? ReadSeries(XElement ser, string kind, HSSFWorkbook workbook, int hostSheetIndex)
+    private static SeriesData? ReadSeries(
+        XElement ser, string kind, HSSFWorkbook workbook, int hostSheetIndex, Func<string, string>? toBiffFormula)
     {
+        // A series in another workbook is written as [1]Data!$A$1:$A$2; toBiffFormula gives NPOI
+        // the name it knows that workbook by.
         Ptg[]? Parse(string? formula) =>
-            string.IsNullOrWhiteSpace(formula) ? null : HSSFFormulaParser.Parse(formula, workbook, FormulaType.NamedRange, hostSheetIndex);
+            string.IsNullOrWhiteSpace(formula) ? null
+                : HSSFFormulaParser.Parse(toBiffFormula?.Invoke(formula) ?? formula, workbook, FormulaType.NamedRange, hostSheetIndex);
 
         var tx = ser.Element(C + "tx");
         var nameFormula = Parse(tx?.Element(C + "strRef")?.Element(C + "f")?.Value);
