@@ -16,6 +16,127 @@ namespace FreeW.Core.IO.Tests;
 /// </summary>
 public class PreservedNumberingRoundTripTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void TrackedListContinuation_KeepsThePreviousInstanceAfterReopenAndReject(
+        bool importFirst, bool restartCurrent)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var list = ParagraphFormatting.Default with
+        {
+            ListKind = ListKind.Number,
+            ListNumberFormat = ListNumberFormat.UpperRoman,
+            ListMarkerText = "Article %1.",
+            ListStartOverride = 4
+        };
+        document.Blocks.Add(new Paragraph("First") { Formatting = list });
+        document.Blocks.Add(new Paragraph("Second") { Formatting = list with { ListStartOverride = null } });
+        if (importFirst)
+            document = ReadDoc(WriteBytes(document));
+        var second = document.Blocks.OfType<Paragraph>().ElementAt(1);
+        Assert.Null(second.Formatting.ListStartOverride);
+        document.TrackRevisions = true;
+        var current = restartCurrent ? list with { ListStartOverride = 8 }
+            : ParagraphFormatting.Default with { ListKind = ListKind.Bullet };
+        new SetParagraphFormattingCommand(1, current)
+            .Apply(new TestCommandContext(document));
+        var bytes = WriteBytes(document);
+        var body = EntryXml(bytes, "word/document.xml").Root!.Element(W + "body")!;
+        var paragraphs = body.Elements(W + "p").ToArray();
+        var firstId = (string?)paragraphs[0].Element(W + "pPr")!.Element(W + "numPr")!.Element(W + "numId")!.Attribute(W + "val");
+        var previousId = (string?)paragraphs[1].Descendants(W + "pPrChange").Single()
+            .Element(W + "pPr")!.Element(W + "numPr")!.Element(W + "numId")!.Attribute(W + "val");
+        Assert.Equal(firstId, previousId);
+        if (restartCurrent)
+        {
+            var currentId = (string?)paragraphs[1].Element(W + "pPr")!.Element(W + "numPr")!
+                .Element(W + "numId")!.Attribute(W + "val");
+            Assert.NotEqual(firstId, currentId);
+        }
+        var reopened = ReadDoc(bytes);
+        var target = reopened.Blocks.OfType<Paragraph>().ElementAt(1);
+        Assert.Null(target.ParagraphFormatRevision!.PreviousParagraphFormatting.ListStartOverride);
+        TrackChanges.RejectAll(reopened);
+        Assert.Null(target.Formatting.ListStartOverride);
+        Assert.Equal(ListNumberFormat.UpperRoman, target.Formatting.ListNumberFormat);
+        Assert.Equal("Article %1.", target.Formatting.ListMarkerText);
+        var rewritten = EntryXml(WriteBytes(reopened), "word/document.xml").Root!.Element(W + "body")!.Elements(W + "p").ToArray();
+        var ids = rewritten.Select(p => (string?)p.Element(W + "pPr")!.Element(W + "numPr")!.Element(W + "numId")!.Attribute(W + "val")).ToArray();
+        Assert.Equal(ids[0], ids[1]);
+    }
+
+    [Fact]
+    public void TrackedListChange_RomanMarkerAndRestartSurviveReopenAndReject()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var original = ParagraphFormatting.Default with
+        {
+            ListKind = ListKind.Number,
+            ListNumberFormat = ListNumberFormat.UpperRoman,
+            ListMarkerText = "Article %1.",
+            ListStartOverride = 4
+        };
+        var paragraph = new Paragraph("Clause") { Formatting = original };
+        document.Blocks.Add(paragraph);
+        document.TrackRevisions = true;
+        new SetParagraphFormattingCommand(0, original with { ListKind = ListKind.None, ListKindIsSet = true })
+            .Apply(new TestCommandContext(document));
+        var bytes = WriteBytes(document);
+        var xml = EntryXml(bytes, "word/document.xml");
+        var previous = xml.Descendants(W + "pPrChange").Single().Element(W + "pPr")!;
+        var numId = (string)previous.Element(W + "numPr")!.Element(W + "numId")!.Attribute(W + "val")!;
+        var numbering = EntryXml(bytes, "word/numbering.xml");
+        var num = numbering.Root!.Elements(W + "num").Single(n => (string?)n.Attribute(W + "numId") == numId);
+        var abstractId = (string)num.Element(W + "abstractNumId")!.Attribute(W + "val")!;
+        var abstractNum = numbering.Root.Elements(W + "abstractNum").Single(n => (string?)n.Attribute(W + "abstractNumId") == abstractId);
+        Assert.Equal("upperRoman", (string?)abstractNum.Element(W + "lvl")!.Element(W + "numFmt")!.Attribute(W + "val"));
+        Assert.Equal("Article %1.", (string?)abstractNum.Element(W + "lvl")!.Element(W + "lvlText")!.Attribute(W + "val"));
+        Assert.Equal("4", (string?)num.Element(W + "lvlOverride")!.Element(W + "startOverride")!.Attribute(W + "val"));
+        var reopened = ReadDoc(bytes);
+        TrackChanges.RejectAll(reopened);
+        var restored = reopened.Blocks.OfType<Paragraph>().Single().Formatting;
+        Assert.Equal(ListKind.Number, restored.ListKind);
+        Assert.Equal(ListNumberFormat.UpperRoman, restored.ListNumberFormat);
+        Assert.Equal("Article %1.", restored.ListMarkerText);
+        Assert.Equal(4, restored.ListStartOverride);
+    }
+
+    [Fact]
+    public void TrackedImportedNumbering_RestoresOriginalDefinitionAfterReopenAndReject()
+    {
+        var document = ReadDoc(AuthorStyleLevelNumberingPackage());
+        var paragraph = document.Blocks.OfType<Paragraph>().ElementAt(3);
+        Assert.NotNull(paragraph.PreservedNumbering);
+        document.TrackRevisions = true;
+        new SetParagraphFormattingCommand(3, paragraph.Formatting with { ListKind = ListKind.Bullet })
+            .Apply(new TestCommandContext(document));
+        Assert.Null(paragraph.PreservedNumbering);
+        var bytes = WriteBytes(document);
+        var reopened = ReadDoc(bytes);
+        var target = reopened.Blocks.OfType<Paragraph>().ElementAt(3);
+        Assert.NotNull(target.ParagraphFormatRevision?.PreviousPreservedNumbering);
+        var bus = new DocumentCommandBus(new TestCommandContext(reopened));
+        Assert.True(RevisionResolutionCoordinator.RejectAll(bus, reopened));
+        var restoredNumbering = target.PreservedNumbering;
+        Assert.NotNull(restoredNumbering);
+        Assert.True(bus.Undo());
+        Assert.Null(target.PreservedNumbering);
+        Assert.True(bus.Redo());
+        Assert.Equal(restoredNumbering, target.PreservedNumbering);
+        var finalBytes = WriteBytes(reopened);
+        var p = EntryXml(finalBytes, "word/document.xml").Root!.Element(W + "body")!.Elements(W + "p").ElementAt(3);
+        var id = (string)p.Element(W + "pPr")!.Element(W + "numPr")!.Element(W + "numId")!.Attribute(W + "val")!;
+        var finalNumbering = EntryXml(finalBytes, "word/numbering.xml");
+        var finalNum = finalNumbering.Root!.Elements(W + "num").Single(n => (string?)n.Attribute(W + "numId") == id);
+        var aid = (string)finalNum.Element(W + "abstractNumId")!.Attribute(W + "val")!;
+        var definition = finalNumbering.Root.Elements(W + "abstractNum").Single(n => (string?)n.Attribute(W + "abstractNumId") == aid);
+        Assert.Equal("%1)", (string?)definition.Element(W + "lvl")!.Element(W + "lvlText")!.Attribute(W + "val"));
+    }
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
     private static byte[] WriteBytes(TextDocument document)

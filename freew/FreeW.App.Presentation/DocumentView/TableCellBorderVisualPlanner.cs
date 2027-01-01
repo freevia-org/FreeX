@@ -53,6 +53,7 @@ public sealed record TableCellBorderEdgeVisualPlan(
 
 public sealed record TableCellBorderVisualPlan(IReadOnlyList<TableCellBorderEdgeVisualPlan> Edges)
 {
+    public bool HasExplicitBorders { get; init; }
     public IReadOnlyList<TableCellBorderDiagonalVisualPlan> Diagonals { get; init; } = [];
     public bool HasVisibleDiagonals => Diagonals.Count > 0;
     public bool HasVisibleEdges => Edges.Any(edge => edge.IsVisible);
@@ -100,6 +101,24 @@ public static class TableCellBorderVisualPlanner
     public const double WaveAmplitudeDip = 4.0;
     public const double WaveStrokeOpacity = 86.0 / 255.0;
 
+    /// <summary>Resolves imported style edges before projecting direct cell overrides, including explicit nil.</summary>
+    public static CellBorders? ResolveCellBorders(ImportedTableStyle? style, Table table,
+        int row, int column, int span, int columns, CellBorders? direct) =>
+        style is null ? direct : style.ResolveCell(table.Formatting, row, table.Rows.Count,
+            column, span, columns).ApplyCellBorders(direct);
+
+    /// <summary>Projects resolved cell edges over any authored table-level borders.</summary>
+    public static TableCellBorderVisualPlan BuildForStyledTableCell(Table table, ImportedTableStyle? style,
+        CellBorders? direct, int row, int endRow, int column, int endColumn, int columns, double dipPerPoint,
+        TableBorders? fallbackTableBorders = null)
+    {
+        var borders = ResolveCellBorders(style, table, row, column, endColumn - column + 1, columns, direct);
+        return table.Formatting.Borders && (table.Borders ?? fallbackTableBorders) is { } tableBorders
+            ? BuildForTableCell(tableBorders, borders, row, endRow, column, endColumn, table.Rows.Count,
+                columns, table.RightToLeft, dipPerPoint)
+            : Build(borders, dipPerPoint);
+    }
+
     /// <summary>Projects authored table borders onto a physical cell, with cell edges taking precedence.</summary>
     public static TableCellBorderVisualPlan BuildForTableCell(TableBorders table, CellBorders? cell,
         int row, int endRow, int startColumn, int endColumn, int rows, int columns,
@@ -113,12 +132,20 @@ public static class TableCellBorderVisualPlanner
         var right = rightToLeft ? startColumn == 0 : endColumn == columns - 1;
         return Build(new CellBorders
         {
-            Top = cell?.NoTop == true ? null : cell?.Top ?? Convert(row == 0 ? table.Top : table.InsideHorizontal),
-            Bottom = cell?.NoBottom == true ? null : cell?.Bottom ?? Convert(endRow == rows - 1 ? table.Bottom : table.InsideHorizontal),
-            Left = cell?.NoLeft == true ? null : cell?.Left ?? Convert(left ? table.Left : table.InsideVertical),
-            Right = cell?.NoRight == true ? null : cell?.Right ?? Convert(right ? table.Right : table.InsideVertical),
-            TopLeftToBottomRight = cell?.TopLeftToBottomRight,
-            TopRightToBottomLeft = cell?.TopRightToBottomLeft
+            Top = cell?.NoTop == true ? null : cell?.Top ?? (row == 0
+                ? table.NoTop ? null : Convert(table.Top)
+                : table.NoInsideHorizontal ? null : Convert(table.InsideHorizontal)),
+            Bottom = cell?.NoBottom == true ? null : cell?.Bottom ?? (endRow == rows - 1
+                ? table.NoBottom ? null : Convert(table.Bottom)
+                : table.NoInsideHorizontal ? null : Convert(table.InsideHorizontal)),
+            Left = cell?.NoLeft == true ? null : cell?.Left ?? (left
+                ? table.NoLeft ? null : Convert(table.Left)
+                : table.NoInsideVertical ? null : Convert(table.InsideVertical)),
+            Right = cell?.NoRight == true ? null : cell?.Right ?? (right
+                ? table.NoRight ? null : Convert(table.Right)
+                : table.NoInsideVertical ? null : Convert(table.InsideVertical)),
+            TopLeftToBottomRight = cell?.NoTopLeftToBottomRight == true ? null : cell?.TopLeftToBottomRight,
+            TopRightToBottomLeft = cell?.NoTopRightToBottomLeft == true ? null : cell?.TopRightToBottomLeft
         }, dipPerPoint);
     }
 
@@ -140,7 +167,7 @@ public static class TableCellBorderVisualPlanner
             BuildEdge(TableCellBorderVisualEdge.Bottom, borders?.Bottom, scale),
             BuildEdge(TableCellBorderVisualEdge.Left, borders?.Left, scale),
             BuildEdge(TableCellBorderVisualEdge.Right, borders?.Right, scale),
-        ]) { Diagonals = diagonals };
+        ]) { Diagonals = diagonals, HasExplicitBorders = borders is { IsEmpty: false } };
     }
 
     /// <summary>Projects diagonal strokes over the full merged-cell rectangle, without consuming padding.</summary>

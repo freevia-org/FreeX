@@ -32,14 +32,15 @@ public sealed partial class DocumentView
         if (cells.Any(t => !IsTableListPathUnlocked(t.Block, null)))
             return true;
 
-        var enable = paragraphs.Any(p => p.Formatting.ListKind != kind);
+        ListKind EffectiveKind(Paragraph p) => DocumentParagraphFormattingResolver.Resolve(_doc, p).ListKind;
+        var enable = paragraphs.Any(p => EffectiveKind(p) != kind);
         var first = paragraphs[0];
         var continues = false;
         if (nested is not null && _nestedCaret is { } active && ResolveNestedTable(active) is { } nestedTable)
         {
             var preceding = nestedTable.Rows.SelectMany(row => row.Cells)
                 .SelectMany(cell => cell.Paragraphs).TakeWhile(p => !ReferenceEquals(p, first)).LastOrDefault();
-            continues = preceding?.Formatting.ListKind == ListKind.Number;
+            continues = preceding is not null && EffectiveKind(preceding) == ListKind.Number;
         }
         else if (cells.Count > 0 && _doc.Blocks[cells[0].Block] is Table table)
         {
@@ -48,17 +49,18 @@ public sealed partial class DocumentView
                 .TakeWhile(p => !ReferenceEquals(p, first)).LastOrDefault();
             if (preceding is null && cells[0].Block > 0)
                 preceding = _doc.Blocks[cells[0].Block - 1] as Paragraph;
-            continues = preceding?.Formatting.ListKind == ListKind.Number;
+            continues = preceding is not null && EffectiveKind(preceding) == ListKind.Number;
         }
 
         ParagraphFormatting Format(Paragraph paragraph)
         {
             var f = paragraph.Formatting;
             if (!enable)
-                return f with { ListKind = ListKind.None, ListLevel = 0, ListStartOverride = null };
+                return f with { ListKind = ListKind.None, ListKindIsSet = true, ListLevel = 0, ListStartOverride = null };
             return f with
             {
                 ListKind = kind,
+                ListKindIsSet = false,
                 ListStartOverride = f.ListKind == kind ? f.ListStartOverride
                     : kind == ListKind.Number && ReferenceEquals(paragraph, first) && !continues ? 1 : null
             };

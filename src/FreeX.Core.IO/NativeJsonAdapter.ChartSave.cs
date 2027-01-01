@@ -37,6 +37,7 @@ public sealed partial class NativeJsonAdapter
         ShowDataLabelsOverMaximum = chart.ShowDataLabelsOverMaximum,
         AutoTitleDeleted = chart.AutoTitleDeleted,
         AutoTitleKept = chart.AutoTitleKept,
+        AutoTitleKeptFromTitleElement = chart.AutoTitleKept ? true : null,
         ShowDataInHiddenRowsAndColumns = chart.ShowDataInHiddenRowsAndColumns,
         Protection = chart.Protection,
         PrintSettings = chart.PrintSettings,

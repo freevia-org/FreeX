@@ -209,6 +209,20 @@ public static partial class XlsxChartPartReader
             return;
         }
 
+        // A series of typed-in values (Excel's ={1,2,3}) has no cells, so no data range holds it:
+        // keep the chart by its series formulas and caches, as for a chart over several sheets,
+        // or the series is lost.
+        if (chart.Type is not (ChartType.Stock or ChartType.Scatter or ChartType.Bubble) &&
+            seriesList.Any(series => XlsxChartSeriesRangeReader.ReadFirstFormula(series, "val") is null &&
+                                     series.Elements(ChartNs + "val").Elements(ChartNs + "numLit").Any()))
+        {
+            var inRows = chart.SeriesInRows;
+            chart.EmbeddedSeriesData = XlsxChartSeriesRangeReader.ReadSeriesCache(seriesList);
+            UseSnapshotForMixedSheetChart(chart, seriesList, sheetId, sheetNameResolver);
+            chart.SeriesInRows = inRows;
+            return;
+        }
+
         if (chart.Type is not (ChartType.Stock or ChartType.Scatter or ChartType.Bubble))
         {
             var horizontalValues = seriesList.Select(series => XlsxChartSeriesRangeReader.ReadFirstFormula(series, "val"))
