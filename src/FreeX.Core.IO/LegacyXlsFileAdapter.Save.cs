@@ -184,9 +184,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
-            return changedObjects.Count == 0
-                ? XlsxSaveResult.Clean
-                : new XlsxSaveResult([UnmodeledFeatureEditsWarning(changedObjects)]);
+            List<string> copyWarnings = changedObjects.Count == 0 ? [] : [UnmodeledFeatureEditsWarning(changedObjects)];
+            if (Excel95SaveWarning(workbook) is { } excel95)
+                copyWarnings.Add(excel95);
+            return copyWarnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(copyWarnings.AsReadOnly());
         }
 
         IReadOnlySet<int> moduleSheetIndexes = new HashSet<int>();
@@ -228,6 +229,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                          $" ({string.Join(", ", writer.MacrosNotWritten.Distinct(StringComparer.Ordinal).Take(10))}), so clicking " +
                          (writer.MacrosNotWritten.Count == 1 ? "it" : "them") + " runs nothing. Save as .xlsm to keep the assignments.");
         }
+
+        if (Excel95SaveWarning(workbook) is { } excel95Warning)
+            warnings.Add(excel95Warning);
 
         // Excel then calculates every formula when it opens the file, a kept one's included.
         WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues || writer.KeptUnreadFormulas);
@@ -349,6 +353,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
     }
 
     /// <summary>True when the workbook was loaded through the values-only fallback reader.</summary>
+    // An Excel 5.0/95 workbook is saved in the Excel 97-2003 format, without what FreeX could not
+    // read from it.
+    private static string? Excel95SaveWarning(Workbook workbook) =>
+        Biff5Sources.TryGetValue(workbook, out var biff5)
+            ? "[excel-95]: This workbook was opened from the Excel 5.0/95 format and is saved in the Excel 97-2003 format, which Excel 5.0 and 95 cannot open" +
+              (Excel95LeftOut(biff5) is not { Count: > 0 } leftOut ? "." : $". It is saved without: {string.Join("; ", leftOut)}.")
+            : null;
+
     internal static bool IsValuesOnly(Workbook workbook) => ValuesOnlyWorkbooks.TryGetValue(workbook, out _);
 
     private static void MarkValuesOnly(Workbook workbook) =>
@@ -1388,6 +1400,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // DEFCOLWIDTH is a whole number of characters without the padding, which Excel widens to a
         // multiple of 8 px: 8 is the familiar 8.43.
         internal static int ToBiffDefaultColumnWidth(double width) =>
+            LegacyXlsFileAdapter.WholeDefaultColumnWidth(width) ??
             Math.Clamp((int)Math.Round((ExcelColumnWidthConverter.ColumnWidthToPixels(width) - 5) / 7.0), 1, 255);
 
         // DEFCOLWIDTH holds whole characters without the padding; any other default (12, say) goes
@@ -1426,6 +1439,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             records.Insert(at + 1, new NPOI.HSSF.Record.UnknownRecord(StandardWidthSid, [(byte)(units & 0xFF), (byte)(units >> 8)]));
         }
 
+        private static double? NaturalDefaultRowHeightPoints(Sheet sheet) =>
+            XlsxLoadedSheetLayout.TryGetNaturalDefaultRowHeight(sheet) ??
+            (sheet.SheetFormatMetadata is not null && Math.Abs(sheet.DefaultRowHeight - 19) < 0.01 &&
+                !XmlNativeBagSerializer.Deserialize(sheet.SheetFormatMetadata.Get("sheetFormatPr")).NativeAttributes
+                    .TryGetValue("customHeight", out _)
+                ? 14.5 : null);
+
         private void WriteColumns(Sheet modelSheet, HSSFSheet target)
         {
             if (modelSheet.DefaultColumnWidth > 0)
@@ -1433,7 +1453,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             // FreeX keeps row heights in whole pixels: a height from the file that rounds to the same
             // pixels is kept as the file has it (14.5 pt, not 14.25), so rows and the drawings
             // anchored on them do not move.
-            if (modelSheet.DefaultRowHeight > 0 &&
+            // A natural default (Excel's height for the Normal font, 14.5pt for Aptos Narrow 11 or
+            // 12.5pt for Arial 10) is written as Excel wrote it, not as whole pixels (14.25pt).
+            if (NaturalDefaultRowHeightPoints(modelSheet) is { } naturalPoints)
+                target.DefaultRowHeightInPoints = (float)naturalPoints;
+            else if (modelSheet.DefaultRowHeight > 0 &&
                 PointsToPixels(target.DefaultRowHeightInPoints) != modelSheet.DefaultRowHeight)
             {
                 target.DefaultRowHeightInPoints = (float)PixelsToPoints(modelSheet.DefaultRowHeight);
@@ -2718,7 +2742,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private static bool HasFontProperties(CellTextRun run) =>
             run.Bold is not null || run.Italic is not null || run.Underline is not null || run.Strikethrough is not null ||
             run.FontName is not null || run.FontSize is not null || run.FontColor is not null ||
-            run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null;
+            run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null || run.AccountingUnderline is not null;
 
         private ModelCellStyle RunStyle(ModelCellStyle baseStyle, CellTextRun run, WorkbookTheme theme)
         {
@@ -2727,6 +2751,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (run.Italic is { } italic) style.Italic = italic;
             if (run.Underline is { } underline) style.Underline = underline;
             if (run.DoubleUnderline is { } doubleUnderline) style.DoubleUnderline = doubleUnderline && style.Underline;
+            if (run.AccountingUnderline is { } accountingUnderline) style.AccountingUnderline = accountingUnderline && style.Underline;
             if (run.Strikethrough is { } strikethrough) style.Strikethrough = strikethrough;
             if (run.FontName is { } fontName)
             {
@@ -2755,13 +2780,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // a new font past this count keeps the cell's font, and the save warns.
         internal const int MaxRunFonts = 1000;
 
+        private static FontUnderlineType UnderlineType(ModelCellStyle style) =>
+            !style.Underline ? FontUnderlineType.None
+            : style.AccountingUnderline ? style.DoubleUnderline ? FontUnderlineType.DoubleAccounting : FontUnderlineType.SingleAccounting
+            : style.DoubleUnderline ? FontUnderlineType.Double : FontUnderlineType.Single;
+
         private IFont? FindFont(ModelCellStyle style, WorkbookTheme theme)
         {
             var name = style.ResolveEffectiveFontName(theme);
             var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
-            var underline = style.DoubleUnderline
-                ? FontUnderlineType.Double
-                : style.Underline ? FontUnderlineType.Single : FontUnderlineType.None;
+            var underline = UnderlineType(style);
             var typeOffset = style.Superscript
                 ? FontSuperScript.Super
                 : style.Subscript ? FontSuperScript.Sub : FontSuperScript.None;
@@ -2773,9 +2801,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var name = style.ResolveEffectiveFontName(theme);
             var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
             var color = PaletteIndex(style.ResolveFontColor(theme));
-            var underline = style.DoubleUnderline
-                ? FontUnderlineType.Double
-                : style.Underline ? FontUnderlineType.Single : FontUnderlineType.None;
+            var underline = UnderlineType(style);
             var typeOffset = style.Superscript
                 ? FontSuperScript.Super
                 : style.Subscript ? FontSuperScript.Sub : FontSuperScript.None;
@@ -2978,6 +3004,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 ModelHorizontalAlignment.Right => NPOI.SS.UserModel.HorizontalAlignment.Right,
                 ModelHorizontalAlignment.Justify => NPOI.SS.UserModel.HorizontalAlignment.Justify,
                 ModelHorizontalAlignment.Distributed => NPOI.SS.UserModel.HorizontalAlignment.Distributed,
+                ModelHorizontalAlignment.Fill => NPOI.SS.UserModel.HorizontalAlignment.Fill,
+                ModelHorizontalAlignment.CenterAcrossSelection => NPOI.SS.UserModel.HorizontalAlignment.CenterSelection,
                 _ => NPOI.SS.UserModel.HorizontalAlignment.General
             };
 
