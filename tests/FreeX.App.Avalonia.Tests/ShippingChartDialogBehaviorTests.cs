@@ -30,6 +30,37 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SeriesDialog_PreservesDraftsAcrossSwitchesAndAppliesTogetherOrCancels(bool accept) => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartSeriesFormatDialog", "ChartSeriesFormatDialog");
+        var series = Find<ComboBox>(dialog, "ChartSeriesFormatSeriesCombo");
+        var width = Find<TextBox>(dialog, "ChartSeriesFormatLineWidthBox");
+        series.SelectedIndex = 0;
+        width.Text = "2.5";
+        series.SelectedIndex = 1;
+        width.Text = "4.5";
+        series.SelectedIndex = 0;
+        width.Text.Should().Be("2.5");
+        series.SelectedIndex = 1;
+        width.Text.Should().Be("4.5");
+        Click(dialog, accept ? "ChartSeriesFormatOkButton" : "ChartSeriesFormatCancelButton");
+        await f.AwaitClosedAsync();
+        if (!accept)
+        {
+            f.Session.UndoStackDepth.Should().Be(before.UndoDepth);
+            return;
+        }
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.SeriesFormats.Single(format => format.SeriesIndex == 0).StrokeThickness.Should().Be(2.5);
+            chart.SeriesFormats.Single(format => format.SeriesIndex == 1).StrokeThickness.Should().Be(4.5);
+        });
+    });
+
     [Fact]
     public Task ComboDialog_ChangesFirstSeriesAndPreservesAssignmentsThroughHistoryAndXlsx() => Run(async f =>
     {
