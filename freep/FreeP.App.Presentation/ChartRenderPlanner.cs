@@ -3446,17 +3446,17 @@ public static partial class ChartRenderPlanner
             return EmptyMajorGridLinePrimitivePlan();
 
         var dateAxis = ChartDateAxisPlanner.TryPlan(chart);
-        if (!chart.ValueAxis.HasMajorGridlines && !(dateAxis is not null && chart.CategoryAxis.HasMajorGridlines))
+        if (!chart.ValueAxis.HasMajorGridlines && !chart.CategoryAxis.HasMajorGridlines)
             return EmptyMajorGridLinePrimitivePlan();
         var (minValue, maxValue, majorUnit) = ResolvePrimaryValueAxisRange(chart, frame.Plot, frame.Surface3DContext);
         double steps = ResolveFiniteAxisStepCount(minValue, maxValue, majorUnit);
-        if (steps <= 0)
+        if (steps <= 0 && !chart.CategoryAxis.HasMajorGridlines)
             return EmptyMajorGridLinePrimitivePlan();
 
         var plot = frame.Plot;
-        int tickCount = ResolveBoundedAxisTickCount(steps);
+        int tickCount = Math.Max(1, ResolveBoundedAxisTickCount(steps));
         var lines = new List<ChartGridLinePlan>(tickCount + 1);
-        for (int index = 0; chart.ValueAxis.HasMajorGridlines && index <= tickCount; index++)
+        for (int index = 0; steps > 0 && chart.ValueAxis.HasMajorGridlines && index <= tickCount; index++)
         {
             if (frame.IsBar)
             {
@@ -3521,6 +3521,29 @@ public static partial class ChartRenderPlanner
                 lines.Add(new ChartGridLinePlan(
                     new ChartPlanPoint(x, plot.Y),
                     new ChartPlanPoint(x, plot.Bottom)));
+            }
+        }
+
+        // Ordinary category gridlines coincide with category tick centers.
+        bool hasSpecialCategoryGrid = UsesStockLineFallback(chart) ||
+            (!chart.CategoryAxis.IsDateAxis && UsesImportedTextMetrics(chart) &&
+             IsHundredPercentStacked(chart.ChartType) && !frame.IsBar);
+        if (dateAxis is null && chart.CategoryAxis.HasMajorGridlines && !hasSpecialCategoryGrid)
+        {
+            int count = chart.Categories.Count;
+            for (int index = 0; index < count; index++)
+            {
+                double fraction = (index + 0.5) / count;
+                if (frame.IsBar)
+                {
+                    double y = plot.Bottom - fraction * plot.Height;
+                    lines.Add(new ChartGridLinePlan(new(plot.X, y), new(plot.Right, y)));
+                }
+                else
+                {
+                    double x = plot.X + fraction * plot.Width;
+                    lines.Add(new ChartGridLinePlan(new(x, plot.Y), new(x, plot.Bottom)));
+                }
             }
         }
 
