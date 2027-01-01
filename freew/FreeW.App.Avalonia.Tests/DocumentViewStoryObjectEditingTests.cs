@@ -10,6 +10,48 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewStoryObjectEditingTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Text_box_character_formatting_respects_revision_policy(bool tracked, bool omitFormatting)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.DoNotTrackFormatting = omitFormatting;
+            doc.Blocks.Clear();
+            var body = new Paragraph("body");
+            var shape = new Shape(ShapeKind.TextBox, 200, 100)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            shape.TextParagraphs.Add(new Paragraph("alpha"));
+            body.Runs.Add(Run.FromShape(shape));
+            doc.Blocks.Add(body);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 3000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            if (tracked) view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetShapeParagraphSelectionForTest(0, 1, 0, 4);
+            view.ToggleBold();
+            var run = Assert.Single(shape.TextParagraphs[0].Runs, r => r.Text == "lph");
+            Assert.True(run.Formatting.Bold);
+            Assert.Equal(tracked && !omitFormatting, run.FormatRevision is not null);
+            view.Undo();
+            Assert.All(shape.TextParagraphs[0].Runs, r => Assert.False(r.Formatting.Bold));
+            view.Redo();
+            if (tracked && !omitFormatting)
+            {
+                view.SetProtection(ProtectionMode.None);
+                view.RejectAllRevisions();
+                Assert.All(shape.TextParagraphs[0].Runs, r => Assert.False(r.Formatting.Bold));
+            }
+        }));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Text_box_paragraph_break_tracks_the_new_mark(bool accept)

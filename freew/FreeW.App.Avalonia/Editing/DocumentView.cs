@@ -22504,7 +22504,8 @@ public sealed partial class DocumentView : Control
             || !TryGetShapeTextTarget(
                 current.BlockIndex, current.RunIndex, _activeShapeTextChildPath,
                 out _, out var shape)
-            || !IsValidShapeTextSelection(shape, selection, current.BlockIndex, current.RunIndex))
+            || !IsValidShapeTextSelection(shape, selection, current.BlockIndex, current.RunIndex)
+            || !CanEditShapeTextSelection(shape, selection))
             return;
 
         var startParagraphIndex = selection.Start.TextParagraphIndex;
@@ -22523,13 +22524,12 @@ public sealed partial class DocumentView : Control
 
             var from = index == startParagraphIndex ? startOffset : 0;
             var to = index == endParagraphIndex ? endOffset : source.PlainText.Length;
-            paragraphs.Add(DocumentModelCloner.CloneParagraphTextRange(
-                source,
-                from,
-                to,
-                RevisionClonePolicy.Preserve,
-                transform,
-                preserveUnselectedText: true));
+            var paragraph = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+            RevisionEditPlanner.ApplyFormattingRange(paragraph, from, to, transform,
+                TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
+                forceTracking: TrackChangesEnabled);
+            paragraphs.Add(paragraph);
         }
 
         MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(

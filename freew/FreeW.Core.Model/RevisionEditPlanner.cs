@@ -238,7 +238,8 @@ public static class RevisionEditPlanner
         TextDocument? document = null,
         string? revisionAuthor = null,
         string? revisionDateXml = null,
-        string? styleId = null)
+        string? styleId = null,
+        bool forceTracking = false)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
         ArgumentNullException.ThrowIfNull(transform);
@@ -280,7 +281,8 @@ public static class RevisionEditPlanner
             if (formatting != source.Formatting || covered.StyleId != source.StyleId)
             {
                 changed = true;
-                StyleFormattingRevisionPlanner.TrackRunChange(source, covered, document, revisionAuthor, revisionDateXml);
+                StyleFormattingRevisionPlanner.TrackRunChange(source, covered, document, revisionAuthor, revisionDateXml,
+                    forceTracking);
             }
             rebuilt.Add(covered);
 
