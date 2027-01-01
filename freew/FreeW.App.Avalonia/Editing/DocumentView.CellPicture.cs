@@ -9,7 +9,7 @@ public sealed partial class DocumentView
         block >= 0 && block < _doc.Blocks.Count && _doc.Blocks[block] is Table table
         && !ContentControlInteractionPlanner.IsBlockContentControlLocked(table.BlockContentControl);
 
-    private void InsertCellPicture(Run picture)
+    private void InsertCellObjectRun(Run run)
     {
         if (_cellCaret is not { } caret
             || _nestedCaret is not null
@@ -39,7 +39,7 @@ public sealed partial class DocumentView
             var nextOffset = offset;
             bus.Execute(new ReplaceCellParagraphRunsCommand(
                 current.TableBlock, current.Row, current.Col, current.ParaIdx,
-                p => nextOffset = RevisionEditPlanner.InsertRunAtOffset(p, offset, picture)));
+                p => nextOffset = RevisionEditPlanner.InsertRunAtOffset(p, offset, run)));
             completed = true;
             if (!IsCellCaretWitnessCurrent(witness))
                 return;
@@ -56,7 +56,7 @@ public sealed partial class DocumentView
         {
             if (ownsGroup)
             {
-                if (completed) bus.CommitUndoGroup("Insert picture");
+                if (completed) bus.CommitUndoGroup("Insert Object");
                 else if (ReferenceEquals(_bus, bus)) bus.RollbackUndoGroup();
                 else bus.AbortUndoGroup();
             }

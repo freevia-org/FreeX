@@ -221,6 +221,19 @@ public readonly record struct SparklineAxisOptions(SparklineAxisScaling MinimumT
         (MinimumType != SparklineAxisScaling.Custom || Minimum is { } min && double.IsFinite(min)) &&
         (MaximumType != SparklineAxisScaling.Custom || Maximum is { } max && double.IsFinite(max)) &&
         (MinimumType != SparklineAxisScaling.Custom || MaximumType != SparklineAxisScaling.Custom || Minimum < Maximum);
+
+    /// <summary>The date axis must be a single row or column matching every group member's source length.</summary>
+    public bool HasValidDateRange(Workbook workbook, IEnumerable<GridRange> dataRanges)
+    {
+        if (DateRange is not { } dates)
+            return true;
+
+        return dates.Start.Sheet == dates.End.Sheet &&
+            workbook.GetSheet(dates.Start.Sheet) is not null &&
+            SparklineRangeLimits.IsSupportedDataRange(dates) &&
+            (dates.Start.Row == dates.End.Row || dates.Start.Col == dates.End.Col) &&
+            dataRanges.All(range => range.CellCount == dates.CellCount);
+    }
 }
 
 /// <summary>Changes axis settings for the selected sparkline group with per-member undo.</summary>
@@ -242,11 +255,7 @@ public sealed class SetSparklineAxisOptionsCommand(SheetId sheetId, Guid sparkli
             return new CommandOutcome(false, "The sparkline to edit was not found.");
         var group = sheet.Sparklines.Where(item => item.Id == sparklineId ||
             selected.GroupId != 0 && item.GroupId == selected.GroupId).ToArray();
-        if (options.DateRange is { } dates &&
-            (dates.Start.Sheet != dates.End.Sheet || ctx.Workbook.GetSheet(dates.Start.Sheet) is null ||
-             !SparklineRangeLimits.IsSupportedDataRange(dates) ||
-             dates.Start.Row != dates.End.Row && dates.Start.Col != dates.End.Col ||
-             group.Any(item => item.DataRange.CellCount != dates.CellCount)))
+        if (!options.HasValidDateRange(ctx.Workbook, group.Select(item => item.DataRange)))
             return new CommandOutcome(false, "The date axis must be a single row or column matching each sparkline's data length.");
         var changed = group.Where(item => SparklineAxisOptions.Capture(item) != options).ToArray();
         if (changed.Length == 0)

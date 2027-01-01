@@ -22654,10 +22654,19 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Align the paragraph containing the selected floating image, matching the WPF command behavior.
+    /// Align the paragraph containing the selected image, including an inline image.
     /// </summary>
-    public void SetSelectedImageAlignment(TextAlignment alignment) =>
-        SetSelectedFloatingParagraphAlignment("Image", alignment);
+    public void SetSelectedImageAlignment(TextAlignment alignment)
+    {
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
+            return;
+
+        InvalidateObjectEdit(
+            MutationObjects.SetImageAlignment(
+                ObjectTarget(selected.BlockIndex, selected.RunIndex),
+                alignment),
+            selected.Kind);
+    }
 
     /// <summary>
     /// Align the paragraph containing the selected floating shape, matching the WPF command behavior.
@@ -22796,7 +22805,11 @@ public sealed partial class DocumentView : Control
     public void SetFloatingPosition(double hOffsetPt, double vOffsetPt,
         HorizontalAnchor hAnchor, VerticalAnchor vAnchor)
     {
-        if (_selectedFloating is not { } sel) return;
+        // Inline pictures retain position settings for when their wrapping becomes floating.
+        var selected = _selectedFloating;
+        if (selected is null && _selectedInlineObject is { Kind: "Image" } inline)
+            selected = inline;
+        if (selected is not { } sel) return;
         InvalidateObjectEdit(
             MutationObjects.SetPosition(
                 ObjectTarget(sel.BlockIndex, sel.RunIndex),
@@ -22844,8 +22857,17 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (SelectedFloatingShapeLocation() is not null)
-            SetFloatingPosition(hOffsetPt, vOffsetPt, hAnchor, vAnchor);
+        if (SelectedFloatingShapeLocation() is { } direct)
+        {
+            InvalidateObjectEdit(
+                MutationObjects.SetShapePosition(
+                    ObjectTarget(direct.BlockIndex, direct.RunIndex),
+                    hOffsetPt,
+                    vOffsetPt,
+                    hAnchor,
+                    vAnchor),
+                direct.Kind);
+        }
     }
 
     /// <summary>
@@ -31142,7 +31164,7 @@ public sealed partial class DocumentView : Control
         {
             FieldKind = RunFieldKind.PageNumber
         });
-        MarkTrackedGalleryParagraph(paragraph);
+        MarkTrackedInsertedParagraph(paragraph);
         _editingSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
@@ -31155,11 +31177,11 @@ public sealed partial class DocumentView : Control
             return;
 
         var paragraph = DocumentOps.CreateHorizontalRule();
-        MarkTrackedGalleryParagraph(paragraph);
+        MarkTrackedInsertedParagraph(paragraph);
         MutationSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
-    private void MarkTrackedGalleryParagraph(Paragraph paragraph)
+    private void MarkTrackedInsertedParagraph(Paragraph paragraph)
     {
         if (!TrackChangesEnabled)
             return;
@@ -33946,13 +33968,21 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void InsertObjectRun(Run run)
     {
-        if (IsEditingLocked || _hfCaret is not null)
+        var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
+        if (IsEditingLocked || !permission.IsAllowed || permission.RequiresTrackedChanges && !TrackChangesEnabled
+            || _hfCaret is not null)
             return;
+
+        if (TrackChangesEnabled && run.Revision == RevisionKind.None)
+        {
+            run.Revision = RevisionKind.Inserted;
+            run.RevisionAuthor = RevisionAuthor;
+            run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+        }
 
         if (_cellCaret is not null)
         {
-            if (run.Image is not null)
-                InsertCellPicture(run);
+            InsertCellObjectRun(run);
             return;
         }
 
@@ -33965,7 +33995,9 @@ public sealed partial class DocumentView : Control
             if (index < 0)
             {
                 index = _doc.Blocks.Count;
-                MutationBus.Execute(new InsertBlockCommand(index, new Paragraph()));
+                var paragraph = new Paragraph();
+                MarkTrackedInsertedParagraph(paragraph);
+                MutationBus.Execute(new InsertBlockCommand(index, paragraph));
             }
         }
 
