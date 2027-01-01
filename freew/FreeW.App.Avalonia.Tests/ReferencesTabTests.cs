@@ -557,6 +557,61 @@ public sealed class ReferencesTabTests
         host.Runs.Should().Contain(r => r.CrossReference != null);
     }
 
+    [Fact]
+    public void InsertCrossReference_replaces_selected_text_as_one_undo()
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See old tail");
+        var view = ViewWith(target, host);
+        view.SetBodySelectionForTest(1, 4, 1, 7);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        host.PlainText.Should().Be("See Intro tail");
+        host.Runs.Should().Contain(run => run.CrossReference != null);
+        view.Undo();
+        host.PlainText.Should().Be("See old tail");
+        target.BookmarkNames.Should().BeEmpty();
+        view.Redo();
+        host.PlainText.Should().Be("See Intro tail");
+    }
+
+    [Fact]
+    public void InsertCrossReference_replaces_selection_with_tracked_revisions()
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See old tail");
+        var view = ViewWith(target, host);
+        view.ToggleTrackChanges();
+        view.SetBodySelectionForTest(1, 4, 1, 7);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        host.Runs.Should().Contain(run => run.Revision == RevisionKind.Deleted);
+        host.Runs.Single(run => run.CrossReference != null).Revision.Should().Be(RevisionKind.Inserted);
+        view.Undo();
+        host.PlainText.Should().Be("See old tail");
+        target.BookmarkNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void InsertCrossReference_uses_caret_inside_paragraph_and_undoes_bookmark()
+    {
+        var target = Heading("Intro", 1);
+        var host = new Paragraph("See here");
+        var view = ViewWith(target, host);
+        view.MoveCaretToBlockForTest(1, 4);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        host.Runs.Select(run => run.Text).Should().Equal("See ", "Intro", "here");
+        view.Undo();
+        host.PlainText.Should().Be("See here");
+        target.BookmarkNames.Should().BeEmpty();
+        view.Redo();
+        host.Runs.Select(run => run.Text).Should().Equal("See ", "Intro", "here");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -728,6 +783,7 @@ public sealed class ReferencesTabTests
         var locked = lockOuter ? outer : inner;
         var control = BlockContentControl.GroupRegion() with { LockMode = ContentControlLockMode.ContentLocked };
         locked.BlockContentControl = control;
+        view.SetBodySelectionForTest(1, 0, 1, 3);
 
         view.InsertCrossReference(CrossRefType.Footnote, target, CrossRefInsertAs.Text, hyperlink: true);
         marker.BookmarkNames.Should().BeEmpty();
@@ -735,6 +791,7 @@ public sealed class ReferencesTabTests
         view.CanUndo.Should().BeFalse();
 
         locked.BlockContentControl = null;
+        view.MoveCaretToBlockForTest(1, host.PlainText.Length);
         view.InsertCrossReference(CrossRefType.Footnote, target, CrossRefInsertAs.Text, hyperlink: true);
         marker.BookmarkNames.Should().NotBeEmpty();
         locked.BlockContentControl = control;

@@ -31541,34 +31541,78 @@ public sealed partial class DocumentView : Control
         // The caret can outlive a protection or content-control change. Resolve and
         // validate both mutation owners before creating any command or fallback block.
         var hostIndex = _caret.Block;
+        var selectedRange = NormalizedSelection();
         if (hostIndex < 0 || hostIndex >= _doc.Blocks.Count
             || _doc.Blocks[hostIndex] is not Paragraph host
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(host.BlockContentControl)
             || HasLockedContentControl(host)
-            || NormalizedSelection() is { } selection
+            || selectedRange is { } selection
                 && (selection.Start.Block != hostIndex || selection.End.Block != hostIndex))
             return;
 
-        var bookmarkOwner = MutationReferences.CrossReferenceBookmarkOwner(
-            _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
-        if (needsBookmark
-            && (bookmarkOwner is null
-                || InsertCrossReferenceCommand.IsParagraphLocked(_doc, bookmarkOwner)))
+        var bus = MutationBus;
+        var replacing = selectedRange is not null;
+        if (replacing && bus.IsUndoGroupOpen)
             return;
+        var initialOwner = MutationReferences.CrossReferenceBookmarkOwner(
+            _caret.Block, type, target, insertAs, hyperlink, out var initialNeedsBookmark);
+        if (initialNeedsBookmark
+            && (initialOwner is null
+                || InsertCrossReferenceCommand.IsParagraphLocked(_doc, initialOwner)))
+            return;
+        var previousCaret = _caret;
+        var previousAnchor = _selectionAnchor;
+        if (replacing) bus.BeginUndoGroup();
+        try
+        {
+            if (replacing)
+            {
+                DeleteSelection();
+                if (_caret.Block != hostIndex || NormalizedSelection() is not null)
+                    return;
 
-        var result = MutationReferences.InsertCrossReference(
-            _caret.Block,
-            hostIndex,
-            type,
-            target,
-            insertAs,
-            hyperlink,
-            TrackChangesEnabled ? RevisionAuthor : null,
-            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+                // Deletion can change the target's text or run boundaries. Resolve it again
+                // before creating the bookmark, and roll back if it no longer exists.
+                var refreshed = CrossReferences.Targets(_doc, type)
+                    .Where(candidate => target.Anchor is not null
+                        ? candidate.Anchor == target.Anchor
+                        : candidate.BlockIndex == target.BlockIndex && candidate.NoteId == target.NoteId
+                            && candidate.RunIndex == target.RunIndex)
+                    .Select(candidate => (CrossRefTarget?)candidate).FirstOrDefault();
+                if (refreshed is not { } currentTarget)
+                    return;
+                target = currentTarget;
+            }
 
-        _cellCaret = null;
-        _caret = new DocPosition(result.HostBlockIndex, BlockLength(result.HostBlockIndex));
-        _selectionAnchor = _caret;
+            var bookmarkOwner = MutationReferences.CrossReferenceBookmarkOwner(
+                _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
+            if (needsBookmark
+                && (bookmarkOwner is null
+                    || InsertCrossReferenceCommand.IsParagraphLocked(_doc, bookmarkOwner)))
+                return;
+
+            var result = MutationReferences.InsertCrossReference(
+                _caret.Block, hostIndex, type, target, insertAs, hyperlink,
+                TrackChangesEnabled ? RevisionAuthor : null,
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
+                _caret.Offset);
+            if (!result.Applied)
+                return;
+
+            _cellCaret = null;
+            _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
+            _selectionAnchor = _caret;
+            if (replacing) bus.CommitUndoGroup("Insert Cross-reference");
+        }
+        finally
+        {
+            if (replacing && bus.IsUndoGroupOpen)
+            {
+                bus.RollbackUndoGroup();
+                _caret = previousCaret;
+                _selectionAnchor = previousAnchor;
+            }
+        }
     }
 
     // ── AV-LINK: hyperlinks + bookmarks (render handled in the glyph loop; follow/navigate here) ─────
