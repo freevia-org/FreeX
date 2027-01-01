@@ -279,6 +279,116 @@ public static class FunctionArgumentCatalog
                 new("Criteria", "The condition that determines which cells are averaged."),
                 new("Average_range", "The cells to average. Omit to average cells in Range.", Optional: true)
             ],
+            ["SUMIFS"] =
+            [
+                new("Sum_range", "The cells to add."),
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["AVERAGEIFS"] =
+            [
+                new("Average_range", "The cells to average."),
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["COUNTIFS"] =
+            [
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["MAXIFS"] =
+            [
+                new("Max_range", "The cells from which to return the maximum."),
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["MINIFS"] =
+            [
+                new("Min_range", "The cells from which to return the minimum."),
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["SEQUENCE"] =
+            [
+                new("Rows", "The number of rows to return."),
+                new("Columns", "The number of columns to return.", Optional: true),
+                new("Start", "The first number in the sequence.", Optional: true),
+                new("Step", "The increment between numbers.", Optional: true)
+            ],
+            ["SORT"] =
+            [
+                new("Array", "The range or array to sort."),
+                new("Sort_index", "The row or column to sort by.", Optional: true),
+                new("Sort_order", "1 for ascending or -1 for descending.", Optional: true),
+                new("By_col", "TRUE to sort columns, FALSE to sort rows.", Optional: true)
+            ],
+            ["UNIQUE"] =
+            [
+                new("Array", "The range or array to inspect."),
+                new("By_col", "TRUE to compare columns, FALSE to compare rows.", Optional: true),
+                new("Exactly_once", "TRUE to return only values that occur once.", Optional: true)
+            ],
+            ["TEXTSPLIT"] =
+            [
+                new("Text", "The text to split."),
+                new("Col_delimiter", "The delimiter separating columns."),
+                new("Row_delimiter", "The delimiter separating rows.", Optional: true),
+                new("Ignore_empty", "TRUE to ignore consecutive delimiters.", Optional: true),
+                new("Match_mode", "0 for case-sensitive or 1 for case-insensitive matching.", Optional: true),
+                new("Pad_with", "The value used to pad missing cells.", Optional: true)
+            ],
+            ["TEXTBEFORE"] =
+            [
+                new("Text", "The text to search."),
+                new("Delimiter", "The text marking the end of the result."),
+                new("Instance_num", "Which occurrence of the delimiter to use.", Optional: true),
+                new("Match_mode", "0 for case-sensitive or 1 for case-insensitive matching.", Optional: true),
+                new("Match_end", "1 to treat the end of text as a delimiter.", Optional: true),
+                new("If_not_found", "The value returned when the delimiter is absent.", Optional: true)
+            ],
+            ["TEXTAFTER"] =
+            [
+                new("Text", "The text to search."),
+                new("Delimiter", "The text marking the start of the result."),
+                new("Instance_num", "Which occurrence of the delimiter to use.", Optional: true),
+                new("Match_mode", "0 for case-sensitive or 1 for case-insensitive matching.", Optional: true),
+                new("Match_end", "1 to treat the end of text as a delimiter.", Optional: true),
+                new("If_not_found", "The value returned when the delimiter is absent.", Optional: true)
+            ],
+            ["TOCOL"] =
+            [
+                new("Array", "The array to return as a column."),
+                new("Ignore", "0 to keep all, 1 to ignore blanks, 2 to ignore errors, 3 to ignore both.", Optional: true),
+                new("Scan_by_column", "TRUE to scan by column instead of by row.", Optional: true)
+            ],
+            ["TOROW"] =
+            [
+                new("Array", "The array to return as a row."),
+                new("Ignore", "0 to keep all, 1 to ignore blanks, 2 to ignore errors, 3 to ignore both.", Optional: true),
+                new("Scan_by_column", "TRUE to scan by column instead of by row.", Optional: true)
+            ],
+            ["WRAPROWS"] =
+            [
+                new("Vector", "The row or column to wrap."),
+                new("Wrap_count", "The maximum number of values in each row."),
+                new("Pad_with", "The value used to pad the final row.", Optional: true)
+            ],
+            ["WRAPCOLS"] =
+            [
+                new("Vector", "The row or column to wrap."),
+                new("Wrap_count", "The maximum number of values in each column."),
+                new("Pad_with", "The value used to pad the final column.", Optional: true)
+            ],
             ["FILTER"] =
             [
                 new("Array", "The range or array to filter."),

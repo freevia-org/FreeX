@@ -558,6 +558,50 @@ public sealed class ReferencesTabTests
     }
 
     [Fact]
+    public void InsertCrossReference_replaces_multiple_paragraphs_and_relocates_target()
+    {
+        var target = Heading("Intro", 1);
+        var view = ViewWith(new Paragraph("See old"), new Paragraph("middle"), new Paragraph("tail"), target);
+        view.SetBodySelectionForTest(2, 2, 0, 4);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        view.Document.Blocks.Count.Should().Be(2);
+        ((Paragraph)view.Document.Blocks[0]).PlainText.Should().Be("See Introil");
+        target.BookmarkNames.Should().NotBeEmpty();
+        view.Undo();
+        view.Document.Blocks.Count.Should().Be(4);
+        ((Paragraph)view.Document.Blocks[0]).PlainText.Should().Be("See old");
+        target.BookmarkNames.Should().BeEmpty();
+        target.BlockContentControl = BlockContentControl.GroupRegion() with
+        {
+            LockMode = ContentControlLockMode.ContentLocked
+        };
+        view.CanRedo.Should().BeFalse();
+        target.BlockContentControl = null;
+        view.Redo();
+        ((Paragraph)view.Document.Blocks[0]).PlainText.Should().Be("See Introil");
+    }
+
+    [Fact]
+    public void InsertCrossReference_tracks_multi_paragraph_selection()
+    {
+        var target = Heading("Intro", 1);
+        var view = ViewWith(new Paragraph("See old"), new Paragraph("tail"), target);
+        view.ToggleTrackChanges();
+        view.SetBodySelectionForTest(0, 4, 1, 2);
+        var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
+
+        view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);
+        var first = (Paragraph)view.Document.Blocks[0];
+        first.Runs.Should().Contain(run => run.Revision == RevisionKind.Deleted);
+        first.Runs.Single(run => run.CrossReference != null).Revision.Should().Be(RevisionKind.Inserted);
+        view.Undo();
+        ((Paragraph)view.Document.Blocks[0]).PlainText.Should().Be("See old");
+        target.BookmarkNames.Should().BeEmpty();
+    }
+
+    [Fact]
     public void InsertCrossReference_replaces_selected_text_as_one_undo()
     {
         var target = Heading("Intro", 1);
@@ -577,20 +621,25 @@ public sealed class ReferencesTabTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void InsertCrossReference_replacing_note_restores_its_record_on_undo(bool endnote)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void InsertCrossReference_replacing_note_restores_its_record_on_undo(bool endnote, bool multipleParagraphs)
     {
         var target = Heading("Intro", 1);
         var host = new Paragraph("See ");
         host.Runs.Add(endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1));
         host.Runs.Add(new Run(" tail"));
-        var view = ViewWith(target, host);
+        var view = multipleParagraphs ? ViewWith(target, host, new Paragraph(" tail")) : ViewWith(target, host);
         if (endnote)
             view.Document.Endnotes[1] = new Endnote(1, "note");
         else
             view.Document.Footnotes[1] = new Footnote(1, "note");
-        view.SetBodySelectionForTest(1, 4, 1, 5);
+        if (multipleParagraphs)
+            view.SetBodySelectionForTest(1, 4, 2, 1);
+        else
+            view.SetBodySelectionForTest(1, 4, 1, 5);
         var reference = CrossReferences.Targets(view.Document, CrossRefType.Heading).Single();
 
         view.InsertCrossReference(CrossRefType.Heading, reference, CrossRefInsertAs.Text, hyperlink: true);

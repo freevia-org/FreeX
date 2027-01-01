@@ -81,6 +81,52 @@ public sealed class FormulaLibraryMenuTests
 
             return true;
         }, CancellationToken.None);
+        await VerifySumifsArgumentsAsync();
+    }
+
+    private static async Task VerifySumifsArgumentsAsync()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var function = InsertFunctionCatalogPlanner.BuildCatalog().Single(entry => entry.Name == "SUMIFS");
+                var show = typeof(MainWindow).GetMethod("ShowFunctionArgumentsDialogAsync",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var result = (Task<string?>)show.Invoke(window, [function])!;
+                await DrainAsync();
+                var dialog = window.OwnedWindows.Single(child =>
+                    AutomationProperties.GetAutomationId(child) == "FunctionArgumentsDialog");
+                var values = new[] { "A1:A3", "B1:B3", "\">5\"", "C1:C3", "\"East\"" };
+                for (var i = 0; i < values.Length; i++)
+                {
+                    var id = $"FunctionArgumentBox{i}";
+                    var box = dialog.GetVisualDescendants().OfType<TextBox>().Single(item =>
+                        AutomationProperties.GetAutomationId(item) == id);
+                    box.Text = values[i];
+                }
+
+                await DrainAsync();
+                var preview = dialog.GetVisualDescendants().OfType<TextBlock>().Single(item =>
+                    AutomationProperties.GetAutomationId(item) == "FunctionArgumentsPreviewText");
+                preview.Text.Should().Be("=SUMIFS(A1:A3, B1:B3, \">5\", C1:C3, \"East\")");
+                var ok = dialog.GetVisualDescendants().OfType<Button>().Single(button =>
+                    AutomationProperties.GetAutomationId(button) == "FunctionArgumentsOkButton");
+                ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                (await result).Should().Be(preview.Text);
+            }
+            finally
+            {
+                foreach (var child in window.OwnedWindows.ToArray())
+                    child.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
     }
 
     private static async Task DrainAsync()

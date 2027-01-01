@@ -11,6 +11,10 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Refresh All reloads file-backed imports before refreshing PivotTables, so reports use the updated source data. A focused Avalonia workflow check covers the resulting totals. Native Windows comparison remains open. No WPF tests ran.
+
+- The Text to Columns fixed-width ruler uses monospaced character spacing, scrolls horizontally for long samples, and permits adjacent break positions. Focused Avalonia wizard checks cover ruler geometry. Native Windows comparison remains open. No WPF tests ran.
+
 - Paste and AutoFill options anchor to the trailing visible occurrence of the last cell in split panes. Focused Avalonia placement and options checks pass. Native Windows comparison remains open. No WPF tests ran.
 
 - Projected 3D columns and bars honor authored outlines around the solid silhouette in Avalonia and PDF, including per-point border suppression. Focused Avalonia shape checks cover series outlines and point overrides. Native Windows comparison remains open. No WPF tests ran.
