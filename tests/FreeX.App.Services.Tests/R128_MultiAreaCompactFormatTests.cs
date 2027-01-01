@@ -132,7 +132,8 @@ public sealed class R128_MultiAreaCompactFormatTests
         sheet.MergedRegions.Should().Contain(mergedRange);
         workbook.GetStyle(sheet.GetCell(a1)!.StyleId).Bold.Should().BeTrue();
         workbook.GetStyle(sheet.GetCell(a1)!.StyleId).FontSize.Should().Be(24);
-        sheet.RowHeights[1].Should().Be(41);
+        // Excel fits one line of Aptos Narrow 24 to 31pt (41.33px), above the flat estimate of 41px.
+        sheet.RowHeights[1].Should().BeApproximately(31 * 96.0 / 72.0, 0.01);
 
         var undo = session.UndoLastEdit();
         undo.Success.Should().BeTrue();
