@@ -260,6 +260,65 @@ public static class EquationEditPlanner
     }
 }
 
+/// <summary>Replaces an equation as a deletion and insertion for review.</summary>
+public sealed class TrackEquationEditCommand(Equation target, Equation replacement, string author, string? dateXml)
+    : IDocumentCommand
+{
+    private Paragraph? _paragraph;
+    private Run[]? _runs;
+    private BookmarkBoundary[]? _bookmarks;
+    private PermissionBoundary[]? _permissions;
+
+    public string Label => "Edit Equation";
+
+    public bool HasEffect(IDocumentCommandContext context) =>
+        !ReferenceEquals(target, replacement)
+        && EquationLocator.Find(context.Document, target) is { } location
+        && location.Paragraph.Runs[location.RunIndex] is { Revision: not RevisionKind.Deleted, Text.Length: > 0 };
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (_paragraph is not null || !HasEffect(context)
+            || EquationLocator.Find(context.Document, target) is not { } location)
+            return;
+
+        var paragraph = location.Paragraph;
+        var source = paragraph.Runs[location.RunIndex];
+        var offset = paragraph.Runs.Take(location.RunIndex).Sum(run => run.Text.Length);
+        _paragraph = paragraph;
+        _runs = paragraph.Runs.ToArray();
+        _bookmarks = paragraph.BookmarkBoundaries.ToArray();
+        _permissions = paragraph.PermissionBoundaries.ToArray();
+
+        var deleted = RevisionEditPlanner.DeleteRangeAsRevision(paragraph, offset, offset + source.Text.Length, author, dateXml);
+        var insertionOffset = offset + (deleted.KeptDeletedText ? source.Text.Length : 0);
+        var boundaries = BookmarkBoundaryMapper.Capture(paragraph);
+        var inserted = RevisionEditPlanner.CloneRunWithText(source, replacement.LinearText);
+        inserted.Equation = replacement;
+        inserted.Revision = RevisionKind.Inserted;
+        inserted.RevisionAuthor = author;
+        inserted.RevisionDateXml = dateXml;
+        RevisionEditPlanner.InsertRunAtOffset(paragraph, insertionOffset, inserted);
+        BookmarkBoundaryMapper.Restore(paragraph, boundaries,
+            position => position > insertionOffset ? position + inserted.Text.Length : position);
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_paragraph is null || _runs is null || _bookmarks is null || _permissions is null) return;
+        _paragraph.Runs.Clear();
+        _paragraph.Runs.AddRange(_runs);
+        _paragraph.BookmarkBoundaries.Clear();
+        _paragraph.BookmarkBoundaries.AddRange(_bookmarks);
+        _paragraph.PermissionBoundaries.Clear();
+        _paragraph.PermissionBoundaries.AddRange(_permissions);
+        _paragraph = null;
+        _runs = null;
+        _bookmarks = null;
+        _permissions = null;
+    }
+}
+
 /// <summary>
 /// Replaces one equation (identified by instance, wherever it currently is in the body or a table cell)
 /// with another, as a single undoable edit. Everything undo needs is captured in <see cref="Apply"/>

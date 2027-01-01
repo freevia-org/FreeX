@@ -115,15 +115,35 @@ public sealed partial class DocumentView
     public void ReplaceEquation(Equation original, Equation replacement)
     {
         if (ReferenceEquals(original, replacement) || !CanEditEquation(original)) return;
-        MutationBus.Execute(new ReplaceEquationCommand(original, replacement));
+        if (TrackChangesEnabled)
+        {
+            if (_bus.IsUndoGroupOpen) return;
+            MutationBus.BeginUndoGroup();
+            try
+            {
+                MutationBus.Execute(new TrackEquationEditCommand(original, replacement, RevisionAuthor,
+                    _editingSession.RevisionDateXmlForEdit()));
+                if (replacement.IsDisplayMath && EquationLocator.Find(_doc, replacement) is not null)
+                    MutationBus.Execute(new ReplaceEquationCommand(replacement, replacement));
+                MutationBus.CommitUndoGroup("Edit Equation");
+            }
+            catch
+            {
+                if (_bus.IsUndoGroupOpen) MutationBus.RollbackUndoGroup();
+                throw;
+            }
+        }
+        else MutationBus.Execute(new ReplaceEquationCommand(original, replacement));
         SelectEquation(replacement);
     }
 
     private bool CanEditEquation(Equation equation)
     {
         var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
-        return !IsEditingLocked && permission.IsAllowed && !permission.RequiresTrackedChanges
+        return !IsEditingLocked && permission.IsAllowed && (!permission.RequiresTrackedChanges || TrackChangesEnabled)
             && EquationLocator.Find(_doc, equation) is { } location
+            && location.Paragraph.Runs[location.RunIndex].Revision != RevisionKind.Deleted
+            && (!TrackChangesEnabled || location.Paragraph.Runs[location.RunIndex].Text.Length > 0)
             && !ContentControlInteractionPlanner.IsBlockContentControlLocked(location.Paragraph.BlockContentControl)
             && !_doc.Blocks.OfType<Table>().Any(table => IsEquationInLockedTable(table, location.Paragraph))
             && location.Paragraph.Runs[location.RunIndex].Control is not
