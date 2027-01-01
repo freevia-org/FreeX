@@ -22524,7 +22524,8 @@ public sealed partial class DocumentView : Control
 
             var from = index == startParagraphIndex ? startOffset : 0;
             var to = index == endParagraphIndex ? endOffset : source.PlainText.Length;
-            var paragraph = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+            var paragraph = DocumentModelCloner.CloneParagraphTextRange(source, from, to,
+                RevisionClonePolicy.Preserve, preserveUnselectedText: true);
             RevisionEditPlanner.ApplyFormattingRange(paragraph, from, to, transform,
                 TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
                 TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
