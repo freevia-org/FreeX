@@ -102,15 +102,21 @@ public sealed partial class MainWindow
         var selectionRight = columns.Max(metric => metric.LeftOffset + metric.Width) + rowHeaderWidth;
         var selectionBottom = rows.Max(metric => metric.TopOffset + metric.Height) + columnHeaderHeight;
 
-        AddPreviewRectangle(
-            layer,
-            selectionLeft,
-            selectionTop,
-            Math.Max(0, selectionRight - selectionLeft),
-            Math.Max(0, selectionBottom - selectionTop),
-            Brush(38, 91, 155, 213),
-            Brush(47, 117, 181),
-            borderThickness: 2);
+        // A split pane can display the same addresses in several bands, with
+        // unselected cells between them. Outline each visible fragment separately.
+        foreach (var span in ResolveVisibleSelectionGridSpans(range, displayViewport.RowMetrics, displayViewport.ColMetrics))
+        {
+            var firstRow = displayViewport.RowMetrics[span.RowIndex];
+            var lastRow = displayViewport.RowMetrics[span.RowIndex + span.RowSpan - 1];
+            var firstColumn = displayViewport.ColMetrics[span.ColIndex];
+            var lastColumn = displayViewport.ColMetrics[span.ColIndex + span.ColSpan - 1];
+            AddPreviewRectangle(layer,
+                rowHeaderWidth + firstColumn.LeftOffset,
+                columnHeaderHeight + firstRow.TopOffset,
+                lastColumn.LeftOffset + lastColumn.Width - firstColumn.LeftOffset,
+                lastRow.TopOffset + lastRow.Height - firstRow.TopOffset,
+                Brush(38, 91, 155, 213), Brush(47, 117, 181), borderThickness: 2);
+        }
         var cellOverlayFill = kind switch
         {
             QuickAnalysisPreviewVisualKind.TotalFormula => Brush(70, 198, 239, 206),
