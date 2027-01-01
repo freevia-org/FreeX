@@ -1558,6 +1558,8 @@ public sealed class ShippingChartDialogBehaviorTests
         Click(dialog, "SelectChartDataOkButton");
         await f.AwaitClosedAsync();
         f.Chart.DataRange.Should().Be(source);
+        f.Session.ActiveSheet.Id.Should().Be(f.Sheet.Id);
+        f.Session.SelectedRange.Should().Be(before.Selection);
         f.Session.UndoStackDepth.Should().Be(before.UndoDepth + 1);
         var read = FreeX.Core.Calc.ViewportService.CreateChartDataCellReader(f.Session.Workbook, f.Chart);
         read(2, 2).Value.Should().Be(new NumberValue(999));
@@ -1571,8 +1573,10 @@ public sealed class ShippingChartDialogBehaviorTests
         loadedChart.DataRange.Start.Sheet.Should().Be(loaded.Sheets.Single(sheet => sheet.Name == other.Name).Id);
         f.Session.UndoLastEdit().Success.Should().BeTrue();
         f.Chart.DataRange.Should().NotBe(source);
+        f.Session.ActiveSheet.Id.Should().Be(f.Sheet.Id);
         f.Session.RedoLastEdit().Success.Should().BeTrue();
         f.Chart.DataRange.Should().Be(source);
+        f.Session.ActiveSheet.Id.Should().Be(f.Sheet.Id);
     });
 
     [Fact]

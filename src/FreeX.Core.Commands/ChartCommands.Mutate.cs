@@ -504,7 +504,9 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
         chart.FirstRowIsHeader = nextFirstRowIsHeader;
         chart.FirstColIsCategories = nextFirstColIsCategories;
         chart.SeriesInRows = nextSeriesInRows;
-        return new CommandOutcome(true, AffectedCells: [_dataRange.Start]);
+        // A cross-sheet source is read-only for this command. Reporting its first
+        // cell as edited would navigate the view to the data sheet on undo/redo.
+        return new CommandOutcome(true, AffectedCells: _dataRange.Start.Sheet == _sheetId ? [_dataRange.Start] : []);
     }
 
     private static bool IsPointRangeExtension(ChartModel chart, GridRange range,
