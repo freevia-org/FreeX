@@ -79,6 +79,21 @@ public sealed class Excel95WorkbookTests
         Biff5WorkbookConverter.TryConvert(bytes).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(1024)]
+    [InlineData(4096)]
+    [InlineData(9000)]
+    public void ACutOffExcel95File_IsRefusedAsDamaged_AsBefore(int length)
+    {
+        // A cut-off file makes NPOI's container reader throw IndexOutOfRangeException ("Block not
+        // found"); the converter must pass it on to the reader that refuses a damaged file.
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Excel95Workbook.xls"))[..length];
+
+        Biff5WorkbookConverter.TryConvert(bytes).Should().BeNull();
+        var load = () => new LegacyXlsFileAdapter().LoadWithWarnings(new MemoryStream(bytes));
+        load.Should().Throw<InvalidDataException>();
+    }
+
     private static XlsxLoadResult Load(string name) =>
         new LegacyXlsFileAdapter().LoadWithWarnings(
             new MemoryStream(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", name))));

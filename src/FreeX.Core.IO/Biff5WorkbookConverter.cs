@@ -50,13 +50,22 @@ internal static class Biff5WorkbookConverter
             stream = buffer.ToArray();
             hasVba = fs.Root.HasEntry("_VBA_PROJECT");
         }
-        catch (Exception exception) when (exception is IOException or ArgumentException or InvalidDataException or
-                                              NotSupportedException or NPOI.Util.RecordFormatException)
+        // A damaged or cut-off file makes NPOI throw almost anything (IndexOutOfRangeException for a
+        // missing block, NullReferenceException): it is not a 95 workbook FreeX can convert.
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return null;
         }
 
-        var records = ReadRecords(stream);
+        List<Rec> records;
+        try
+        {
+            records = ReadRecords(stream);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
         if (records.Count == 0 || records[0].Sid != Bof || records[0].Data.Length < 4 ||
             BinaryPrimitives.ReadUInt16LittleEndian(records[0].Data) != 0x0500 ||
             records.Exists(record => record.Sid == 0x002F))
@@ -66,7 +75,7 @@ internal static class Biff5WorkbookConverter
         {
             return new Converter(records, hasVba).Run();
         }
-        catch (Exception exception) when (exception is IndexOutOfRangeException or ArgumentException or InvalidDataException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return null;
         }
