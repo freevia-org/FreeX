@@ -191,6 +191,8 @@ public sealed partial class MainWindow
                 global::Avalonia.Controls.Grid.SetRow(cellControl, rowIndex);
                 global::Avalonia.Controls.Grid.SetColumn(cellControl, colIndex);
                 grid.Children.Add(cellControl);
+                if (mergeRegion is null && CreateWorksheetBorderLayer(address, zoomFactor) is { } borderLayer)
+                    AddGridChild(grid, borderLayer, rowIndex, colIndex);
                 if (mergeRegion is { } borderedMerge && borderedMerge.Start != borderedMerge.End)
                 {
                     var perimeter = CreateMergedBorderPerimeter(

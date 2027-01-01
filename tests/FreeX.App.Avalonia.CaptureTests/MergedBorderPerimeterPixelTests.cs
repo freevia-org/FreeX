@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using FreeX.Core.Model;
@@ -12,6 +13,61 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection(AvaloniaHeadlessCollectionOrderer.ParityCaptureCollectionName)]
 public sealed class MergedBorderPerimeterPixelTests
 {
+    [Fact]
+    public Task CopyScreenPicture_PreservesSharedWorksheetBorder() =>
+        ChartClipboardPixelTests.Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var workbook = window.Session.Workbook;
+            sheet.SetStyleOnly(1, 1, workbook.RegisterStyle(new CellStyle
+            {
+                BorderRight = new CellBorder(BorderStyle.Thick, CellColor.Black)
+            }));
+            sheet.SetStyleOnly(1, 2, workbook.RegisterStyle(new CellStyle
+            {
+                BorderLeft = new CellBorder(BorderStyle.Thin, new CellColor(255, 0, 0))
+            }));
+            window.Session.SelectRange(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 2)));
+            var copy = typeof(MainWindow).GetMethod("CopySelectedRangeAsShownOnScreenPictureAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)copy.Invoke(window, null)!;
+            using var bitmap = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            var middle = bitmap.Width / 2;
+            var ink = Enumerable.Range(middle - 5, 11)
+                .Select(x => bitmap.GetPixel(x, bitmap.Height / 2)).ToArray();
+            Assert.InRange(ink.Count(color => color.Red < 100), 2, 4);
+            Assert.DoesNotContain(ink, color => color.Red > 200 && color.Green < 100);
+        });
+
+    [Fact]
+    public Task AdjacentWorksheetBordersShareOneRasterEdge() =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            var thick = new CellBorder(BorderStyle.Thick, CellColor.Black);
+            var thin = new CellBorder(BorderStyle.Thin, new CellColor(255, 0, 0));
+            var canvas = new Canvas { Width = 60, Height = 40, Background = Brushes.White };
+            var upper = new CellBorderPanel(new CellStyle { BorderBottom = thick },
+                new CellBorderNeighborEdges(Below: thin), centerEdges: true) { Width = 60, Height = 20 };
+            var lower = new CellBorderPanel(new CellStyle { BorderTop = thin },
+                new CellBorderNeighborEdges(Above: thick), centerEdges: true) { Width = 60, Height = 20 };
+            Canvas.SetTop(lower, 20);
+            canvas.Children.Add(upper);
+            canvas.Children.Add(lower);
+            canvas.Measure(new Size(60, 40));
+            canvas.Arrange(new Rect(0, 0, 60, 40));
+            using var target = new RenderTargetBitmap(new PixelSize(60, 40), new Vector(96, 96));
+            target.Render(canvas);
+            using var png = new MemoryStream();
+            target.Save(png);
+            using var bitmap = SKBitmap.Decode(png.ToArray());
+            Assert.NotNull(bitmap);
+            var inkRows = Enumerable.Range(15, 10)
+                .Where(y => bitmap.GetPixel(30, y).Red < 128).ToArray();
+            Assert.InRange(inkRows.Length, 2, 4);
+            Assert.Contains(inkRows, y => y < 20);
+            Assert.Contains(inkRows, y => y >= 20);
+        }, CancellationToken.None);
+
     [Fact]
     public Task WorksheetBuildAddsPerimeterForMergedCells() =>
         AvaloniaParityCaptureSession.Session.Dispatch(() =>

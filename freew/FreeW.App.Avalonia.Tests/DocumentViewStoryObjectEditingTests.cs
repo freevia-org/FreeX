@@ -10,6 +10,137 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewStoryObjectEditingTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Typing_in_text_box_marks_only_inserted_text(bool tracked)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var body = new Paragraph("body");
+            var shape = new Shape(ShapeKind.TextBox, 200, 100)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            shape.TextParagraphs.Add(new Paragraph("alpha"));
+            body.Runs.Add(Run.FromShape(shape));
+            doc.Blocks.Add(body);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 3000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            if (tracked) view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetShapeParagraphSelectionForTest(0, 2, 0, 2);
+            view.InsertText("X");
+            Assert.Equal("alXpha", shape.TextParagraphs[0].PlainText);
+            if (tracked)
+                Assert.Contains(shape.TextParagraphs[0].Runs, r => r.Text == "X" && r.Revision == RevisionKind.Inserted);
+            else
+                Assert.All(shape.TextParagraphs[0].Runs, r => Assert.Equal(RevisionKind.None, r.Revision));
+            view.Undo();
+            Assert.Equal("alpha", shape.TextParagraphs[0].PlainText);
+            view.Redo();
+            Assert.Equal("alXpha", shape.TextParagraphs[0].PlainText);
+            if (tracked)
+            {
+                view.SetProtection(ProtectionMode.None);
+                view.RejectAllRevisions();
+                Assert.Equal("alpha", shape.TextParagraphs[0].PlainText);
+            }
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tracked_header_delete_reviews_directed_multiline_selection(bool backward)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("alpha");
+            story.Paragraphs.Add(new Paragraph("beta"));
+            story.Paragraphs.Add(new Paragraph("gamma"));
+            doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetHeaderSelectionForTest(2, 2, 0, 1);
+            if (backward) view.BackspaceForTest();
+            else view.DeleteForwardForTest();
+            Assert.Equal(RevisionKind.Deleted, story.Paragraphs[0].MarkRevision);
+            Assert.Contains(story.Paragraphs[1].Runs, run => run.Revision == RevisionKind.Deleted);
+            view.Undo();
+            Assert.Equal(RevisionKind.None, story.Paragraphs[0].MarkRevision);
+            view.Redo();
+            view.SetProtection(ProtectionMode.None);
+            view.RejectAllRevisions();
+            Assert.Equal(new[] { "alpha", "beta", "gamma" }, story.Paragraphs.Select(p => p.PlainText));
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Tracked_header_delete_reviews_graphemes_and_paragraph_boundaries(bool backward, bool boundary)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("a\u0301b");
+            story.Paragraphs.Add(new Paragraph("next"));
+            doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            if (boundary) view.PlaceCaretInHeaderFooter(false, backward ? 1 : 0, backward ? 0 : 3);
+            else view.PlaceCaretInHeaderFooter(false, 0, backward ? 2 : 0);
+            if (backward) view.BackspaceForTest();
+            else view.DeleteForwardForTest();
+            if (boundary) Assert.Equal(RevisionKind.Deleted, story.Paragraphs[0].MarkRevision);
+            else Assert.Contains(story.Paragraphs[0].Runs, run => run.Text == "a\u0301" && run.Revision == RevisionKind.Deleted);
+            view.Undo();
+            Assert.Equal(RevisionKind.None, story.Paragraphs[0].MarkRevision);
+            Assert.DoesNotContain(story.Paragraphs[0].Runs, run => run.Revision == RevisionKind.Deleted);
+            view.Redo();
+            view.SetProtection(ProtectionMode.None);
+            view.AcceptAllRevisions();
+            Assert.Equal(boundary ? new[] { "a\u0301bnext" } : new[] { "b", "next" },
+                story.Paragraphs.Select(p => p.PlainText));
+        }));
+    }
+
+    [Fact]
+    public async Task Tracked_header_delete_keeps_atomic_picture_until_accepted()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter();
+            story.Paragraphs.Add(new Paragraph());
+            var image = Picture();
+            story.Paragraphs[0].Runs.Add(Run.FromImage(image));
+            doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.PlaceCaretInHeaderFooter(false, 0, 0);
+            view.DeleteForwardForTest();
+            Assert.Contains(story.Paragraphs[0].Runs, run => ReferenceEquals(run.Image, image) && run.Revision == RevisionKind.Deleted);
+            view.SetProtection(ProtectionMode.None);
+            view.RejectAllRevisions();
+            Assert.Contains(story.Paragraphs[0].Runs, run => ReferenceEquals(run.Image, image) && run.Revision == RevisionKind.None);
+        }));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

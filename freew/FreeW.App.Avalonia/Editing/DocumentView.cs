@@ -3019,6 +3019,11 @@ public sealed partial class DocumentView : Control
     {
         if (_hfCaret is not { } hc)
             return;
+        if (TrackChangesEnabled)
+        {
+            DeleteTrackedHfContent(hc, backward: true);
+            return;
+        }
         if (NormalizedHfSelection() is not null)
         {
             TryDeleteHfSelection();
@@ -3087,6 +3092,11 @@ public sealed partial class DocumentView : Control
     {
         if (_hfCaret is not { } hc)
             return;
+        if (TrackChangesEnabled)
+        {
+            DeleteTrackedHfContent(hc, backward: false);
+            return;
+        }
         if (NormalizedHfSelection() is not null)
         {
             TryDeleteHfSelection();
@@ -3124,6 +3134,102 @@ public sealed partial class DocumentView : Control
             if (idx >= 0 && idx < atoms.Count)
                 atoms.RemoveAt(idx);
         }, offset);
+    }
+
+    private void DeleteTrackedHfContent((HfTarget Target, int Offset) caret, bool backward)
+    {
+        if (_bus.IsUndoGroupOpen) return;
+        var target = caret.Target;
+        var range = NormalizedHfSelection();
+        if (range is null)
+        {
+            if (GetHfParagraph(target) is not { } paragraph) return;
+            var atoms = HfAtoms(paragraph);
+            var (index, inside) = HfAtomIndexForOffset(atoms, caret.Offset);
+            var atomIndex = backward ? (inside ? index : index - 1) : index;
+            if (atomIndex >= 0 && atomIndex < atoms.Count
+                && (atoms[atomIndex].AtomicRun ?? atoms[atomIndex].LiteralSource)?.Revision == RevisionKind.Deleted)
+            {
+                var atomStart = atoms.Take(atomIndex).Sum(atom => atom.ModelLength);
+                _hfCaret = (target, backward ? atomStart : atomStart + atoms[atomIndex].ModelLength);
+                CaretMoved?.Invoke();
+                return;
+            }
+            if (atomIndex >= 0 && atomIndex < atoms.Count && atoms[atomIndex] is { IsAtomic: true, ModelLength: 0 } zero)
+            {
+                if (!HfEditIsAllowed(target, caret.Offset, caret.Offset) || zero.AtomicRun is not { } source) return;
+                if (source.Control is not null && !ContentControlInteractionPlanner.CanEditContentControlText(source, RestrictEditingPolicy)) return;
+                HfEditParagraphModel(target, live =>
+                {
+                    var runIndex = live.Runs.IndexOf(source);
+                    if (runIndex < 0 || source.Revision == RevisionKind.Deleted) return;
+                    if (source.Revision == RevisionKind.Inserted && source.RevisionAuthor == RevisionAuthor)
+                    {
+                        live.Runs.RemoveAt(runIndex);
+                        for (var i = 0; i < live.BookmarkBoundaries.Count; i++)
+                            if (live.BookmarkBoundaries[i].RunIndex > runIndex)
+                                live.BookmarkBoundaries[i] = live.BookmarkBoundaries[i] with { RunIndex = live.BookmarkBoundaries[i].RunIndex - 1 };
+                        for (var i = 0; i < live.PermissionBoundaries.Count; i++)
+                            if (live.PermissionBoundaries[i].RunIndex > runIndex)
+                                live.PermissionBoundaries[i] = live.PermissionBoundaries[i] with { RunIndex = live.PermissionBoundaries[i].RunIndex - 1 };
+                    }
+                    else
+                    {
+                        var deleted = RevisionEditPlanner.CloneRunWithText(source, source.Text);
+                        deleted.Revision = RevisionKind.Deleted;
+                        deleted.RevisionAuthor = RevisionAuthor;
+                        deleted.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+                        live.Runs[runIndex] = deleted;
+                    }
+                }, caret.Offset);
+                return;
+            }
+
+            var text = paragraph.PlainText;
+            var start = backward ? DocumentTextElements.Previous(text, caret.Offset) : caret.Offset;
+            var end = backward ? caret.Offset : DocumentTextElements.Next(text, caret.Offset);
+            if (atomIndex >= 0 && atomIndex < atoms.Count && atoms[atomIndex].IsAtomic)
+            {
+                start = atoms.Take(atomIndex).Sum(atom => atom.ModelLength);
+                end = start + atoms[atomIndex].ModelLength;
+            }
+            if (start == end)
+            {
+                if (ResolveHfStore(target) is not { } store
+                    || HeaderFooterDialogPlanner.GetSlot(store, target.Slot) is not { } story) return;
+                var next = target.ParaIdx + (backward ? -1 : 1);
+                if (next < 0 || next >= story.Paragraphs.Count) return;
+                var a = backward ? next : target.ParaIdx;
+                var b = backward ? target.ParaIdx : next;
+                range = new HeaderFooterTextRange(
+                    new HeaderFooterTextPosition(a, story.Paragraphs[a].PlainText.Length),
+                    new HeaderFooterTextPosition(b, 0));
+            }
+            else range = new HeaderFooterTextRange(new(target.ParaIdx, start), new(target.ParaIdx, end));
+        }
+
+        var anchor = _hfSelectionAnchor;
+        var bus = MutationBus;
+        bus.BeginUndoGroup();
+        try
+        {
+            if (range is not { } selected || !TryDeleteTrackedHfSelection(target, selected))
+            {
+                bus.RollbackUndoGroup();
+                return;
+            }
+            _hfCaret = (target with { ParaIdx = selected.Start.ParagraphIndex }, selected.Start.Offset);
+            _hfSelectionAnchor = null;
+            bus.CommitUndoGroup(backward ? "Backspace in header/footer" : "Delete in header/footer");
+            CaretMoved?.Invoke();
+        }
+        catch
+        {
+            if (bus.IsUndoGroupOpen) bus.RollbackUndoGroup();
+            _hfCaret = caret;
+            _hfSelectionAnchor = anchor;
+            throw;
+        }
     }
 
     /// <summary>
@@ -26999,6 +27105,24 @@ public sealed partial class DocumentView : Control
         }
 
         var offset = Math.Clamp(caret.Offset, 0, run.Text.Length);
+        if (TrackChangesEnabled && TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex,
+                _activeShapeTextChildPath, out _, out var trackedShape))
+        {
+            var paragraphs = trackedShape.TextParagraphs
+                .Select(p => (Paragraph)DocumentMerge.CloneBlock(p)).ToList();
+            var paragraph = paragraphs[caret.TextParagraphIndex];
+            var nextOffset = RevisionEditPlanner.InsertTrackedText(paragraph, ShapeTextOffset(trackedShape, caret),
+                text, _pendingShapeRunFmt ?? run.Formatting, RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
+            MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(caret.BlockIndex, caret.RunIndex,
+                paragraphs, _activeShapeTextChildPath));
+            var rebuilt = new Shape();
+            rebuilt.TextParagraphs.AddRange(paragraphs);
+            _shapeCaret = ShapeTextPositionAtOffset(rebuilt, caret.BlockIndex, caret.RunIndex,
+                caret.TextParagraphIndex, nextOffset);
+            _shapeSelectionAnchor = _shapeCaret;
+            InvalidateLayoutAndVisual();
+            return;
+        }
         if (_pendingShapeRunFmt is { } pending
             && TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
         {
