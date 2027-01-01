@@ -58,7 +58,15 @@ $entries = @(
         else {
             1
         }
-        foreach ($platform in @($testGate.platforms)) {
+        # A release gate added to a commit-gate run (ci.yml on a branch that touches what it
+        # guards) runs only on its "pullRequestPlatforms" when it names them, so a branch check
+        # does not take scarce runners (macOS) that Release Readiness still covers.
+        $platforms = @($testGate.platforms)
+        if ($Gate -ne 'all' -and [string]$testGate.gate -ne $Gate -and
+            $testGate.PSObject.Properties.Name -contains 'pullRequestPlatforms') {
+            $platforms = @($platforms | Where-Object { @($testGate.pullRequestPlatforms) -contains $_ })
+        }
+        foreach ($platform in $platforms) {
             if (-not $runnerByPlatform.ContainsKey([string]$platform)) {
                 throw "Gate '$($testGate.id)' uses unsupported platform '$platform'."
             }

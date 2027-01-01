@@ -3268,6 +3268,10 @@ public static partial class DocxWriter
         return change;
     }
 
+    private static XElement NoParagraphBorder() => new(W + "pBdr",
+        new[] { "top", "left", "bottom", "right", "between", "bar" }
+            .Select(name => new XElement(W + name, new XAttribute(W + "val", "nil"))));
+
     /// <summary>
     /// Builds a w:pPrChange (tracked paragraph-formatting change) carrying a unique w:id plus the
     /// author/date, with a nested w:pPr holding the paragraph's <em>previous</em> formatting. The nested
@@ -4234,8 +4238,12 @@ public static partial class DocxWriter
                     drawBottom ? Edge("bottom") : null,
                     drawRight ? Edge("right") : null));
         }
+        else if (f.BorderIsSet)
+            pPr.Add(NoParagraphBorder());
         // Paragraph shading (background fill) — CT_PPrBase order: after pBdr, before tabs.
-        if (f.ShadingColorHex is { Length: > 0 } shading)
+        if (f.ShadingIsSet && f.ShadingColorHex is null)
+            pPr.Add(new XElement(W + "shd", new XAttribute(W + "val", "nil")));
+        else if (f.ShadingColorHex is { Length: > 0 } shading)
             pPr.Add(new XElement(W + "shd",
                 new XAttribute(W + "val", ShadingPatterns.ToToken(f.ShadingPattern)),
                 new XAttribute(W + "color", "auto"),
@@ -11303,7 +11311,11 @@ public static partial class DocxWriter
                     drawBottom ? Edge("bottom") : null,
                     drawRight ? Edge("right") : null));
         }
-        if (includeFlowBorderAndShading && f.ShadingColorHex is { Length: > 0 } shading)
+        else if (includeFlowBorderAndShading && f.BorderIsSet && f.Border is null)
+            pPr.Add(NoParagraphBorder());
+        if (includeFlowBorderAndShading && f.ShadingIsSet && f.ShadingColorHex is null)
+            pPr.Add(new XElement(W + "shd", new XAttribute(W + "val", "nil")));
+        else if (includeFlowBorderAndShading && f.ShadingColorHex is { Length: > 0 } shading)
             pPr.Add(new XElement(W + "shd",
                 new XAttribute(W + "val", ShadingPatterns.ToToken(f.ShadingPattern)),
                 new XAttribute(W + "color", "auto"),

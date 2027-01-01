@@ -49,6 +49,54 @@ public static class FunctionArgumentCatalog
     public static int RequiredArgumentCount(string functionName) =>
         GetArgumentSpecs(functionName).Count(argument => !argument.Optional);
 
+    /// <summary>Returns the next repeatable argument group after the displayed rows.</summary>
+    public static IReadOnlyList<FunctionArgumentSpec> GetNextArgumentGroup(string functionName, int displayedCount)
+    {
+        ArgumentNullException.ThrowIfNull(functionName);
+        if (displayedCount < 1 || displayedCount >= 255)
+            return [];
+
+        var name = Normalize(functionName);
+        if (name is "SUMIFS" or "AVERAGEIFS" or "MAXIFS" or "MINIFS" or "COUNTIFS")
+        {
+            var prefix = name == "COUNTIFS" ? 0 : 1;
+            if (displayedCount < prefix + 2 || (displayedCount - prefix) % 2 != 0 || displayedCount + 2 > 255)
+                return [];
+            var number = (displayedCount - prefix) / 2 + 1;
+            return
+            [
+                new($"Criteria_range{number}", "An additional range to test.", Optional: true),
+                new($"Criteria{number}", "The condition for the additional range.", Optional: true)
+            ];
+        }
+
+        if (name == "IFS")
+        {
+            if (displayedCount % 2 != 0 || displayedCount + 2 > 254)
+                return [];
+            var number = displayedCount / 2 + 1;
+            return
+            [
+                new($"Logical_test{number}", "An additional condition to evaluate.", Optional: true),
+                new($"Value_if_true{number}", "The value returned when the additional condition is TRUE.", Optional: true)
+            ];
+        }
+
+        var (prefixCount, stem, description) = name switch
+        {
+            "SUM" or "AVERAGE" or "MIN" or "MAX" => (0, "Number", "An additional number, reference, or range."),
+            "COUNT" or "COUNTA" => (0, "Value", "An additional value, reference, or range."),
+            "AND" or "OR" => (0, "Logical", "An additional condition to test."),
+            "CONCAT" => (0, "Text", "An additional text item, reference, or range."),
+            "SUMPRODUCT" => (0, "Array", "An additional array or range to multiply."),
+            "SUBTOTAL" => (1, "Ref", "An additional range to subtotal."),
+            _ => (-1, "", "")
+        };
+        if (prefixCount < 0 || displayedCount <= prefixCount)
+            return [];
+        return [new($"{stem}{displayedCount - prefixCount + 1}", description, Optional: true)];
+    }
+
     /// <summary>
     /// Builds the function call text, e.g. <c>SUM(A1, A2)</c>, without a leading equals sign.
     /// Trailing blank arguments are trimmed so an untouched optional box does not leave a dangling
@@ -262,6 +310,34 @@ public static class FunctionArgumentCatalog
                 new("Number", "The base number."),
                 new("Power", "The exponent to raise the base number to.")
             ],
+            ["ROUNDUP"] =
+            [
+                new("Number", "The number to round away from zero."),
+                new("Num_digits", "The number of digits to round to.")
+            ],
+            ["ROUNDDOWN"] =
+            [
+                new("Number", "The number to round toward zero."),
+                new("Num_digits", "The number of digits to round to.")
+            ],
+            ["SUMPRODUCT"] =
+            [
+                new("Array1", "The first array or range to multiply."),
+                new("Array2", "An additional array or range to multiply.", Optional: true)
+            ],
+            ["SUBTOTAL"] =
+            [
+                new("Function_num", "The number specifying the subtotal function."),
+                new("Ref1", "The first range to subtotal."),
+                new("Ref2", "An additional range to subtotal.", Optional: true)
+            ],
+            ["AGGREGATE"] =
+            [
+                new("Function_num", "The number specifying the aggregate function."),
+                new("Options", "The number specifying which values to ignore."),
+                new("Ref1", "The first range or array to aggregate."),
+                new("Ref2", "An additional range or the rank for a ranking function.", Optional: true)
+            ],
             ["SUMIF"] =
             [
                 new("Range", "The range to evaluate."),
@@ -278,6 +354,116 @@ public static class FunctionArgumentCatalog
                 new("Range", "The range to evaluate."),
                 new("Criteria", "The condition that determines which cells are averaged."),
                 new("Average_range", "The cells to average. Omit to average cells in Range.", Optional: true)
+            ],
+            ["SUMIFS"] =
+            [
+                new("Sum_range", "The cells to add."),
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["AVERAGEIFS"] =
+            [
+                new("Average_range", "The cells to average."),
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["COUNTIFS"] =
+            [
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["MAXIFS"] =
+            [
+                new("Max_range", "The cells from which to return the maximum."),
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["MINIFS"] =
+            [
+                new("Min_range", "The cells from which to return the minimum."),
+                new("Criteria_range1", "The first range to test."),
+                new("Criteria1", "The condition for the first range."),
+                new("Criteria_range2", "An additional range to test.", Optional: true),
+                new("Criteria2", "The condition for the additional range.", Optional: true)
+            ],
+            ["SEQUENCE"] =
+            [
+                new("Rows", "The number of rows to return."),
+                new("Columns", "The number of columns to return.", Optional: true),
+                new("Start", "The first number in the sequence.", Optional: true),
+                new("Step", "The increment between numbers.", Optional: true)
+            ],
+            ["SORT"] =
+            [
+                new("Array", "The range or array to sort."),
+                new("Sort_index", "The row or column to sort by.", Optional: true),
+                new("Sort_order", "1 for ascending or -1 for descending.", Optional: true),
+                new("By_col", "TRUE to sort columns, FALSE to sort rows.", Optional: true)
+            ],
+            ["UNIQUE"] =
+            [
+                new("Array", "The range or array to inspect."),
+                new("By_col", "TRUE to compare columns, FALSE to compare rows.", Optional: true),
+                new("Exactly_once", "TRUE to return only values that occur once.", Optional: true)
+            ],
+            ["TEXTSPLIT"] =
+            [
+                new("Text", "The text to split."),
+                new("Col_delimiter", "The delimiter separating columns."),
+                new("Row_delimiter", "The delimiter separating rows.", Optional: true),
+                new("Ignore_empty", "TRUE to ignore consecutive delimiters.", Optional: true),
+                new("Match_mode", "0 for case-sensitive or 1 for case-insensitive matching.", Optional: true),
+                new("Pad_with", "The value used to pad missing cells.", Optional: true)
+            ],
+            ["TEXTBEFORE"] =
+            [
+                new("Text", "The text to search."),
+                new("Delimiter", "The text marking the end of the result."),
+                new("Instance_num", "Which occurrence of the delimiter to use.", Optional: true),
+                new("Match_mode", "0 for case-sensitive or 1 for case-insensitive matching.", Optional: true),
+                new("Match_end", "1 to treat the end of text as a delimiter.", Optional: true),
+                new("If_not_found", "The value returned when the delimiter is absent.", Optional: true)
+            ],
+            ["TEXTAFTER"] =
+            [
+                new("Text", "The text to search."),
+                new("Delimiter", "The text marking the start of the result."),
+                new("Instance_num", "Which occurrence of the delimiter to use.", Optional: true),
+                new("Match_mode", "0 for case-sensitive or 1 for case-insensitive matching.", Optional: true),
+                new("Match_end", "1 to treat the end of text as a delimiter.", Optional: true),
+                new("If_not_found", "The value returned when the delimiter is absent.", Optional: true)
+            ],
+            ["TOCOL"] =
+            [
+                new("Array", "The array to return as a column."),
+                new("Ignore", "0 to keep all, 1 to ignore blanks, 2 to ignore errors, 3 to ignore both.", Optional: true),
+                new("Scan_by_column", "TRUE to scan by column instead of by row.", Optional: true)
+            ],
+            ["TOROW"] =
+            [
+                new("Array", "The array to return as a row."),
+                new("Ignore", "0 to keep all, 1 to ignore blanks, 2 to ignore errors, 3 to ignore both.", Optional: true),
+                new("Scan_by_column", "TRUE to scan by column instead of by row.", Optional: true)
+            ],
+            ["WRAPROWS"] =
+            [
+                new("Vector", "The row or column to wrap."),
+                new("Wrap_count", "The maximum number of values in each row."),
+                new("Pad_with", "The value used to pad the final row.", Optional: true)
+            ],
+            ["WRAPCOLS"] =
+            [
+                new("Vector", "The row or column to wrap."),
+                new("Wrap_count", "The maximum number of values in each column."),
+                new("Pad_with", "The value used to pad the final column.", Optional: true)
             ],
             ["FILTER"] =
             [

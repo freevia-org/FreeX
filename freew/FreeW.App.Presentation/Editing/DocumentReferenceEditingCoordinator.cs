@@ -500,7 +500,8 @@ public sealed class DocumentReferenceEditingCoordinator
         bool hyperlink,
         string? revisionAuthor = null,
         string? revisionDateXml = null,
-        int? hostTextOffset = null)
+        int? hostTextOffset = null,
+        Paragraph? hostBeforeReplacement = null)
     {
         var plan = CrossReferences.PlanInsertion(
             _session.Document,
@@ -532,7 +533,8 @@ public sealed class DocumentReferenceEditingCoordinator
             plan.TargetIsFootnote,
             plan.TargetTextStartOffset,
             plan.TargetTextEndOffset,
-            hostTextOffset);
+            hostTextOffset,
+            hostBeforeReplacement);
         commands.Add(insertion);
         DocumentUndoGroupExecutor.Execute(_session.Commands, commands, "Insert Cross-reference");
         return new DocumentReferenceEditResult(true, hostBlockIndex, -1, insertion.InsertedEndOffset);

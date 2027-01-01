@@ -80,6 +80,8 @@ public sealed class AvaloniaSemanticLocalizationConvergenceTests
             // The PivotTable Fields pane close glyph, as in the WPF PivotFieldListCloseBtn.
             [("FreeX.App.Avalonia/MainWindow.Pivot.cs", "X")] = 1,
             [("FreeX.App.Avalonia/MainWindow.SlicerTimelinePane.cs", "X")] = 1,
+            // Text to Columns measures one monospaced character for the fixed-width ruler; never shown.
+            [("FreeX.App.Avalonia/MainWindow.TextToColumns.cs", "M")] = 1,
             // Fixed metadata-only analytics self-test payload; this is not rendered UI text.
             [("FreeX.App.Host/SentryCrashAnalytics.cs", "User-requested crash analytics test report. No document data is included.")] = 1,
         };
