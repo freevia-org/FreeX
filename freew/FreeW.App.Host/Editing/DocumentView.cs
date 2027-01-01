@@ -8075,7 +8075,7 @@ public sealed partial class DocumentView : RichTextBox
         return element;
     }
 
-    private FrameworkElement BuildDrawingShapeVisual(DrawingObjectVisualPlan plan)
+    internal FrameworkElement BuildDrawingShapeVisual(DrawingObjectVisualPlan plan)
     {
         var widthPx = plan.Rect.WidthDip;
         var heightPx = plan.Rect.HeightDip;
@@ -8213,6 +8213,22 @@ public sealed partial class DocumentView : RichTextBox
                 });
                 element = grid;
             }
+        }
+
+        // Paths and ellipses have no Child slot. Overlay their text just as the border branch does.
+        if (plan.Text is { Text.Length: > 0 } shapeText
+            && (plan.CustomGeometry is { Segments.Count: > 0 } || plan.GeometryKind == DrawingObjectGeometryKind.Ellipse))
+        {
+            var grid = new Grid { Width = widthPx, Height = heightPx };
+            grid.Children.Add(element);
+            grid.Children.Add(new Border
+            {
+                Width = widthPx,
+                Height = heightPx,
+                Clip = new RectangleGeometry(new Rect(0, 0, widthPx, heightPx)),
+                Child = BuildFloatingShapeTextVisual(shapeText, widthPx, heightPx)
+            });
+            element = grid;
         }
 
         ApplyDrawingObjectEffects(element, plan.Effects, DocumentEffectSet.FromTheme(_model.Theme));
