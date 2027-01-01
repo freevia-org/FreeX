@@ -1057,6 +1057,8 @@ public sealed class TextLayoutPlannerTests
             Italic = true,
             Underline = true,
             Strikethrough = true,
+            DoubleStrikethrough = true,
+            RightToLeft = true,
             Color = new SrgbColor(1, 2, 3),
             TextShadow = new ResolvedRunShadow()
         };
@@ -1087,6 +1089,8 @@ public sealed class TextLayoutPlannerTests
         fragment.Runs[0].Text.Should().Be("fragment");
         fragment.Runs[0].FontFamily.Should().Be(run.FontFamily);
         fragment.Runs[0].BaselineOffset.Should().Be(run.BaselineOffset);
+        fragment.Runs[0].DoubleStrikethrough.Should().BeTrue();
+        fragment.Runs[0].RightToLeft.Should().BeTrue();
         fragment.Runs[0].TextShadow.Should().BeSameAs(run.TextShadow);
         fragment.Align.Should().Be(paragraph.Align);
         fragment.RightToLeft.Should().BeTrue();
@@ -1270,7 +1274,8 @@ public sealed class TextLayoutPlannerTests
         {
             Paragraphs = new[] { new ResolvedParagraph
             {
-                Runs = new[] { new ResolvedRun { Text = "P", BaselineOffset = -25000 } }
+                Runs = new[] { new ResolvedRun { Text = "P", BaselineOffset = -25000,
+                    Strikethrough = true, DoubleStrikethrough = true } }
             } }
         };
         var plan = new TextAutoFitOverflowPlan(
@@ -1280,6 +1285,8 @@ public sealed class TextLayoutPlannerTests
 
         TextLayoutPlanner.ApplyAutoFitPlan(text, plan).Paragraphs[0].Runs[0].BaselineOffset
             .Should().Be(-25000);
+        TextLayoutPlanner.ApplyAutoFitPlan(text, plan).Paragraphs[0].Runs[0].DoubleStrikethrough
+            .Should().BeTrue();
     }
 
     [Fact]
