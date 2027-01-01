@@ -40,6 +40,9 @@ public static class ComplexFieldDisplayPlanner
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(fallback);
 
+        if (field.IsLocked)
+            return fallback;
+
         var value = field.Keyword switch
         {
             "SECTION" when sectionOrdinal > 0 => sectionOrdinal,
