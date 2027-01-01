@@ -1,5 +1,6 @@
 using System.Text;
 using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Free.Shared.AppServices;
@@ -68,14 +69,51 @@ public sealed partial class MainWindow
         e.Handled = true;
     }
 
+    // Finder may grant access through the storage item. Keep the successful item alive
+    // with its document window, using the same ownership path as native file activation.
+    internal async Task<bool> OpenDroppedNativeFilesAsync(
+        IReadOnlyList<IStorageItem> files, IEnumerable<MainWindow>? windows = null)
+    {
+        var selected = files.OfType<IStorageFile>().FirstOrDefault(file =>
+            SelectDroppedDocumentPath([file.TryGetLocalPath()], _documentPersistence.CanOpenPath) is not null);
+        foreach (var item in files)
+            if (!ReferenceEquals(item, selected))
+                item.Dispose();
+
+        if (selected is null)
+            return false;
+
+        windows ??= (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?
+            .Windows.OfType<MainWindow>() ?? [this];
+        if (selected.TryGetLocalPath() is { } path && FindNativeFileWindow(windows, path) is { } existing)
+        {
+            try { existing.Activate(); }
+            finally { selected.Dispose(); }
+            return true;
+        }
+
+        try
+        {
+            return await OpenNativeFileAsync(selected);
+        }
+        catch
+        {
+            selected.Dispose();
+            throw;
+        }
+    }
+
     private void OnDocumentDrop(object? sender, DragEventArgs e)
     {
-        if (e.DataTransfer.TryGetFiles() is null)
+        if (e.DataTransfer.TryGetFiles() is not { } dropped)
             return;
-        var path = ResolveDroppedDocument(e);
+        var files = dropped.ToArray();
+        var path = SelectDroppedDocumentPath(files.Select(file => file.TryGetLocalPath()), _documentPersistence.CanOpenPath);
         e.DragEffects = path is null ? DragDropEffects.None : DragDropEffects.Copy;
         e.Handled = true;
-        if (path is not null)
+        if (OperatingSystem.IsMacOS())
+            RunUiTask(async () => { await OpenDroppedNativeFilesAsync(files); });
+        else if (path is not null)
             RunUiTask(async () => { await OpenRecentPathAsync(path); });
     }
 }

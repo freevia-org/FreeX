@@ -151,6 +151,9 @@ public static class ChartTypeSupport
     public static bool SupportsPercentageDataLabels(ChartType type) =>
         IsPieFamily(type) || type is ChartType.PercentStackedColumn or ChartType.PercentStackedBar or ChartType.PercentStackedArea;
 
+    public static bool SupportsPercentageDataLabels(ChartModel chart) =>
+        SupportsPercentageDataLabels(chart.Type) || IsPercentStackedLine(chart);
+
     public static bool SupportsFirstSliceAngle(ChartType type) =>
         type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut;
 

@@ -207,9 +207,13 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         if (!WriteModuleSheetsAsModules(moduleSheets.Where(sheet => hssf.GetSheetIndex(sheet) >= 0)))
             throw new NotSupportedException(ModuleSheetsNotWrittenMessage);
 
+        // Charts are put into the file after NPOI writes it, which an encrypted file does not allow.
+        if (hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.PasswordRecord.sid) is NPOI.HSSF.Record.PasswordRecord { Password: not 0 })
+            writer.RemovePendingCharts();
+
         if (changedObjects.Count > 0)
             warnings.Add(UnmodeledFeatureEditsWarning(changedObjects));
-        else if (source is null && UnwrittenObjectsWarning(workbook) is { } unwritten)
+        else if (source is null && UnwrittenObjectsWarning(workbook, writer.PendingCharts.Count) is { } unwritten)
         {
             warnings.Add(unwritten);
         }
@@ -244,7 +248,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 hssf.Write(buffer, leaveOpen: true);
-                written = buffer.ToArray();
+                written = InsertChartSubstreams(buffer.ToArray(), writer.PendingCharts);
 
                 // The file a later save starts from keeps the linked workbooks' paths as the opened
                 // file has them (see RestoreExternalBookPaths).
@@ -401,11 +405,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
     // A workbook that did not come from an .xls is written from the model, and the writer does not
     // write these kinds of objects yet: name each one with its count, so the loss is not silent.
-    private static string? UnwrittenObjectsWarning(Workbook workbook)
+    private static string? UnwrittenObjectsWarning(Workbook workbook, int chartsWritten)
     {
         var counts = new (int Count, string One, string Many)[]
         {
-            (workbook.Sheets.Sum(sheet => sheet.Charts.Count), "chart", "charts"),
+            (workbook.Sheets.Sum(sheet => sheet.Charts.Count) - chartsWritten, "chart", "charts"),
             (workbook.Sheets.Sum(sheet => sheet.FormControls.Count), "form control", "form controls"),
             (workbook.Sheets.Sum(sheet => sheet.PivotTables.Count), "pivot table", "pivot tables"),
             (workbook.Sheets.Sum(sheet => sheet.Sparklines.Count), "sparkline", "sparklines"),
@@ -504,6 +508,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 if (IsModule(targetSheets[index]) || IsHssfChartSheet(targetSheets[index]))
                     continue;
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+                WriteCharts(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteConditionalFormats(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
                 WriteAutoFilter(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);

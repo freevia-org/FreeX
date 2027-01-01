@@ -760,6 +760,29 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_CentersUpperAndLowerEquationLimits() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(Run.FromEquation(new Equation([
+                MathRun.UpperLimit("B", "UpperLimit"), MathRun.LowerLimit("C", "LowerLimit")])));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).OfType<PdfText>().ToArray();
+            var upper = text.Single(t => t.Text == "UpperLimit");
+            var b = text.Single(t => t.Text == "B");
+            var lower = text.Single(t => t.Text == "LowerLimit");
+            var c = text.Single(t => t.Text == "C");
+            upper.Y.Should().BeGreaterThan(b.Y);
+            lower.Y.Should().BeLessThan(c.Y);
+            upper.X.Should().BeLessThan(b.X);
+            lower.X.Should().BeLessThan(c.X);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ClipsNestedAndDirectEquationsToExactRows() =>
         Session.Dispatch(() =>
         {
@@ -1112,6 +1135,31 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExportsWaveCharacterBorder() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Wave border", RunFormatting.Default with
+            {
+                CharacterBorder = new ParagraphBorder("#7F6000", 1, BottomOnly: true)
+                {
+                    LineStyle = BorderLineStyle.Wave,
+                },
+            }));
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var group = view.BuildPdfContent().Pages[0].Ops.OfType<PdfOpacityGroup>()
+                .Single(op => op.Opacity == TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            var path = group.Ops.OfType<PdfPath>().Single();
+            path.StrokeColor.Should().Be(new PdfColor(0x7F, 0x60, 0x00));
+            path.Contours.Should().ContainSingle();
+            path.Contours[0].Segments.Count.Should().BeGreaterThan(2);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsBothStrokesOfDoubleCharacterBorder() =>
         Session.Dispatch(() =>
         {
@@ -1426,6 +1474,29 @@ public sealed class DocumentViewPdfExportTests
                     (op.Y + op.Height).Should().BeLessThanOrEqualTo(page.HeightPoints + 0.01);
                 }
             }
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsWaveParagraphBorder() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("Wave paragraph border")
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    Border = new ParagraphBorder("#C00000", 1, BottomOnly: true) { LineStyle = BorderLineStyle.Wave },
+                },
+            });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var group = view.BuildPdfContent().Pages[0].Ops.OfType<PdfOpacityGroup>()
+                .Single(op => op.Opacity == TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            var path = group.Ops.OfType<PdfPath>().Single();
+            path.StrokeColor.Should().Be(new PdfColor(0xC0, 0x00, 0x00));
+            path.Contours.Should().ContainSingle();
+            path.Contours[0].Segments.Count.Should().BeGreaterThan(2);
         }, CancellationToken.None);
 
     [Fact]

@@ -235,6 +235,31 @@ public class XlsxFormControlMapperTests
     }
 
     [Fact]
+    public void ReadVmlCaption_ReadsTheTextAsHtml()
+    {
+        // Excel wraps a caption inside its <font> text when it writes the VML: that line break is
+        // white space, as in HTML. A <br/> or a second <div> is a line of its own.
+        var shape = XElement.Parse(
+            """
+            <v:shape xmlns:v="urn:schemas-microsoft-com:vml">
+              <v:textbox style='mso-direction-alt:auto' o:singleclick="f" xmlns:o="urn:schemas-microsoft-com:office:office">
+               <div style='text-align:left'><font face="Segoe UI" size="160" color="auto">Check
+               me</font></div>
+              </v:textbox>
+            </v:shape>
+            """);
+        XlsxFormControlMapper.ReadVmlCaption(shape).Should().Be("Check me");
+
+        var lines = XElement.Parse(
+            """
+            <v:shape xmlns:v="urn:schemas-microsoft-com:vml">
+              <v:textbox><div>First  line<br/>second</div><div> third </div></v:textbox>
+            </v:shape>
+            """);
+        XlsxFormControlMapper.ReadVmlCaption(lines).Should().Be("First line\nsecond\nthird");
+    }
+
+    [Fact]
     public void ReadVmlCaption_ReturnsNullForEmptyOrMissingTextbox()
     {
         // The todo-sheet checkboxes have an empty <div> — Excel shows no label, so caption is null
