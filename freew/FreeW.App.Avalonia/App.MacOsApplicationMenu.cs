@@ -12,8 +12,8 @@ public sealed partial class App
     {
         var files = CreateWindowlessFileItems();
         var about = new NativeMenuItem { Header = UiText.Get("MacMenu_About") };
-        about.Click += (_, _) => ResolveApplicationMenuOwner()?.OpenAboutFromApplicationMenu();
-        var settings = CreateSettingsMenuItem(() => ResolveApplicationMenuOwner()?.OpenSettingsFromApplicationMenu());
+        about.Click += (_, _) => OpenMacOsApplicationDialog(MacOsApplicationDialogKind.About);
+        var settings = CreateSettingsMenuItem(() => OpenMacOsApplicationDialog(MacOsApplicationDialogKind.Settings));
         var quit = new NativeMenuItem
         {
             Header = UiText.Get("MacMenu_Quit"),

@@ -48,12 +48,14 @@ internal sealed partial class OptionsDialog : FreeWDialogWindow
     private readonly Grid _replacementGrid = new();
     private readonly List<ReplacementEditor> _replacementEditors = [];
     private readonly TextBlock _status = new();
+    private readonly Func<FreeWOptions, string?>? _tryCommit;
 
     public FreeWOptions? Result { get; private set; }
 
-    public OptionsDialog(FreeWOptions options)
+    public OptionsDialog(FreeWOptions options, Func<FreeWOptions, string?>? tryCommit = null)
         : base(DialogChromeStyle)
     {
+        _tryCommit = tryCommit;
         _session = new OptionsDialogSession(options, CultureInfo.CurrentCulture);
         _surface = _session.Surface;
         _toggles = Enum.GetValues<OptionsDialogToggleKind>()
@@ -154,7 +156,7 @@ internal sealed partial class OptionsDialog : FreeWDialogWindow
         };
     }
 
-    private void Accept()
+    internal void Accept()
     {
         _status.IsVisible = false;
         var input = OptionsDialogInput.Capture(
@@ -172,6 +174,13 @@ internal sealed partial class OptionsDialog : FreeWDialogWindow
             _status.IsVisible = true;
             if (plan.Validation.Target == BasicApplicationOptionsValidationTarget.RecentFilesCap)
                 AvaloniaCompactDialogChrome.FocusAndSelect(_recentFilesCap);
+            return;
+        }
+
+        if (_tryCommit?.Invoke(plan.Result!) is { } error)
+        {
+            _status.Text = error;
+            _status.IsVisible = true;
             return;
         }
 
