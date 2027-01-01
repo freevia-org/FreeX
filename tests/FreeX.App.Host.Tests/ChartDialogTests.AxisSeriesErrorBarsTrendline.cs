@@ -362,8 +362,8 @@ public sealed partial class ChartDialogTests
                 StrokeThickness: 2.5,
                 DashStyle: ChartLineDashStyle.Dash,
                 MarkerStyle: ChartMarkerStyle.Diamond,
-                MarkerSize: 9,
-                NoLine: true));
+                MarkerSize: 9));
+        // An explicit line colour turns the series' line back on (NoLine was true).
         options.SeriesFormats.Should().ContainSingle(format => format.SeriesIndex == 0);
     }
 

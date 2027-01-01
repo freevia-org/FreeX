@@ -24,9 +24,7 @@ public sealed class TestGateMatrixTests
         var expectedEntries = manifest.RootElement.GetProperty("gates")
             .EnumerateArray()
             .SelectMany(gate => gate.GetProperty("platforms").EnumerateArray()
-                .SelectMany(platform => Enumerable.Range(
-                        0,
-                        gate.TryGetProperty("partitions", out var partitions) ? partitions.GetInt32() : 1)
+                .SelectMany(platform => Enumerable.Range(0, PartitionCount(gate, platform.GetString()!))
                     .Select(partitionIndex => new
                     {
                         GateId = gate.GetProperty("id").GetString(),
@@ -36,7 +34,7 @@ public sealed class TestGateMatrixTests
                             ? 0
                             : 1,
                         PartitionIndex = partitionIndex,
-                        PartitionCount = gate.TryGetProperty("partitions", out var count) ? count.GetInt32() : 1,
+                        PartitionCount = PartitionCount(gate, platform.GetString()!),
                     })))
             .ToArray();
 
@@ -56,6 +54,13 @@ public sealed class TestGateMatrixTests
         entries.Select(entry => entry.GetProperty("platform").GetString())
             .Should().Contain(new[] { "windows", "linux", "macos" });
     }
+
+    // "platformPartitions" overrides "partitions" for one platform (freex-avalonia: 4 on Windows).
+    private static int PartitionCount(JsonElement gate, string platform) =>
+        gate.TryGetProperty("platformPartitions", out var overrides) &&
+        overrides.TryGetProperty(platform, out var platformCount)
+            ? platformCount.GetInt32()
+            : gate.TryGetProperty("partitions", out var count) ? count.GetInt32() : 1;
 
     [Fact]
     public void CanonicalCi_FailsVisibleProjectsAndCapturesBoundedHangDiagnostics()
