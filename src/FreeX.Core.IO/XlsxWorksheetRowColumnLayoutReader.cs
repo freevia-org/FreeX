@@ -8,7 +8,6 @@ namespace FreeX.Core.IO;
 internal static class XlsxWorksheetRowColumnLayoutReader
 {
     private const double PointsToDips = 96.0 / 72.0;
-    private const double CachedAutoFitRowHeightScale = 14.5 / 15.0;
     private static readonly SheetId ParseOnlySheetId = default;
 
     private static readonly HashSet<string> ModeledRowAttributes = new(StringComparer.Ordinal)
@@ -791,7 +790,10 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             return true;
         }
 
-        height = Math.Round(xlsxHeight * CachedAutoFitRowHeightScale, MidpointRounding.AwayFromZero);
+        // A taller fitted height (a wrapped row) is the height Excel shows the row at, in points
+        // like any other: 58 pt is 77 px. Scaled as if it were pixels, it came out as 56 px, or
+        // 42 pt, a line short, and was written so to .xls, which Excel does not fit again.
+        height = RowHeightPointsToPixels(xlsxHeight);
         return true;
     }
 

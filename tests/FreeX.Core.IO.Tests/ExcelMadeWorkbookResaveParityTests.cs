@@ -256,14 +256,14 @@ public sealed class ExcelMadeWorkbookResaveParityTests
         XlsxFutureFunctionPrefixer.AddPrefixes("_xlfn.SINGLE(TaxRate)").Should().Be("_xlfn.SINGLE(TaxRate)");
     }
 
-    // Excel fitted row 1 to 58pt; FreeX loads that as 56px, the same height fixed row 2 (42pt)
-    // loads as. Deleting row 1 moves the fixed row onto row 1, where it must stay fixed.
+    // Excel fitted row 1 to 58pt (77px); row 2 is fixed at 42pt. Deleting row 1 moves the fixed
+    // row onto row 1, where it must stay fixed.
     [Fact]
-    public void FixedRowMovedOntoAnAutoFitRowOfTheSameHeight_StaysFixed()
+    public void FixedRowMovedOntoAnAutoFitRow_StaysFixed()
     {
         var (_, saved) = LoadEditAndSave((workbook, sheet) =>
         {
-            sheet.RowHeights[1].Should().Be(sheet.RowHeights[2]);
+            (sheet.RowHeights[1], sheet.RowHeights[2]).Should().Be((77, 56));
             new DeleteRowsCommand(sheet.Id, startRow: 1).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
         });
         using (saved)
