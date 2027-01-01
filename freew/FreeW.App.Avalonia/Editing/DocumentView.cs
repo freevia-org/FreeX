@@ -26997,6 +26997,10 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (bodyRange.Normalize().IsCollapsed
+            && TryInsertAtSimpleFieldBoundary(paragraph, bodyStart.BlockIndex, bodyStart.Offset, text))
+            return;
+
         // AV-NOTE: IsTextReplaceable, not IsEditable — a footnote/endnote reference must not freeze
         // the paragraph's text (Word keeps it editable). IsEditable stays the LAYOUT selector.
         if (!IsTextReplaceable(paragraph))
