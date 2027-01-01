@@ -53,13 +53,9 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
             return new CommandOutcome(false, CommandFailureMessages.FormatExceptionFailure("Command failed", ex));
         }
 
-        // A command that changed nothing it keeps for undo (such as a row inserted below every
-        // cell) still counts: it cannot be undone, and it may have moved what a formula refers to.
-        if (outcome.Success)
-            CountLayoutEdit(command, ctx, +1);
-
         if (outcome.Success && !outcome.IsNoOp)
         {
+            CountLayoutEdit(command, ctx, +1);
             var stack = GetOrCreateStack(workbookId);
             stack.Push(command, EstimateBytes(command), GetAffectedCells(command, outcome), GetHistoryLabel(command));
 
