@@ -37,6 +37,10 @@ public sealed class DocumentReviewEditingSessionTests
         document.Protection = ProtectionSettings.Unprotected;
         document.Blocks[1] = new Table();
         session.Review.TryAddComment(range, "no", "A", "A").Should().BeNull();
+        var protectedParagraph = new Paragraph("second");
+        protectedParagraph.PermissionBoundaries.Add(new PermissionBoundary(BookmarkBoundaryKind.Start, 0, []));
+        document.Blocks[1] = protectedParagraph;
+        session.Review.TryAddComment(range, "no", "A", "A").Should().BeNull();
         document.Comments.Should().BeEmpty();
         session.Commands.CanUndo.Should().BeFalse();
     }
