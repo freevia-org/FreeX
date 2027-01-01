@@ -18,6 +18,26 @@ namespace FreeX.App.Services.Tests;
 public sealed class R57_ClipboardHtmlTablePasteTests
 {
     [Fact]
+    public void PasteClipboardTextAtActiveCell_PreservesBlockLinesWithinCells()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var a2 = new CellAddress(sheet.Id, 2, 1);
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectCell(a1);
+
+        var result = session.PasteClipboardTextAtActiveCell("First\nSecond\tOther\nNext", html:
+            "<table><tr><td><div>First</div><div>Second</div></td><td>Other</td></tr><tr><td>Next</td></tr></table>");
+
+        result.Success.Should().BeTrue();
+        sheet.GetValue(a1).Should().Be(new TextValue("First\nSecond"));
+        sheet.GetValue(b1).Should().Be(new TextValue("Other"));
+        sheet.GetValue(a2).Should().Be(new TextValue("Next"));
+    }
+
+    [Fact]
     public void PasteClipboardTextAtActiveCell_WithHtmlTablePayload_PrefersTableRowsOverMisleadingPlainTextNewline()
     {
         var workbook = CreateWorkbook();
