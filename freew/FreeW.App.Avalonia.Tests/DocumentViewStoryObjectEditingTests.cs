@@ -10,6 +10,60 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewStoryObjectEditingTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Text_box_picture_replaces_directed_multiline_selection(bool tracked, bool reverse)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var body = new Paragraph("private body");
+            var shape = new Shape(ShapeKind.TextBox, 200, 100)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            foreach (var text in new[] { "alpha", "beta", "gamma" }) shape.TextParagraphs.Add(new Paragraph(text));
+            body.Runs.Add(Run.FromShape(shape));
+            doc.Blocks.Add(body);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 3000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            if (tracked) view.SetProtection(ProtectionMode.TrackChangesOnly);
+            if (reverse) view.SetShapeParagraphSelectionForTest(2, 2, 0, 1);
+            else view.SetShapeParagraphSelectionForTest(0, 1, 2, 2);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            var inserted = Assert.Single(shape.TextParagraphs.SelectMany(p => p.Runs), run => ReferenceEquals(run.Image, image));
+            Assert.Equal(tracked ? RevisionKind.Inserted : RevisionKind.None, inserted.Revision);
+            if (tracked)
+            {
+                Assert.Equal(3, shape.TextParagraphs.Count);
+                Assert.Equal(RevisionKind.Deleted, shape.TextParagraphs[0].MarkRevision);
+                Assert.Equal(RevisionKind.Deleted, shape.TextParagraphs[1].MarkRevision);
+                Assert.Contains(shape.TextParagraphs[1].Runs, run => run.Text == "beta" && run.Revision == RevisionKind.Deleted);
+            }
+            else Assert.Single(shape.TextParagraphs);
+            view.Undo();
+            Assert.Equal(new[] { "alpha", "beta", "gamma" }, shape.TextParagraphs.Select(p => p.PlainText));
+            Assert.DoesNotContain(shape.TextParagraphs.SelectMany(p => p.Runs), run => run.Image is not null);
+            view.Redo();
+            Assert.Contains(shape.TextParagraphs.SelectMany(p => p.Runs), run => ReferenceEquals(run.Image, image));
+            if (tracked)
+            {
+                view.SetProtection(ProtectionMode.None);
+                view.RejectAllRevisions();
+                Assert.Equal(new[] { "alpha", "beta", "gamma" }, shape.TextParagraphs.Select(p => p.PlainText));
+                Assert.DoesNotContain(shape.TextParagraphs.SelectMany(p => p.Runs), run => run.Image is not null);
+            }
+        }));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Picture_in_header_or_footer_is_tracked_and_undoable(bool footer)
