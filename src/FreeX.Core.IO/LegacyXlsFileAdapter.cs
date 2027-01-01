@@ -225,7 +225,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         var leftOut = Excel95LeftOut(biff5);
         warnings.Insert(0, "[excel-95]: This workbook is in the Excel 5.0/95 format. FreeX opened its formulas, names and formatting" +
                            (leftOut.Count == 0 ? "." : $", but not: {string.Join("; ", leftOut)}.") +
-                           " FreeX saves it in a newer format: Excel 97-2003 (.xls) or later, which Excel 5.0 and 95 cannot open.");
+                           " FreeX does not save over it: use Save As to keep a copy in the Excel 97-2003 format (.xls) or later, which Excel 5.0 and 95 cannot open.");
         return workbook;
     }
 
@@ -240,15 +240,17 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     }
 
     /// <summary>
-    /// Why the workbook may not be saved to <paramref name="path"/>, or null: an Excel 5.0/95
-    /// workbook opened without some of its contents is never written over an Excel 5.0/95 file,
-    /// its own original above all, which would lose them for good. Save As another file is fine.
+    /// Why the workbook may not be saved to <paramref name="path"/>, or null: a workbook opened
+    /// from Excel 5.0/95 is never written over an Excel 5.0/95 file, its own original above all.
+    /// FreeX writes the Excel 97-2003 format, which Excel 5.0 and 95 cannot open, without what it
+    /// left out; and the original stays as a check on the conversion. Save As another file is fine.
     /// </summary>
     public static string? Excel95OverwriteRefusal(Workbook workbook, string path)
     {
         ArgumentNullException.ThrowIfNull(workbook);
-        if (!Biff5Sources.TryGetValue(workbook, out var biff5) || Excel95LeftOut(biff5) is not { Count: > 0 } leftOut)
+        if (!Biff5Sources.TryGetValue(workbook, out var biff5))
             return null;
+        var leftOut = Excel95LeftOut(biff5);
 
         byte[] existing;
         try
@@ -264,8 +266,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
 
         return Biff5WorkbookConverter.IsExcel95(existing)
-            ? $"\"{Path.GetFileName(path)}\" is an Excel 5.0/95 workbook, and FreeX opened it without: {string.Join("; ", leftOut)}. " +
-              "Saving over it would remove them from the file for good. Use Save As to save a copy in another file."
+            ? $"\"{Path.GetFileName(path)}\" is an Excel 5.0/95 workbook. FreeX saves in the Excel 97-2003 format, which Excel 5.0 and 95 cannot open, " +
+              (leftOut.Count == 0 ? "so it does not save over the original. " : $"and without what it could not read: {string.Join("; ", leftOut)}. So it does not save over the original. ") +
+              "Use Save As to save a copy in another file."
             : null;
     }
 

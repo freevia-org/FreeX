@@ -136,6 +136,7 @@ internal static class Biff5WorkbookConverter
         private int[] _sheetMap = [];
         private int _keptSheetCount;
         private int _formulasAsValues;
+        private readonly int _xfCount = records.TakeWhile(record => record.Sid != Eof).Count(record => record.Sid == 0x00E0);
 
         private void LeaveOut(string what, int count = 1) =>
             _leftOut[what] = _leftOut.GetValueOrDefault(what) + count;
@@ -498,6 +499,23 @@ internal static class Biff5WorkbookConverter
         {
             var output = new List<(int Sid, byte[] Data)> { (Bof, BofData(0x0010)) };
             var skipString = false;
+            // The cells of a shared or array formula this converter cannot rewrite point at a record
+            // it leaves out, which Excel refuses: they keep their values instead.
+            var unconverted = new HashSet<(int Row, int Col)>();
+            foreach (var record in sheet)
+            {
+                var (start, row, col) = record.Sid switch
+                {
+                    0x04BC when record.Data.Length >= 10 => (8, (int)BinaryPrimitives.ReadUInt16LittleEndian(record.Data), (int)record.Data[4]),
+                    0x0221 when record.Data.Length >= 14 => (12, BinaryPrimitives.ReadUInt16LittleEndian(record.Data), record.Data[4]),
+                    _ => (-1, 0, 0),
+                };
+                if (start < 0)
+                    continue;
+                var length = Math.Min(BinaryPrimitives.ReadUInt16LittleEndian(record.Data.AsSpan(start)), record.Data.Length - start - 2);
+                if (ConvertFormula(record.Data.AsSpan(start + 2, length), record.Data.AsSpan(start + 2 + length), shared: record.Sid == 0x04BC) is null)
+                    unconverted.Add((row, col));
+            }
             for (var i = 0; i < sheet.Count; i++)
             {
                 var record = sheet[i];
@@ -505,14 +523,28 @@ internal static class Biff5WorkbookConverter
                 switch (record.Sid)
                 {
                     // The same in BIFF5 and BIFF8.
-                    case 0x0203 or 0x027E or 0x00BD or 0x0201 or 0x00BE or 0x0205 or 0x0208 or 0x0055 or 0x0225 or
-                        0x0099 or 0x0082 or 0x0080 or 0x0081 or 0x0083 or 0x0084 or 0x0026 or 0x0027 or 0x0028 or
+                    case 0x0203 or 0x027E or 0x00BD or 0x0201 or 0x00BE or 0x0205 or 0x0225 or
+                        0x0082 or 0x0080 or 0x0081 or 0x0083 or 0x0084 or 0x0026 or 0x0027 or 0x0028 or
                         0x0029 or 0x002A or 0x002B or 0x000D or 0x000C or 0x000F or 0x0011 or 0x0010 or 0x005F or
                         0x0012 or 0x0013 or 0x0063 or 0x00DD or 0x0041 or 0x001D or 0x00A0 or 0x0236:
                         output.Add((record.Sid, data));
                         break;
                     case 0x00A1:
                         output.Add((record.Sid, data.Length >= 34 ? data[..34] : [.. data, .. new byte[34 - data.Length]]));
+                        break;
+                    case 0x0055:
+                        // STANDARDWIDTH goes with DEFCOLWIDTH, before the columns: Excel 95 writes it
+                        // after the cells, where a BIFF8 reader applies it over every column width.
+                        if (sheet.Find(other => other.Sid == 0x0099) is { Data.Length: 2 } standardWidth)
+                            output.Add((0x0099, standardWidth.Data));
+                        output.Add((record.Sid, data));
+                        break;
+                    case 0x0099:
+                        if (!sheet.Exists(other => other.Sid == 0x0055))
+                            output.Add((record.Sid, data));
+                        break;
+                    case 0x0208:
+                        output.Add((record.Sid, ConvertRow(data)));
                         break;
                     case 0x007D:
                         output.Add((record.Sid, data.Length >= 12 ? data[..12] : [.. data, .. new byte[12 - data.Length]]));
@@ -557,7 +589,7 @@ internal static class Biff5WorkbookConverter
                         break;
                     }
                     case 0x0006:
-                        skipString = !ConvertFormulaRecord(data, i + 1 < sheet.Count && sheet[i + 1].Sid == 0x0207 ? sheet[i + 1].Data : null, output);
+                        skipString = !ConvertFormulaRecord(data, i + 1 < sheet.Count && sheet[i + 1].Sid == 0x0207 ? sheet[i + 1].Data : null, output, unconverted);
                         break;
                     case 0x0221:
                     {
@@ -570,7 +602,8 @@ internal static class Biff5WorkbookConverter
                     {
                         var formulaLength = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(8));
                         if (ConvertFormula(data.AsSpan(10, formulaLength), data.AsSpan(10 + formulaLength), shared: true) is { } shared)
-                            output.Add((0x04BC, [.. data.AsSpan(0, 8), .. Le16(shared.Tokens.Length), .. shared.Tokens, .. shared.Extra]));
+                            // Byte 6 is reserved in BIFF8, where Excel refuses the file unless it is zero.
+                            output.Add((0x04BC, [.. data.AsSpan(0, 6), 0, data[7], .. Le16(shared.Tokens.Length), .. shared.Tokens, .. shared.Extra]));
                         break;
                     }
                     case 0x001C:
@@ -592,6 +625,23 @@ internal static class Biff5WorkbookConverter
             }
             output.Add((Eof, []));
             return Serialize(output);
+        }
+
+        // BIFF5 keeps whatever was in memory in a row's format word unless the row has a format
+        // (fGhostDirty); BIFF8 reads it as the format and row flags, and Excel refuses the file or
+        // stops when the format is not there.
+        private byte[] ConvertRow(byte[] data)
+        {
+            if (data.Length < 16)
+                return [.. data, .. new byte[16 - data.Length]];
+            var row = data.ToArray();
+            var flags = BinaryPrimitives.ReadUInt16LittleEndian(row.AsSpan(12));
+            var format = BinaryPrimitives.ReadUInt16LittleEndian(row.AsSpan(14)) & 0x0FFF;
+            var ghostDirty = (flags & 0x0080) != 0 && format < _xfCount;
+            row[8] = row[9] = 0; // reserved in BIFF8
+            BinaryPrimitives.WriteUInt16LittleEndian(row.AsSpan(12), (ushort)((flags & 0x00F7 & (ghostDirty ? 0xFF : 0x7F)) | 0x0100));
+            BinaryPrimitives.WriteUInt16LittleEndian(row.AsSpan(14), (ushort)(ghostDirty ? format : 0));
+            return row;
         }
 
         // ---- Rich text ----
@@ -671,10 +721,13 @@ internal static class Biff5WorkbookConverter
         }
 
         // Returns whether the record stays a formula.
-        private bool ConvertFormulaRecord(byte[] data, byte[]? stringResult, List<(int Sid, byte[] Data)> output)
+        private bool ConvertFormulaRecord(byte[] data, byte[]? stringResult, List<(int Sid, byte[] Data)> output,
+            IReadOnlySet<(int Row, int Col)> unconverted)
         {
             var formulaLength = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(20));
-            var converted = ConvertFormula(data.AsSpan(22, Math.Min(formulaLength, data.Length - 22)),
+            var inUnconverted = formulaLength == 5 && data.Length >= 27 && data[22] == 0x01 &&
+                                unconverted.Contains((BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(23)), BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(25))));
+            var converted = inUnconverted ? null : ConvertFormula(data.AsSpan(22, Math.Min(formulaLength, data.Length - 22)),
                 data.AsSpan(Math.Min(22 + formulaLength, data.Length)), shared: false);
             if (converted is { } formula)
             {

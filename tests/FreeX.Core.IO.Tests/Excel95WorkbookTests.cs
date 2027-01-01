@@ -72,7 +72,7 @@ public sealed class Excel95WorkbookTests
     }
 
     [Fact]
-    public void AnExcel95Original_IsNotSavedOverWhenFreeXLeftSomethingOut()
+    public void AnExcel95Original_IsNotSavedOver_AndWhatFreeXLeftOutIsNamed()
     {
         var folder = Directory.CreateTempSubdirectory("freex-excel95-");
         try
@@ -82,7 +82,7 @@ public sealed class Excel95WorkbookTests
             var workbook = new LegacyXlsFileAdapter().Load(new MemoryStream(File.ReadAllBytes(original)));
 
             LegacyXlsFileAdapter.Excel95OverwriteRefusal(workbook, original).Should()
-                .Contain("\"Objects.xls\" is an Excel 5.0/95 workbook").And.Contain("embedded charts")
+                .Contain("\"Objects.xls\" is an Excel 5.0/95 workbook").And.Contain("without what it could not read: embedded charts")
                 .And.Contain("chart sheets").And.Contain("Use Save As");
 
             // Another file, new or in the Excel 97-2003 format, may be written.
@@ -98,11 +98,83 @@ public sealed class Excel95WorkbookTests
     }
 
     [Fact]
-    public void AnExcel95Original_ThatFreeXReadWhole_MayBeSavedOver()
+    public void AnExcel95Original_ThatFreeXReadWhole_IsNotSavedOverEither()
     {
+        // Excel 5.0 and 95 cannot open what FreeX writes, and the original is the check on the
+        // conversion: three of twelve real 95 files needed fixes FreeX could not have known of.
         var workbook = Load("Excel95Workbook.xls").Workbook;
 
-        LegacyXlsFileAdapter.Excel95OverwriteRefusal(workbook, Fixture("Excel95Workbook.xls")).Should().BeNull();
+        LegacyXlsFileAdapter.Excel95OverwriteRefusal(workbook, Fixture("Excel95Workbook.xls")).Should()
+            .Contain("Excel 5.0 and 95 cannot open, so it does not save over the original").And.Contain("Use Save As");
+    }
+
+    // Three records real Excel 95 files hold and Excel 365 does not write, made here from the 95
+    // fixture: rows whose format word holds leftover bytes, a shared formula with a nonzero
+    // reserved byte, and STANDARDWIDTH after the cells. As converted, the first crashed Excel,
+    // the second made it refuse the file, and the third reset every column to the standard width.
+    [Fact]
+    public void RecordsOnlyExcel95Writes_AreConvertedAsExcelReadsThem()
+    {
+        var original = File.ReadAllBytes(Fixture("Excel95Workbook.xls"));
+        var patched = WithBookRecords(original, records =>
+        {
+            for (var i = 0; i < records.Count; i++)
+            {
+                var (sid, data) = records[i];
+                if (sid == 0x0208 && (data[12] & 0x80) == 0)
+                    records[i] = (sid, [.. data[..14], 0xE7, 0x43]);
+                if (sid == 0x0006 && BitConverter.ToUInt16(data, 2) == 3 && BitConverter.ToUInt16(data, 0) is >= 1 and <= 3)
+                {
+                    // =B2*C2 down to =B4*C4 as one shared formula over D2:D4.
+                    var grbit = (ushort)(BitConverter.ToUInt16(data, 14) | 0x0008);
+                    records[i] = (sid, [.. data[..14], .. BitConverter.GetBytes(grbit), .. data[16..20], 5, 0, 0x01, 1, 0, 3, 0]);
+                    if (BitConverter.ToUInt16(data, 0) == 1)
+                        records.Insert(++i, (0x04BC, [1, 0, 3, 0, 3, 3, 3, 3, 9, 0, 0x4C, 0x00, 0xC0, 0xFE, 0x4C, 0x00, 0xC0, 0xFF, 0x05]));
+                }
+            }
+            var firstSheetEof = records.FindIndex(records.FindIndex(record => record.Sid == 0x000A) + 1, record => record.Sid == 0x000A);
+            records.Insert(firstSheetEof, (0x0099, [0x00, 0x08]));
+        });
+
+        var converted = BookRecords(Biff5WorkbookConverter.TryConvert(patched)!.File, "Workbook");
+        converted.Where(record => record.Sid == 0x04BC).Should().ContainSingle().Which.Data[6].Should().Be(0);
+        converted.Where(record => record.Sid == 0x0208 && (record.Data[12] & 0x80) == 0)
+            .Should().OnlyContain(record => record.Data[14] == 0 && record.Data[15] == 0);
+        var firstSheet = converted.FindIndex(record => record.Sid == 0x0809 && BitConverter.ToUInt16(record.Data, 2) == 0x0010);
+        converted.FindIndex(firstSheet, record => record.Sid == 0x0099).Should()
+            .BeLessThan(converted.FindIndex(firstSheet, record => record.Sid == 0x007D));
+
+        var workbook = new LegacyXlsFileAdapter().Load(new MemoryStream(patched));
+        var data = workbook.GetSheet("Data")!;
+        new[] { "D2", "D3", "D4" }.Select(address => Formula(data, address)).Should().Equal("B2*C2", "B3*C3", "B4*C4");
+        var before = Load("Excel95Workbook.xls").Workbook.GetSheet("Data")!;
+        data.ColumnWidths.Should().Equal(before.ColumnWidths);
+    }
+
+    [Fact]
+    public void ASharedFormulaTheConversionCannotRead_LeavesItsCellsWithTheirValues()
+    {
+        // A cell pointing at a shared formula that was left out makes Excel refuse the file.
+        var patched = WithBookRecords(File.ReadAllBytes(Fixture("Excel95Workbook.xls")), records =>
+        {
+            for (var i = 0; i < records.Count; i++)
+            {
+                var (sid, data) = records[i];
+                if (sid == 0x0006 && BitConverter.ToUInt16(data, 2) == 3 && BitConverter.ToUInt16(data, 0) is >= 1 and <= 3)
+                {
+                    records[i] = (sid, [.. data[..14], .. BitConverter.GetBytes((ushort)(BitConverter.ToUInt16(data, 14) | 0x0008)), .. data[16..20], 5, 0, 0x01, 1, 0, 3, 0]);
+                    if (BitConverter.ToUInt16(data, 0) == 1)
+                        records.Insert(++i, (0x04BC, [1, 0, 3, 0, 3, 3, 0, 3, 1, 0, 0xFF])); // a token it does not know
+                }
+            }
+        });
+
+        var result = Biff5WorkbookConverter.TryConvert(patched)!;
+        result.FormulasAsValues.Should().Be(3);
+        BookRecords(result.File, "Workbook").Should().NotContain(record => record.Sid == 0x0006 && BitConverter.ToUInt16(record.Data, 2) == 3 && record.Data[22] == 0x01);
+        var data = new LegacyXlsFileAdapter().Load(new MemoryStream(patched)).GetSheet("Data")!;
+        new[] { "D2", "D3", "D4" }.Select(address => Cell(data, address).Value)
+            .Should().Equal(new NumberValue(3.75), new NumberValue(4), new NumberValue(17.5));
     }
 
     [Fact]
@@ -126,6 +198,52 @@ public sealed class Excel95WorkbookTests
         Biff5WorkbookConverter.TryConvert(bytes).Should().BeNull();
         var load = () => new LegacyXlsFileAdapter().LoadWithWarnings(new MemoryStream(bytes));
         load.Should().Throw<InvalidDataException>();
+    }
+
+    private static List<(int Sid, byte[] Data)> BookRecords(byte[] file, string stream)
+    {
+        var fs = new NPOI.POIFS.FileSystem.POIFSFileSystem(new MemoryStream(file));
+        using var input = fs.CreateDocumentInputStream(stream);
+        using var buffer = new MemoryStream();
+        input.CopyTo(buffer);
+        var bytes = buffer.ToArray();
+        var records = new List<(int Sid, byte[] Data)>();
+        for (var at = 0; at + 4 <= bytes.Length;)
+        {
+            var length = BitConverter.ToUInt16(bytes, at + 2);
+            records.Add((BitConverter.ToUInt16(bytes, at), bytes[(at + 4)..(at + 4 + length)]));
+            at += 4 + length;
+        }
+        return records;
+    }
+
+    // The 95 file with its records changed, and the sheets' offsets in BOUNDSHEET moved to match.
+    private static byte[] WithBookRecords(byte[] file, Action<List<(int Sid, byte[] Data)>> change)
+    {
+        var records = BookRecords(file, "Book");
+        change(records);
+        var sheetStarts = new List<int>();
+        var offset = 0;
+        foreach (var (sid, data) in records)
+        {
+            if (sid == 0x0809 && offset > 0)
+                sheetStarts.Add(offset);
+            offset += 4 + data.Length;
+        }
+        using var stream = new MemoryStream();
+        var sheet = 0;
+        foreach (var (sid, data) in records)
+        {
+            var bytes = sid == 0x0085 ? [.. BitConverter.GetBytes(sheetStarts[sheet++]), .. data[4..]] : data;
+            stream.Write(BitConverter.GetBytes((ushort)sid));
+            stream.Write(BitConverter.GetBytes((ushort)bytes.Length));
+            stream.Write(bytes);
+        }
+        var fs = new NPOI.POIFS.FileSystem.POIFSFileSystem();
+        fs.CreateDocument(new MemoryStream(stream.ToArray()), "Book");
+        using var output = new MemoryStream();
+        fs.WriteFileSystem(output);
+        return output.ToArray();
     }
 
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
