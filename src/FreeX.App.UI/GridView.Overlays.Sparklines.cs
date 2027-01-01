@@ -252,12 +252,15 @@ public partial class GridView
         CellColor firstColor,
         CellColor lastColor,
         Dictionary<CellColor, SolidColorBrush>? brushCache,
-        double? overrideMaxAbs)
+        double? overrideMaxAbs,
+        double? overrideMin,
+        double? overrideMax)
     {
         var colors = SparklineColumnColorPlanner.ResolveBarColors(
             sparkline, values, seriesColor, negativeColor, highColor, lowColor, firstColor, lastColor);
         var consumer = new ColumnSparklineDrawingConsumer(dc, colors, brushCache);
-        SparklineLayoutPlanner.VisitColumnLayout(values, rect, winLoss, ref consumer, overrideMaxAbs, sparkline.RightToLeft);
+        SparklineLayoutPlanner.VisitColumnLayout(values, rect, winLoss, ref consumer, overrideMaxAbs,
+            sparkline.RightToLeft, overrideMin, overrideMax);
     }
 
     // ── Consumers (zero-allocation streaming) ─────────────────────────────────
@@ -289,8 +292,12 @@ public partial class GridView
             _barIndex = 0;
         }
 
-        public void AcceptBar(Rect rect, bool isNegative) =>
-            _dc.DrawRectangle(BrushForCellColor(_colors[_barIndex++], _brushCache), null, rect);
+        public void AcceptBar(Rect rect, bool isNegative)
+        {
+            var color = _colors[_barIndex++];
+            if (rect.Height > 0)
+                _dc.DrawRectangle(BrushForCellColor(color, _brushCache), null, rect);
+        }
     }
 
     // ── Entry point ───────────────────────────────────────────────────────────
@@ -370,7 +377,7 @@ public partial class GridView
                     dc, sparkline, values, rect,
                     sparkline.Kind == SparklineKind.WinLoss,
                     seriesColor, negativeColor, highColor, lowColor, firstColor, lastColor, _brushCache,
-                    axisScale.MaximumAbsolute);
+                    axisScale.MaximumAbsolute, axisScale.Minimum, axisScale.Maximum);
             }
 
             dc.Pop();
@@ -437,7 +444,7 @@ public partial class GridView
                 dc, sparkline, values, rect,
                 sparkline.Kind == SparklineKind.WinLoss,
                 seriesColor, negativeColor, highColor, lowColor, firstColor, lastColor, brushCache,
-                axisScale.MaximumAbsolute);
+                axisScale.MaximumAbsolute, axisScale.Minimum, axisScale.Maximum);
         }
 
         dc.Pop();
