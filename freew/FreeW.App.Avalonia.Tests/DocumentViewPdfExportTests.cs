@@ -1112,6 +1112,57 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExportsWaveCharacterBorder() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Wave border", RunFormatting.Default with
+            {
+                CharacterBorder = new ParagraphBorder("#7F6000", 1, BottomOnly: true)
+                {
+                    LineStyle = BorderLineStyle.Wave,
+                },
+            }));
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var group = view.BuildPdfContent().Pages[0].Ops.OfType<PdfOpacityGroup>()
+                .Single(op => op.Opacity == TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            var path = group.Ops.OfType<PdfPath>().Single();
+            path.StrokeColor.Should().Be(new PdfColor(0x7F, 0x60, 0x00));
+            path.Contours.Should().ContainSingle();
+            path.Contours[0].Segments.Count.Should().BeGreaterThan(2);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsBothStrokesOfDoubleCharacterBorder() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Double border", RunFormatting.Default with
+            {
+                CharacterBorder = new ParagraphBorder("#7F6000", 1.5)
+                {
+                    LineStyle = BorderLineStyle.Double,
+                    Left = false,
+                    Right = false,
+                },
+            }));
+            document.Blocks.Add(paragraph);
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var border = view.BuildPdfContent().Pages[0].Ops.OfType<PdfPath>()
+                .Single(path => path.StrokeColor == new PdfColor(0x7F, 0x60, 0x00));
+            border.Contours.Should().HaveCount(4, "top and bottom each have two strokes");
+            border.StrokeDash.Should().BeNull();
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsSuperscriptAndSubscriptScaleAndBaselines() =>
         Session.Dispatch(() =>
         {
@@ -1400,6 +1451,50 @@ public sealed class DocumentViewPdfExportTests
                     (op.Y + op.Height).Should().BeLessThanOrEqualTo(page.HeightPoints + 0.01);
                 }
             }
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsWaveParagraphBorder() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("Wave paragraph border")
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    Border = new ParagraphBorder("#C00000", 1, BottomOnly: true) { LineStyle = BorderLineStyle.Wave },
+                },
+            });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var group = view.BuildPdfContent().Pages[0].Ops.OfType<PdfOpacityGroup>()
+                .Single(op => op.Opacity == TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            var path = group.Ops.OfType<PdfPath>().Single();
+            path.StrokeColor.Should().Be(new PdfColor(0xC0, 0x00, 0x00));
+            path.Contours.Should().ContainSingle();
+            path.Contours[0].Segments.Count.Should().BeGreaterThan(2);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsDoubleParagraphBorderEdges() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("Double paragraph border")
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    Border = new ParagraphBorder("#C00000", 1.5) { LineStyle = BorderLineStyle.Double, Right = false },
+                },
+            });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var border = view.BuildPdfContent().Pages[0].Ops.OfType<PdfPath>()
+                .Single(path => path.StrokeColor == new PdfColor(0xC0, 0x00, 0x00));
+            border.Contours.Should().HaveCount(6, "each of the three authored edges has two strokes");
+            border.StrokeDash.Should().BeNull();
         }, CancellationToken.None);
 
     [Fact]

@@ -4545,14 +4545,30 @@ public sealed partial class DocumentView : Control
                         [Free.Shared.Pdf.PdfPathSegment.LineTo(new Free.Shared.Pdf.PdfPathPoint(x2, y2))],
                         Closed: false);
 
-                if (decorationPlan.DrawTopBorder)
-                    contours.Add(Edge(left, top, right, top));
-                if (decorationPlan.DrawLeftBorder)
-                    contours.Add(Edge(left, top, left, bottom));
-                if (decorationPlan.DrawBottomBorder)
-                    contours.Add(Edge(left, bottom, right, bottom));
-                if (decorationPlan.DrawRightBorder)
-                    contours.Add(Edge(right, top, right, bottom));
+                if (border.LineStyle == BorderLineStyle.Wave)
+                {
+                    AppendPdfWaveBorderContours(contours, BorderStrokePlanner.WaveBorderStrokes(
+                        0, 0, (right - left) * PxPerPoint, (top - bottom) * PxPerPoint,
+                        decorationPlan.DrawTopBorder, decorationPlan.DrawLeftBorder,
+                        decorationPlan.DrawBottomBorder, decorationPlan.DrawRightBorder),
+                        (sx, sy) => new(left + sx / PxPerPoint, top - sy / PxPerPoint));
+                }
+                else if (border.LineStyle == BorderLineStyle.Double)
+                {
+                    foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
+                                 0, 0, (right - left) * PxPerPoint, (top - bottom) * PxPerPoint,
+                                 decorationPlan.BorderWidthDip, decorationPlan.DrawTopBorder,
+                                 decorationPlan.DrawLeftBorder, decorationPlan.DrawBottomBorder, decorationPlan.DrawRightBorder))
+                        contours.Add(Edge(left + stroke.X1 / PxPerPoint, top - stroke.Y1 / PxPerPoint,
+                            left + stroke.X2 / PxPerPoint, top - stroke.Y2 / PxPerPoint));
+                }
+                else
+                {
+                    if (decorationPlan.DrawTopBorder) contours.Add(Edge(left, top, right, top));
+                    if (decorationPlan.DrawLeftBorder) contours.Add(Edge(left, top, left, bottom));
+                    if (decorationPlan.DrawBottomBorder) contours.Add(Edge(left, bottom, right, bottom));
+                    if (decorationPlan.DrawRightBorder) contours.Add(Edge(right, top, right, bottom));
+                }
 
                 Free.Shared.Pdf.PdfDashPattern? dash = border.LineStyle switch
                 {
@@ -4560,12 +4576,15 @@ public sealed partial class DocumentView : Control
                     BorderLineStyle.Dotted => new Free.Shared.Pdf.PdfDashPattern([1 / PxPerPoint, 2 / PxPerPoint]),
                     _ => null,
                 };
-                pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfPath(
+                var borderPath = new Free.Shared.Pdf.PdfPath(
                     contours,
                     FillColor: null,
                     StrokeColor: ParseColor(border.ColorHex),
                     StrokeWidth: decorationPlan.BorderWidthDip / PxPerPoint,
-                    StrokeDash: dash));
+                    StrokeDash: dash);
+                pagesOps[runPageIndex].Add(border.LineStyle == BorderLineStyle.Wave
+                    ? new Free.Shared.Pdf.PdfOpacityGroup(TableCellBorderVisualPlanner.WaveStrokeOpacity, [borderPath])
+                    : borderPath);
             }
 
             var decorationLineWidthPt = Math.Max(1, fontSizePt * PxPerPoint / 14) / PxPerPoint;
@@ -6595,6 +6614,32 @@ public sealed partial class DocumentView : Control
         return byPage;
     }
 
+    private static void AppendPdfWaveBorderContours(
+        List<Free.Shared.Pdf.PdfPathContour> contours, IReadOnlyList<BorderStroke> strokes,
+        Func<double, double, Free.Shared.Pdf.PdfPathPoint> point)
+    {
+        var segments = new List<Free.Shared.Pdf.PdfPathSegment>();
+        Free.Shared.Pdf.PdfPathPoint start = default;
+        BorderStroke? previous = null;
+        void Flush()
+        {
+            if (segments.Count == 0) return;
+            contours.Add(new(start, segments.ToArray(), Closed: false));
+            segments.Clear();
+        }
+        foreach (var stroke in strokes)
+        {
+            if (previous is not { } last || last.X2 != stroke.X1 || last.Y2 != stroke.Y1)
+            {
+                Flush();
+                start = point(stroke.X1, stroke.Y1);
+            }
+            segments.Add(Free.Shared.Pdf.PdfPathSegment.LineTo(point(stroke.X2, stroke.Y2)));
+            previous = stroke;
+        }
+        Flush();
+    }
+
     private IReadOnlyDictionary<int, IReadOnlyList<Free.Shared.Pdf.PdfDrawOp>> BuildPdfParagraphDecorationOps(
         double pageHeightPt)
     {
@@ -6647,37 +6692,53 @@ public sealed partial class DocumentView : Control
             var right = x + width;
             var bottom = y;
             var top = y + height;
-            if (border.Top
-                && !border.BottomOnly
-                && rect.Top >= pageTopDip - 0.01
-                && rect.Top <= pageBottomDip + 0.01)
-                AddEdge(left, top, right, top);
-            if ((border.Bottom || border.BottomOnly)
-                && rect.Bottom >= pageTopDip - 0.01
-                && rect.Bottom <= pageBottomDip + 0.01)
+            var drawTop = border.Top && !border.BottomOnly
+                && rect.Top >= pageTopDip - 0.01 && rect.Top <= pageBottomDip + 0.01;
+            var drawBottom = (border.Bottom || border.BottomOnly)
+                && rect.Bottom >= pageTopDip - 0.01 && rect.Bottom <= pageBottomDip + 0.01;
+            var drawLeft = border.Left && !border.BottomOnly;
+            var drawRight = border.Right && !border.BottomOnly;
+            var widthPt = Math.Max(0.5 / PxPerPoint, border.WidthPt);
+            if (border.LineStyle == BorderLineStyle.Wave)
             {
-                AddEdge(left, bottom, right, bottom);
+                AppendPdfWaveBorderContours(contours, BorderStrokePlanner.WaveBorderStrokes(
+                    0, 0, clipped.Width, clipped.Height, drawTop, drawLeft, drawBottom, drawRight),
+                    (sx, sy) => new(left + sx / PxPerPoint, top - sy / PxPerPoint));
             }
-            if (border.Left && !border.BottomOnly)
-                AddEdge(left, bottom, left, top);
-            if (border.Right && !border.BottomOnly)
-                AddEdge(right, bottom, right, top);
+            else if (border.LineStyle == BorderLineStyle.Double)
+            {
+                foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
+                             0, 0, clipped.Width, clipped.Height, widthPt * PxPerPoint,
+                             drawTop, drawLeft, drawBottom, drawRight))
+                    AddEdge(left + stroke.X1 / PxPerPoint, top - stroke.Y1 / PxPerPoint,
+                        left + stroke.X2 / PxPerPoint, top - stroke.Y2 / PxPerPoint);
+            }
+            else
+            {
+                if (drawTop) AddEdge(left, top, right, top);
+                if (drawBottom) AddEdge(left, bottom, right, bottom);
+                if (drawLeft) AddEdge(left, bottom, left, top);
+                if (drawRight) AddEdge(right, bottom, right, top);
+            }
             if (contours.Count == 0)
                 continue;
 
-            var widthPt = Math.Max(0.5 / PxPerPoint, border.WidthPt);
             var dash = border.LineStyle switch
             {
                 BorderLineStyle.Dashed => new Free.Shared.Pdf.PdfDashPattern([4 * widthPt, 3 * widthPt]),
                 BorderLineStyle.Dotted => new Free.Shared.Pdf.PdfDashPattern([widthPt, 2 * widthPt]),
                 _ => null,
             };
-            ops.Add(new Free.Shared.Pdf.PdfPath(
+            var path = new Free.Shared.Pdf.PdfPath(
                 contours,
                 FillColor: null,
                 StrokeColor: ParseColor(border.ColorHex),
                 StrokeWidth: widthPt,
-                StrokeDash: dash));
+                StrokeDash: dash);
+            if (border.LineStyle == BorderLineStyle.Wave)
+                ops.Add(new Free.Shared.Pdf.PdfOpacityGroup(TableCellBorderVisualPlanner.WaveStrokeOpacity, [path]));
+            else
+                ops.Add(path);
         }
 
         return byPage.ToDictionary(
@@ -17672,6 +17733,25 @@ public sealed partial class DocumentView : Control
             return;
 
         var pen = ParagraphBorderPen(border);
+        if (border.LineStyle == BorderLineStyle.Wave)
+        {
+            using var opacity = context.PushOpacity(TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            foreach (var stroke in BorderStrokePlanner.WaveBorderStrokes(
+                         rect.Left, rect.Top, rect.Right, rect.Bottom,
+                         border.Top && !border.BottomOnly, border.Left && !border.BottomOnly,
+                         border.Bottom || border.BottomOnly, border.Right && !border.BottomOnly))
+                context.DrawLine(pen, new Point(stroke.X1, stroke.Y1), new Point(stroke.X2, stroke.Y2));
+            return;
+        }
+        if (border.LineStyle == BorderLineStyle.Double)
+        {
+            foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
+                         rect.Left, rect.Top, rect.Right, rect.Bottom, pen.Thickness,
+                         border.Top && !border.BottomOnly, border.Left && !border.BottomOnly,
+                         border.Bottom || border.BottomOnly, border.Right && !border.BottomOnly))
+                context.DrawLine(pen, new Point(stroke.X1, stroke.Y1), new Point(stroke.X2, stroke.Y2));
+            return;
+        }
         if (border.Top && !border.BottomOnly)
             context.DrawLine(pen, new Point(rect.Left, rect.Top), new Point(rect.Right, rect.Top));
         if (border.Bottom || border.BottomOnly)
@@ -17707,8 +17787,38 @@ public sealed partial class DocumentView : Control
 
         var rect = new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight);
         var pen = RunBorderPen(plan);
+        if (plan.Border.LineStyle == BorderLineStyle.Wave)
+        {
+            if (AdjacentGlyphSharesBorder(placedIndex - 1, pc, plan))
+                return;
+
+            var last = placedIndex;
+            var left = rect.Left;
+            var right = rect.Right;
+            while (AdjacentGlyphSharesBorder(last + 1, _placed[last], plan))
+            {
+                var next = _placed[++last];
+                left = Math.Min(left, next.X);
+                right = Math.Max(right, next.X + Math.Max(1, next.W));
+            }
+            using var opacity = context.PushOpacity(TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            foreach (var stroke in BorderStrokePlanner.WaveBorderStrokes(
+                         left, rect.Top, right, rect.Bottom, plan.DrawTopBorder, plan.DrawLeftBorder,
+                         plan.DrawBottomBorder, plan.DrawRightBorder))
+                context.DrawLine(pen, new Point(stroke.X1, stroke.Y1), new Point(stroke.X2, stroke.Y2));
+            return;
+        }
         var drawLeft = plan.DrawLeftBorder && !AdjacentGlyphSharesBorder(placedIndex - 1, pc, plan);
         var drawRight = plan.DrawRightBorder && !AdjacentGlyphSharesBorder(placedIndex + 1, pc, plan);
+
+        if (plan.Border.LineStyle == BorderLineStyle.Double)
+        {
+            foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
+                         rect.Left, rect.Top, rect.Right, rect.Bottom, plan.BorderWidthDip,
+                         plan.DrawTopBorder, drawLeft, plan.DrawBottomBorder, drawRight))
+                context.DrawLine(pen, new Point(stroke.X1, stroke.Y1), new Point(stroke.X2, stroke.Y2));
+            return;
+        }
 
         if (plan.DrawTopBorder)
             context.DrawLine(pen, new Point(rect.Left, rect.Top), new Point(rect.Right, rect.Top));
@@ -17729,6 +17839,10 @@ public sealed partial class DocumentView : Control
         if (adjacent.Sentinel
             || adjacent.Block != current.Block
             || adjacent.IsCell != current.IsCell
+            || adjacent.IsCell && (adjacent.CellRow != current.CellRow || adjacent.CellCol != current.CellCol
+                || adjacent.CellParaIdx != current.CellParaIdx)
+            || Math.Min(Math.Abs(adjacent.X - (current.X + current.W)),
+                Math.Abs(current.X - (adjacent.X + adjacent.W))) > 1
             || Math.Abs(adjacent.Y - current.Y) > 0.5)
             return false;
 

@@ -194,6 +194,21 @@ public sealed class PresentationMediaTranscriptPlannerTests
     }
 
     [Fact]
+    public void WebVttMultilineCue_IsPreservedWhenAuthoringAndReplacing()
+    {
+        var media = new MediaInfo { IsVideo = true };
+        var descriptor = new PresentationMediaCaptionTrackAuthoringDescriptor(
+            "English", "en-US", "captions.vtt",
+            "WEBVTT\n\n00:00.000 --> 00:01.000\n<v Speaker>First line\nSecond line</v>");
+
+        PresentationMediaTranscriptPlanner.CreateInternalCaptionTrack(media, descriptor).Succeeded.Should().BeTrue();
+        PresentationMediaTranscriptPlanner.ReplaceInternalCaptionTrack(media, 0, descriptor).Succeeded.Should().BeTrue();
+
+        Encoding.UTF8.GetString(media.CaptionTracks.Single().Bytes)
+            .Should().Contain("<v Speaker>First line\r\nSecond line</v>");
+    }
+
+    [Fact]
     public void WebVttStyleSheet_IsPreservedWhenReplacingAnInternalTrack()
     {
         var media = new MediaInfo { IsVideo = true };

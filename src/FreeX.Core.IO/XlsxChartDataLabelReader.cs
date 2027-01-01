@@ -100,7 +100,7 @@ internal static class XlsxChartDataLabelReader
             chart.ShowDataLabelBubbleSize = XlsxChartScalarReader.IsTrue(dataLabels.Element(ChartNs + "showBubbleSize")?.Attribute("val")?.Value);
             chart.ShowDataLabelCategoryName = XlsxChartScalarReader.IsTrue(dataLabels.Element(ChartNs + "showCatName")?.Attribute("val")?.Value);
             chart.ShowDataLabelSeriesName = XlsxChartScalarReader.IsTrue(dataLabels.Element(ChartNs + "showSerName")?.Attribute("val")?.Value);
-            chart.ShowDataLabelPercentage = ChartTypeSupport.SupportsPercentageDataLabels(chart.Type)
+            chart.ShowDataLabelPercentage = ChartTypeSupport.SupportsPercentageDataLabels(chart)
                 && XlsxChartScalarReader.IsTrue(dataLabels.Element(ChartNs + "showPercent")?.Attribute("val")?.Value);
             chart.ShowDataLabelCallouts = XlsxChartScalarReader.IsTrue(dataLabels.Element(ChartNs + "showLeaderLines")?.Attribute("val")?.Value);
 
@@ -229,7 +229,7 @@ internal static class XlsxChartDataLabelReader
         chart.ShowDataLabelLegendKey = first.ShowLegendKey == true;
         chart.ShowDataLabelBubbleSize = first.ShowBubbleSize == true;
         chart.ShowDataLabelPercentage = first.ShowPercentage == true &&
-            ChartTypeSupport.SupportsPercentageDataLabels(chart.Type);
+            ChartTypeSupport.SupportsPercentageDataLabels(chart);
         if (first.Position is { } position)
             chart.DataLabelPosition = position;
 

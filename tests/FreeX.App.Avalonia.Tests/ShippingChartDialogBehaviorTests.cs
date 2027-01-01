@@ -610,6 +610,20 @@ public sealed class ShippingChartDialogBehaviorTests
         });
     }, ChartType.Line);
 
+    [Fact]
+    public Task SecondaryAxisToggle_EnablesLastSeriesAndSurvivesHistoryAndSave() => Run(async f =>
+    {
+        f.Chart.ShowSecondaryAxis.Should().BeFalse();
+        var before = f.Capture();
+        var invoke = typeof(ShippingMainWindow).GetMethod("CycleChartSecondaryAxis", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        invoke.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.ShowSecondaryAxis.Should().BeTrue();
+            chart.SecondaryAxisSeriesIndexes.Should().Equal(2);
+        });
+    });
+
     [Theory]
     [InlineData(ChartElementKind.Series)]
     [InlineData(ChartElementKind.DataPoint)]

@@ -164,7 +164,7 @@ public sealed partial class NativeJsonAdapter
         chart.DataLabelAngle = Math.Clamp(chart.DataLabelAngle, -90, 90);
         chart.DataLabelLeaderLineThickness = Math.Clamp(chart.DataLabelLeaderLineThickness, 0.5, 10);
         chart.DataLabelLeaderLineDashStyle = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.DataLabelLeaderLineDashStyle, ChartLineDashStyle.Solid);
-        if (!ChartTypeSupport.SupportsPercentageDataLabels(chart.Type))
+        if (!ChartTypeSupport.SupportsPercentageDataLabels(chart))
             chart.ShowDataLabelPercentage = false;
         chart.TrendlineType = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.TrendlineType, ChartTrendlineType.Linear);
         chart.TrendlinePeriod = Math.Max(2, chart.TrendlinePeriod);
@@ -456,7 +456,8 @@ public sealed partial class NativeJsonAdapter
 
     private static ChartSeriesFormat ClampSeriesFormat(ChartType chartType, ChartSeriesFormat format)
     {
-        var supportsMarkers = ChartTypeSupport.SupportsSeriesMarkers(chartType);
+        // A radar series keeps its marker (symbol "none" on a plain radar chart) as .xlsx does.
+        var supportsMarkers = ChartTypeSupport.SupportsSeriesMarkers(chartType) || chartType == ChartType.Radar;
         var supportsSmooth = chartType is ChartType.Line or ChartType.ThreeDLine or ChartType.Scatter;
         var supportsInvertIfNegative = ChartTypeSupport.SupportsInvertIfNegative(chartType);
         return format with

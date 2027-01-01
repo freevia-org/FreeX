@@ -756,9 +756,10 @@ public static class ChartAxisPlanner
     {
         ArgumentNullException.ThrowIfNull(chart);
 
+        var seriesCount = ChartOptionCycler.GetSeriesCount(chart);
         return new ChartLayoutOptions(
             ShowSecondaryAxis: !chart.ShowSecondaryAxis,
-            SecondaryAxisSeriesIndexes: !chart.ShowSecondaryAxis && ChartOptionCycler.GetSeriesCount(chart) == 1 ? [0] : []);
+            SecondaryAxisSeriesIndexes: !chart.ShowSecondaryAxis && seriesCount > 0 ? [seriesCount - 1] : []);
     }
 
     public static ChartLayoutOptions PlanQuickCommand(

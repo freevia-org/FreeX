@@ -225,6 +225,29 @@ public sealed class ChartFormatPanePlannerTests
     }
 
     [Fact]
+    public void Percent_stacked_line_label_panes_allow_percentage_at_each_scope()
+    {
+        var chart = Column();
+        chart.Type = ChartType.Line;
+        chart.LineGrouping = ChartLineGrouping.PercentStacked;
+        foreach (var element in new[]
+                 {
+                     ChartElementRef.ForDataLabels(0),
+                     ChartElementRef.ForDataLabel(0, 0)
+                 })
+        {
+            ChartFormatPanePlanner.Build(chart, element).Rows.Select(row => row.Id)
+                .Should().Contain(ChartFormatPanePlanner.RowShowPercentage);
+            ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowShowPercentage, "true")
+                .Should().NotBeNull();
+        }
+
+        chart.LineGrouping = ChartLineGrouping.Standard;
+        ChartFormatPanePlanner.Build(chart, ChartElementRef.ForDataLabels(0)).Rows.Select(row => row.Id)
+            .Should().NotContain(ChartFormatPanePlanner.RowShowPercentage);
+    }
+
+    [Fact]
     public void Every_element_builds_a_pane_and_row_labels_have_resource_keys()
     {
         foreach (var kind in Enum.GetValues<ChartElementKind>())
