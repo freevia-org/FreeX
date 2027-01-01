@@ -53,6 +53,11 @@ public sealed class FunctionArgumentCatalogTests
     }
 
     [Theory]
+    [InlineData("ROUNDUP", 2, "Number", "Num_digits")]
+    [InlineData("ROUNDDOWN", 2, "Number", "Num_digits")]
+    [InlineData("SUMPRODUCT", 1, "Array1", "Array2")]
+    [InlineData("SUBTOTAL", 2, "Function_num", "Ref2")]
+    [InlineData("AGGREGATE", 3, "Function_num", "Ref2")]
     [InlineData("SUMIFS", 3, "Sum_range", "Criteria2")]
     [InlineData("AVERAGEIFS", 3, "Average_range", "Criteria2")]
     [InlineData("COUNTIFS", 2, "Criteria_range1", "Criteria2")]
