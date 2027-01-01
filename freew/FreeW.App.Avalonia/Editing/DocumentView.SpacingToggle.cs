@@ -16,6 +16,24 @@ public sealed partial class DocumentView
             : f with { SpaceAfterPt = enable ? Math.Max(0, spacePt) : 0, SpaceAfterIsSet = true, AfterAutoSpacing = false };
 
         if (IsEditingLocked) return;
+        if (HasTableParagraphTarget)
+        {
+            bool enable;
+            if (_nestedCaret is { } nested)
+            {
+                var ranges = NestedFormattingRanges();
+                if (ranges.Any(r => !IsTableListPathUnlocked(nested.Block, r.Address))) return;
+                enable = ranges.Any(r => Value(r.Paragraph.Formatting, before) <= 0);
+            }
+            else
+            {
+                var targets = CellParagraphTargets();
+                if (targets.Any(t => !IsTableListPathUnlocked(t.Block, null))) return;
+                enable = targets.Any(t => Value(t.Paragraph.Formatting, before) <= 0);
+            }
+            FormatSelectedParagraphs(f => Set(f, enable));
+            return;
+        }
         if (_hfCaret is { } caret)
         {
             var selection = NormalizedHfSelection();
