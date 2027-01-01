@@ -222,6 +222,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         var styleCache = new Dictionary<short, StyleId>();
         var palette = hssf.GetCustomPalette();
         var sheetObjects = new List<(SheetObjectCounts File, Sheet Sheet)>();
+        var unreadFormulaCells = new Dictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), UnreadFormula>>();
         var embeddedCharts = new List<(Sheet Sheet, HSSFSheet Source, IReadOnlyList<EmbeddedChartStream> Charts)>();
         var chartSheets = new List<(Sheet Sheet, HSSFSheet Source)>();
         for (var sheetIndex = 0; sheetIndex < hssf.NumberOfSheets; sheetIndex++)
@@ -264,7 +265,10 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
             LoadSheetLayout(sourceSheet, sheet, palette);
             LoadMergedRegions(sourceSheet, sheet);
-            LoadCells(hssf, sourceSheet, workbook, sheet, styleCache, warnings);
+            var unreadCells = new Dictionary<(uint Row, uint Col), UnreadFormula>();
+            LoadCells(hssf, sourceSheet, workbook, sheet, styleCache, warnings, unreadCells);
+            if (unreadCells.Count > 0)
+                unreadFormulaCells[sheet.Id] = unreadCells;
             if (sourceSheet is HSSFSheet dataTableSheet)
                 LegacyXlsDataTables.Load(dataTableSheet, sheet, warnings);
             if (sourceSheet is HSSFSheet hssfSheet)
@@ -301,7 +305,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             .Take(hssf.NumberOfSheets)
             .Select(sheet => sheet.Id)
             .ToList();
-        RegisterSource(workbook, sourceBytes, sourceSheetIds, styleCache);
+        RegisterSource(workbook, sourceBytes, sourceSheetIds, styleCache,
+            new UnreadFormulaCells(unreadFormulaCells,
+                unreadFormulaCells.Count == 0 ? UnreadFormulaCells.None.LoadedCells : SnapshotLoadedCells(workbook)));
         return workbook;
     }
 
@@ -2597,7 +2603,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         Workbook workbook,
         Sheet sheet,
         Dictionary<short, StyleId> styleCache,
-        List<string> warnings)
+        List<string> warnings,
+        Dictionary<(uint Row, uint Col), UnreadFormula> unreadCells)
     {
         var uses1904DateSystem = workbook.Uses1904DateSystem;
         var unreadFormulas = new List<string>();
@@ -2612,7 +2619,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 var address = new ModelCellAddress(sheet.Id, ToModelIndex(sourceCell.RowIndex), ToModelIndex(sourceCell.ColumnIndex));
                 var cell = MapCell(sourceCell, uses1904DateSystem);
                 if (sourceCell.CellType == CellType.Formula && !cell.HasFormula && !LegacyXlsDataTables.IsResultCell(sourceCell))
+                {
                     unreadFormulas.Add(new CellReference(sourceCell.RowIndex, sourceCell.ColumnIndex).FormatAsString());
+                    // An array formula is written back whole or not at all: its cells keep values.
+                    if (!sourceCell.IsPartOfArrayFormulaGroup && UnreadFormulaTokens(sourceWorkbook, sourceCell) is { } tokens)
+                        unreadCells[(address.Row, address.Col)] = new UnreadFormula(cell.Value, tokens);
+                }
                 var styleId = GetStyleId(sourceWorkbook, workbook, sourceCell.CellStyle, styleCache);
                 LoadCellAnnotations(sourceCell, address, sheet);
 
@@ -2689,7 +2701,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             var shown = unreadFormulas.Count <= 10 ? string.Join(", ", unreadFormulas)
                 : string.Join(", ", unreadFormulas.Take(10)) + $" and {unreadFormulas.Count - 10} more";
             warnings.Add($"[formulas]: On sheet '{sheet.Name}', FreeX cannot read the formula in {shown}. " +
-                         "Each cell keeps the value it last showed, and saving the workbook writes that value in place of the formula.");
+                         "Each cell keeps the value it last showed. Saving to the Excel 97-2003 format keeps the formula as the file has it " +
+                         "while every cell that came from the file is unchanged and in its place; after any such cell is changed, moved or deleted, " +
+                         "or in another format, saving writes the value in place of the formula.");
         }
     }
 
@@ -3226,6 +3240,29 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            return null;
+        }
+    }
+
+    // The tokens of a formula FreeX cannot read, as the file has them. A name the file does not
+    // have shows #REF! in Excel; written as it is, it would name whatever name a save adds there.
+    private static NPOI.SS.Formula.PTG.Ptg[]? UnreadFormulaTokens(NPOIWorkbook sourceWorkbook, NPOICell sourceCell)
+    {
+        if (sourceCell is not HSSFCell { CellValueRecord: NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula } ||
+            sourceWorkbook is not HSSFWorkbook hssf)
+            return null;
+        try
+        {
+            var nameCount = hssf.Workbook.NumNames;
+            return formula.FormulaTokens
+                .Select(token => token is NPOI.SS.Formula.PTG.NamePtg name && name.Index >= nameCount
+                    ? NPOI.SS.Formula.PTG.ErrPtg.REF_INVALID
+                    : token)
+                .ToArray();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Its tokens cannot be taken either: the cell is saved with its value.
             return null;
         }
     }
