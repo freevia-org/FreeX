@@ -8219,7 +8219,7 @@ public sealed partial class DocumentView : RichTextBox
         return element;
     }
 
-    private Canvas BuildFloatingShapeTextVisual(DrawingObjectTextPlan text, double widthPx, double heightPx)
+    internal static Canvas BuildFloatingShapeTextVisual(DrawingObjectTextPlan text, double widthPx, double heightPx)
     {
         var isRotated = text.Direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
         var layoutWidth = isRotated ? heightPx : widthPx;
@@ -13833,7 +13833,7 @@ public sealed partial class DocumentView : RichTextBox
         {
             if (shape.IsFloating)
                 return BuildFloatingAnchorRun(run, document, new AnchorMarker(Shape: shape));
-            return WrapHyperlinkIfNeeded(run, BuildShapeRun(shape, effectSet));
+            return WrapHyperlinkIfNeeded(run, BuildShapeRun(shape, effectSet, document));
         }
 
         if (run.Chart is { } chart)
@@ -17285,7 +17285,7 @@ public sealed partial class DocumentView : RichTextBox
     private static void ApplyObjectEffect(FrameworkElement element, DocumentEffectSet effectSet) =>
         element.Effect = CreateObjectEffect(effectSet);
 
-    private static InlineUIContainer BuildShapeRun(Shape shape, DocumentEffectSet effectSet)
+    private static InlineUIContainer BuildShapeRun(Shape shape, DocumentEffectSet effectSet, TextDocument document)
     {
         var widthPx = shape.WidthPt * PxPerPoint;
         var heightPx = shape.HeightPt * PxPerPoint;
@@ -17318,10 +17318,12 @@ public sealed partial class DocumentView : RichTextBox
             ? Math.Max(1, shape.OutlineWidthPt * PxPerPoint)
             : strokeThickness;
 
+        var textPlan = LinkedTextBoxFlowPlanner.BuildTextPlan(shape, document, _renderReviewDisplayPolicy);
+        var textVisual = textPlan is null ? null : BuildFloatingShapeTextVisual(textPlan, widthPx, heightPx);
         FrameworkElement element;
         if (PresetShapeGeometry.ResolveRenderGeometry(shape) is { } cg)
         {
-            element = PresetShapeInlineVisual.Build(shape, cg, widthPx, heightPx, fill, stroke, outlineThickness);
+            element = PresetShapeInlineVisual.Build(shape, cg, widthPx, heightPx, fill, stroke, outlineThickness, textVisual);
         }
         else if (shape.Kind == ShapeKind.Ellipse)
         {
@@ -17333,6 +17335,13 @@ public sealed partial class DocumentView : RichTextBox
                 Stroke = stroke,
                 StrokeThickness = outlineThickness,
             };
+            if (textVisual is not null)
+            {
+                var grid = new Grid { Width = widthPx, Height = heightPx };
+                grid.Children.Add(element);
+                grid.Children.Add(textVisual);
+                element = grid;
+            }
         }
         else
         {
@@ -17345,22 +17354,8 @@ public sealed partial class DocumentView : RichTextBox
                 BorderThickness = new Thickness(outlineThickness),
                 CornerRadius = shape.Kind == ShapeKind.RoundedRectangle ? new CornerRadius(6) : new CornerRadius(0),
             };
-            if (shape.HasText)
-            {
-                var textBlock = new TextBlock
-                {
-                    Text = shape.PlainText,
-                    Margin = new Thickness(4),
-                    TextWrapping = TextWrapping.Wrap,
-                    VerticalAlignment = VerticalAlignment.Top,
-                };
-                // Apply LayoutTransform for rotated text directions.
-                if (shape.TextDirection == ShapeTextDirection.Rotate90)
-                    textBlock.LayoutTransform = new RotateTransform(90);
-                else if (shape.TextDirection == ShapeTextDirection.Rotate270)
-                    textBlock.LayoutTransform = new RotateTransform(270);
-                border.Child = textBlock;
-            }
+            if (textVisual is not null)
+                border.Child = textVisual;
             element = border;
         }
 
@@ -18022,7 +18017,7 @@ public sealed partial class DocumentView : RichTextBox
             return;
 
         CommitToModel();
-        var container = BuildShapeRun(shape, DocumentEffectSet.FromTheme(_model.Theme));
+        var container = BuildShapeRun(shape, DocumentEffectSet.FromTheme(_model.Theme), _model);
         var caret = CaretPosition.GetInsertionPosition(LogicalDirection.Forward) ?? CaretPosition;
         if (caret.Paragraph is { } paragraph)
             paragraph.Inlines.Add(container);
