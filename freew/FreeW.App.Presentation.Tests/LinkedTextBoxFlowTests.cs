@@ -4,6 +4,41 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class LinkedTextBoxFlowTests
 {
+    [Fact]
+    public void LinkedStory_ResolvesParagraphAndCharacterStylesBeforeDirectFormatting()
+    {
+        var (doc, owner, next) = Chain();
+        doc.DefaultRun = new RunFormatting { FontFamily = "Calibri", FontSizePt = 11 };
+        doc.Styles["Box"] = new DocumentStyle
+        {
+            Id = "Box", Name = "Box", Run = new RunFormatting { Bold = true, FontSizePt = 16 },
+            Paragraph = new ParagraphFormatting { Alignment = TextAlignment.Center, AlignmentIsSet = true }
+        };
+        doc.Styles["Em"] = new DocumentStyle
+        {
+            Id = "Em", Name = "Em", Run = new RunFormatting { Italic = true, ColorHex = "#4472C4" }
+        };
+        var paragraph = owner.TextParagraphs[0];
+        paragraph.StyleId = "Box";
+        var run = paragraph.Runs[0];
+        run.StyleId = "Em";
+        run.Formatting = new RunFormatting { FontSizePt = 18, ExplicitlyOff = RunToggleOverrides.Bold };
+
+        foreach (var frame in new[] { owner, next })
+        {
+            var plan = LinkedTextBoxFlowPlanner.BuildTextPlan(frame, doc)!;
+            var projected = plan.Paragraphs[0];
+            projected.Alignment.Should().Be(TextAlignment.Center);
+            var format = projected.Runs[0].Formatting;
+            format.FontFamily.Should().Be("Calibri");
+            format.FontSizePt.Should().Be(18);
+            format.Bold.Should().BeFalse();
+            format.Italic.Should().BeTrue();
+            format.ColorHex.Should().Be("#4472C4");
+        }
+        run.Formatting.FontFamily.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(ReviewDisplayMode.AllMarkup, "oldnew")]
     [InlineData(ReviewDisplayMode.SimpleMarkup, "new")]
