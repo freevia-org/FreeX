@@ -148,7 +148,14 @@ public sealed partial class DocumentView
     private void InsertEquationAtCaret(Equation equation)
     {
         var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
-        if (IsEditingLocked || !permission.IsAllowed || permission.RequiresTrackedChanges) return;
+        if (IsEditingLocked || !permission.IsAllowed || permission.RequiresTrackedChanges && !TrackChangesEnabled) return;
+        var equationRun = Run.FromEquation(equation);
+        if (TrackChangesEnabled)
+        {
+            equationRun.Revision = RevisionKind.Inserted;
+            equationRun.RevisionAuthor = RevisionAuthor;
+            equationRun.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+        }
         if (_nestedCaret is null && _cellCaret is null && _hfCaret is null && _shapeCaret is null
             && NormalizedSelection() is { } selection)
         {
@@ -200,7 +207,7 @@ public sealed partial class DocumentView
             try
             {
                 MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(nested.Block, nested.Address, target =>
-                    RevisionEditPlanner.InsertRunAtOffset(target, nestedOffset, Run.FromEquation(equation))));
+                    RevisionEditPlanner.InsertRunAtOffset(target, nestedOffset, equationRun)));
                 if (equation.IsDisplayMath) MutationBus.Execute(new ReplaceEquationCommand(equation, equation));
             }
             finally { MutationBus.CommitUndoGroup("Insert Equation"); }
@@ -222,7 +229,7 @@ public sealed partial class DocumentView
             {
                 MutationBus.Execute(new ReplaceTableCellParagraphRunsCommand(cell.TableBlock,
                     new TableParagraphAddress(cell.Row, projected[0].CellIndex, cell.ParaIdx), target =>
-                    RevisionEditPlanner.InsertRunAtOffset(target, cellOffset, Run.FromEquation(equation))));
+                    RevisionEditPlanner.InsertRunAtOffset(target, cellOffset, equationRun)));
                 if (equation.IsDisplayMath) MutationBus.Execute(new ReplaceEquationCommand(equation, equation));
             }
             finally { MutationBus.CommitUndoGroup("Insert Equation"); }
@@ -234,7 +241,7 @@ public sealed partial class DocumentView
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
             || HasLockedContentControl(paragraph))
         {
-            InsertObjectRun(Run.FromEquation(equation));
+            if (!TrackChangesEnabled) InsertObjectRun(equationRun);
             return;
         }
 
@@ -245,7 +252,7 @@ public sealed partial class DocumentView
         try
         {
             MutationBus.Execute(new ReplaceParagraphRunsCommand(index, target =>
-                RevisionEditPlanner.InsertRunAtOffset(target, offset, Run.FromEquation(equation))));
+                RevisionEditPlanner.InsertRunAtOffset(target, offset, equationRun)));
             if (equation.IsDisplayMath) MutationBus.Execute(new ReplaceEquationCommand(equation, equation));
             if (ownsGroup) MutationBus.CommitUndoGroup("Insert Equation");
         }

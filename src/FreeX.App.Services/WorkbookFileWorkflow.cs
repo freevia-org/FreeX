@@ -285,7 +285,10 @@ public sealed class WorkbookFileWorkflow
                     SkippedCleanWrite: true);
             }
 
-            var targetValidationMessage = _validateSaveTarget?.Invoke(request.Target);
+            // Both hosts save through here: an Excel 5.0/95 original is never written over while
+            // FreeX holds the workbook without some of its contents.
+            var targetValidationMessage = _validateSaveTarget?.Invoke(request.Target) ??
+                                          LegacyXlsFileAdapter.Excel95OverwriteRefusal(request.GetCurrentWorkbook(), request.Target.Path);
             if (!string.IsNullOrWhiteSpace(targetValidationMessage))
             {
                 return new WorkbookSaveWorkflowResult(

@@ -250,7 +250,9 @@ public sealed class WorksheetBackgroundPixelTests
                     ? WorksheetBackgroundLayoutPlanner.Rows(sheet, window.Session.Viewport.RowMetrics)[0].Offset
                     : WorksheetBackgroundLayoutPlanner.Columns(sheet, window.Session.Viewport.ColMetrics)[0].Offset;
                 using var after = Render();
-                var phase = (int)Math.Round(offset % 18);
+                // Scrolling moves the cells and their background toward the leading edge: left in a
+                // left-to-right sheet, right in a right-to-left one, where A1 is at the right.
+                var phase = (int)Math.Round(offset % 18) * (rightToLeft && !scrollRows ? -1 : 1);
                 var matches = 0;
                 var mismatches = 0;
                 for (var coordinate = 40; coordinate < 100; coordinate++)

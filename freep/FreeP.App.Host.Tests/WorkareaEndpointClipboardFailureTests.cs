@@ -50,6 +50,8 @@ public sealed class WorkareaEndpointClipboardFailureTests
 
             GetWorkareaSession(window).ExecuteCommand(FreePKeyboardCommand.Cut);
 
+            window.Editor.CurrentSlide!.Shapes.Should().Contain(shape);
+            window.Editor.SelectedShapeIds.Should().ContainSingle().Which.Should().Be(shape.Id);
             GetSlideCountText(window).Should().Contain("clipboard locked",
                 "a failed OS-clipboard write on the keyboard-shortcut Cut path must reach the " +
                 "status bar, exactly like the WPF ribbon Cut button and the Avalonia shell do");

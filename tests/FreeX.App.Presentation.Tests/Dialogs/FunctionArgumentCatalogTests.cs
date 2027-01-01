@@ -53,6 +53,11 @@ public sealed class FunctionArgumentCatalogTests
     }
 
     [Theory]
+    [InlineData("ROUNDUP", 2, "Number", "Num_digits")]
+    [InlineData("ROUNDDOWN", 2, "Number", "Num_digits")]
+    [InlineData("SUMPRODUCT", 1, "Array1", "Array2")]
+    [InlineData("SUBTOTAL", 2, "Function_num", "Ref2")]
+    [InlineData("AGGREGATE", 3, "Function_num", "Ref2")]
     [InlineData("SUMIFS", 3, "Sum_range", "Criteria2")]
     [InlineData("AVERAGEIFS", 3, "Average_range", "Criteria2")]
     [InlineData("COUNTIFS", 2, "Criteria_range1", "Criteria2")]
@@ -76,6 +81,29 @@ public sealed class FunctionArgumentCatalogTests
         specs[0].Name.Should().Be(first);
         specs[^1].Name.Should().Be(last);
         specs.Should().OnlyContain(spec => !string.IsNullOrWhiteSpace(spec.Description));
+    }
+
+    [Theory]
+    [InlineData("SUM", 2, "Number3", 1)]
+    [InlineData("SUBTOTAL", 3, "Ref3", 1)]
+    [InlineData("SUMIFS", 5, "Criteria_range3", 2)]
+    [InlineData("COUNTIFS", 4, "Criteria_range3", 2)]
+    [InlineData("IFS", 4, "Logical_test3", 2)]
+    public void RepeatableArguments_ReturnTheNextGroup(string name, int count, string first, int size)
+    {
+        var group = FunctionArgumentCatalog.GetNextArgumentGroup(name, count);
+        group.Should().HaveCount(size);
+        group[0].Name.Should().Be(first);
+        group.Should().OnlyContain(spec => spec.Optional);
+    }
+
+    [Fact]
+    public void RepeatableArguments_StopAtExcelLimitOrForFixedFunctions()
+    {
+        FunctionArgumentCatalog.GetNextArgumentGroup("SUM", 255).Should().BeEmpty();
+        FunctionArgumentCatalog.GetNextArgumentGroup("SUMIFS", 255).Should().BeEmpty();
+        FunctionArgumentCatalog.GetNextArgumentGroup("SUMIFS", 4).Should().BeEmpty();
+        FunctionArgumentCatalog.GetNextArgumentGroup("IF", 3).Should().BeEmpty();
     }
 
     [Fact]

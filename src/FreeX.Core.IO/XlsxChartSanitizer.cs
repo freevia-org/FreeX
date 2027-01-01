@@ -100,6 +100,7 @@ internal static class XlsxChartSanitizer
         chart.XAxisMajorGridlineColor = null;
         chart.XAxisMinorGridlineColor = null;
         chart.XAxisGridlineThickness = 1;
+        chart.XAxisMinorGridlineThickness = null;
         chart.XAxisMajorTickStyle = ChartAxisTickStyle.Outside;
         chart.XAxisMinorTickStyle = ChartAxisTickStyle.None;
         chart.ShowXAxisLabels = true;
@@ -107,6 +108,7 @@ internal static class XlsxChartSanitizer
         chart.XAxisLabelTextThemeColor = null;
         chart.XAxisLabelFontSizeOverride = null;
         chart.XAxisLabelAngle = 0;
+        chart.XAxisLineSuppressed = false;
         chart.XAxisLineColor = null;
         chart.XAxisLineThickness = 1;
     }
@@ -122,6 +124,7 @@ internal static class XlsxChartSanitizer
         chart.YAxisMajorGridlineColor = null;
         chart.YAxisMinorGridlineColor = null;
         chart.YAxisGridlineThickness = 1;
+        chart.YAxisMinorGridlineThickness = null;
         chart.YAxisMajorTickStyle = ChartAxisTickStyle.Outside;
         chart.YAxisMinorTickStyle = ChartAxisTickStyle.None;
         chart.ShowYAxisLabels = true;
@@ -129,6 +132,7 @@ internal static class XlsxChartSanitizer
         chart.YAxisLabelTextThemeColor = null;
         chart.YAxisLabelFontSizeOverride = null;
         chart.YAxisLabelAngle = 0;
+        chart.YAxisLineSuppressed = false;
         chart.YAxisLineColor = null;
         chart.YAxisLineThickness = 1;
     }

@@ -471,6 +471,14 @@
       "app": "FreeX",
       "gate": "release",
       "platforms": ["windows", "linux", "macos"],
+      "pullRequestPlatforms": ["linux"],
+      "pullRequestImpactPaths": [
+        "src/FreeX.App.Avalonia/**",
+        "src/FreeX.App.Presentation/**",
+        "shared/Free.Shared.Drawing/**",
+        "shared/Free.Shared.Drawing.Avalonia/**",
+        "tests/FreeX.App.Avalonia.CaptureTests/**"
+      ],
       "projects": [
         "tests/FreeX.App.Avalonia.CaptureTests/FreeX.App.Avalonia.CaptureTests.Batch2.csproj",
         "tests/FreeX.App.Avalonia.CaptureTests/FreeX.App.Avalonia.CaptureTests.Batch4.csproj",

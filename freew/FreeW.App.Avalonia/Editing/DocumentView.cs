@@ -30613,7 +30613,7 @@ public sealed partial class DocumentView : Control
     }
 
     private void ToggleHfParagraphFlag(Func<ParagraphFormatting, bool> get,
-        Func<ParagraphFormatting, bool, ParagraphFormatting> set)
+        Func<ParagraphFormatting, bool, ParagraphFormatting> set, bool useEffectiveFormatting = false)
     {
         if (_hfCaret is not { } caret) return;
         var selection = NormalizedHfSelection();
@@ -30624,7 +30624,7 @@ public sealed partial class DocumentView : Control
             if (GetHfParagraph(caret.Target with { ParaIdx = i }) is { } p
                 && !ContentControlInteractionPlanner.IsBlockContentControlLocked(p.BlockContentControl)
                 && !HasLockedContentControl(p))
-                formats.Add(p.Formatting);
+                formats.Add(useEffectiveFormatting ? ResolveParagraphFmt(p) : p.Formatting);
         var value = !(formats.Count > 0 && formats.All(get));
         FormatSelectedParagraphs(f => set(f, value));
     }
@@ -30669,7 +30669,8 @@ public sealed partial class DocumentView : Control
         if (_hfCaret is not null)
         {
             ToggleHfParagraphFlag(f => f.Border is not null,
-                (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null });
+                (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null, BorderIsSet = !v },
+                useEffectiveFormatting: true);
             return;
         }
         if (!TryToggleShapeParagraphFlag(f => f.Border is not null,
@@ -30704,7 +30705,8 @@ public sealed partial class DocumentView : Control
         {
             ToggleHfParagraphFlag(
                 f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
-                (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear });
+                (f, v) => f with { ShadingColorHex = v ? color : null, ShadingPattern = ShadingPattern.Clear, ShadingIsSet = !v },
+                useEffectiveFormatting: true);
             return;
         }
         if (!TryToggleShapeParagraphFlag(
@@ -31140,6 +31142,7 @@ public sealed partial class DocumentView : Control
         {
             FieldKind = RunFieldKind.PageNumber
         });
+        MarkTrackedGalleryParagraph(paragraph);
         _editingSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
@@ -31151,7 +31154,26 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked || _hfCaret is not null)
             return;
 
-        MutationSession.InsertBlockAfter(_caret.Block, DocumentOps.CreateHorizontalRule());
+        var paragraph = DocumentOps.CreateHorizontalRule();
+        MarkTrackedGalleryParagraph(paragraph);
+        MutationSession.InsertBlockAfter(_caret.Block, paragraph);
+    }
+
+    private void MarkTrackedGalleryParagraph(Paragraph paragraph)
+    {
+        if (!TrackChangesEnabled)
+            return;
+
+        var date = _editingSession.RevisionDateXmlForEdit();
+        paragraph.MarkRevision = RevisionKind.Inserted;
+        paragraph.MarkRevisionAuthor = RevisionAuthor;
+        paragraph.MarkRevisionDateXml = date;
+        foreach (var run in paragraph.Runs)
+        {
+            run.Revision = RevisionKind.Inserted;
+            run.RevisionAuthor = RevisionAuthor;
+            run.RevisionDateXml = date;
+        }
     }
 
     /// <summary>
@@ -32885,6 +32907,13 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+
+        if (TrackChangesEnabled && run.Revision == RevisionKind.None)
+        {
+            run.Revision = RevisionKind.Inserted;
+            run.RevisionAuthor = RevisionAuthor;
+            run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+        }
 
         if (_nestedCaret is not null)
         {
