@@ -25,12 +25,12 @@ public static class LinkedTextBoxFlowPlanner
             && source.TextParagraphs.Any(p => p.Runs.Any(r => r.Revision != RevisionKind.None))
             ? ReviewRevisionColorPlanner.BuildAuthorColors(document) : null;
         if (chain is null)
-            return shape.HasText ? DrawingObjectTextLayoutPlanner.BuildTextPlan(shape, review, colors) : null;
+            return shape.HasText ? DrawingObjectTextLayoutPlanner.BuildTextPlan(shape, review, colors, document) : null;
 
         var index = Enumerable.Range(0, chain.Count).First(i => ReferenceEquals(chain[i].Shape, shape));
         var owner = chain[0];
         static bool Rotated(Shape frame) => frame.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
-        return DrawingObjectTextLayoutPlanner.BuildTextPlan(owner.Shape, review, colors) with
+        return DrawingObjectTextLayoutPlanner.BuildTextPlan(owner.Shape, review, colors, document) with
         {
             Direction = shape.TextDirection,
             LinkedFrame = new(index, chain.Select(f => (Rotated(f.Shape) ? f.Shape.WidthPt : f.Shape.HeightPt) * (96.0 / 72)).ToArray(),
