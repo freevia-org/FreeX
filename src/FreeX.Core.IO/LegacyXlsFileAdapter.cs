@@ -3425,7 +3425,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                         FontSuperScript.Sub => CellTextRunVertAlign.Subscript,
                         _ => CellTextRunVertAlign.None,
                     },
-                    DoubleUnderline: font.Underline is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting));
+                    DoubleUnderline: font.Underline is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting,
+                    AccountingUnderline: font.Underline is FontUnderlineType.SingleAccounting or FontUnderlineType.DoubleAccounting));
         }
 
         return runs.Count > 1 || (runs.Count == 1 && runs[0].FontColor is not null) ? runs : null;
@@ -3614,6 +3615,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             style.Italic = font.IsItalic;
             style.Strikethrough = font.IsStrikeout;
             style.Underline = font.Underline != FontUnderlineType.None;
+            style.DoubleUnderline = font.Underline is FontUnderlineType.Double or FontUnderlineType.DoubleAccounting;
+            style.AccountingUnderline = font.Underline is FontUnderlineType.SingleAccounting or FontUnderlineType.DoubleAccounting;
             style.FontColor = GetIndexedColor(sourceWorkbook, font.Color);
         }
 
@@ -3850,6 +3853,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             NPOI.SS.UserModel.HorizontalAlignment.Right => ModelHorizontalAlignment.Right,
             NPOI.SS.UserModel.HorizontalAlignment.Justify => ModelHorizontalAlignment.Justify,
             NPOI.SS.UserModel.HorizontalAlignment.Distributed => ModelHorizontalAlignment.Distributed,
+            NPOI.SS.UserModel.HorizontalAlignment.Fill => ModelHorizontalAlignment.Fill,
+            NPOI.SS.UserModel.HorizontalAlignment.CenterSelection => ModelHorizontalAlignment.CenterAcrossSelection,
             _ => ModelHorizontalAlignment.General
         };
 
@@ -3857,7 +3862,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         alignment switch
         {
             ExcelDataReader.HorizontalAlignment.Left => ModelHorizontalAlignment.Left,
-            ExcelDataReader.HorizontalAlignment.Center or ExcelDataReader.HorizontalAlignment.Centered or ExcelDataReader.HorizontalAlignment.CenteredAcrossSelection => ModelHorizontalAlignment.Center,
+            ExcelDataReader.HorizontalAlignment.Center or ExcelDataReader.HorizontalAlignment.Centered => ModelHorizontalAlignment.Center,
+            ExcelDataReader.HorizontalAlignment.CenteredAcrossSelection => ModelHorizontalAlignment.CenterAcrossSelection,
+            ExcelDataReader.HorizontalAlignment.Filled => ModelHorizontalAlignment.Fill,
             ExcelDataReader.HorizontalAlignment.Right => ModelHorizontalAlignment.Right,
             ExcelDataReader.HorizontalAlignment.Justified => ModelHorizontalAlignment.Justify,
             ExcelDataReader.HorizontalAlignment.Distributed => ModelHorizontalAlignment.Distributed,

@@ -2726,7 +2726,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private static bool HasFontProperties(CellTextRun run) =>
             run.Bold is not null || run.Italic is not null || run.Underline is not null || run.Strikethrough is not null ||
             run.FontName is not null || run.FontSize is not null || run.FontColor is not null ||
-            run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null;
+            run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null || run.AccountingUnderline is not null;
 
         private ModelCellStyle RunStyle(ModelCellStyle baseStyle, CellTextRun run, WorkbookTheme theme)
         {
@@ -2735,6 +2735,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (run.Italic is { } italic) style.Italic = italic;
             if (run.Underline is { } underline) style.Underline = underline;
             if (run.DoubleUnderline is { } doubleUnderline) style.DoubleUnderline = doubleUnderline && style.Underline;
+            if (run.AccountingUnderline is { } accountingUnderline) style.AccountingUnderline = accountingUnderline && style.Underline;
             if (run.Strikethrough is { } strikethrough) style.Strikethrough = strikethrough;
             if (run.FontName is { } fontName)
             {
@@ -2763,13 +2764,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // a new font past this count keeps the cell's font, and the save warns.
         internal const int MaxRunFonts = 1000;
 
+        private static FontUnderlineType UnderlineType(ModelCellStyle style) =>
+            !style.Underline ? FontUnderlineType.None
+            : style.AccountingUnderline ? style.DoubleUnderline ? FontUnderlineType.DoubleAccounting : FontUnderlineType.SingleAccounting
+            : style.DoubleUnderline ? FontUnderlineType.Double : FontUnderlineType.Single;
+
         private IFont? FindFont(ModelCellStyle style, WorkbookTheme theme)
         {
             var name = style.ResolveEffectiveFontName(theme);
             var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
-            var underline = style.DoubleUnderline
-                ? FontUnderlineType.Double
-                : style.Underline ? FontUnderlineType.Single : FontUnderlineType.None;
+            var underline = UnderlineType(style);
             var typeOffset = style.Superscript
                 ? FontSuperScript.Super
                 : style.Subscript ? FontSuperScript.Sub : FontSuperScript.None;
@@ -2781,9 +2785,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var name = style.ResolveEffectiveFontName(theme);
             var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
             var color = PaletteIndex(style.ResolveFontColor(theme));
-            var underline = style.DoubleUnderline
-                ? FontUnderlineType.Double
-                : style.Underline ? FontUnderlineType.Single : FontUnderlineType.None;
+            var underline = UnderlineType(style);
             var typeOffset = style.Superscript
                 ? FontSuperScript.Super
                 : style.Subscript ? FontSuperScript.Sub : FontSuperScript.None;
@@ -2986,6 +2988,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 ModelHorizontalAlignment.Right => NPOI.SS.UserModel.HorizontalAlignment.Right,
                 ModelHorizontalAlignment.Justify => NPOI.SS.UserModel.HorizontalAlignment.Justify,
                 ModelHorizontalAlignment.Distributed => NPOI.SS.UserModel.HorizontalAlignment.Distributed,
+                ModelHorizontalAlignment.Fill => NPOI.SS.UserModel.HorizontalAlignment.Fill,
+                ModelHorizontalAlignment.CenterAcrossSelection => NPOI.SS.UserModel.HorizontalAlignment.CenterSelection,
                 _ => NPOI.SS.UserModel.HorizontalAlignment.General
             };
 
