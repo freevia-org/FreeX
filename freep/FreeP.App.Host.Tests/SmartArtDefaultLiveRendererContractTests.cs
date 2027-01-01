@@ -184,6 +184,8 @@ public sealed class SmartArtDefaultLiveRendererContractTests
             "SlideCanvas.cs"));
 
         source.Should().Contain("SlideCompositor.Compose(");
+        source.Should().Contain("case DrawOp.Shape shape:");
+        source.Should().Contain("RenderShape(");
         source.Should().NotContain("LayoutVerticalArrowList(");
         source.Should().NotContain("SmartArtLayoutEngine.Layout(",
             "verticalArrowList geometry must remain renderer-neutral");
