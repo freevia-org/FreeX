@@ -64,6 +64,58 @@ public sealed class QuickAnalysisSelectionAffordanceTests
             .Should().Be(new QuickAnalysisMenuAnchor(158, 72));
     }
 
+    [Fact]
+    public void QuickAnalysisAnchorUsesTheLastDisplayedSelectionInSplitPanes()
+    {
+        var viewport = new ViewportModel([],
+            [new RowMetric(1, 10, 0), new RowMetric(5, 10, 10), new RowMetric(6, 10, 20),
+             new RowMetric(2, 10, 30), new RowMetric(3, 10, 40), new RowMetric(4, 10, 50)],
+            [new ColMetric(1, 20, 0), new ColMetric(5, 20, 20), new ColMetric(6, 20, 40),
+             new ColMetric(2, 20, 60), new ColMetric(3, 20, 80), new ColMetric(4, 20, 100)]);
+        var sheet = SheetId.New();
+        var selection = new GridRange(new CellAddress(sheet, 2, 2), new CellAddress(sheet, 3, 3));
+        QuickAnalysisMenuPlacementPlanner.BuildAnchor(selection, viewport, 30, 20)
+            .Should().Be(new QuickAnalysisMenuAnchor(134, 74));
+        var pinned = new GridRange(new CellAddress(sheet, 5, 5), new CellAddress(sheet, 6, 6));
+        QuickAnalysisMenuPlacementPlanner.BuildAnchor(pinned, viewport, 30, 20)
+            .Should().Be(new QuickAnalysisMenuAnchor(94, 54));
+    }
+
+    [Fact]
+    public async Task QuickAnalysisPreviewOutlinesEachVisibleSplitPaneFragment()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var session = window.Session;
+                var sheet = session.ActiveSheet;
+                var selection = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
+                session.UpdateViewportSize(881, 1440);
+                session.SetSplitPanes(4, 4).Success.Should().BeTrue();
+                session.SetViewportOrigin(1, 1);
+                session.SelectRange(selection);
+                window.RebuildSheetGridForTest();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, selection,
+                    QuickAnalysisShellCapabilities.DialogBacked, "format.colorscale");
+                item.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [item]);
+                var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                var outlines = layer.Children.OfType<Border>().Where(border => border.BorderThickness == new Thickness(2)).ToArray();
+                outlines.Should().HaveCount(4, "each visible pane fragment needs its own outline");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("format.colorscale")]
     [InlineData("total.sum")]

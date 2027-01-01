@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Documents;
+using Free.Shared.AppServices.Printing;
 using FreeP.App.Compositor;
 using FreeP.App.Host;
 
@@ -8,6 +9,22 @@ namespace FreeP.App.Host.Tests;
 
 public sealed class WpfPresentationPrintServiceTests
 {
+    [StaTheory]
+    [InlineData(PresentationPrintLayoutKind.NotesPages)]
+    [InlineData(PresentationPrintLayoutKind.Handouts)]
+    public void BuildPageSource_UsesComposedPrinterPages(PresentationPrintLayoutKind layout)
+    {
+        var deck = Presentation.CreateEmpty();
+        deck.Slides.Clear();
+        for (var i = 0; i < 6; i++)
+            deck.Slides.Add(new Slide());
+        PrintPageRange.TryParseList("1,3", out var existing).Should().BeTrue();
+        var request = new PresentationPrintRequest(layout, HandoutSlidesPerPage: 2) { OutputPageRange = existing };
+        var prepared = PresentationPortablePrintPreparation.Prepare(deck, request, new(PageRange: PrintPageRange.Single(2)));
+        prepared.OutputPageRange.Should().Be(PrintPageRange.Single(3));
+        WpfPresentationPrintService.BuildPageSource(deck, prepared).Pages.Should().HaveCount(1);
+    }
+
     [Fact]
     public void CapabilityDetection_ReturnsCanonicalPresentationContract()
     {
