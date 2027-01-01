@@ -29760,6 +29760,15 @@ public sealed partial class DocumentView : Control
         // Resolve the anchor block + char range. A single-block non-empty selection anchors to that range;
         // an empty or cross-block selection anchors to the whole caret paragraph (mirrors WPF InsertComment).
         var sel = NormalizedSelection();
+        if (sel is { } multi && multi.Start.Block != multi.End.Block)
+        {
+            if (_cellCaret is not null || _hfCaret is not null || _shapeCaret is not null
+                || _nestedCaret is not null || SelectedCellRange is not null)
+                return null;
+            return MutationSession.Review.TryAddComment(
+                new DocumentTextRange(new DocumentTextPosition(multi.Start.Block, multi.Start.Offset),
+                    new DocumentTextPosition(multi.End.Block, multi.End.Offset)), text, author, initials);
+        }
         int block, startOffset, endOffset;
         if (sel is { } s && s.Start.Block == s.End.Block && s.Start.Offset != s.End.Offset)
         {

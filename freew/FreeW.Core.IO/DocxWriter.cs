@@ -1856,6 +1856,8 @@ public static partial class DocxWriter
                 ? sectionMarkers[^1].BreakKind
                 : null));
 
+        BodyCommentRangeMarkup.JoinForBodyWriter(body);
+
         // Page background colour (w:background): it is positionally the FIRST child of w:document, before
         // w:body. Emitted only when a background colour is set so existing documents are unaffected.
         var background = document.Page.BackgroundColorHex is { Length: > 0 } bg
