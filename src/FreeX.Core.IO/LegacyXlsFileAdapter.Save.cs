@@ -1628,9 +1628,22 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 // A formula that spills is stored as Excel stores it in an .xls: an array formula over
                 // the cells it fills. As a one-cell formula Excel takes only its first value, and
                 // evaluates a range inside it, as in FILTER(B1:B3,B1:B3>1), for its own row only.
-                if (modelCell.HasFormula && modelSheet.TryGetSpillExtent(address, out var spillRows, out var spillCols) &&
+                // A dynamic formula read from an .xlsx and not yet recalculated has the cells it
+                // filled from the file.
+                if (modelCell.HasFormula && SpillExtent(modelSheet, address, modelCell) is var (spillRows, spillCols) &&
                     spillRows * (ulong)spillCols > 1 &&
                     TryWriteArrayFormula(modelSheet, target, address, modelCell, spillRows, spillCols, arrayMembers))
+                {
+                    continue;
+                }
+
+                // A dynamic formula that fills one cell is still evaluated as an array by Excel 365:
+                // =SUM(IF(A1:A3>1,A1:A3)) sums the cells over 1. As a plain .xls formula Excel would
+                // take A1:A3 for its own row only, so Excel's own save writes it as a one-cell array
+                // formula; =A1+B1 and =SUM(A1:A3), which give the same either way, stay plain.
+                if (modelCell.HasFormula && modelCell.ArrayMode == FormulaArrayMode.Dynamic &&
+                    IsArrayEvaluated(modelCell.FormulaText!, _hssf.GetSheetIndex(target)) &&
+                    TryWriteArrayFormula(modelSheet, target, address, modelCell, 1, 1, arrayMembers))
                 {
                     continue;
                 }
@@ -1638,7 +1651,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 var cell = GetOrCreateRow(target, address.Row).CreateCell((int)address.Col - 1);
                 var keptFormula = false;
                 if (modelCell.HasFormula)
-                    WriteFormula(cell, modelCell.FormulaText!, modelCell.Value);
+                    WriteFormula(cell, modelCell.FormulaText!, modelCell.Value, modelCell.ArrayMode == FormulaArrayMode.Implicit);
                 else if (!(keptFormula = TryWriteUnreadFormula(cell, address.Row, address.Col, modelCell)))
                     WriteValue(cell, modelCell.Value);
 
@@ -1663,6 +1676,65 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 WriteValue(cell, modelSheet.GetValue(address));
             }
         }
+
+        // The cells a formula fills: as last recalculated, or for a dynamic formula read from a
+        // file and not recalculated since, as the file had them. Null for a one-cell formula.
+        private static (uint Rows, uint Cols)? SpillExtent(Sheet modelSheet, CellAddress address, Cell modelCell)
+        {
+            if (modelSheet.TryGetSpillExtent(address, out var rows, out var cols))
+                return (rows, cols);
+            if (modelCell.ArrayMode == FormulaArrayMode.Dynamic &&
+                modelSheet.TryGetArrayExtent(address, out var anchor, out rows, out cols) && anchor == address)
+            {
+                return (rows, cols);
+            }
+
+            return null;
+        }
+
+        // Whether Excel evaluates the dynamic formula as an array: see ExcelValueParameters.NeedsArray.
+        // False when it cannot be parsed; it is then written as before, or kept as its value.
+        private bool IsArrayEvaluated(string formulaText, int sheetIndex)
+        {
+            var namesBefore = _hssf.NumberOfNames;
+            try
+            {
+                var text = PrepareLinkedNames(formulaText) is { } linked ? linked.Text : formulaText;
+                var tokens = NPOI.HSSF.Model.HSSFFormulaParser.Parse(ToBiffFormula(text), _hssf, NPOI.SS.Formula.FormulaType.Cell, sheetIndex);
+                return ExcelValueParameters.NeedsArray(tokens, CalledFunctionName, MayBeRange);
+            }
+            catch (Exception exception) when (IsFormulaWriteFailure(exception))
+            {
+                return false;
+            }
+            finally
+            {
+                // The formula is written next, which makes the function names it needs again.
+                RemoveNamesFrom(namesBefore);
+            }
+        }
+
+        // A name in another workbook, or the stand-in for one, may be a range; a name of this
+        // workbook is one unless it is a single cell.
+        private bool MayBeRange(NPOI.SS.Formula.PTG.Ptg token)
+        {
+            switch (token)
+            {
+                case NPOI.SS.Formula.PTG.NamePtg name:
+                    var refersTo = name.Index < _hssf.NumberOfNames ? _hssf.GetNameAt(name.Index).RefersToFormula : null;
+                    return refersTo is null || !SingleCellName.IsMatch(refersTo);
+                case NPOI.SS.Formula.PTG.Ref3DPtg { Column: PlaceholderColumn, IsRowRelative: false, IsColRelative: false } placeholder:
+                    return placeholder.Row > PlaceholderLastRow - 256;
+                case NPOI.SS.Formula.PTG.Ref3DPtg:
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex SingleCellName = new(
+            @"^(?:'(?:[^']|'')+'|[^'!:(),]+)!\$?[A-Za-z]{1,3}\$?\d+$",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
 
         private bool TryWriteArrayFormula(
             Sheet modelSheet,
@@ -1756,7 +1828,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             return true;
         }
 
-        private void WriteFormula(ICell cell, string formulaText, ScalarValue cachedValue)
+        private void WriteFormula(ICell cell, string formulaText, ScalarValue cachedValue, bool implicitIntersection)
         {
             var namesBefore = _hssf.NumberOfNames;
             try
@@ -1767,7 +1839,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     if (((HSSFCell)cell).CellValueRecord is NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
                     {
                         var tokens = formula.FormulaTokens;
-                        if (ExcelNamedCallArguments.UseReferenceClass(tokens))
+                        // A formula read as a plain one keeps Excel's implicit intersection; one
+                        // written in FreeX is a dynamic formula, which Excel evaluates whole.
+                        if (ExcelNamedCallArguments.UseReferenceClass(tokens) |
+                            (implicitIntersection && ExcelValueParameters.UseValueClass(tokens, CalledFunctionName)))
                             formula.SetParsedExpression(tokens);
                     }
                 }
@@ -1785,6 +1860,20 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
             WriteCachedFormulaValue(cell, cachedValue);
         }
+
+        // The name a by-name call's first token refers to, such as _xlfn.DECIMAL.
+        private string? CalledFunctionName(NPOI.SS.Formula.PTG.Ptg token)
+        {
+            _renderingBook ??= HSSFEvaluationWorkbook.Create(_hssf);
+            return token switch
+            {
+                NPOI.SS.Formula.PTG.NameXPtg nameX => _renderingBook.ResolveNameXText(nameX),
+                NPOI.SS.Formula.PTG.NamePtg name => _renderingBook.GetNameText(name),
+                _ => null,
+            };
+        }
+
+        private HSSFEvaluationWorkbook? _renderingBook;
 
         private static bool IsFormulaWriteFailure(Exception exception) =>
             exception is ArgumentException or InvalidOperationException
