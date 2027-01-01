@@ -34136,11 +34136,24 @@ public sealed partial class DocumentView : Control
         if (_hfCaret is not { } caret || _bus.IsUndoGroupOpen || !HfTypingIsAllowed(caret.Target, caret.Offset))
             return;
         var selection = NormalizedHfSelection();
-        if (selection is { } range && TrackChangesEnabled
-            && (range.Start.ParagraphIndex != range.End.ParagraphIndex
-                || !HfEditIsAllowed(caret.Target with { ParaIdx = range.Start.ParagraphIndex },
-                    range.Start.Offset, range.End.Offset)))
-            return;
+        if (selection is { } range && TrackChangesEnabled)
+        {
+            if (ResolveHfStore(caret.Target) is not { } store
+                || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story
+                || range.Start.ParagraphIndex < 0 || range.End.ParagraphIndex >= story.Paragraphs.Count
+                || story.Table is not null && !HeaderFooterTableParagraphMap.AreInSameCell(
+                    story, range.Start.ParagraphIndex, range.End.ParagraphIndex))
+                return;
+            for (var index = range.Start.ParagraphIndex; index <= range.End.ParagraphIndex; index++)
+            {
+                var paragraph = story.Paragraphs[index];
+                var from = index == range.Start.ParagraphIndex ? range.Start.Offset : 0;
+                var to = index == range.End.ParagraphIndex ? range.End.Offset : paragraph.PlainText.Length;
+                if (!HfEditIsAllowed(caret.Target with { ParaIdx = index }, from, to)
+                    || index < range.End.ParagraphIndex && paragraph.MarkRevision != RevisionKind.None)
+                    return;
+            }
+        }
 
         var anchor = _hfSelectionAnchor;
         var bus = MutationBus;
@@ -34155,20 +34168,28 @@ public sealed partial class DocumentView : Control
                 {
                     target = target with { ParaIdx = selected.Start.ParagraphIndex };
                     offset = selected.Start.Offset;
-                    var start = offset;
-                    var end = selected.End.Offset;
                     var author = RevisionAuthor;
                     var date = _editingSession.RevisionDateXmlForEdit();
-                    var beforeLength = GetHfParagraph(target)?.PlainText.Length;
-                    if (beforeLength is null)
+                    for (var index = selected.Start.ParagraphIndex; index <= selected.End.ParagraphIndex; index++)
                     {
-                        bus.RollbackUndoGroup();
-                        return;
+                        var paragraphTarget = target with { ParaIdx = index };
+                        var length = GetHfParagraph(paragraphTarget)!.PlainText.Length;
+                        var start = index == selected.Start.ParagraphIndex ? selected.Start.Offset : 0;
+                        var end = index == selected.End.ParagraphIndex ? selected.End.Offset : length;
+                        var deleteMark = index < selected.End.ParagraphIndex;
+                        HfEditParagraphModel(paragraphTarget, paragraph =>
+                        {
+                            RevisionEditPlanner.DeleteRangeAsRevision(paragraph, start, end, author, date);
+                            if (deleteMark)
+                            {
+                                paragraph.MarkRevision = RevisionKind.Deleted;
+                                paragraph.MarkRevisionAuthor = author;
+                                paragraph.MarkRevisionDateXml = date;
+                            }
+                        }, start);
+                        if (index == selected.Start.ParagraphIndex)
+                            offset = start + (end - start) - (length - GetHfParagraph(paragraphTarget)!.PlainText.Length);
                     }
-                    HfEditParagraphModel(target, paragraph => RevisionEditPlanner.DeleteRangeAsRevision(
-                        paragraph, start, end, author, date), start);
-                    var afterLength = GetHfParagraph(target)?.PlainText.Length ?? beforeLength.Value;
-                    offset += end - offset - (beforeLength.Value - afterLength);
                 }
                 else
                 {
