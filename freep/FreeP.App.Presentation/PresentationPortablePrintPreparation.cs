@@ -1,3 +1,4 @@
+using System.Globalization;
 using Free.Shared.AppServices.Printing;
 using FreeP.Core.Model;
 
@@ -44,13 +45,40 @@ public static class PresentationPortablePrintPreparation
             Orientation = selection.Orientation == PrintOrientation.Document ? request.Orientation : selection.Orientation,
             Paper = selection.Paper is { } paper ? new(paper.WidthPoints, paper.HeightPoints) : request.Paper,
             Scaling = selection.Scaling == PrintPageScaling.ActualSize ? PresentationPrintScaling.ActualSize : PresentationPrintScaling.Fit };
-        if (selection.EffectivePageRange.Kind == PrintPageRangeKind.All)
-            return prepared;
-
         var range = selection.EffectivePageRange;
-        if (range.Kind is not (PrintPageRangeKind.Single or PrintPageRangeKind.Range or PrintPageRangeKind.List))
+        if (range.Kind is not (PrintPageRangeKind.All or PrintPageRangeKind.Single or PrintPageRangeKind.Range or PrintPageRangeKind.List))
             throw new NotSupportedException("The selected page range is not supported.");
-        var pages = PresentationPrintOutputPages.Resolve(range, plan.PageCount);
+
+        // Printer page numbers refer to the document already selected for output,
+        // not to the underlying layout. This matters for notes overflow and handouts.
+        var existing = request.OutputPageRange is { } outputRange
+            ? PresentationPrintOutputPages.Resolve(outputRange, plan.PageCount)
+            : null;
+        var pages = PresentationPrintOutputPages.Resolve(range, existing?.Count ?? plan.PageCount);
+        if (range.Kind == PrintPageRangeKind.All)
+            return prepared;
+        if (existing is not null)
+        {
+            var originalPages = pages.Select(page => existing[page - 1]).ToArray();
+            if (originalPages.Length == 1)
+                return prepared with { OutputPageRange = PrintPageRange.Single(originalPages[0]) };
+            if (originalPages[^1] - originalPages[0] == originalPages.Length - 1)
+                return prepared with { OutputPageRange = PrintPageRange.Between(originalPages[0], originalPages[^1]) };
+            var intervals = new List<string>();
+            for (var i = 0; i < originalPages.Length;)
+            {
+                var first = originalPages[i];
+                var last = first;
+                while (++i < originalPages.Length && originalPages[i] == last + 1)
+                    last = originalPages[i];
+                intervals.Add(first == last ? first.ToString(CultureInfo.InvariantCulture)
+                    : string.Create(CultureInfo.InvariantCulture, $"{first}-{last}"));
+            }
+            var list = string.Join(",", intervals);
+            if (!PrintPageRange.TryParseList(list, out var composed))
+                throw new NotSupportedException("The composed page range exceeds the supported list size.");
+            return prepared with { OutputPageRange = composed };
+        }
 
         // Select after layout: notes can overflow and handout slots must not be regrouped.
         if (request.Layout != PresentationPrintLayoutKind.FullPageSlides)

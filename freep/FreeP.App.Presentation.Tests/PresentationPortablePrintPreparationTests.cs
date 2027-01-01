@@ -8,6 +8,37 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class PresentationPortablePrintPreparationTests
 {
     [Theory]
+    [InlineData(PresentationPrintLayoutKind.FullPageSlides)]
+    [InlineData(PresentationPrintLayoutKind.NotesPages)]
+    [InlineData(PresentationPrintLayoutKind.Handouts)]
+    public void Printer_ranges_are_relative_to_the_already_selected_output(PresentationPrintLayoutKind layout)
+    {
+        var deck = Deck();
+        for (var i = 0; i < 4; i++)
+            deck.Slides.Add(new Slide());
+        PrintPageRange.TryParseList("1,3-4", out var existing).Should().BeTrue();
+        var request = new PresentationPrintRequest(layout, HandoutSlidesPerPage: 2) { OutputPageRange = existing };
+        var prepared = PresentationPortablePrintPreparation.Prepare(deck, request,
+            new(PageRange: PrintPageRange.Between(2, 3)));
+        prepared.OutputPageRange.Should().Be(PrintPageRange.Between(3, 4));
+        prepared.SlideRange.Should().BeNull();
+        PresentationPortablePrintPreparation.Prepare(deck, request, new()).OutputPageRange.Should().Be(existing);
+        var invalid = () => PresentationPortablePrintPreparation.Prepare(deck, request,
+            new(PageRange: PrintPageRange.Single(4)));
+        invalid.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Printer_selection_preserves_discontinuous_original_pages()
+    {
+        PrintPageRange.TryParseList("1,3-4", out var existing).Should().BeTrue();
+        var prepared = PresentationPortablePrintPreparation.Prepare(Deck(),
+            new(PresentationPrintLayoutKind.FullPageSlides) { OutputPageRange = existing },
+            new(PageRange: PrintPageRange.Between(1, 2)));
+        prepared.OutputPageRange!.PageList.Should().Be("1,3");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Full_slide_output_ranges_apply_with_and_without_paper(bool usePaper)
