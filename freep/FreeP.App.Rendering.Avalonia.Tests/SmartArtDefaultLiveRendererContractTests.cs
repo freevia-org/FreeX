@@ -5,6 +5,18 @@ namespace FreeP.App.Rendering.Avalonia.Tests;
 public sealed class SmartArtDefaultLiveRendererContractTests
 {
     [Fact]
+    public void AvaloniaVerticalChevronText_UsesSharedShapeTextBodies()
+    {
+        var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
+        var source = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Rendering.Avalonia", "SlideCanvas.cs"));
+        source.Should().Contain("SlideCompositor.Compose(");
+        source.Should().Contain("case DrawOp.Shape shape:");
+        source.Should().Contain("RenderShape(");
+        source.Should().NotContain("LayoutVerticalChevronList(");
+        source.Should().NotContain("SmartArtLayoutEngine.Layout(");
+    }
+
+    [Fact]
     public void AvaloniaChevronText_UsesSharedShapeTextBodies()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");

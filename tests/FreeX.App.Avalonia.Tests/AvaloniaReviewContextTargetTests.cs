@@ -269,7 +269,8 @@ public sealed class AvaloniaReviewContextTargetTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task TargetlessRibbonRoute_RetainsPrimarySelectionAnchor(bool threaded) => Run(async window =>
+    // Excel edits the note or comment of the active cell, not the selection's first cell (#2264).
+    public Task TargetlessRibbonRoute_UsesTheActiveCell(bool threaded) => Run(async window =>
     {
         var sheet = window.Session.ActiveSheet;
         var anchor = At(sheet, 1, 1);
@@ -280,7 +281,7 @@ public sealed class AvaloniaReviewContextTargetTests
         var bindings = (WorkbookApplicationCommandBindings)typeof(MainWindow).GetProperty("WorkbookApplicationCommands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
         await bindings.TryExecuteAsync(route!);
         var editor = Editor(window, threaded);
-        Find<TextBox>(editor, threaded ? "GridThreadedCommentRootBox" : "GridNoteInlineTextBox").Text.Should().Be("Anchor");
+        Find<TextBox>(editor, threaded ? "GridThreadedCommentRootBox" : "GridNoteInlineTextBox").Text.Should().Be("Active");
         Find<Button>(editor, "GridCommentInlineCancelButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         window.Session.CanUndo.Should().BeFalse();
     });

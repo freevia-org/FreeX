@@ -3958,24 +3958,16 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Removes the entire table block at <paramref name="blockIndex"/> from the document.
-    /// No-op if the index is out of range or the block is not a <see cref="Table"/>.
-    /// Undoable.
+    /// Replace the table with an empty paragraph at the same position, matching the WPF editor.
+    /// No-op if the index is out of range or the block is not a table. Undoable.
     /// </summary>
     public void DeleteTableBlock(int blockIndex)
     {
         if (blockIndex < 0 || blockIndex >= _doc.Blocks.Count) return;
         if (_doc.Blocks[blockIndex] is not Table) return;
-        // Replace the single table block with an empty replacement list — effectively deleting it.
-        MutationTables.DeleteTable(blockIndex, DocumentTableDeleteMode.RemoveBlock);
-        _cellCaret = null;
-        _cellAnchor = null;
-        _cellBlockAnchor = null;
-        _cellBlockFocus = null;
-        // BY3: re-anchor _caret to a valid block — if the deleted table was the last block (or
-        // _caret.Block >= the new Blocks.Count), _caret now points past the document end and
-        // subsequent body ops read the wrong block. ClampCaret() handles all edge cases
-        // (empty doc, last-block deletion) exactly as Undo/Redo does.
+
+        MutationTables.DeleteTable(blockIndex, DocumentTableDeleteMode.ReplaceWithEmptyParagraph);
+        _caret = new DocPosition(blockIndex, 0);
         ClampCaret();
         InvalidateLayoutAndVisual();
     }
@@ -7195,7 +7187,7 @@ public sealed partial class DocumentView : Control
         double pageTopDip,
         double pageHeightPt)
     {
-        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot);
+        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot, _doc, CurrentReviewDisplayPolicy);
         var childOps = new List<PdfDrawOp>();
 
         // The shared visual plan already resolves each child to page-space geometry in group-list
@@ -8342,7 +8334,7 @@ public sealed partial class DocumentView : Control
         double pageTopDip,
         double pageHeightPt)
     {
-        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot);
+        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc, CurrentReviewDisplayPolicy);
         return BuildPdfShapeOps(plan, snapshot, sourceRect, pageTopDip, pageHeightPt);
     }
 
@@ -10327,26 +10319,17 @@ public sealed partial class DocumentView : Control
         return Math.Max(1, (int)Math.Ceiling((double)(lastSlot + 1) / _layoutSlotsPerPage));
     }
 
+    private IEnumerable<Paragraph> BodyPageFieldParagraphs() =>
+        DocumentFieldStories.Enumerate(_doc)
+            .Where(story => story.StoryKind is DocumentFieldStoryKind.MainDocument
+                or DocumentFieldStoryKind.Footnote or DocumentFieldStoryKind.Endnote)
+            .Select(story => story.Paragraph);
+
     private bool HasVisibleBodySectionPagesFields() =>
-        _doc.Blocks.Any(block => block switch
-        {
-            Paragraph paragraph => HasVisibleSectionPagesField(paragraph),
-            Table table => table.Rows.SelectMany(row => row.Cells)
-                .SelectMany(cell => cell.Paragraphs)
-                .Any(HasVisibleSectionPagesField),
-            _ => false,
-        }) || _doc.Footnotes.Values.Any(note => note.Content.Any(HasVisibleSectionPagesField))
-           || _doc.Endnotes.Values.Any(note => note.Content.Any(HasVisibleSectionPagesField));
+        BodyPageFieldParagraphs().Any(HasVisibleSectionPagesField);
 
     private bool HasVisibleBodyNumPagesFields() =>
-        _doc.Blocks.Any(block => block switch
-        {
-            Paragraph paragraph => HasVisibleNumPagesField(paragraph),
-            Table table => table.Rows.SelectMany(row => row.Cells)
-                .SelectMany(cell => cell.Paragraphs).Any(HasVisibleNumPagesField),
-            _ => false,
-        }) || _doc.Footnotes.Values.Any(note => note.Content.Any(HasVisibleNumPagesField))
-            || _doc.Endnotes.Values.Any(note => note.Content.Any(HasVisibleNumPagesField));
+        BodyPageFieldParagraphs().Any(HasVisibleNumPagesField);
 
     private static bool HasVisibleNumPagesField(Paragraph paragraph) => paragraph.Runs.Any(run =>
         run.ComplexField is { Keyword: "NUMPAGES", ShowCode: false, IsLocked: false }
@@ -10555,7 +10538,7 @@ public sealed partial class DocumentView : Control
 
     private static bool HasVisibleSectionPagesField(Paragraph paragraph) =>
         paragraph.Runs.Any(run =>
-            run.ComplexField is { ShowCode: false, Keyword: "SECTIONPAGES" });
+            run.ComplexField is { ShowCode: false, IsLocked: false, Keyword: "SECTIONPAGES" });
 
     private void StabilizeBodySectionPageLayout(
         double textWidth, bool includeSectionFields, bool includeDocumentFields, bool includePageFields)
@@ -16909,7 +16892,7 @@ public sealed partial class DocumentView : Control
                     shape.FlipH,
                     shape.FlipV);
                 var shapeData = BuildFloatingShapeData(
-                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot),
+                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc, CurrentReviewDisplayPolicy),
                     blockIndex,
                     runIndex);
                 shapeData.Model = shape;
@@ -17163,7 +17146,7 @@ public sealed partial class DocumentView : Control
 
                 case DocumentFloatingObjectKind.Shape when run.Shape is { IsFloating: true } shape:
                     var shapeData = BuildFloatingShapeData(
-                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc),
+                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc, CurrentReviewDisplayPolicy),
                         snapshot.BlockIndex,
                         snapshot.RunIndex);
                     shapeData.TextLayout = BuildFloatingShapeTextLayout(shapeData, rect);
@@ -31537,13 +31520,17 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Insert an inline column break at the body caret.
+    /// Insert an inline column break at the body caret, or after the root table for a cell caret.
     /// </summary>
     public void InsertColumnBreak()
     {
-        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
-            || _cellCaret is not null || _nestedCaret is not null)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null)
             return;
+        if (_cellCaret is not null || _nestedCaret is not null)
+        {
+            InsertColumnBreakAfterCaretTable();
+            return;
+        }
 
         InsertRunAtActiveCaret(Run.ColumnBreak(), "Insert Column Break");
     }
@@ -39672,7 +39659,7 @@ public sealed partial class DocumentView : Control
         IReadOnlyList<int>? pathPrefix = null)
     {
         var children = new List<FloatingGroupChildData>();
-        var planChildren = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot)
+        var planChildren = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot, _doc, CurrentReviewDisplayPolicy)
             .GroupChildren
             .ToDictionary(child => child.ChildIndex);
         foreach (var childSnapshot in DocumentViewLayoutPlanner.BuildFloatingGroupChildSnapshots(group, snapshot.Rect))
