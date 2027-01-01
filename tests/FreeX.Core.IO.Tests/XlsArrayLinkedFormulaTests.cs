@@ -40,13 +40,13 @@ public sealed class XlsArrayLinkedFormulaTests
     }
 
     // The same arrays in a workbook opened from .xlsx, whose links the .xls save adds. A range in
-    // the linked workbook is written; a name in it is not yet (the save adds no EXTERNNAME for an
-    // .xlsx link), so that array keeps its value with a warning, as an ordinary formula does.
+    // the linked workbook is written, and so is a name in it: the save adds an EXTERNNAME for each
+    // of the link's names, as Excel's own .xls save of such a workbook has them.
     [Theory]
     [InlineData("SUM([1]Sheet1!$A$1:$A$3*2)", 1u, true)]
     [InlineData("[1]Sheet1!$A$1:$A$3*2", 3u, true)]
-    [InlineData("SUM(IF('[1]Totals'!Local>1,'[1]Totals'!Local))", 1u, false)]
-    [InlineData("1+SUM([1]!Total*2)", 1u, false)]
+    [InlineData("SUM(IF('[1]Totals'!Local>1,'[1]Totals'!Local))", 1u, true)]
+    [InlineData("1+SUM([1]!Total*2)", 1u, true)]
     public void AnArrayUsingALinkedWorkbook_FromAnXlsx(string formula, uint rows, bool written)
     {
         using var xlsx = new MemoryStream();

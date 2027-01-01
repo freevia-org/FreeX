@@ -3958,24 +3958,16 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Removes the entire table block at <paramref name="blockIndex"/> from the document.
-    /// No-op if the index is out of range or the block is not a <see cref="Table"/>.
-    /// Undoable.
+    /// Replace the table with an empty paragraph at the same position, matching the WPF editor.
+    /// No-op if the index is out of range or the block is not a table. Undoable.
     /// </summary>
     public void DeleteTableBlock(int blockIndex)
     {
         if (blockIndex < 0 || blockIndex >= _doc.Blocks.Count) return;
         if (_doc.Blocks[blockIndex] is not Table) return;
-        // Replace the single table block with an empty replacement list — effectively deleting it.
-        MutationTables.DeleteTable(blockIndex, DocumentTableDeleteMode.RemoveBlock);
-        _cellCaret = null;
-        _cellAnchor = null;
-        _cellBlockAnchor = null;
-        _cellBlockFocus = null;
-        // BY3: re-anchor _caret to a valid block — if the deleted table was the last block (or
-        // _caret.Block >= the new Blocks.Count), _caret now points past the document end and
-        // subsequent body ops read the wrong block. ClampCaret() handles all edge cases
-        // (empty doc, last-block deletion) exactly as Undo/Redo does.
+
+        MutationTables.DeleteTable(blockIndex, DocumentTableDeleteMode.ReplaceWithEmptyParagraph);
+        _caret = new DocPosition(blockIndex, 0);
         ClampCaret();
         InvalidateLayoutAndVisual();
     }
@@ -7195,7 +7187,7 @@ public sealed partial class DocumentView : Control
         double pageTopDip,
         double pageHeightPt)
     {
-        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot);
+        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot, _doc, CurrentReviewDisplayPolicy);
         var childOps = new List<PdfDrawOp>();
 
         // The shared visual plan already resolves each child to page-space geometry in group-list
@@ -8342,7 +8334,7 @@ public sealed partial class DocumentView : Control
         double pageTopDip,
         double pageHeightPt)
     {
-        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot);
+        var plan = DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc, CurrentReviewDisplayPolicy);
         return BuildPdfShapeOps(plan, snapshot, sourceRect, pageTopDip, pageHeightPt);
     }
 
@@ -16900,7 +16892,7 @@ public sealed partial class DocumentView : Control
                     shape.FlipH,
                     shape.FlipV);
                 var shapeData = BuildFloatingShapeData(
-                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot),
+                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc, CurrentReviewDisplayPolicy),
                     blockIndex,
                     runIndex);
                 shapeData.Model = shape;
@@ -17154,7 +17146,7 @@ public sealed partial class DocumentView : Control
 
                 case DocumentFloatingObjectKind.Shape when run.Shape is { IsFloating: true } shape:
                     var shapeData = BuildFloatingShapeData(
-                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc),
+                        DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _doc, CurrentReviewDisplayPolicy),
                         snapshot.BlockIndex,
                         snapshot.RunIndex);
                     shapeData.TextLayout = BuildFloatingShapeTextLayout(shapeData, rect);
@@ -39667,7 +39659,7 @@ public sealed partial class DocumentView : Control
         IReadOnlyList<int>? pathPrefix = null)
     {
         var children = new List<FloatingGroupChildData>();
-        var planChildren = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot)
+        var planChildren = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot, _doc, CurrentReviewDisplayPolicy)
             .GroupChildren
             .ToDictionary(child => child.ChildIndex);
         foreach (var childSnapshot in DocumentViewLayoutPlanner.BuildFloatingGroupChildSnapshots(group, snapshot.Rect))
