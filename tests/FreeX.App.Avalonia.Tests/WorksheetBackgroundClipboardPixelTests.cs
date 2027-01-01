@@ -6,7 +6,7 @@ using SkiaSharp;
 namespace FreeX.App.Avalonia.Tests;
 
 [Collection(AvaloniaHeadlessCollectionOrderer.ParityCaptureCollectionName)]
-public sealed class WorksheetBackgroundPixelTests
+public sealed class WorksheetBackgroundClipboardPixelTests
 {
     [Theory]
     [InlineData(100, false)]
