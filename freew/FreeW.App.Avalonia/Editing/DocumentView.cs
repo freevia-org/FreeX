@@ -31565,10 +31565,11 @@ public sealed partial class DocumentView : Control
             insertAs,
             hyperlink,
             TrackChangesEnabled ? RevisionAuthor : null,
-            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
+            NormalizedSelection() is null ? _caret.Offset : null);
 
         _cellCaret = null;
-        _caret = new DocPosition(result.HostBlockIndex, BlockLength(result.HostBlockIndex));
+        _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
         _selectionAnchor = _caret;
     }
 
