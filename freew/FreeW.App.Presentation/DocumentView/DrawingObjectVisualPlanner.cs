@@ -224,8 +224,7 @@ public static class DrawingObjectTextLayoutPlanner
     private static RunFormatting ReviewFormatting(Run run, ReviewDisplayPolicy? review,
         IReadOnlyDictionary<string, string>? authorColors, TextDocument? document, Paragraph paragraph)
     {
-        var direct = review?.DisplayMode == ReviewDisplayMode.Original && run.FormatRevision is { } change
-            ? change.PreviousFormatting : run.Formatting;
+        var direct = review?.DisplayRunFormatting(run.Formatting, run.FormatRevision) ?? run.Formatting;
         var formatting = document is null ? direct : DocumentRunFormattingResolver.ProjectForScript(
             DocumentRunFormattingResolver.Resolve(document, paragraph, direct, run.StyleId), run.Text);
         if (review is not { } policy)

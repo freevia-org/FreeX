@@ -39,6 +39,10 @@ public readonly record struct ReviewDisplayPolicy(
     public bool ShouldHighlightFormattingChanges =>
         ShowFormatting && DisplayMode == ReviewDisplayMode.AllMarkup;
 
+    /// <summary>Choose display properties without modifying the current formatting or revision snapshot.</summary>
+    public RunFormatting DisplayRunFormatting(RunFormatting current, FormatRevision? revision) =>
+        DisplayMode == ReviewDisplayMode.Original && revision is not null ? revision.PreviousFormatting : current;
+
     public bool IsRevisionTextVisible(RevisionKind revision) =>
         RevisionDecision(revision).IsTextVisible;
 

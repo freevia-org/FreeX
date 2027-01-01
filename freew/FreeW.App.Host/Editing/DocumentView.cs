@@ -13827,7 +13827,9 @@ public sealed partial class DocumentView : RichTextBox
         bool suppressFloatingWrapReservation)
     {
         var effectSet = DocumentEffectSet.FromTheme(document.Theme);
-        var effectiveFormatting = Resolve(run, paragraph, document);
+        var displayFormatting = _renderReviewDisplayPolicy.DisplayRunFormatting(run.Formatting, run.FormatRevision);
+        var effectiveFormatting = DocumentRunFormattingResolver.Resolve(
+            document, paragraph, displayFormatting, run.StyleId, t_importedCellRunStyle);
 
         if (run.Image is { } image)
         {
