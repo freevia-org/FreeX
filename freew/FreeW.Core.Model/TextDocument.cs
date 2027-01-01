@@ -3693,6 +3693,8 @@ public sealed record WatermarkOptions(string Text)
 /// </summary>
 public sealed record PageBorder(string ColorHex = "#000000", double WidthPt = 1.0)
 {
+    /// <summary>Individual imported edges when the page border is not a uniform box.</summary>
+    public PageBorderEdges? Edges { get; init; }
     /// <summary>
     /// Controls whether <c>w:pgBorders/@w:offsetFrom</c> measures the frame from the page edge or the
     /// document text area. Page is Word's default and preserves legacy FreeW output.
@@ -3733,6 +3735,16 @@ public sealed record PageBorder(string ColorHex = "#000000", double WidthPt = 1.
 }
 
 /// <summary>Reference edge used by <c>w:pgBorders/@w:offsetFrom</c>.</summary>
+public sealed record PageBorderEdge(string ColorHex = "#000000", double WidthPt = 1.0)
+{
+    public double SpacePt { get; init; } = 24;
+    public BorderLineStyle LineStyle { get; init; } = BorderLineStyle.Single;
+    public int ArtId { get; init; }
+}
+
+/// <summary>Null edges are absent; a null collection on PageBorder denotes a uniform box.</summary>
+public sealed record PageBorderEdges(PageBorderEdge? Top, PageBorderEdge? Left, PageBorderEdge? Bottom, PageBorderEdge? Right);
+
 public enum PageBorderOffsetFrom
 {
     Page,

@@ -14,6 +14,28 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class TrackingDisplayControlTests
 {
+    [StaFact]
+    public void OriginalView_RendersPreviousCharacterFormattingWithoutCommittingIt()
+    {
+        var doc = FreeW.Core.Model.TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var paragraph = new FreeW.Core.Model.Paragraph();
+        var run = new FreeW.Core.Model.Run("Review", new FreeW.Core.Model.RunFormatting { Bold = true });
+        run.FormatRevision = new(new FreeW.Core.Model.RunFormatting { Italic = true }, "Alice", null);
+        paragraph.Runs.Add(run);
+        doc.Blocks.Add(paragraph);
+        var view = new DocumentView { DisplayForReview = ReviewDisplayMode.Original };
+        view.LoadModel(doc);
+        var visual = view.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Single()
+            .Inlines.OfType<System.Windows.Documents.Run>().Single();
+        visual.FontStyle.Should().Be(System.Windows.FontStyles.Italic);
+        visual.FontWeight.Should().NotBe(System.Windows.FontWeights.Bold);
+        view.CommitToModel();
+        var saved = ((FreeW.Core.Model.Paragraph)view.Model.Blocks[0]).Runs.Single();
+        saved.Formatting.Bold.Should().BeTrue();
+        saved.FormatRevision!.PreviousFormatting.Italic.Should().BeTrue();
+    }
+
     // ── Default state ──────────────────────────────────────────────────────────────────────────
 
     [StaFact]
