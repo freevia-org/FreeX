@@ -221,7 +221,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         if (source is null && workbook.HasVbaProjectPackage)
             warnings.Add(MacrosNotCarriedWarning);
 
-        WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues);
+        if (writer.MacrosNotWritten.Count > 0)
+        {
+            warnings.Add("[xls-save]: The Excel 97-2003 format could not take the macro assigned to " +
+                         (writer.MacrosNotWritten.Count == 1 ? "a form control" : $"{writer.MacrosNotWritten.Count} form controls") +
+                         $" ({string.Join(", ", writer.MacrosNotWritten.Distinct(StringComparer.Ordinal).Take(10))}), so clicking " +
+                         (writer.MacrosNotWritten.Count == 1 ? "it" : "them") + " runs nothing. Save as .xlsm to keep the assignments.");
+        }
+
+        // Excel then calculates every formula when it opens the file, a kept one's included.
+        WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues || writer.KeptUnreadFormulas);
 
         byte[] written;
         byte[] sourceBytes;
@@ -450,6 +459,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         /// <summary>True when a formula .xls cannot hold was written as its value.</summary>
         public bool StoredFormulasAsValues => _formulasStoredAsValues > 0;
+
+        // A kept formula's cached value is the one the file had: FreeX cannot calculate it again
+        // after an edit to a cell it uses.
+        public bool KeptUnreadFormulas { get; private set; }
         private int _textTruncated;
         private int _stylesOverLimit;
         private int _runFontsOverLimit;
@@ -1242,6 +1255,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             WriteCachedFormulaValue(cell, modelCell.Value);
+            KeptUnreadFormulas = true;
             return true;
         }
 

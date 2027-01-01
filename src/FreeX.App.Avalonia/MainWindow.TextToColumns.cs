@@ -436,18 +436,21 @@ public sealed partial class MainWindow
             RefreshPreview();
         }
 
-        int FindNearestFixedWidthBreakIndex(IReadOnlyList<int> positions, double x, double tolerance) =>
-            TextToColumnsFixedWidthRulerPlanner.FindNearestBreakIndex(
-                positions,
-                x,
-                tolerance,
-                fixedWidthRuler.Bounds.Width,
-                FixedWidthMaxLength());
+        int FindNearestFixedWidthBreakIndex(IReadOnlyList<int> positions, double x, double tolerance)
+        {
+            // A break must not capture clicks intended for its neighboring character.
+            // Dragging still asks for the nearest break without a distance limit.
+            var width = TextToColumnsRulerContentWidth(fixedWidthRuler);
+            var hitTolerance = tolerance == double.MaxValue ? tolerance :
+                Math.Min(tolerance, width / FixedWidthMaxLength() * 0.45);
+            return TextToColumnsFixedWidthRulerPlanner.FindNearestBreakIndex(
+                positions, x - TextToColumnsRulerInset, hitTolerance, width, FixedWidthMaxLength());
+        }
 
         int FixedWidthPositionFromRulerX(double x) =>
             TextToColumnsFixedWidthRulerPlanner.PositionFromRulerX(
-                x,
-                fixedWidthRuler.Bounds.Width,
+                x - TextToColumnsRulerInset,
+                TextToColumnsRulerContentWidth(fixedWidthRuler),
                 FixedWidthMaxLength());
 
         int AddFixedWidthBreakAt(double x)
@@ -533,7 +536,6 @@ public sealed partial class MainWindow
             e.Handled = true;
         };
         fixedWidthRuler.PointerCaptureLost += (_, _) => dragBreakIndex = null;
-        fixedWidthRuler.SizeChanged += (_, _) => RefreshFixedWidthRuler();
 
         foreach (var box in new[] { tabBox, semicolonBox, commaBox, spaceBox, otherBox })
         {
@@ -965,7 +967,18 @@ public sealed partial class MainWindow
             Margin = new Thickness(0, 0, 0, 8),
             Content = new StackPanel
             {
-                Children = { fixedWidthRulerHint, fixedWidthRuler, breaksRow },
+                Children =
+                {
+                    fixedWidthRulerHint,
+                    new ScrollViewer
+                    {
+                        Content = fixedWidthRuler,
+                        HorizontalContentAlignment = AvaloniaHorizontalAlignment.Left,
+                        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+                    },
+                    breaksRow
+                },
             },
         };
         ApplyTextToColumnsGroupBoxChrome(fixedWidthGroup);
@@ -1262,6 +1275,11 @@ public sealed partial class MainWindow
     /// per character position (taller every fifth) along the top edge and a 2px line per break
     /// position. Positions map to the ruler width through the shared ruler planner.
     /// </summary>
+    private const double TextToColumnsRulerInset = 4;
+
+    private static double TextToColumnsRulerContentWidth(Canvas ruler) =>
+        Math.Max(1, ruler.Width - 2 * TextToColumnsRulerInset);
+
     internal static void RenderTextToColumnsFixedWidthRuler(
         Canvas ruler,
         IReadOnlyList<string> previewRows,
@@ -1275,23 +1293,30 @@ public sealed partial class MainWindow
                 sample = row;
         }
 
+        var font = new FontFamily("Consolas, Menlo, DejaVu Sans Mono, Liberation Mono, monospace");
+        var characterProbe = new TextBlock { Text = "M", FontFamily = font, FontSize = 12 };
+        characterProbe.Measure(Size.Infinity);
+        var characterWidth = Math.Max(1, characterProbe.DesiredSize.Width);
+        var maxLength = TextToColumnsFixedWidthRulerPlanner.MaxLength(previewRows);
+        // Keep the ruler in the same character units as the monospaced sample.
+        // The surrounding ScrollViewer exposes the entire line for long samples.
+        ruler.Width = 2 * TextToColumnsRulerInset + characterWidth * maxLength;
         var sampleText = new TextBlock
         {
             Text = sample,
-            FontFamily = new FontFamily("Consolas, Menlo, DejaVu Sans Mono, Liberation Mono, monospace"),
+            FontFamily = font,
             FontSize = 12,
             Foreground = Brushes.Black,
             IsHitTestVisible = false,
         };
-        Canvas.SetLeft(sampleText, 4);
+        Canvas.SetLeft(sampleText, TextToColumnsRulerInset);
         Canvas.SetTop(sampleText, 28);
         ruler.Children.Add(sampleText);
 
-        var maxLength = TextToColumnsFixedWidthRulerPlanner.MaxLength(previewRows);
-        var rulerWidth = ruler.Bounds.Width;
+        var rulerWidth = TextToColumnsRulerContentWidth(ruler);
         for (var tick = 1; tick < maxLength; tick++)
         {
-            var x = TextToColumnsFixedWidthRulerPlanner.RulerXFromPosition(tick, rulerWidth, maxLength);
+            var x = TextToColumnsRulerInset + TextToColumnsFixedWidthRulerPlanner.RulerXFromPosition(tick, rulerWidth, maxLength);
             ruler.Children.Add(new AvaloniaLine
             {
                 StartPoint = new Point(x, 0),
@@ -1304,7 +1329,7 @@ public sealed partial class MainWindow
 
         foreach (var position in breakPositions)
         {
-            var x = TextToColumnsFixedWidthRulerPlanner.RulerXFromPosition(position, rulerWidth, maxLength);
+            var x = TextToColumnsRulerInset + TextToColumnsFixedWidthRulerPlanner.RulerXFromPosition(position, rulerWidth, maxLength);
             ruler.Children.Add(new AvaloniaLine
             {
                 StartPoint = new Point(x, 0),

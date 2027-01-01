@@ -10,6 +10,7 @@ using Free.Shared.AppServices;
 using FreeX.App.Presentation.Import;
 using FreeX.App.Services;
 using FreeX.Core.Model;
+using FreeX.Core.Commands;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -198,6 +199,60 @@ public sealed class R88_GetDataRefreshAnchorTests
             }
             return true;
         }, CancellationToken.None);
+
+    [Fact]
+    public Task RefreshAll_UpdatesPivotAfterItsImportedSource()
+    {
+        return Session.Dispatch(async () =>
+        {
+            using var temporaryDirectory = new TestTemporaryDirectory("freex-refresh-pivot-");
+            var path = Path.Combine(temporaryDirectory.Path, "source.csv");
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("RefreshPivot");
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.SelectCell(new CellAddress(sheet.Id, 1, 1));
+                var options = new ImportDataOptions
+                {
+                    Delimiter = ImportDelimiterKind.Comma, Destination = ImportDestinationKind.CurrentSheet
+                };
+                InvokeTryImportFromText(window, path, "Region,Amount\r\nEast,10\r\nEast,20", options)
+                    .Should().BeTrue();
+                var cache = new PivotCacheModel { CacheId = 1 };
+                cache.Fields.Add(new PivotCacheFieldModel("Region", ContainsString: true));
+                cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+                window.Session.Workbook.PivotCaches.Add(cache);
+                var pivot = new PivotTableModel
+                {
+                    Name = "RefreshPivotFixture", CacheId = 1,
+                    SourceRange = GridRange.Parse("A1:B3", sheet.Id),
+                    TargetRange = GridRange.Parse("D1:E8", sheet.Id)
+                };
+                pivot.RowFields.Add(new PivotFieldModel(0));
+                pivot.DataFields.Add(new PivotDataFieldModel(1, "Sum of Amount", "sum"));
+                sheet.PivotTables.Add(pivot);
+                PivotTableRefreshService.Refresh(window.Session.Workbook, sheet, pivot);
+
+                bool HasTotal(double value) => Enumerable.Range(1, 8).Any(row =>
+                    sheet.GetValue((uint)row, 5) is NumberValue number && number.Value == value);
+                HasTotal(30).Should().BeTrue();
+
+                await window.RefreshImportedDataFromPathAsync(_ => Task.FromResult(
+                    new FileByteReadResult(FileByteReadOutcome.Succeeded,
+                        Encoding.UTF8.GetBytes("Region,Amount\r\nEast,30\r\nEast,40"))));
+
+                sheet.GetValue(2, 2).Should().Be(new NumberValue(30));
+                HasTotal(70).Should().BeTrue("the pivot must read the refreshed import");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
 
     [Theory]
     [InlineData(false, false)]

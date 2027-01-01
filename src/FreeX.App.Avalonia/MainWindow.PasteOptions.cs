@@ -75,13 +75,46 @@ public partial class MainWindow
     private Button? _pasteOptionsButton;
     private Button? _quickAnalysisSelectionButton;
 
+    // Options belong beside the trailing displayed occurrence of the last cell.
+    // Split panes can show that cell twice, and the grid applies minimum sizes before zoom.
+    internal static bool TryGetOptionsCellBounds(
+        IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns, CellAddress address,
+        double rowHeaderWidth, double columnHeaderHeight,
+        out double left, out double top, out double width, out double height)
+    {
+        var row = rows.LastOrDefault(metric => metric.Row == address.Row);
+        var column = columns.LastOrDefault(metric => metric.Col == address.Col);
+        if (row is null || column is null)
+        {
+            left = top = width = height = 0;
+            return false;
+        }
+
+        left = rowHeaderWidth + column.LeftOffset;
+        top = columnHeaderHeight + row.TopOffset;
+        width = column.Width;
+        height = row.Height;
+        return true;
+    }
+
+    private bool TryGetOptionsCellBounds(
+        ViewportModel viewport, CellAddress address, bool showHeadings, double zoomFactor,
+        out double left, out double top, out double width, out double height)
+    {
+        var display = CreateQuickAnalysisDisplayViewport(viewport, zoomFactor);
+        return TryGetOptionsCellBounds(display.RowMetrics, display.ColMetrics, address,
+            showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
+            showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0,
+            out left, out top, out width, out height);
+    }
+
     private void AddPasteOptionsOverlay(Canvas overlay, ViewportModel viewport, bool showHeadings, double zoomFactor)
     {
         _pasteOptionsButton = null;
         if (_pasteOptionsTracker.Update(_session, _session.SelectedRange) is not { } range ||
             !_session.CanReplaceLastPaste ||
             range.Start.Sheet != _session.ActiveSheet.Id ||
-            !TryGetDisplayedCellBounds(viewport, range.End, showHeadings, zoomFactor, out var left, out var top, out var width, out var height))
+            !TryGetOptionsCellBounds(viewport, range.End, showHeadings, zoomFactor, out var left, out var top, out var width, out var height))
         {
             return;
         }

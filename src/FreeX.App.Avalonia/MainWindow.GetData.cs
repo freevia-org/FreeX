@@ -727,15 +727,11 @@ public sealed partial class MainWindow
             return;
 
         var session = _session;
-        // Excel's Refresh All also refreshes every PivotTable, so an edit to a pivot's source
-        // shows in the report.
-        var refreshedPivots = PivotApplication.PlanRefreshAll() is { } pivotPlan
-            && ApplyPivotApplicationPlan(pivotPlan);
         SynchronizeImportSources(session.Workbook);
         var sources = EnumerateImportSources().Where(source => source.Target.CanRefresh(session.Workbook)).ToArray();
         if (sources.Length == 0)
         {
-            if (!refreshedPivots)
+            if (!RefreshPivotsAfterImports(session))
                 RefreshShell(UiText.Get("GetData_RefreshNoSource"));
             return;
         }
@@ -748,6 +744,17 @@ public sealed partial class MainWindow
             await RefreshImportSourceAsync(session, source, static path => FileByteReadWorkflow.ReadLocalPathAsync(path),
                 OperatingSystem.IsMacOS() ? ReauthorizeImportSourceAsync : null);
         }
+
+        RefreshPivotsAfterImports(session);
+    }
+
+    // Pivot sources may be populated by the imports above. Refresh them only after
+    // all import writes have completed, and never against a replacement workbook.
+    private bool RefreshPivotsAfterImports(WorkbookSession session)
+    {
+        if (!ReferenceEquals(_session, session) || _isOpening || _isSaving)
+            return false;
+        return PivotApplication.PlanRefreshAll() is { } plan && ApplyPivotApplicationPlan(plan);
     }
 
     internal Task RefreshImportedDataFromPathAsync(
@@ -765,14 +772,15 @@ public sealed partial class MainWindow
         var session = _session;
         SynchronizeImportSources(session.Workbook);
         var sources = EnumerateImportSources().Where(source => source.Target.CanRefresh(session.Workbook)).ToArray();
-        if (sources.Length == 0)
+        foreach (var source in sources)
         {
-            RefreshShell(UiText.Get("GetData_RefreshNoSource"));
-            return;
+            if (!ReferenceEquals(_session, session))
+                return;
+            await RefreshImportSourceAsync(session, source, readSourceAsync, reauthorize);
         }
 
-        foreach (var source in sources)
-            await RefreshImportSourceAsync(session, source, readSourceAsync, reauthorize);
+        if (!RefreshPivotsAfterImports(session) && sources.Length == 0 && ReferenceEquals(_session, session))
+            RefreshShell(UiText.Get("GetData_RefreshNoSource"));
     }
 
     private async Task RefreshImportSourceAsync(

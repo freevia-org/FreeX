@@ -11,6 +11,18 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- Refresh All reloads file-backed imports before refreshing PivotTables, so reports use the updated source data. A focused Avalonia workflow check covers the resulting totals. Native Windows comparison remains open. No WPF tests ran.
+
+- The Text to Columns fixed-width ruler uses monospaced character spacing, scrolls horizontally for long samples, and permits adjacent break positions. Focused Avalonia wizard checks cover ruler geometry. Native Windows comparison remains open. No WPF tests ran.
+
+- Paste and AutoFill options anchor to the trailing visible occurrence of the last cell in split panes. Focused Avalonia placement and options checks pass. Native Windows comparison remains open. No WPF tests ran.
+
+- Projected 3D columns and bars honor authored outlines around the solid silhouette in Avalonia and PDF, including per-point border suppression. Focused Avalonia shape checks cover series outlines and point overrides. Native Windows comparison remains open. No WPF tests ran.
+
+- Stock candles use their respective up/down border colors and widths in Avalonia and PDF output. Focused rendering checks cover both directions. Native Windows comparison remains open. No WPF tests ran.
+
+- Print Preview word selection follows logical text across formatted runs. Focused Avalonia keyboard checks cover forward and backward selection. Native Windows comparison remains open. No WPF tests ran.
+
 - Rich shape text in the Avalonia worksheet inherits the shape’s horizontal alignment for paragraphs without an override, matching print layout. A headless check covers inherited and explicit alignment. Native Windows comparison remains open. No WPF tests ran.
 
 - Print submission requests the rendered worksheet paper size and actual-size output when selected pages share a physical paper size. Mixed paper sizes retain the document dimensions without imposing a single media ticket. Focused workflow checks cover landscape, mixed sizes and page ranges. Physical printer verification remains open. No WPF tests ran.

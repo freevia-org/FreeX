@@ -31533,43 +31533,92 @@ public sealed partial class DocumentView : Control
     public void InsertCrossReference(CrossRefType type, CrossRefTarget target, CrossRefInsertAs insertAs, bool hyperlink)
     {
         var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
-        // The cross-reference command appends a field and may create a bookmark. It does
-        // not yet record either operation as a tracked insertion.
-        if (!permission.IsAllowed || permission.RequiresTrackedChanges || TrackChangesEnabled
+        if (!permission.IsAllowed || permission.RequiresTrackedChanges && !TrackChangesEnabled
             || _hfCaret is not null || _shapeCaret is not null || _cellCaret is not null
             || _nestedCaret is not null || SelectedCellRange is not null)
             return;
 
         // The caret can outlive a protection or content-control change. Resolve and
         // validate both mutation owners before creating any command or fallback block.
-        var hostIndex = _caret.Block;
+        var selectedRange = NormalizedSelection();
+        var hostIndex = selectedRange?.Start.Block ?? _caret.Block;
         if (hostIndex < 0 || hostIndex >= _doc.Blocks.Count
             || _doc.Blocks[hostIndex] is not Paragraph host
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(host.BlockContentControl)
             || HasLockedContentControl(host)
-            || NormalizedSelection() is { } selection
-                && (selection.Start.Block != hostIndex || selection.End.Block != hostIndex))
+            || selectedRange is { } selection
+                && (selection.End.Block >= _doc.Blocks.Count
+                    || _doc.Blocks.Skip(hostIndex).Take(selection.End.Block - hostIndex + 1)
+                        .Any(block => block is not Paragraph)
+                    || SelectionReachesLockedContentControl(selection)))
             return;
 
-        var bookmarkOwner = MutationReferences.CrossReferenceBookmarkOwner(
-            _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
-        if (needsBookmark
-            && (bookmarkOwner is null
-                || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
-                || HasLockedContentControl(bookmarkOwner)))
+        var bus = MutationBus;
+        var replacing = selectedRange is not null;
+        if (replacing && bus.IsUndoGroupOpen)
             return;
+        var previousCaret = _caret;
+        var previousAnchor = _selectionAnchor;
+        var previousBlockCount = _doc.Blocks.Count;
+        if (replacing) bus.BeginUndoGroup();
+        try
+        {
+            if (replacing)
+            {
+                DeleteSelection();
+                if (_caret.Block != hostIndex || NormalizedSelection() is not null)
+                    return;
 
-        var result = MutationReferences.InsertCrossReference(
-            _caret.Block,
-            hostIndex,
-            type,
-            target,
-            insertAs,
-            hyperlink);
+                // A structural deletion can shift later targets. Resolve against the new
+                // block indices, and roll back if the target was removed or became ambiguous.
+                var removedBlocks = previousBlockCount - _doc.Blocks.Count;
+                var expectedBlock = target.BlockIndex;
+                if (selectedRange is { } range && expectedBlock is { } blockIndex)
+                {
+                    if (blockIndex > range.End.Block)
+                        expectedBlock = blockIndex - removedBlocks;
+                    else if (removedBlocks > 0 && blockIndex > range.Start.Block && target.Anchor is null)
+                        return;
+                }
+                var refreshed = CrossReferences.Targets(_doc, type)
+                    .Where(candidate => target.Anchor is not null
+                        ? candidate.Anchor == target.Anchor
+                        : candidate.BlockIndex == expectedBlock && candidate.NoteId == target.NoteId
+                            && candidate.RunIndex == target.RunIndex)
+                    .Select(candidate => (CrossRefTarget?)candidate).FirstOrDefault();
+                if (refreshed is not { } currentTarget)
+                    return;
+                target = currentTarget;
+            }
 
-        _cellCaret = null;
-        _caret = new DocPosition(result.HostBlockIndex, BlockLength(result.HostBlockIndex));
-        _selectionAnchor = _caret;
+            var bookmarkOwner = MutationReferences.CrossReferenceBookmarkOwner(
+                _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
+            if (needsBookmark
+                && (bookmarkOwner is null
+                    || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
+                    || HasLockedContentControl(bookmarkOwner)))
+                return;
+
+            var result = MutationReferences.InsertCrossReference(
+                _caret.Block, hostIndex, type, target, insertAs, hyperlink,
+                TrackChangesEnabled ? RevisionAuthor : null,
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
+                _caret.Offset, replacing ? host : null);
+
+            _cellCaret = null;
+            _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
+            _selectionAnchor = _caret;
+            if (replacing) bus.CommitUndoGroup("Insert Cross-reference");
+        }
+        finally
+        {
+            if (replacing && bus.IsUndoGroupOpen)
+            {
+                bus.RollbackUndoGroup();
+                _caret = previousCaret;
+                _selectionAnchor = previousAnchor;
+            }
+        }
     }
 
     // ── AV-LINK: hyperlinks + bookmarks (render handled in the glyph loop; follow/navigate here) ─────
