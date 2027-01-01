@@ -22654,10 +22654,19 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Align the paragraph containing the selected floating image, matching the WPF command behavior.
+    /// Align the paragraph containing the selected image, including an inline image.
     /// </summary>
-    public void SetSelectedImageAlignment(TextAlignment alignment) =>
-        SetSelectedFloatingParagraphAlignment("Image", alignment);
+    public void SetSelectedImageAlignment(TextAlignment alignment)
+    {
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
+            return;
+
+        InvalidateObjectEdit(
+            MutationObjects.SetImageAlignment(
+                ObjectTarget(selected.BlockIndex, selected.RunIndex),
+                alignment),
+            selected.Kind);
+    }
 
     /// <summary>
     /// Align the paragraph containing the selected floating shape, matching the WPF command behavior.
