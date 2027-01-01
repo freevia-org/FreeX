@@ -148,8 +148,8 @@ public static class ChartSeriesFormatPlanner
         var format = FindSeriesFormat(chart, index);
         return new ChartSeriesFormatInput(
             index,
-            format?.FillColor,
-            format?.StrokeColor,
+            format?.NoFill == true ? null : format?.FillColor,
+            format?.NoLine == true ? null : format?.StrokeColor,
             format?.StrokeThickness,
             format?.MarkerStyle,
             format?.MarkerSize,
@@ -241,8 +241,11 @@ public static class ChartSeriesFormatPlanner
         var updated = current with
         {
             FillColor = normalized.FillColor,
+            NoFill = normalized.FillColor is not null ? false : current.NoFill,
+            RawFillXml = normalized.FillColor is not null ? null : current.RawFillXml,
             FillThemeColor = normalized.FillColor is null ? current.FillThemeColor : null,
             StrokeColor = normalized.StrokeColor,
+            NoLine = normalized.StrokeColor is not null ? false : current.NoLine,
             StrokeThemeColor = normalized.StrokeColor is null ? current.StrokeThemeColor : null,
             StrokeThickness = normalized.StrokeThickness,
             DashStyle = normalized.DashStyle,
@@ -271,9 +274,12 @@ public static class ChartSeriesFormatPlanner
             var current = index >= 0 ? formats[index] : new ChartSeriesFormat(updated.SeriesIndex);
             var result = current with
             {
-                FillColor = updated.FillColor,
+                FillColor = updated.FillColor != original.FillColor ? updated.FillColor : current.FillColor,
+                NoFill = updated.FillColor != original.FillColor && updated.FillColor is not null ? false : current.NoFill,
+                RawFillXml = updated.FillColor != original.FillColor && updated.FillColor is not null ? null : current.RawFillXml,
                 FillThemeColor = updated.FillColor != original.FillColor && updated.FillColor is not null ? null : current.FillThemeColor,
-                StrokeColor = updated.StrokeColor,
+                StrokeColor = updated.StrokeColor != original.StrokeColor ? updated.StrokeColor : current.StrokeColor,
+                NoLine = updated.StrokeColor != original.StrokeColor && updated.StrokeColor is not null ? false : current.NoLine,
                 StrokeThemeColor = updated.StrokeColor != original.StrokeColor && updated.StrokeColor is not null ? null : current.StrokeThemeColor,
                 StrokeThickness = updated.StrokeThickness,
                 DashStyle = updated.DashStyle,

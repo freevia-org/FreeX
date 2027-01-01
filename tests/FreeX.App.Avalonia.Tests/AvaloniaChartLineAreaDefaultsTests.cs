@@ -9,6 +9,7 @@ using Avalonia.Headless;
 
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.Charts.Editing;
 using FreeX.Core.Model;
 using FreeX.Core.IO;
 using FreeX.Core.Commands;
@@ -48,6 +49,32 @@ public sealed class AvaloniaChartLineAreaDefaultsTests
 
     private static ChartSeriesData Series(int index, string? name, params double?[] values) =>
         new() { SeriesIndex = index, Name = name, Values = values };
+
+    [Fact]
+    public async Task SeriesColorEdit_RendersFillAndStrokeAfterNoPaint()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Area,
+                ShowLegend = false,
+                SeriesFormats = [new ChartSeriesFormat(0, NoFill: true, NoLine: true)],
+            };
+            var original = ChartSeriesFormatPlanner.Read(chart, 0);
+            var options = ChartSeriesFormatPlanner.PlanEdits(chart,
+                [new(original, original with { FillColor = new CellColor(210, 30, 50), StrokeColor = new CellColor(20, 80, 140) })]);
+            chart.SeriesFormats = options.SeriesFormats!.ToList();
+            var request = BuildRequest(chart, ["A", "B", "C"], [Series(0, "S1", 1, 2, 3)]);
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 300, 200);
+            var area = canvas.Children.OfType<Polygon>().Should().ContainSingle().Subject;
+            ((global::Avalonia.Media.ISolidColorBrush)area.Fill!).Color
+                .Should().Be(global::Avalonia.Media.Color.FromArgb(0x64, 210, 30, 50));
+            ((global::Avalonia.Media.ISolidColorBrush)area.Stroke!).Color
+                .Should().Be(global::Avalonia.Media.Color.FromRgb(20, 80, 140));
+        }, CancellationToken.None);
+    }
 
     // ── G34: no markers by default ───────────────────────────────────────────
 
