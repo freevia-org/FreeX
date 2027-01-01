@@ -19,7 +19,7 @@ public class NoteSeparatorRoundTripTests
         var text = NoteSeparatorReader.ReadText(Separator(new XElement(W + "r",
             new XElement(W + "rPr", new XElement(W + "b")), new XElement(W + "t", "Divider")).ToString()));
         text!.Single().Runs.Single().Text.Should().Be("Divider");
-        text.Single().Runs.Single().Formatting.Bold.Should().BeTrue();
+        text!.Single().Runs.Single().Formatting.Bold.Should().BeTrue();
         NoteSeparatorReader.ReadText("<invalid").Should().BeNull();
     }
 
