@@ -270,6 +270,14 @@ public static class FormulaReferenceHighlightPlanner
             return false;
         }
 
+        // A function such as LOG10 is also a valid A1 address. Leave its
+        // name uncolored and continue scanning its arguments.
+        if (cellStart == start && cellEnd < text.Length && text[cellEnd] == '(')
+        {
+            nextIndex = cellEnd;
+            return false;
+        }
+
         var secondCell = firstCell;
         var referenceEnd = cellEnd;
         if (cellEnd < text.Length && text[cellEnd] == ':')
