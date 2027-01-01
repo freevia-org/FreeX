@@ -265,6 +265,11 @@ internal sealed class XlsbFormulaDecompiler
                 _stack.Push(NameText(nameIndex, sheetPrefix));
                 break;
             }
+            // A reference into a deleted sheet is #REF!, as Excel shows it in an .xlsx file.
+            case 0x1A or 0x1B or 0x1C or 0x1D when _workbook.IsDeletedSheet(reader.PeekU16()):
+                reader.Skip(2 + (id is 0x1A or 0x1C ? 6 : 12));
+                _stack.Push("#REF!");
+                break;
             case 0x1A: // PtgRef3d
             {
                 var prefix = ExternPrefix(reader.U16());

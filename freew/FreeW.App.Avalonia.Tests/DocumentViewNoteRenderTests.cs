@@ -2464,6 +2464,12 @@ public sealed class DocumentViewNoteRenderTests
         separators!.Select(separator => Math.Floor((separator.Y - 24) / (1056 + 20)))
             .Distinct().Should().HaveCountGreaterThan(1,
                 "initial and continuation footnote rules must land on separate physical pages");
+        var orderedRules = separators.OrderBy(separator => separator.Y).ToArray();
+        (orderedRules[0].X2 - orderedRules[0].X1).Should()
+            .BeApproximately(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, 0.01);
+        foreach (var rule in orderedRules.Skip(1))
+            (rule.X2 - rule.X1).Should().BeGreaterThan(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip,
+                "Word draws continuation separators across the text column");
 
         var renderedWords = string.Concat(items!
                 .Where(item => !item.IsNumberMarker)

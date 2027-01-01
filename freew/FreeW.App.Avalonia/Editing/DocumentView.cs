@@ -13379,7 +13379,9 @@ public sealed partial class DocumentView : Control
                 var page = continuation.Pages[fragmentPageIndex];
                 var physicalPage = PhysicalPageForFootnoteFragment(logicalBodyPage, fragmentPageIndex);
                 var geometry = FootnotePageGeometry(logicalBodyPage, physicalPage);
-                var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
+                var separatorWidth = page.SeparatorKind == DocumentFootnoteSeparatorKind.Continuation
+                    ? geometry.Width
+                    : Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
                 var pageTop = _surfacePlan.PageTopDip(physicalPage);
                 var pageBottom = pageTop + geometry.Height;
                 var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, pageBottom - geometry.FooterDistance);
