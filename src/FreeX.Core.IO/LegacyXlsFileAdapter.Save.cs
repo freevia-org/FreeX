@@ -546,6 +546,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             RemoveDeletedNames();
+            ClearUndefinedFunctionFlags();
             WriteExternalBookPaths();
             RebaseExternalBookPaths();
             WriteWorkbookProtection();
@@ -1770,15 +1771,18 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     // A name in a linked workbook is written as in an ordinary formula, through a
                     // stand-in cell the parser can read, then given the classes of an array.
                     target.SetArrayFormula(ToBiffFormula(linked.Text), range);
+                    ExcelArrayFormulaClasses.Replace(anchorCell, StripAddedParentheses);
                     if (!ExcelArrayFormulaClasses.Update(anchorCell, tokens => SwapLinkedNames(tokens, linked.Swaps)))
                         throw new InvalidOperationException("The array formula's linked names could not be written.");
                 }
                 else
                 {
                     target.SetArrayFormula(ToBiffFormula(modelCell.FormulaText!), range);
+                    ExcelArrayFormulaClasses.Replace(anchorCell, StripAddedParentheses);
                 }
 
                 ExcelArrayFormulaClasses.Apply(anchorCell, _hssf);
+                ExcelArrayFormulaClasses.Update(anchorCell, ExcelIntersectionArguments.UseReferenceOperands);
             }
             catch (Exception exception) when (IsFormulaWriteFailure(exception))
             {
@@ -1838,11 +1842,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     cell.SetCellFormula(ToBiffFormula(formulaText));
                     if (((HSSFCell)cell).CellValueRecord is NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
                     {
-                        var tokens = formula.FormulaTokens;
+                        var parsed = formula.FormulaTokens;
+                        var tokens = StripAddedParentheses(parsed);
                         // A formula read as a plain one keeps Excel's implicit intersection; one
                         // written in FreeX is a dynamic formula, which Excel evaluates whole.
                         if (ExcelNamedCallArguments.UseReferenceClass(tokens) |
-                            (implicitIntersection && ExcelValueParameters.UseValueClass(tokens, CalledFunctionName)))
+                            (implicitIntersection && ExcelValueParameters.UseValueClass(tokens, CalledFunctionName)) |
+                            ExcelIntersectionArguments.UseReferenceOperands(tokens) |
+                            !ReferenceEquals(tokens, parsed))
                             formula.SetParsedExpression(tokens);
                     }
                 }
@@ -1931,7 +1938,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (cell is not HSSFCell { CellValueRecord: NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula })
                 return false;
 
-            var tokens = formula.FormulaTokens;
+            var tokens = StripAddedParentheses(formula.FormulaTokens);
             if (!SwapLinkedNames(tokens, linked.Swaps))
             {
                 // The formula keeps its value, with the warning.
@@ -1942,6 +1949,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             // Ranges and linked names passed to a function called by name (_xlfn.SUMIFS) are
             // references, as in any other formula.
             ExcelNamedCallArguments.UseReferenceClass(tokens);
+            ExcelIntersectionArguments.UseReferenceOperands(tokens);
             formula.SetParsedExpression(tokens);
             return true;
         }
@@ -2526,6 +2534,73 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private static readonly System.Reflection.FieldInfo NameRecordField =
             typeof(HSSFName).GetField("_definedNameRec", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
 
+        // Names made so NPOI parses a call to a function Excel does not have (=MYUDF(B1:B3)); their
+        // function flag is cleared before the file is written, as Excel writes them.
+        private readonly HashSet<string> _undefinedFunctionNames = new(StringComparer.OrdinalIgnoreCase);
+
+        // A call to a function neither Excel nor the workbook defines (a user-defined function of a
+        // workbook or add-in that is not there) is stored as Excel stores it: a name with no formula,
+        // called with PtgFuncVar 255. NPOI's parser makes such a call a name only when the name is a
+        // function's, so it is marked as one until the cells are written. Without it the save kept
+        // the formula's value (#NAME?).
+        private void AddUndefinedFunctionNames(string formula)
+        {
+            foreach (var name in ExcelFunctionPrefixes.CalledNames(formula))
+            {
+                if (name.StartsWith("_xl", StringComparison.OrdinalIgnoreCase) ||
+                    NPOI.SS.Formula.Function.FunctionMetadataRegistry.GetFunctionByName(name.ToUpperInvariant()) is not null ||
+                    NPOI.SS.Formula.Atp.AnalysisToolPak.IsATPFunction(name) ||
+                    IsWorkbookName(name))
+                {
+                    continue;
+                }
+
+                if (_hssf.GetName(name) is HSSFName existing)
+                {
+                    // Only an empty name, as Excel writes for such a call; a name with a formula is
+                    // the user's, and the formula keeps its value as before.
+                    if (NameRecordField.GetValue(existing) is NPOI.HSSF.Record.NameRecord { NameDefinition.Length: 0 } record &&
+                        !record.IsFunctionName)
+                    {
+                        record.OptionFlag |= 0x0002;
+                        _undefinedFunctionNames.Add(name);
+                    }
+
+                    continue;
+                }
+
+                var created = (HSSFName)_hssf.CreateName();
+                created.NameName = name;
+                if (NameRecordField.GetValue(created) is NPOI.HSSF.Record.NameRecord createdRecord)
+                {
+                    createdRecord.OptionFlag = 0x0002;
+                    _undefinedFunctionNames.Add(name);
+                }
+                else
+                {
+                    created.SetFunction(true);
+                }
+            }
+        }
+
+        private bool IsWorkbookName(string name) =>
+            _workbook.NamedRanges.ContainsKey(name) || _workbook.NamedFormulas.ContainsKey(name) ||
+            _workbook.ScopedNamedRanges.Keys.Any(key => string.Equals(key.Name, name, StringComparison.OrdinalIgnoreCase)) ||
+            _workbook.ScopedNamedFormulas.Keys.Any(key => string.Equals(key.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        // Clears the function flag AddUndefinedFunctionNames set, as Excel writes these names.
+        private void ClearUndefinedFunctionFlags()
+        {
+            foreach (var name in _undefinedFunctionNames)
+            {
+                if (_hssf.GetName(name) is HSSFName definedName &&
+                    NameRecordField.GetValue(definedName) is NPOI.HSSF.Record.NameRecord { NameDefinition.Length: 0 } record)
+                {
+                    record.OptionFlag = (short)(record.OptionFlag & ~0x0002);
+                }
+            }
+        }
+
         private void AddFunctionNames(string formula)
         {
             foreach (var name in ExcelFunctionPrefixes.PrefixedCalls(formula))
@@ -2541,12 +2616,23 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
         }
 
-        private string ToBiffFormula(string formula)
+        // The grouping parentheses the last ToBiffFormula added around an intersection passed to a
+        // function (see ExcelIntersectionArguments), for StripAddedParentheses to take out again.
+        private IReadOnlyList<int> _addedParentheses = [];
+
+        private string ToBiffFormula(string formula) =>
+            ExcelIntersectionArguments.Wrap(ToBiffFormulaText(formula), out _addedParentheses);
+
+        private NPOI.SS.Formula.PTG.Ptg[] StripAddedParentheses(NPOI.SS.Formula.PTG.Ptg[] tokens) =>
+            ExcelIntersectionArguments.Strip(tokens, _addedParentheses);
+
+        private string ToBiffFormulaText(string formula)
         {
             // Functions newer than the format are stored as names with Excel's prefix
             // (_xlfn.CONCAT); a bare name is an unknown function to Excel, which shows #NAME?.
             formula = ExcelFunctionPrefixes.AddToBiff8Calls(NormalizeFormula(formula));
             AddFunctionNames(formula);
+            AddUndefinedFunctionNames(formula);
             if (formula.Contains("'[", StringComparison.Ordinal))
                 formula = ToNpoiSheetSpans(WithFileBookNames(formula));
             if (_externalBookNames.Count == 0 || !formula.Contains('['))

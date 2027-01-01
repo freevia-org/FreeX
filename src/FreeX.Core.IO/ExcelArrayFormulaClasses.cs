@@ -110,6 +110,27 @@ internal static partial class ExcelArrayFormulaClasses
         return true;
     }
 
+    /// <summary>Replaces the tokens of the array formula at <paramref name="anchor"/>; true when they changed.</summary>
+    public static bool Replace(HSSFCell? anchor, Func<Ptg[], Ptg[]> replace)
+    {
+        if (anchor?.CellValueRecord is not FormulaRecordAggregate formula ||
+            SharedValuesField?.GetValue(formula) is not { } sharedValues ||
+            ArrayFormulaField is null)
+        {
+            return false;
+        }
+
+        var record = formula.FormulaRecord;
+        if (sharedValues.GetType().GetMethod("GetArrayRecord")?.Invoke(sharedValues, [record.Row, record.Column]) is not ArrayRecord array)
+            return false;
+        var tokens = array.FormulaTokens;
+        var replaced = replace(tokens);
+        if (ReferenceEquals(replaced, tokens))
+            return false;
+        ArrayFormulaField.SetValue(array, NPOI.SS.Formula.Formula.Create(replaced));
+        return true;
+    }
+
     private static byte PtgClass(char cls) => cls switch { 'R' => Ptg.CLASS_REF, 'V' => Ptg.CLASS_VALUE, _ => Ptg.CLASS_ARRAY };
 
     private static Node? Parse(Ptg[] tokens, Func<int, string?> nameAt)
