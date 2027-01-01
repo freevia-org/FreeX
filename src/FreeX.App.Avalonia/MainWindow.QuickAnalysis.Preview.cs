@@ -538,8 +538,11 @@ public sealed partial class MainWindow
         double columnHeaderHeight,
         double zoom)
     {
-        var targetColumn = columns.FirstOrDefault(column => column.Col == sourceRange.End.Col + 1);
-        if (targetColumn is null || sourceRange.End.Col >= CellAddress.MaxCol)
+        if (sourceRange.End.Col >= CellAddress.MaxCol)
+            return;
+        // Split panes can display the destination column more than once.
+        var targetColumns = columns.Where(column => column.Col == sourceRange.End.Col + 1).ToArray();
+        if (targetColumns.Length == 0)
             return;
 
         var sheet = _session.ActiveSheet;
@@ -559,22 +562,27 @@ public sealed partial class MainWindow
         {
             if (row.Row < dataRows.Start.Row || row.Row > dataRows.End.Row)
                 continue;
-            var width = targetColumn.Width;
             var height = row.Height;
-            if (width <= 0 || height <= 0)
+            if (height <= 0)
                 continue;
 
             var model = new SparklineModel
             {
                 DataRange = new GridRange(new CellAddress(sheet.Id, row.Row, firstCol), new CellAddress(sheet.Id, row.Row, lastCol)),
-                Location = new CellAddress(sheet.Id, row.Row, targetColumn.Col),
+                Location = new CellAddress(sheet.Id, row.Row, sourceRange.End.Col + 1),
                 Kind = sparklineKind
             };
             var values = SparklineSeriesReader.ReadSeries(_session.Workbook, sheet, model);
-            var panel = new SparklineCellPanel(values, model, zoomFactor: zoom) { Width = width, Height = height };
-            Canvas.SetLeft(panel, targetColumn.LeftOffset + rowHeaderWidth);
-            Canvas.SetTop(panel, row.TopOffset + columnHeaderHeight);
-            canvas.Children.Add(panel);
+            foreach (var targetColumn in targetColumns)
+            {
+                if (targetColumn.Width <= 0)
+                    continue;
+                var panel = new SparklineCellPanel(values, model, zoomFactor: zoom)
+                    { Width = targetColumn.Width, Height = height };
+                Canvas.SetLeft(panel, targetColumn.LeftOffset + rowHeaderWidth);
+                Canvas.SetTop(panel, row.TopOffset + columnHeaderHeight);
+                canvas.Children.Add(panel);
+            }
         }
     }
 

@@ -93,7 +93,9 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 var sheet = session.ActiveSheet;
                 var selection = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
                 sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
-                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(2));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(3));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(4));
                 session.UpdateViewportSize(881, 1440);
                 session.SetSplitPanes(4, 4).Success.Should().BeTrue();
                 session.SetViewportOrigin(1, 1);
@@ -107,6 +109,17 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
                 var outlines = layer.Children.OfType<Border>().Where(border => border.BorderThickness == new Thickness(2)).ToArray();
                 outlines.Should().HaveCount(4, "each visible pane fragment needs its own outline");
+
+                var sparkline = new QuickAnalysisShellSession().FindOpenItem(sheet, selection,
+                    QuickAnalysisShellCapabilities.DialogBacked, "sparkline.line");
+                sparkline.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [sparkline]);
+                layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                var panels = layer.Children.OfType<SparklineCellPanel>().ToArray();
+                panels.Should().HaveCount(8, "both source rows and both destination column copies are visible");
+                panels.Select(Canvas.GetLeft).Distinct().Should().HaveCount(2);
+                panels.Select(Canvas.GetTop).Distinct().Should().HaveCount(4);
             }
             finally
             {
