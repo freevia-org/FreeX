@@ -82,6 +82,20 @@ public sealed class LegacyXlsUnreadFormulaSaveTests
     }
 
     [Fact]
+    public void AFileSavedWithKeptFormulas_HasExcelCalculateThemOnOpen_AndTheWarningSaysFreeXDoesNot()
+    {
+        var workbook = Open(out var data, out _, out var warnings);
+        Execute(workbook, Edit(data, 1, 1, new NumberValue(7)));
+
+        var saved = Save(workbook);
+
+        FormulaCells(saved.GetSheet("Data")).Should().Contain(OnItsSheet);
+        saved.Workbook.RecalcId.EngineId.Should().Be(0, "an engine id of 0 has Excel calculate every formula on open");
+        warnings.Should().Contain(warning =>
+            warning.Contains("does not update that value when cells the formula uses change", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void SavingAfterSortingCells_WritesTheValues()
     {
         var workbook = Open(out _, out var other);
@@ -128,7 +142,9 @@ public sealed class LegacyXlsUnreadFormulaSaveTests
     // Formulas whose tokens NPOI reads but cannot render: one operator too many for the operands.
     private static Ptg[] UnreadTokensOnA1() => [new RefPtg("A1"), new RefPtg("A1"), AddPtg.instance, AddPtg.instance];
 
-    private static Workbook Open(out Sheet data, out Sheet other)
+    private static Workbook Open(out Sheet data, out Sheet other) => Open(out data, out other, out _);
+
+    private static Workbook Open(out Sheet data, out Sheet other, out IReadOnlyList<string> warnings)
     {
         using var source = new HSSFWorkbook();
         var dataSheet = source.CreateSheet("Data");
@@ -152,6 +168,7 @@ public sealed class LegacyXlsUnreadFormulaSaveTests
 
         var result = new LegacyXlsFileAdapter().LoadWithWarnings(new MemoryStream(file.ToArray()));
         result.Warnings.Should().Contain(warning => warning.StartsWith("[formulas]:", StringComparison.Ordinal));
+        warnings = result.Warnings;
         data = result.Workbook.GetSheet("Data")!;
         other = result.Workbook.GetSheet("Other")!;
         data.GetCell(new ModelCellAddress(data.Id, 3, 1))!.HasFormula.Should().BeFalse();
