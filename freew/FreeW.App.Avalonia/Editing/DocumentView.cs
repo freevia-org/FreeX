@@ -37094,9 +37094,8 @@ public sealed partial class DocumentView : Control
             element.FunctionName,
             element.FunctionArgument));
 
-        // Keep genuinely two-dimensional OfficeMath forms intact through pagination. Scripts stay
-        // character-level so the normal text/caret path continues to own their inline behavior.
-        if (element.Kind != EquationVisualElementKind.Segments)
+        // Structured scripts need one measured cell so their nested slots and shared anchor survive layout.
+        if (element.Kind != EquationVisualElementKind.Segments || IsStructuredEquationScript(element))
         {
             foreach (var segment in element.Segments)
                 CaptureEquationVisualSegment(segment);
@@ -37442,6 +37441,7 @@ public sealed partial class DocumentView : Control
     {
         return element.Kind switch
         {
+            EquationVisualElementKind.Segments when IsStructuredEquationScript(element) => EquationScriptLayout(element, baseFormatting).Size,
             EquationVisualElementKind.Fraction => MeasureEquationFraction(element, baseFormatting),
             EquationVisualElementKind.Radical => MeasureEquationRadical(element, baseFormatting),
             EquationVisualElementKind.NAry => MeasureEquationNAry(element, baseFormatting),
@@ -37454,6 +37454,46 @@ public sealed partial class DocumentView : Control
             EquationVisualElementKind.FunctionApply => MeasureEquationFunctionApply(element, baseFormatting),
             _ => MeasureEquationSegments(element.Segments, baseFormatting)
         };
+    }
+
+    private static bool IsStructuredEquationScript(EquationVisualElement element) =>
+        element.ScriptBasePlan is not null || !string.IsNullOrEmpty(element.ScriptSubscriptText)
+        || !string.IsNullOrEmpty(element.ScriptSuperscriptText);
+
+    private (Size Base, Size Lower, Size Upper, double BaseY, double LowerY, double UpperY, Size Size)
+        EquationScriptLayout(EquationVisualElement element, RunFormatting formatting)
+    {
+        var basis = MeasureEquationSlot(element.ScriptBasePlan, element.BaseText, formatting, EquationNormalStyle);
+        var lower = string.IsNullOrEmpty(element.ScriptSubscriptText) ? default
+            : MeasureEquationSlot(element.ScriptSubscriptPlan, element.ScriptSubscriptText, formatting, EquationScriptStyle);
+        var upper = string.IsNullOrEmpty(element.ScriptSuperscriptText) ? default
+            : MeasureEquationSlot(element.ScriptSuperscriptPlan, element.ScriptSuperscriptText, formatting, EquationScriptStyle);
+        var em = FontSizePx(formatting);
+        var upperY = upper.Height > 0 ? -em * EquationVisualPlanner.SuperscriptBaselineOffsetEm : 0;
+        var lowerY = -em * EquationVisualPlanner.SubscriptBaselineOffsetEm;
+        if (upper.Height > 0 && lower.Height > 0)
+            lowerY = Math.Max(lowerY, upperY + upper.Height + Math.Max(1, em * 0.05));
+        var shift = -Math.Min(0, upperY);
+        var bottom = Math.Max(basis.Height, Math.Max(upperY + upper.Height,
+            lower.Height > 0 ? lowerY + lower.Height : 0));
+        var scriptWidth = Math.Max(lower.Width, upper.Width);
+        var width = basis.Width + (scriptWidth > 0 ? 1 + scriptWidth : 0);
+        return (basis, lower, upper, shift, lowerY + shift, upperY + shift, new Size(width, bottom + shift));
+    }
+
+    private void DrawEquationScript(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting formatting)
+    {
+        var layout = EquationScriptLayout(element, formatting);
+        var y = bounds.Y + (bounds.Height - layout.Size.Height) / 2;
+        DrawEquationSlot(target, element.ScriptBasePlan, element.BaseText,
+            new Rect(bounds.X, y + layout.BaseY, layout.Base.Width, layout.Base.Height), formatting, EquationNormalStyle);
+        var x = bounds.X + layout.Base.Width + 1;
+        if (layout.Upper.Height > 0)
+            DrawEquationSlot(target, element.ScriptSuperscriptPlan, element.ScriptSuperscriptText,
+                new Rect(x, y + layout.UpperY, layout.Upper.Width, layout.Upper.Height), formatting, EquationScriptStyle);
+        if (layout.Lower.Height > 0)
+            DrawEquationSlot(target, element.ScriptSubscriptPlan, element.ScriptSubscriptText,
+                new Rect(x, y + layout.LowerY, layout.Lower.Width, layout.Lower.Height), formatting, EquationScriptStyle);
     }
 
     private Size MeasureEquationPlan(EquationVisualPlan plan, RunFormatting baseFormatting)
@@ -37628,6 +37668,9 @@ public sealed partial class DocumentView : Control
     {
         switch (element.Kind)
         {
+            case EquationVisualElementKind.Segments when IsStructuredEquationScript(element):
+                DrawEquationScript(target, element, bounds, baseFormatting);
+                return;
             case EquationVisualElementKind.Fraction:
                 DrawEquationFraction(target, element, bounds, baseFormatting);
                 return;

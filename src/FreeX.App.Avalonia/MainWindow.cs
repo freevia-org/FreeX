@@ -7638,11 +7638,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var rows = WorksheetBackgroundLayoutPlanner.Rows(sheet, rowMetrics);
         var columns = WorksheetBackgroundLayoutPlanner.Columns(sheet, colMetrics, showFormulas ? 2 : 1);
         var tileSize = backgroundBrush.DestinationRect.Rect.Size;
-        var tileWidth = tileSize.Width * zoomFactor;
-        var tileHeight = tileSize.Height * zoomFactor;
+        // The tiled brush rasterizes each tile to whole pixels. Use the same dimensions
+        // when computing the phase for a separately rendered worksheet section.
+        var tileWidth = Math.Max(1, Math.Round(tileSize.Width * zoomFactor, MidpointRounding.AwayFromZero));
+        var tileHeight = Math.Max(1, Math.Round(tileSize.Height * zoomFactor, MidpointRounding.AwayFromZero));
         foreach (var row in rows)
         foreach (var column in columns)
         {
+            // In an RTL grid the brush starts at the physical left edge of the section.
+            // Anchor that edge to its worksheet position measured from the right.
+            var columnOrigin = sheet.IsRightToLeft
+                ? -(column.Offset * zoomFactor + Enumerable.Range(column.Start, column.Count)
+                    .Sum(index => GetDisplayedColumnWidth(colMetrics[index], zoomFactor)))
+                : column.Offset * zoomFactor;
             var brush = new ImageBrush(backgroundImage)
             {
                 TileMode = TileMode.Tile,
@@ -7650,7 +7658,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 AlignmentX = AlignmentX.Left,
                 AlignmentY = AlignmentY.Top,
                 DestinationRect = new RelativeRect(
-                    WorksheetBackgroundLayoutPlanner.TileOrigin(column.Offset * zoomFactor, tileWidth),
+                    WorksheetBackgroundLayoutPlanner.TileOrigin(columnOrigin, tileWidth),
                     WorksheetBackgroundLayoutPlanner.TileOrigin(row.Offset * zoomFactor, tileHeight),
                     tileWidth, tileHeight, RelativeUnit.Absolute)
             };
