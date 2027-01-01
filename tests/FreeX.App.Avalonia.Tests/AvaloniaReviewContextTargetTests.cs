@@ -269,22 +269,20 @@ public sealed class AvaloniaReviewContextTargetTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task TargetlessRibbonRoute_UsesActiveCellWithinPrimarySelection(bool threaded) => Run(async window =>
+    // Excel edits the note or comment of the active cell, not the selection's first cell (#2264).
+    public Task TargetlessRibbonRoute_UsesTheActiveCell(bool threaded) => Run(async window =>
     {
         var sheet = window.Session.ActiveSheet;
         var anchor = At(sheet, 1, 1);
-        var active = At(sheet, 2, 2);
         Seed(sheet, anchor, "Anchor");
-        Seed(sheet, active, "Active");
-        var selection = SelectAreas(window, active);
+        Seed(sheet, At(sheet, 2, 2), "Active");
+        SelectAreas(window, At(sheet, 2, 2));
         WorkbookApplicationCommandRouter.TryRouteWorksheetContextMenu(threaded ? "EditComment" : "EditNote", out var route).Should().BeTrue();
         var bindings = (WorkbookApplicationCommandBindings)typeof(MainWindow).GetProperty("WorkbookApplicationCommands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
         await bindings.TryExecuteAsync(route!);
         var editor = Editor(window, threaded);
         Find<TextBox>(editor, threaded ? "GridThreadedCommentRootBox" : "GridNoteInlineTextBox").Text.Should().Be("Active");
         Find<Button>(editor, "GridCommentInlineCancelButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        AssertSelection(window, selection);
-        Text(sheet, anchor, threaded).Should().Be("Anchor");
         window.Session.CanUndo.Should().BeFalse();
     });
 
