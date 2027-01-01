@@ -31601,6 +31601,12 @@ public sealed partial class DocumentView : Control
         var replacing = selectedRange is not null;
         if (replacing && bus.IsUndoGroupOpen)
             return;
+        var initialOwner = MutationReferences.CrossReferenceBookmarkOwner(
+            hostIndex, type, target, insertAs, hyperlink, out var initialNeedsBookmark);
+        if (initialNeedsBookmark
+            && (initialOwner is null
+                || InsertCrossReferenceCommand.IsParagraphLocked(_doc, initialOwner)))
+            return;
         var previousCaret = _caret;
         var previousAnchor = _selectionAnchor;
         var previousBlockCount = _doc.Blocks.Count;
@@ -31609,7 +31615,7 @@ public sealed partial class DocumentView : Control
         {
             if (replacing)
             {
-                DeleteSelection();
+                DeleteSelection(pruneAnchors: false);
                 if (_caret.Block != hostIndex || NormalizedSelection() is not null)
                     return;
 
@@ -31639,8 +31645,7 @@ public sealed partial class DocumentView : Control
                 _caret.Block, type, target, insertAs, hyperlink, out var needsBookmark);
             if (needsBookmark
                 && (bookmarkOwner is null
-                    || ContentControlInteractionPlanner.IsBlockContentControlLocked(bookmarkOwner.BlockContentControl)
-                    || HasLockedContentControl(bookmarkOwner)))
+                    || InsertCrossReferenceCommand.IsParagraphLocked(_doc, bookmarkOwner)))
                 return;
 
             var result = MutationReferences.InsertCrossReference(
@@ -31648,6 +31653,11 @@ public sealed partial class DocumentView : Control
                 TrackChangesEnabled ? RevisionAuthor : null,
                 TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
                 _caret.Offset, replacing ? host : null);
+            if (!result.Applied)
+                return;
+
+            if (replacing && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
+                bus.Execute(new PruneOrphanedNoteAndCommentAnchorsCommand());
 
             _cellCaret = null;
             _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
