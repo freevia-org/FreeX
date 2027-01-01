@@ -391,6 +391,7 @@ internal static class DuplicateSheetDrawingCloner
             Max = control.Max,
             Increment = control.Increment,
             PageChange = control.PageChange,
+            Macro = control.Macro,
             SelectedIndex = control.SelectedIndex,
             SelectedText = control.SelectedText
         };
