@@ -52,6 +52,32 @@ public sealed class FunctionArgumentCatalogTests
         FunctionArgumentCatalog.HasArgumentSpecs("TODAY").Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("SUMIFS", 3, "Sum_range", "Criteria2")]
+    [InlineData("AVERAGEIFS", 3, "Average_range", "Criteria2")]
+    [InlineData("COUNTIFS", 2, "Criteria_range1", "Criteria2")]
+    [InlineData("MAXIFS", 3, "Max_range", "Criteria2")]
+    [InlineData("MINIFS", 3, "Min_range", "Criteria2")]
+    [InlineData("SEQUENCE", 1, "Rows", "Step")]
+    [InlineData("SORT", 1, "Array", "By_col")]
+    [InlineData("UNIQUE", 1, "Array", "Exactly_once")]
+    [InlineData("TEXTSPLIT", 2, "Text", "Pad_with")]
+    [InlineData("TEXTBEFORE", 2, "Text", "If_not_found")]
+    [InlineData("TEXTAFTER", 2, "Text", "If_not_found")]
+    [InlineData("TOCOL", 1, "Array", "Scan_by_column")]
+    [InlineData("TOROW", 1, "Array", "Scan_by_column")]
+    [InlineData("WRAPROWS", 2, "Vector", "Pad_with")]
+    [InlineData("WRAPCOLS", 2, "Vector", "Pad_with")]
+    public void CommonFunctions_ExposeTheirOrderedArguments(string name, int required, string first, string last)
+    {
+        var specs = FunctionArgumentCatalog.GetArgumentSpecs(name);
+        FunctionArgumentCatalog.HasArgumentSpecs(name).Should().BeTrue();
+        FunctionArgumentCatalog.RequiredArgumentCount(name).Should().Be(required);
+        specs[0].Name.Should().Be(first);
+        specs[^1].Name.Should().Be(last);
+        specs.Should().OnlyContain(spec => !string.IsNullOrWhiteSpace(spec.Description));
+    }
+
     [Fact]
     public void GetArgumentSpecs_UnknownFunction_FallsBackToGenericArgument()
     {
