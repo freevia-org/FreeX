@@ -12,7 +12,37 @@ internal static class XlsxWorksheetDimensionDefaultsWriter
         IsNonDefaultRowHeight(sheet.DefaultRowHeight) ||
         sheet.SheetFormatMetadata is not null ||
         sheet.RowOutlineLevels.Count > 0 ||
+        sheet.ColOutlineLevels.Count > 0 ||
+        sheet.AutoFitRowHeights.Count > 0;
+
+    private static bool HasSheetFormatChanges(Sheet sheet) =>
+        IsNonDefaultColumnWidth(sheet.DefaultColumnWidth) ||
+        IsNonDefaultRowHeight(sheet.DefaultRowHeight) ||
+        sheet.SheetFormatMetadata is not null ||
+        sheet.RowOutlineLevels.Count > 0 ||
         sheet.ColOutlineLevels.Count > 0;
+
+    // A row fitted to its content (Sheet.AutoFitRowHeights) is saved as Excel saves one, ht without
+    // customHeight, so Excel keeps fitting it. A row from a loaded .xlsx already is (the metadata
+    // preserver, which needs the customHeight FreeX wrote to tell an unchanged height); this covers
+    // one from any other source, such as .xls or FreeX's own format.
+    private static bool WriteFittedRows(XElement root, XNamespace workbookNs, Sheet sheet)
+    {
+        var changed = false;
+        foreach (var row in root.Element(workbookNs + "sheetData")?.Elements(workbookNs + "row") ?? [])
+        {
+            if (row.Attribute("customHeight") is { } customHeight &&
+                row.Attribute("ht") is not null &&
+                uint.TryParse(row.Attribute("r")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) &&
+                sheet.AutoFitRowHeights.Contains(number) &&
+                !sheet.LoadedRowNumbers.ContainsKey(number))
+            {
+                customHeight.Remove();
+                changed = true;
+            }
+        }
+        return changed;
+    }
 
     public static void Save(Stream packageStream, Workbook workbook)
     {
@@ -48,7 +78,14 @@ internal static class XlsxWorksheetDimensionDefaultsWriter
             if (root is null)
                 continue;
 
-            var changed = false;
+            var changed = WriteFittedRows(root, workbookNs, sheet);
+            if (!HasSheetFormatChanges(sheet))
+            {
+                if (changed)
+                    XlsxPackageXmlEditor.ReplaceXml(archive, worksheetPath, worksheetXml);
+                continue;
+            }
+
             var sheetFormat = root.Element(workbookNs + "sheetFormatPr");
             if (sheetFormat is null)
             {
