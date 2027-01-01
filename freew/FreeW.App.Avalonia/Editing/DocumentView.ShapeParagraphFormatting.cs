@@ -53,9 +53,25 @@ public sealed partial class DocumentView
         var paragraphs = shape.TextParagraphs.Select(p => (Paragraph)DocumentMerge.CloneBlock(p)).ToList();
         for (var i = first; i <= last; i++)
         {
-            paragraphs[i].Formatting = formats[i - first];
+            var paragraph = paragraphs[i];
+            var formatting = formats[i - first];
+            var styleChanged = styles[i - first] is { } nextStyle && paragraph.StyleId != nextStyle;
+            if (TrackChangesEnabled && TrackFormattingEnabled && (paragraph.Formatting != formatting || styleChanged))
+            {
+                var revision = paragraph.ParagraphFormatRevision ?? TrackedFormattingRevisionFactory.ForParagraph(
+                    paragraph.Formatting, RevisionAuthor, paragraph.PreservedNumbering) with
+                {
+                    DateXml = _editingSession.RevisionDateXmlForEdit()
+                };
+                if (styleChanged && !revision.HasPreviousStyleId)
+                    revision = revision with { HasPreviousStyleId = true, PreviousStyleId = paragraph.StyleId };
+                paragraph.ParagraphFormatRevision = revision;
+            }
+            if (paragraph.Formatting.ListKind != formatting.ListKind)
+                paragraph.PreservedNumbering = null;
+            paragraph.Formatting = formatting;
             if (styles[i - first] is { } style)
-                paragraphs[i].StyleId = style;
+                paragraph.StyleId = style;
         }
         var anchor = _shapeSelectionAnchor;
         MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(

@@ -503,10 +503,16 @@ public sealed partial class MainWindow
                     return;
                 }
 
+                // A single-cell field follows the active cell within the picked range.
+                // Range fields retain the entire selection.
+                var formattedRange = state.Format == DialogRangeSelectionFormat.StartCell &&
+                    selectedRange.Contains(_session.ActiveCell)
+                    ? new GridRange(_session.ActiveCell, _session.ActiveCell)
+                    : selectedRange;
                 state.Context.Target.Text = state.Format == DialogRangeSelectionFormat.PageSetupPrintArea &&
                     _session.SelectedRanges.Count > 1
                     ? DialogRangeSelectionFormatter.FormatPrintAreas(_session.SelectedRanges, UseR1C1ReferenceStyle)
-                    : FormatDialogRangeSelection(selectedRange, state.Format, state.Context.SourceSheetId,
+                    : FormatDialogRangeSelection(formattedRange, state.Format, state.Context.SourceSheetId,
                         state.Context.TargetId.StartsWith("range.named-ranges.", StringComparison.Ordinal));
             },
             state => state.Context.Target.Text = state.OriginalText,
