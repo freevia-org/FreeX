@@ -138,13 +138,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // like the .xlsx adapter does, so an open-and-save leaves the file untouched.
         // Objects the writer does not write (a sparkline added, a validation changed) are named,
         // even when the save writes the file back as it was.
-        var changedObjects = source is null
+        var changedKinds = source is null
             ? []
             : ChangedUnmodeledFeatures(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook));
+        // Pictures, shapes and text boxes are written (LegacyXlsFileAdapter.DrawingObjects), and
+        // the writer names any it could not write.
+        var changedObjects = changedKinds.Except(WrittenObjectKinds).ToList();
+        var drawingChanged = changedKinds.Count != changedObjects.Count;
         var currentModelFingerprint = source is null ? null : TryCreateModelFingerprint(workbook);
         // A save to another folder rewrites the paths of linked workbooks, so it is not a copy.
         var rebaseLinks = workbook.ExternalLinks.Count > 0 && ExternalLinkPathRebase.Folders(workbook) is not null;
-        if (!rebaseLinks && source?.ModelFingerprint is not null &&
+        if (!rebaseLinks && !drawingChanged && source?.ModelFingerprint is not null &&
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
@@ -154,16 +158,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         }
 
         IReadOnlySet<int> moduleSheetIndexes = new HashSet<int>();
-        var sourceFileSystem = source is null ? null : OpenHssfFileSystem(source.Bytes, out moduleSheetIndexes);
-        using var hssf = sourceFileSystem is null
+        using var hssf = source is null
             ? new HSSFWorkbook()
-            : new HSSFWorkbook(sourceFileSystem, preserveNodes: true);
+            : OpenHssfWorkbook(source.Bytes, out moduleSheetIndexes);
         var moduleSheets = moduleSheetIndexes
             .Where(index => index < hssf.NumberOfSheets)
             .Select(index => (HSSFSheet)hssf.GetSheetAt(index))
             .ToList();
         // A new workbook's sheets have lists of their own; only sheets read from a file share one.
-        if (sourceFileSystem is not null)
+        if (source is not null)
             NpoiSharedValues.Isolate(hssf);
 
         var writer = new BiffWorkbookWriter(hssf, workbook, source, moduleSheets);
@@ -199,8 +202,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             if (hssf.Workbook.FindFirstRecordBySid(NPOI.HSSF.Record.FilePassRecord.sid) is { } filePass)
                 hssf.Workbook.GetWorkbookRecordList().Remove(filePass);
 
-            if (sourceFileSystem?.Root.HasEntry(EncryptedPropertiesStream) == true)
-                sourceFileSystem.Root.GetEntry(EncryptedPropertiesStream).Delete();
+            if (source is not null && hssf.Directory.HasEntry(EncryptedPropertiesStream))
+                hssf.Directory.GetEntry(EncryptedPropertiesStream).Delete();
 
             if (encrypt)
                 hssf.Workbook.GetWorkbookRecordList().Add(1, PlainPropertiesFilePass());
@@ -245,6 +248,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     warnings.Count == 0 ? currentModelFingerprint : null,
                     source.NotesFingerprint));
         }
+
+        foreach (var (model, shape) in writer.WrittenDrawingObjects)
+            RememberDrawingObject(model, shape.ShapeId);
 
         return warnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(warnings.AsReadOnly());
     }
@@ -336,6 +342,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         return KindOrder.Where(changed.Contains).ToList();
     }
 
+    private static readonly string[] WrittenObjectKinds = ["pictures", "shapes", "text boxes"];
+
     // Data validations are written (LegacyXlsDataValidations), so their changes are not named.
     private const string ValidationKind = "data validations";
 
@@ -363,9 +371,6 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         var counts = new (int Count, string One, string Many)[]
         {
             (workbook.Sheets.Sum(sheet => sheet.Charts.Count), "chart", "charts"),
-            (workbook.Sheets.Sum(sheet => sheet.Pictures.Count), "picture", "pictures"),
-            (workbook.Sheets.Sum(sheet => sheet.DrawingShapes.Count), "shape", "shapes"),
-            (workbook.Sheets.Sum(sheet => sheet.TextBoxes.Count), "text box", "text boxes"),
             (workbook.Sheets.Sum(sheet => sheet.FormControls.Count), "form control", "form controls"),
             (workbook.Sheets.Sum(sheet => sheet.PivotTables.Count), "pivot table", "pivot tables"),
             (workbook.Sheets.Sum(sheet => sheet.Sparklines.Count), "sparkline", "sparklines"),
@@ -459,7 +464,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WritePrintNames();
             for (var index = 0; index < targetSheets.Count; index++)
             {
-                if (IsModule(targetSheets[index]))
+                // A chart sheet from the file is written back as the file has it: it has no cells,
+                // and its chart is not written from the model yet. An Excel 5 module likewise.
+                if (IsModule(targetSheets[index]) || IsHssfChartSheet(targetSheets[index]))
                     continue;
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
@@ -479,7 +486,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
             {
-                if (IsModule(targetSheets[index]))
+                if (IsModule(targetSheets[index]) || IsHssfChartSheet(targetSheets[index]))
                     continue;
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteTabColor(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
@@ -1097,6 +1104,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteCells(modelSheet, target);
             _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
             WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            WriteDrawingObjects(modelSheet, target, drawingKept);
             if (drawingKept &&
                 (_source?.NotesFingerprint.TryGetValue(modelSheet.Id, out var loadedNotes) != true ||
                  loadedNotes != NotesFingerprint(modelSheet)))
