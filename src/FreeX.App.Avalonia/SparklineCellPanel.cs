@@ -266,10 +266,13 @@ internal sealed class SparklineCellPanel : Panel
 
         // R91-meta-2: model-deriving overload — derives both Kind (winLoss) and RightToLeft from
         // the sparkline itself; see BuildLine's CalculateLineLayout call above for the rationale.
-        var layout = SparklineLayoutEngine.CalculateColumnLayout(_sparkline, _values, rect, _overrideMaxAbs, _dateAxisPositions);
+        var layout = SparklineLayoutEngine.CalculateColumnLayout(_sparkline, _values, rect, _overrideMaxAbs,
+            _dateAxisPositions, _overrideMin, _overrideMax);
         for (var index = 0; index < layout.Bars.Count; index++)
         {
             var bar = layout.Bars[index];
+            if (bar.Rect.Height <= 0)
+                continue;
             Children.Add(new AvaloniaRectangle
             {
                 Width  = Math.Max(1, bar.Rect.Width) * _zoomFactor,

@@ -6422,7 +6422,9 @@ public static partial class WorkbookPdfContentBuilder
                 values,
                 rect,
                 axisScale.MaximumAbsolute,
-                dateAxisPositions);
+                dateAxisPositions,
+                axisScale.Minimum,
+                axisScale.Maximum);
             var colors = SparklineColumnColorPlanner.ResolveBarColors(
                 sparkline,
                 values,
