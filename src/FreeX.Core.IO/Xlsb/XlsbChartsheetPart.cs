@@ -56,8 +56,18 @@ internal static class XlsbChartsheetPart
                 case "sheetPr" or "sheetViews":
                     break;
                 case "sheetProtection":
-                    if (element.Attribute("hashValue") is not null && element.Attribute("password") is null)
-                        warnings.Add("[xlsb]: A sheet protection password stored with a modern hash cannot be written to .xlsb; the sheet stays protected without a password.");
+                {
+                    if (XlsbPasswordHash.HasUnreadable(element, "") && element.Attribute("password") is null)
+                        warnings.Add("[xlsb]: A sheet protection password could not be read from its hash; the sheet stays protected without a password.");
+                    // BrtCsProtectionIso with the password's hash (SHA-512), as Excel writes it.
+                    if (XlsbPasswordHash.From(element, "") is { } passwordHash)
+                    {
+                        writer.Write(XlsbRecordType.CsProtectionIso, XlsbPasswordHash.Write(b.Clear()
+                            .U32(passwordHash.SpinCount)
+                            .I32(element.BoolAttr("content") ? 1 : 0)
+                            .I32(element.BoolAttr("objects") ? 1 : 0), passwordHash));
+                    }
+
                     var password = element.Attr("password") is { } hex && ushort.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hash)
                         ? hash
                         : (ushort)0;
@@ -66,6 +76,7 @@ internal static class XlsbChartsheetPart
                         .I32(element.BoolAttr("content") ? 1 : 0)
                         .I32(element.BoolAttr("objects") ? 1 : 0));
                     break;
+                }
                 case "pageMargins":
                     writer.Write(XlsbRecordType.Margins, b.Clear()
                         .F64(element.DoubleAttr("left", 0.7)).F64(element.DoubleAttr("right", 0.7))
@@ -140,10 +151,11 @@ internal static class XlsbChartsheetPart
         writer.Write(type, b.Clear().WideString(id));
     }
 
-    public static XDocument Read(byte[] bytes)
+    public static XDocument Read(byte[] bytes, XlsbWarnings? warnings = null, string sheetName = "")
     {
         var elements = new List<XElement>();
         XElement? views = null;
+        XElement? passwordHash = null;
         foreach (var record in XlsbRecordReader.ReadAll(bytes))
         {
             var r = new XlsbPayloadReader(record.Data);
@@ -180,12 +192,26 @@ internal static class XlsbChartsheetPart
                     views?.Add(view);
                     break;
                 }
+                case XlsbRecordType.CsProtectionIso:
+                {
+                    // The password's hash; the BrtCsProtection after it repeats the flags.
+                    passwordHash = XlsbPasswordHash.TryRead(M("sheetProtection"), hash =>
+                    {
+                        var spinCount = r.U32();
+                        r.Skip(8);
+                        XlsbPasswordHash.Read(r, spinCount, hash, "");
+                    });
+                    if (passwordHash is null)
+                        warnings?.Add($"[xlsb]: The protection password of chart sheet \"{sheetName}\" could not be read; the sheet stays protected without a password.");
+                    break;
+                }
                 case XlsbRecordType.CsProtection:
                 {
                     var password = r.U16();
                     var content = r.I32();
                     var objects = r.I32();
-                    var protection = new XElement(M("sheetProtection"));
+                    var protection = new XElement(M("sheetProtection"), passwordHash?.Attributes());
+                    passwordHash = null;
                     if (password != 0) protection.SetAttributeValue("password", password.ToString("X4", CultureInfo.InvariantCulture));
                     if (content != 0) protection.SetAttributeValue("content", "1");
                     if (objects != 0) protection.SetAttributeValue("objects", "1");
