@@ -7,6 +7,14 @@ public sealed class TableDesignCommandSourceTests
 {
 
     [Fact]
+    public void TableDesign_ResolvesTheActiveCellInsteadOfSelectionStart()
+    {
+        var source = ReadHostSourceFile("MainWindow.TableDesignCommands.cs");
+        source.Should().Contain("var activeCell = SheetGrid.ActiveCell ?? selection.Start;");
+        source.Should().Contain("TableDesignCommandPlanner.TryGetActiveStructuredTable(sheet, activeCell, out table)");
+    }
+
+    [Fact]
     public void TableDesignHeaderRow_TogglesThroughTheSharedPlanner()
     {
         var tab = FreeXRibbon.Build().FindTab(FreeXRibbonTabIds.TableDesign);

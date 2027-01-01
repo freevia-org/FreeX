@@ -31477,15 +31477,25 @@ public sealed partial class DocumentView : Control
     public void InsertPageNumberAtCaret()
     {
         if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
-            || _cellCaret is not null || _nestedCaret is not null)
+            || !AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit))
             return;
 
+        // Nested caret placement can leave the body caret at an earlier block.
+        // Resolve the section from the containing root table in either cell story.
+        var block = _nestedCaret?.Block ?? _cellCaret?.TableBlock ?? _caret.Block;
+        var sectionIndex = PageSettingsSectionResolver.ResolveSectionIndex(_doc, block);
+        var section = PageSettingsSectionResolver.Resolve(_doc, sectionIndex);
         var paragraph = new Paragraph();
-        paragraph.Runs.Add(new Run(DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc, CurrentSectionPageSettings()))
+        paragraph.Runs.Add(new Run(DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(_doc, section))
         {
             FieldKind = RunFieldKind.PageNumber
         });
         MarkTrackedInsertedParagraph(paragraph);
+        if (_cellCaret is not null || _nestedCaret is not null)
+        {
+            InsertPageNumberAfterCaretTable(paragraph);
+            return;
+        }
         _editingSession.InsertBlockAfter(_caret.Block, paragraph);
     }
 
@@ -38055,10 +38065,10 @@ public sealed partial class DocumentView : Control
         formatting.Hidden || (formatting.WebHidden && _viewMode == DocumentViewMode.WebLayout);
 
     private RunFormatting ResolveRunFmt(RunFormatting raw, Paragraph paragraph, string? runStyleId)
-        => DocumentRunFormattingResolver.Resolve(_doc, paragraph, raw, runStyleId);
+        => DocumentRunFormattingResolver.Resolve(_doc, CurrentReviewDisplayPolicy.DisplayParagraph(paragraph), raw, runStyleId);
 
     private RunFormatting ResolveRunFmt(Run run, Paragraph paragraph)
-        => DocumentRunFormattingResolver.Resolve(_doc, paragraph,
+        => DocumentRunFormattingResolver.Resolve(_doc, CurrentReviewDisplayPolicy.DisplayParagraph(paragraph),
             CurrentReviewDisplayPolicy.DisplayRunFormatting(run.Formatting, run.FormatRevision), run.StyleId);
 
     private RunFormatting ResolveDisplayRunFmt(Cell cell, Paragraph paragraph)
@@ -38067,7 +38077,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Cascade the paragraph's named-style paragraph formatting (alignment + spacing)
     /// under the paragraph's own values; the paragraph's explicit values win.</summary>
     private ParagraphFormatting ResolveParagraphFmt(Paragraph paragraph) =>
-        DocumentParagraphFormattingResolver.Resolve(_doc, paragraph);
+        DocumentParagraphFormattingResolver.Resolve(_doc, CurrentReviewDisplayPolicy.DisplayParagraph(paragraph));
 
     private static RunFormatting ActiveFormatting(Paragraph paragraph, int offset)
     {
