@@ -13749,7 +13749,7 @@ public sealed partial class DocumentView : Control
         var nextRawCells = IsEditable(nextParagraph) && !nextParagraph.Runs.Any(run => run.CrossReference is not null)
             ? ParaCells(nextParagraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex + 1, nextParagraph, includeFlowBreaks: true);
-        var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, nextParagraph, c.StyleId) }).ToList();
+        var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveDisplayRunFmt(c, nextParagraph) }).ToList();
         var nextSupportsCompleteParagraphPlanning = _wrapExclusions.All(zone => zone.Wrapping is
                 ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through)
             && nextCells.All(cell =>
@@ -14238,7 +14238,7 @@ public sealed partial class DocumentView : Control
         // Resolve document defaults and named styles for display only; editing re-derives raw cells
         // from the model. Unstyled paragraphs still inherit DefaultRun, just as they do in Word.
         var cells = rawCells
-            .Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, paragraph, c.StyleId), Ch = DisplayGlyph(c) })
+            .Select(c => c with { Fmt = ResolveDisplayRunFmt(c, paragraph), Ch = DisplayGlyph(c) })
             .ToList();
         PrepareDisplayTextElements(cells);
         var capRun = paragraph.DropCap is null ? null : paragraph.Runs.FirstOrDefault(run => run.Text.Length > 0);
@@ -38058,7 +38058,11 @@ public sealed partial class DocumentView : Control
         => DocumentRunFormattingResolver.Resolve(_doc, paragraph, raw, runStyleId);
 
     private RunFormatting ResolveRunFmt(Run run, Paragraph paragraph)
-        => DocumentRunFormattingResolver.Resolve(_doc, paragraph, run);
+        => DocumentRunFormattingResolver.Resolve(_doc, paragraph,
+            CurrentReviewDisplayPolicy.DisplayRunFormatting(run.Formatting, run.FormatRevision), run.StyleId);
+
+    private RunFormatting ResolveDisplayRunFmt(Cell cell, Paragraph paragraph)
+        => ResolveRunFmt(CurrentReviewDisplayPolicy.DisplayRunFormatting(cell.Fmt, cell.FormatRevision), paragraph, cell.StyleId);
 
     /// <summary>Cascade the paragraph's named-style paragraph formatting (alignment + spacing)
     /// under the paragraph's own values; the paragraph's explicit values win.</summary>
