@@ -47,8 +47,12 @@ public sealed class InsertCrossReferenceCommand(
         {
             var originalTarget = ReferenceEquals(reference._targetOwner, reference._hostOwner)
                 ? host
-                : context.Document.Blocks.OfType<Paragraph>().FirstOrDefault(p => ReferenceEquals(p, reference._targetOwner));
-            return originalTarget is not null && !IsLocked(originalTarget);
+                : TextDocumentStoryTraversal.EnumerateBlockParagraphs(
+                        context.Document.Blocks,
+                        TextDocumentStoryTraversalOptions.IncludeNestedTables
+                        | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
+                    .FirstOrDefault(p => ReferenceEquals(p, reference._targetOwner));
+            return originalTarget is not null && !IsParagraphLocked(context.Document, originalTarget);
         }
         var target = reference.TargetParagraph(context);
         return ReferenceEquals(target, reference._targetOwner) && target is not null
