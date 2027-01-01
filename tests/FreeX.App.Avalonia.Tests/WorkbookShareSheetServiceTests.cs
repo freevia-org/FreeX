@@ -13,10 +13,47 @@ public sealed class WorkbookShareSheetServiceTests
     public Task MissingLinuxEmailCommandReturnsUnavailable() => Session.Dispatch(async () =>
     {
         var owner = new Window();
-        var service = new LinuxEmailWorkbookShareService(Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}"));
+        var service = new LinuxEmailWorkbookShareService(
+            Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}"),
+            (_, _) => Task.FromResult(false));
         var result = await service.ShowShareSheetAsync(owner, typeof(WorkbookShareSheetServiceTests).Assembly.Location);
         result.WasShown.Should().BeFalse();
         result.Message.Should().Be("The default email application could not be opened.");
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task MissingLinuxEmailCommandOpensWorkbookFolder() => Session.Dispatch(async () =>
+    {
+        var owner = new Window();
+        var file = typeof(WorkbookShareSheetServiceTests).Assembly.Location;
+        string? openedDirectory = null;
+        var service = new LinuxEmailWorkbookShareService(
+            Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}"),
+            (_, directory) =>
+            {
+                openedDirectory = directory;
+                return Task.FromResult(true);
+            });
+
+        var result = await service.ShowShareSheetAsync(owner, file);
+        result.WasShown.Should().BeTrue();
+        openedDirectory.Should().Be(Path.GetDirectoryName(Path.GetFullPath(file)));
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task MissingWorkbookDoesNotOpenFolder() => Session.Dispatch(async () =>
+    {
+        var called = false;
+        var service = new LinuxEmailWorkbookShareService(openFolder: (_, _) =>
+        {
+            called = true;
+            return Task.FromResult(true);
+        });
+        var result = await service.ShowShareSheetAsync(new Window(), Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.fxl"));
+        result.WasShown.Should().BeFalse();
+        called.Should().BeFalse();
         return true;
     }, CancellationToken.None);
 
