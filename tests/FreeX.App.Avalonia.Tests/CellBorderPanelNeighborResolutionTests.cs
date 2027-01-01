@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Media;
@@ -30,6 +31,83 @@ public sealed class CellBorderPanelNeighborResolutionTests
         var cellStyle = new CellStyle();
         cellStyle.BorderBottom = new CellBorder(style, color);
         return cellStyle;
+    }
+
+    [Fact]
+    public async Task WorksheetGrid_PaintsBordersOutsideClippedCellContent()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var workbook = window.Session.Workbook;
+                var sheet = workbook.AddSheet("Border fixture");
+                window.Session.SelectSheet(sheet.Id);
+                var address = new CellAddress(sheet.Id, 1, 1);
+                sheet.SetCell(address, new BlankValue());
+                sheet.GetCell(address)!.StyleId = workbook.RegisterStyle(new CellStyle
+                {
+                    BorderRight = new CellBorder(BorderStyle.Double, CellColor.Black)
+                });
+                var built = (Grid)window.RebuildSheetGridForTest();
+                var grid = built.Background is not null ? built :
+                    built.Children.OfType<Grid>().First(g => g.Background is not null);
+                var panel = grid.Children.OfType<CellBorderPanel>().Should().ContainSingle().Subject;
+                panel.ZIndex.Should().Be(40);
+                panel.IsHitTestVisible.Should().BeFalse();
+                grid.Measure(new Size(1000, 500));
+                grid.Arrange(new Rect(0, 0, 1000, 500));
+                var lines = panel.Children.OfType<Line>().ToArray();
+                lines.Should().HaveCount(2);
+                lines.Average(line => line.StartPoint.X).Should().BeApproximately(panel.Bounds.Width, 0.001);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorksheetEdges_UseTheSameCenterOnBothSidesOfABoundary()
+    {
+        await Session.Dispatch(() =>
+        {
+            var upper = new CellStyle { BorderBottom = new CellBorder(BorderStyle.Thick, CellColor.Black) };
+            var lower = new CellStyle { BorderTop = new CellBorder(BorderStyle.Thin, new CellColor(255, 0, 0)) };
+            var upperPanel = new CellBorderPanel(upper, new CellBorderNeighborEdges(Below: lower.BorderTop), centerEdges: true);
+            var lowerPanel = new CellBorderPanel(lower, new CellBorderNeighborEdges(Above: upper.BorderBottom), centerEdges: true);
+            foreach (var panel in new[] { upperPanel, lowerPanel })
+            {
+                panel.Measure(new Size(60, 20));
+                panel.Arrange(new Rect(0, 0, 60, 20));
+            }
+
+            var bottom = upperPanel.Children.OfType<Line>().Single();
+            var top = lowerPanel.Children.OfType<Line>().Single();
+            bottom.StartPoint.Y.Should().Be(20);
+            top.StartPoint.Y.Should().Be(0);
+            bottom.StrokeThickness.Should().Be(top.StrokeThickness);
+            top.Stroke.Should().BeOfType<SolidColorBrush>().Which.Color.Should().Be(Colors.Black);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorksheetEdges_DoNotPaintAnUnownedNeighborEdge()
+    {
+        await Session.Dispatch(() =>
+        {
+            var style = new CellStyle { BorderRight = new CellBorder(BorderStyle.Thin, CellColor.Black) };
+            var neighbors = new CellBorderNeighborEdges(Above: new CellBorder(BorderStyle.Thick, CellColor.Black));
+            var panel = new CellBorderPanel(style, neighbors, centerEdges: true);
+            panel.Measure(new Size(60, 20));
+            panel.Arrange(new Rect(0, 0, 60, 20));
+            var line = panel.Children.OfType<Line>().Single();
+            line.StartPoint.X.Should().Be(60);
+            line.EndPoint.X.Should().Be(60);
+        }, CancellationToken.None);
     }
 
     [Fact]
