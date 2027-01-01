@@ -867,44 +867,29 @@ public sealed class TableContextualTabTests
     /// document end. ClampCaret() must re-anchor it to a valid position.
     /// </summary>
     [Fact]
-    public async Task DeleteTableBlock_caret_is_valid_and_typing_works()
-    {
-        int? caretBlockAfter = null;
-        int? blockCountAfter = null;
-        var ran = false;
-        try
+    public Task DeleteTableBlock_caret_is_valid_and_typing_works() =>
+        Session.Dispatch(() =>
         {
-            await Session.Dispatch(() =>
-            {
-                // Document: only a table (last block).
-                var doc = TextDocument.CreateEmpty();
-                doc.Blocks.Clear();
-                doc.Blocks.Add(new Paragraph("Before"));
-                var tbl = Table.Create(2, 2);
-                doc.Blocks.Add(tbl);
-                var view = new DocumentView();
-                view.LoadDocument(doc);
-                view.Measure(new Size(800, 4000));
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("Before"));
+            var table = Table.Create(2, 2);
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 4000));
+            view.PlaceCaretInCell(1, row: 0, col: 0, paraIdx: 0, offset: 0);
 
-                var tblIdx = doc.Blocks.IndexOf(tbl);
-                view.PlaceCaretInCell(tblIdx, row: 0, col: 0, paraIdx: 0, offset: 0);
-                view.DeleteTableBlock(tblIdx);
+            view.DeleteTableBlock(1);
 
-                blockCountAfter = doc.Blocks.Count;
-                caretBlockAfter = view.CellCaretInfo is null
-                    ? view.CaretPosition.Block
-                    : -1; // cell caret must be cleared
-                // Subsequent type op must not throw (InsertText uses _caret which must be valid).
-                view.InsertText("X");
-                ran = true;
-            }, CancellationToken.None);
-        }
-        catch { return; }
-
-        if (!ran) return;
-        blockCountAfter.Should().Be(1, "only the 'Before' paragraph remains");
-        caretBlockAfter.Should().Be(0, "_caret.Block must be 0 after table deleted");
-    }
+            doc.Blocks.Should().HaveCount(2);
+            doc.Blocks[1].Should().BeOfType<Paragraph>().Which.PlainText.Should().BeEmpty();
+            view.CellCaretInfo.Should().BeNull();
+            view.CaretPosition.Block.Should().Be(1);
+            view.InsertText("X");
+            ((Paragraph)doc.Blocks[0]).PlainText.Should().Be("Before");
+            ((Paragraph)doc.Blocks[1]).PlainText.Should().Be("X");
+        }, CancellationToken.None);
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
