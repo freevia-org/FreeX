@@ -41,6 +41,9 @@
     <None Include="Fixtures/Simple.xls" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/EncryptedStaleBofAfterEof.xls" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/XlsCharts.xls" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/Excel95Workbook.xls" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/Excel95Workbook_SavedAs97.xls" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/Excel95Objects.xls" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/Simple.xlsb" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/ConditionalFormat.xlsb" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/TableAndPivot.xlsb" CopyToOutputDirectory="PreserveNewest" />

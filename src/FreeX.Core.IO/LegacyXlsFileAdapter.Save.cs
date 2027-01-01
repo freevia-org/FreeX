@@ -184,9 +184,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
         {
             stream.Write(source.Bytes);
-            return changedObjects.Count == 0
-                ? XlsxSaveResult.Clean
-                : new XlsxSaveResult([UnmodeledFeatureEditsWarning(changedObjects)]);
+            List<string> copyWarnings = changedObjects.Count == 0 ? [] : [UnmodeledFeatureEditsWarning(changedObjects)];
+            if (Excel95SaveWarning(workbook) is { } excel95)
+                copyWarnings.Add(excel95);
+            return copyWarnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(copyWarnings.AsReadOnly());
         }
 
         IReadOnlySet<int> moduleSheetIndexes = new HashSet<int>();
@@ -228,6 +229,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                          $" ({string.Join(", ", writer.MacrosNotWritten.Distinct(StringComparer.Ordinal).Take(10))}), so clicking " +
                          (writer.MacrosNotWritten.Count == 1 ? "it" : "them") + " runs nothing. Save as .xlsm to keep the assignments.");
         }
+
+        if (Excel95SaveWarning(workbook) is { } excel95Warning)
+            warnings.Add(excel95Warning);
 
         // Excel then calculates every formula when it opens the file, a kept one's included.
         WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues || writer.KeptUnreadFormulas);
@@ -349,6 +353,14 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
     }
 
     /// <summary>True when the workbook was loaded through the values-only fallback reader.</summary>
+    // An Excel 5.0/95 workbook is saved in the Excel 97-2003 format, without what FreeX could not
+    // read from it.
+    private static string? Excel95SaveWarning(Workbook workbook) =>
+        Biff5Sources.TryGetValue(workbook, out var biff5)
+            ? "[excel-95]: This workbook was opened from the Excel 5.0/95 format and is saved in the Excel 97-2003 format, which Excel 5.0 and 95 cannot open" +
+              (Excel95LeftOut(biff5) is not { Count: > 0 } leftOut ? "." : $". It is saved without: {string.Join("; ", leftOut)}.")
+            : null;
+
     internal static bool IsValuesOnly(Workbook workbook) => ValuesOnlyWorkbooks.TryGetValue(workbook, out _);
 
     private static void MarkValuesOnly(Workbook workbook) =>
