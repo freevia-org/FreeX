@@ -7,8 +7,8 @@ using CellAddress = FreeX.Core.Model.CellAddress;
 namespace FreeX.Core.IO.Tests;
 
 /// <summary>
-/// The .xls writer does not write charts, pictures, shapes, controls, pivot tables or sparklines
-/// from the model (conditional formats and validations it does), and the reader does not show every
+/// The .xls writer does not write charts, controls, pivot tables or sparklines from the model, nor
+/// a picture the format cannot hold (conditional formats and validations it does), and the reader does not show every
 /// drawing object an .xls holds. Each case is named to the user instead of being lost silently.
 /// </summary>
 public sealed class LegacyXlsObjectWarningTests
@@ -24,9 +24,11 @@ public sealed class LegacyXlsObjectWarningTests
 
         var result = new LegacyXlsFileAdapter().SaveWithWarnings(workbook, new MemoryStream());
 
-        result.Warnings.Should().ContainSingle().Which.Should()
-            .StartWith("[xls-save]: Saving to the Excel 97-2003 format does not write this workbook's 1 picture and 1 sparkline yet, so they were left out.")
-            .And.Contain("The format has no sparklines.");
+        result.Warnings.Should().HaveCount(2);
+        result.Warnings.Should().ContainSingle(warning => warning.StartsWith(
+                "[xls-save]: Saving to the Excel 97-2003 format does not write this workbook's 1 sparkline yet, so it was left out.", StringComparison.Ordinal))
+            .Which.Should().Contain("The format has no sparklines.");
+        result.Warnings.Should().ContainSingle(warning => warning.Contains("could not take: picture (a linked picture of cells)", StringComparison.Ordinal));
     }
 
     [Fact]

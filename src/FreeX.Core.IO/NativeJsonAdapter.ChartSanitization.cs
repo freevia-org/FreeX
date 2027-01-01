@@ -456,7 +456,8 @@ public sealed partial class NativeJsonAdapter
 
     private static ChartSeriesFormat ClampSeriesFormat(ChartType chartType, ChartSeriesFormat format)
     {
-        var supportsMarkers = ChartTypeSupport.SupportsSeriesMarkers(chartType);
+        // A radar series keeps its marker (symbol "none" on a plain radar chart) as .xlsx does.
+        var supportsMarkers = ChartTypeSupport.SupportsSeriesMarkers(chartType) || chartType == ChartType.Radar;
         var supportsSmooth = chartType is ChartType.Line or ChartType.ThreeDLine or ChartType.Scatter;
         var supportsInvertIfNegative = ChartTypeSupport.SupportsInvertIfNegative(chartType);
         return format with

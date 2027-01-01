@@ -13,6 +13,7 @@ public sealed class LinuxAppReadinessPreflightTests
         script.Should().Contain("\"$appId.desktop\"");
         script.Should().Contain("\"$appId.xml\"");
         script.Should().Contain("\"FreeX.svg\"");
+        script.Should().Contain("Test-Path -LiteralPath $iconFile");
         script.Should().Contain("package-linux-app.sh");
         script.Should().Contain("build-appimage.sh");
         script.Should().Contain("linux-app.yml");
