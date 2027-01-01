@@ -27,9 +27,12 @@ public static class SparklineAxisLinePlanner
         if (rect.Width <= 0 || rect.Height <= 0)
             return null;
 
-        return kind == SparklineKind.Line
-            ? ResolveLineY(values, rect, overrideMinimum, overrideMaximum)
-            : ResolveColumnY(values, rect, kind == SparklineKind.WinLoss);
+        if (kind == SparklineKind.Line)
+            return ResolveLineY(values, rect, overrideMinimum, overrideMaximum);
+        if (kind == SparklineKind.Column &&
+            SparklineColumnAxisPlanner.TryResolve(values, overrideMinimum, overrideMaximum, out var low, out var high))
+            return SparklineColumnAxisPlanner.MapY(0, low, high, rect);
+        return ResolveColumnY(values, rect, kind == SparklineKind.WinLoss);
     }
 
     private static double? ResolveLineY(

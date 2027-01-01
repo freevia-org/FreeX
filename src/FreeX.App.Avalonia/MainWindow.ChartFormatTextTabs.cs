@@ -129,6 +129,27 @@ public sealed partial class MainWindow
             var selectedChartId = _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart
                 ? _selectedDrawingObjectId
                 : null;
+            if (command.Command == ChartQuickCommand.LegendFontSize &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } legendChart &&
+                GetSelectedChartElement(legendChart) is { Kind: ChartElementKind.LegendEntry, SeriesIndex: >= 0 } entry)
+            {
+                return ChartCommandWorkflowPlanner.PlanLayoutCommand(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst,
+                    chart => ChartFormatPanePlanner.PlanLegendEntryQuickFontSize(chart, entry)!);
+            }
+            if (command.Command is ChartQuickCommand.AxisTitleColor or ChartQuickCommand.AxisTitleFontSize &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } axisChart &&
+                GetSelectedChartElement(axisChart) is { Kind: ChartElementKind.CategoryAxisTitle or
+                    ChartElementKind.ValueAxisTitle or ChartElementKind.SecondaryAxisTitle } axisTitle)
+            {
+                var horizontal = ChartElementCommandPlanner.IsHorizontalAxis(axisChart, axisTitle.Kind);
+                var secondary = axisTitle.Kind == ChartElementKind.SecondaryAxisTitle;
+                return ChartCommandWorkflowPlanner.PlanLayoutCommand(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst,
+                    chart => ChartQuickCommandPlanner.PlanAxisTitleQuick(chart, command.Command, horizontal, secondary, _session.Workbook.Theme));
+            }
             if (ChartQuickCommandPlanner.IsSeriesDataLabelCommand(command.Command) &&
                 _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } labelChart &&
                 GetSelectedChartElement(labelChart) is { Kind: ChartElementKind.DataLabels, SeriesIndex: >= 0 } labels &&

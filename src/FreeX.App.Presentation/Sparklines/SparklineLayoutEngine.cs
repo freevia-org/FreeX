@@ -425,12 +425,14 @@ public static class SparklineLayoutEngine
         IReadOnlyList<double> values,
         LayoutRect rect,
         double? overrideMaxAbs = null,
-        IReadOnlyList<double>? datePositions = null)
+        IReadOnlyList<double>? datePositions = null,
+        double? overrideMin = null,
+        double? overrideMax = null)
     {
         ArgumentNullException.ThrowIfNull(sparkline);
         var consumer = new ColumnLayoutCollector(values.Count);
         VisitColumnLayout(values, rect, sparkline.Kind == SparklineKind.WinLoss, ref consumer,
-            overrideMaxAbs, sparkline.RightToLeft, datePositions);
+            overrideMaxAbs, sparkline.RightToLeft, datePositions, overrideMin, overrideMax);
         return consumer.ToLayout();
     }
 
@@ -492,7 +494,9 @@ public static class SparklineLayoutEngine
         ref TConsumer consumer,
         double? overrideMaxAbs,
         bool rightToLeft,
-        IReadOnlyList<double>? datePositions = null)
+        IReadOnlyList<double>? datePositions = null,
+        double? overrideMin = null,
+        double? overrideMax = null)
         where TConsumer : struct, ISparklineColumnLayoutConsumer
     {
         if (values.Count == 0 || rect.Width <= 0 || rect.Height <= 0)
@@ -508,6 +512,9 @@ public static class SparklineLayoutEngine
             if (absolute > maxAbs)
                 maxAbs = absolute;
         }
+
+        double low = 0, high = 0;
+        var hasBounds = !winLoss && SparklineColumnAxisPlanner.TryResolve(values, overrideMin, overrideMax, out low, out high);
 
         // Apply axis-bound override (group or custom scaling). The override replaces the
         // data-derived max outright — including clamping/rescaling bars when it is smaller
@@ -540,7 +547,12 @@ public static class SparklineLayoutEngine
 
         double axis;
         double maxBarHeight;
-        if (hasPositive && !hasNegative)
+        if (hasBounds)
+        {
+            axis = SparklineColumnAxisPlanner.MapY(0, low, high, rect);
+            maxBarHeight = rect.Height;
+        }
+        else if (hasPositive && !hasNegative)
         {
             axis = rect.Bottom;
             maxBarHeight = rect.Height;
@@ -588,10 +600,14 @@ public static class SparklineLayoutEngine
                 continue;
 
             var value = winLoss ? Math.Sign(values[i]) : values[i];
-            var height = winLoss
+            var valueY = hasBounds ? SparklineColumnAxisPlanner.MapY(value, low, high, rect) : 0;
+            var height = hasBounds
+                ? Math.Abs(valueY - axis)
+                : winLoss
                 ? rect.Height / 2
                 : Math.Abs(value) / maxAbs * maxBarHeight;
-            height = Math.Min(maxBarHeight, Math.Max(1, height));
+            if (!hasBounds)
+                height = Math.Min(maxBarHeight, Math.Max(1, height));
             double x;
             if (dateSpan > 0)
             {
@@ -605,7 +621,7 @@ public static class SparklineLayoutEngine
                 var slotIndex = rightToLeft ? values.Count - 1 - i : i;
                 x = rect.Left + (slotIndex * slot) + ((slot - barWidth) / 2);
             }
-            var y = value >= 0 ? axis - height : axis;
+            var y = hasBounds ? Math.Min(valueY, axis) : value >= 0 ? axis - height : axis;
 
             consumer.AcceptBar(new LayoutRect(x, y, barWidth, height), value < 0);
         }

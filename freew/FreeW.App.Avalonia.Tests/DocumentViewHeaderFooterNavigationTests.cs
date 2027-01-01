@@ -372,7 +372,6 @@ public sealed class DocumentViewHeaderFooterNavigationTests
             view.InsertTable(2, 2);
             view.InsertHorizontalRule();
             view.InsertPageNumberAtCaret();
-            view.InsertShape();
             view.ApplyHeaderFooterText(false, "Wrong");
             view.SetProofingLanguage("fr-FR");
             view.InsertHeaderFooterDateTime();
@@ -383,6 +382,33 @@ public sealed class DocumentViewHeaderFooterNavigationTests
             Assert.Same(final, doc.FinalSectionHeadersFooters.Header);
             Assert.Equal("Final header", final.PlainText);
             Assert.False(view.CanUndo);
+        }));
+    }
+
+    [Fact]
+    public async Task Shape_in_virtual_header_targets_the_active_section_and_undoes()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            doc.Blocks.Add(new Paragraph("First body") { SectionBreak = first });
+            doc.Blocks.Add(new Paragraph("Final body"));
+            var final = new HeaderFooter("Final header");
+            doc.FinalSectionHeadersFooters.Header = final;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.EditHeaderFooterSlot(HeaderFooterSlotKind.Header);
+            view.MoveHeaderFooterSection(-1);
+            view.InsertShape();
+            Assert.NotNull(first.HeadersFooters.Header);
+            Assert.Contains(first.HeadersFooters.Header!.Paragraphs.SelectMany(p => p.Runs), run => run.Shape is not null);
+            Assert.Same(final, doc.FinalSectionHeadersFooters.Header);
+            Assert.Equal("First body", ((Paragraph)doc.Blocks[0]).PlainText);
+            view.Undo();
+            Assert.Null(first.HeadersFooters.Header);
         }));
     }
 

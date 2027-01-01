@@ -22269,7 +22269,7 @@ public sealed partial class DocumentView : Control
         rebuiltShape.TextParagraphs.AddRange(plan.Paragraphs);
         var paragraphIndex = plan.Caret.TextParagraphIndex;
         var insertionOffset = ShapeTextOffset(rebuiltShape, plan.Caret);
-        var effectiveInsertionOffset = RevisionEditPlanner.InsertRunAtOffset(
+        var effectiveInsertionOffset = RevisionEditPlanner.InsertRunWithBoundaries(
             plan.Paragraphs[paragraphIndex], insertionOffset, run);
 
         rebuiltShape = new Shape();
@@ -33978,7 +33978,7 @@ public sealed partial class DocumentView : Control
     {
         var permission = GetRestrictEditingDecision(RestrictEditingOperationKind.BodyTextEdit);
         if (IsEditingLocked || !permission.IsAllowed || permission.RequiresTrackedChanges && !TrackChangesEnabled
-            || _hfCaret is not null || _shapeCaret is not null || _nestedCaret is not null)
+            || _nestedCaret is not null)
             return;
 
         if (TrackChangesEnabled && run.Revision == RevisionKind.None)
@@ -33986,6 +33986,18 @@ public sealed partial class DocumentView : Control
             run.Revision = RevisionKind.Inserted;
             run.RevisionAuthor = RevisionAuthor;
             run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+        }
+
+        if (_hfCaret is not null)
+        {
+            InsertHeaderFooterObjectRun(run);
+            return;
+        }
+
+        if (_shapeCaret is not null)
+        {
+            if (run.Image is not null) InsertShapePictureRun(run);
+            return;
         }
 
         if (_cellCaret is not null)
@@ -34052,6 +34064,136 @@ public sealed partial class DocumentView : Control
             if (bus.IsUndoGroupOpen) bus.RollbackUndoGroup();
             _caret = caret;
             _selectionAnchor = anchor;
+            throw;
+        }
+    }
+
+    private void InsertShapePictureRun(Run run)
+    {
+        if (_shapeCaret is not { } caret
+            || !TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out var owner, out var shape)
+            || !IsShapeTextRunEditable(owner)
+            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex,
+                out var caretRun, _activeShapeTextChildPath)
+            || !IsShapeTextRunEditable(caretRun))
+            return;
+
+        var selection = CurrentShapeTextSelection;
+        if (selection is not { } selected)
+        {
+            InsertShapeFieldRun(run);
+            return;
+        }
+        if (!IsValidShapeTextSelection(shape, selected, caret.BlockIndex, caret.RunIndex)
+            || !CanEditShapeTextSelection(shape, selected))
+            return;
+        if (!TrackChangesEnabled)
+        {
+            InsertShapeFieldRun(run);
+            return;
+        }
+
+        var first = selected.Start.TextParagraphIndex;
+        var last = selected.End.TextParagraphIndex;
+        if (Enumerable.Range(first, last - first).Any(index => shape.TextParagraphs[index].MarkRevision != RevisionKind.None))
+            return;
+        var startOffset = ShapeTextOffset(shape, selected.Start);
+        var endOffset = ShapeTextOffset(shape, selected.End);
+        var paragraphs = shape.TextParagraphs
+            .Select(paragraph => DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Preserve)).ToList();
+        var date = _editingSession.RevisionDateXmlForEdit();
+        var insertionOffset = startOffset;
+        for (var index = first; index <= last; index++)
+        {
+            var paragraph = paragraphs[index];
+            var from = index == first ? startOffset : 0;
+            var to = index == last ? endOffset : paragraph.PlainText.Length;
+            var before = paragraph.PlainText.Length;
+            RevisionEditPlanner.DeleteRangeAsRevision(paragraph, from, to, RevisionAuthor, date);
+            if (index == first)
+                insertionOffset += to - from - (before - paragraph.PlainText.Length);
+            if (index < last)
+            {
+                paragraph.MarkRevision = RevisionKind.Deleted;
+                paragraph.MarkRevisionAuthor = RevisionAuthor;
+                paragraph.MarkRevisionDateXml = date;
+            }
+        }
+        var effectiveOffset = RevisionEditPlanner.InsertRunWithBoundaries(paragraphs[first], insertionOffset, run);
+        var rebuilt = new Shape();
+        rebuilt.TextParagraphs.AddRange(paragraphs);
+        var next = ShapeTextPositionAtOffset(rebuilt, caret.BlockIndex, caret.RunIndex, first, effectiveOffset + run.Text.Length);
+        MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(caret.BlockIndex, caret.RunIndex,
+            paragraphs, _activeShapeTextChildPath));
+        _shapeCaret = next;
+        _shapeSelectionAnchor = next;
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+    }
+
+    private void InsertHeaderFooterObjectRun(Run run)
+    {
+        if (_hfCaret is not { } caret || _bus.IsUndoGroupOpen || !HfTypingIsAllowed(caret.Target, caret.Offset))
+            return;
+        var selection = NormalizedHfSelection();
+        if (selection is { } range && TrackChangesEnabled
+            && (range.Start.ParagraphIndex != range.End.ParagraphIndex
+                || !HfEditIsAllowed(caret.Target with { ParaIdx = range.Start.ParagraphIndex },
+                    range.Start.Offset, range.End.Offset)))
+            return;
+
+        var anchor = _hfSelectionAnchor;
+        var bus = MutationBus;
+        bus.BeginUndoGroup();
+        try
+        {
+            var target = caret.Target;
+            var offset = caret.Offset;
+            if (selection is { } selected)
+            {
+                if (TrackChangesEnabled)
+                {
+                    target = target with { ParaIdx = selected.Start.ParagraphIndex };
+                    offset = selected.Start.Offset;
+                    var start = offset;
+                    var end = selected.End.Offset;
+                    var author = RevisionAuthor;
+                    var date = _editingSession.RevisionDateXmlForEdit();
+                    var beforeLength = GetHfParagraph(target)?.PlainText.Length;
+                    if (beforeLength is null)
+                    {
+                        bus.RollbackUndoGroup();
+                        return;
+                    }
+                    HfEditParagraphModel(target, paragraph => RevisionEditPlanner.DeleteRangeAsRevision(
+                        paragraph, start, end, author, date), start);
+                    var afterLength = GetHfParagraph(target)?.PlainText.Length ?? beforeLength.Value;
+                    offset += end - offset - (beforeLength.Value - afterLength);
+                }
+                else
+                {
+                    if (!TryDeleteHfSelection() || _hfCaret is not { } collapsed)
+                    {
+                        bus.RollbackUndoGroup();
+                        return;
+                    }
+                    target = collapsed.Target;
+                    offset = collapsed.Offset;
+                }
+            }
+            var insertionOffset = offset;
+            HfEditParagraphModel(target, paragraph =>
+                insertionOffset = RevisionEditPlanner.InsertRunWithBoundaries(paragraph, offset, run),
+                offset + run.Text.Length);
+            _hfCaret = (target, Math.Clamp(insertionOffset + run.Text.Length, 0, HfParaLength(target)));
+            _hfSelectionAnchor = null;
+            bus.CommitUndoGroup("Insert header/footer object");
+        }
+        catch
+        {
+            if (bus.IsUndoGroupOpen) bus.RollbackUndoGroup();
+            _hfCaret = caret;
+            _hfSelectionAnchor = anchor;
             throw;
         }
     }

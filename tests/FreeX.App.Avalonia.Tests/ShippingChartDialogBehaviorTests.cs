@@ -233,6 +233,55 @@ public sealed class ShippingChartDialogBehaviorTests
     }, ChartType.Line);
 
     [Theory]
+    [InlineData(ChartType.Line, ChartElementKind.CategoryAxisTitle, true, true, false)]
+    [InlineData(ChartType.Line, ChartElementKind.CategoryAxisTitle, false, true, false)]
+    [InlineData(ChartType.Line, ChartElementKind.ValueAxisTitle, true, false, false)]
+    [InlineData(ChartType.Line, ChartElementKind.ValueAxisTitle, false, false, false)]
+    [InlineData(ChartType.Line, ChartElementKind.SecondaryAxisTitle, true, false, true)]
+    [InlineData(ChartType.Line, ChartElementKind.SecondaryAxisTitle, false, false, true)]
+    [InlineData(ChartType.Bar, ChartElementKind.CategoryAxisTitle, true, false, false)]
+    [InlineData(ChartType.Bar, ChartElementKind.ValueAxisTitle, false, true, false)]
+    public Task AxisTitleQuickFormatting_ChangesOnlySelectedTitle(
+        ChartType type, ChartElementKind kind, bool color, bool horizontal, bool secondary) => Run(async f =>
+    {
+        f.Chart.XAxisTitle = "X";
+        f.Chart.YAxisTitle = "Y";
+        f.Chart.SecondaryAxisTitle = "Secondary";
+        f.Chart.ShowSecondaryAxis = true;
+        f.Chart.SecondaryAxisSeriesIndexes = [1];
+        f.Chart.XAxisTitleFontSize = 10;
+        f.Chart.YAxisTitleFontSize = 13;
+        f.Chart.SecondaryAxisTitleFontSize = 16;
+        f.Chart.XAxisTitleTextColor = new CellColor(0, 114, 178);
+        f.Chart.YAxisTitleTextColor = new CellColor(213, 94, 0);
+        f.Chart.SecondaryAxisTitleTextColor = new CellColor(0, 158, 115);
+        var oldSize = ChartAxisTitleStyle.FontSize(f.Chart, horizontal, secondary);
+        var oldColor = ChartAxisTitleStyle.Color(f.Chart, WorkbookTheme.Office, horizontal, secondary);
+        var windowType = typeof(ShippingMainWindow);
+        windowType.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, new ChartElementRef(kind));
+        windowType.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        windowType.GetMethod(color ? "CycleChartAxisTitleColor" : "CycleChartAxisTitleSize",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var sizes = new[] { chart.XAxisTitleFontSize, chart.YAxisTitleFontSize, chart.SecondaryAxisTitleFontSize };
+            var colors = new[] { chart.XAxisTitleTextColor, chart.YAxisTitleTextColor, chart.SecondaryAxisTitleTextColor };
+            var target = secondary ? 2 : horizontal ? 0 : 1;
+            double?[] expectedSizes = [10, 13, 16];
+            CellColor?[] expectedColors = [new(0, 114, 178), new(213, 94, 0), new(0, 158, 115)];
+            if (color)
+                expectedColors[target] = ChartQuickFormatCycler.NextSeriesColor(oldColor);
+            else
+                expectedSizes[target] = ChartQuickFormatCycler.NextAxisTitleFontSize(oldSize);
+            sizes.Should().Equal(expectedSizes);
+            colors.Should().Equal(expectedColors);
+        });
+    }, type);
+
+    [Theory]
     [InlineData("CycleChartDataLabelText", ChartQuickCommand.DataLabelTextColor)]
     [InlineData("CycleChartDataLabelBorder", ChartQuickCommand.DataLabelBorder)]
     public Task DataLabelQuickFormatting_UsesSelectedSeries(string method, ChartQuickCommand command) => Run(async f =>
@@ -494,6 +543,51 @@ public sealed class ShippingChartDialogBehaviorTests
             chart.LegendBold.Should().BeTrue();
             ChartLegendTextStyle.Bold(chart, ChartLegendTextStyle.Entry(chart, 0)).Should().BeFalse();
             ChartLegendTextStyle.Bold(chart, ChartLegendTextStyle.Entry(chart, 1)).Should().BeTrue();
+        });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task LegendEntryQuickFontSize_ChangesOnlySelectedEntry() => Run(async f =>
+    {
+        f.Chart.LegendFontSize = 12;
+        f.Chart.LegendEntries =
+        [
+            new ChartLegendEntryModel(0, null, TextFontSize: 10, TextItalic: true),
+            new ChartLegendEntryModel(1, null, TextFontSize: 16, TextBold: true)
+        ];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForLegendEntry(1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        type.GetMethod("CycleChartLegendFontSize", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.LegendFontSize.Should().Be(12);
+            chart.LegendEntries.Single(e => e.Index == 0).TextFontSize.Should().Be(10);
+            chart.LegendEntries.Single(e => e.Index == 0).TextItalic.Should().BeTrue();
+            var selected = chart.LegendEntries.Single(e => e.Index == 1);
+            selected.TextFontSize.Should().Be(9);
+            selected.TextBold.Should().BeTrue();
+        });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task LegendEntryQuickFontSize_InheritsLegendSizeWhenNoOverrideExists() => Run(async f =>
+    {
+        f.Chart.LegendFontSize = 14;
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForLegendEntry(1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        type.GetMethod("CycleChartLegendFontSize", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.LegendFontSize.Should().Be(14);
+            chart.LegendEntries.Single(e => e.Index == 1).TextFontSize.Should().Be(15);
         });
     }, ChartType.Line);
 
