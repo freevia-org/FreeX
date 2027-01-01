@@ -15,6 +15,39 @@ namespace FreeW.App.Host.Tests;
 public sealed class TrackingDisplayControlTests
 {
     [StaFact]
+    public void OriginalView_RestoresParagraphStyleAndKeepsRevisionOnCommit()
+    {
+        var doc = FreeW.Core.Model.TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Styles["Old"] = new FreeW.Core.Model.DocumentStyle
+        {
+            Id = "Old", Name = "Old", Run = new FreeW.Core.Model.RunFormatting { Italic = true }
+        };
+        doc.Styles["New"] = new FreeW.Core.Model.DocumentStyle { Id = "New", Name = "New" };
+        var current = new FreeW.Core.Model.ParagraphFormatting
+        {
+            Alignment = FreeW.Core.Model.TextAlignment.Right, AlignmentIsSet = true
+        };
+        var paragraph = new FreeW.Core.Model.Paragraph { StyleId = "New", Formatting = current };
+        paragraph.Runs.Add(new FreeW.Core.Model.Run("Review"));
+        paragraph.ParagraphFormatRevision = new(new FreeW.Core.Model.ParagraphFormatting
+        {
+            Alignment = FreeW.Core.Model.TextAlignment.Center, AlignmentIsSet = true
+        }, "Alice", null) { HasPreviousStyleId = true, PreviousStyleId = "Old" };
+        doc.Blocks.Add(paragraph);
+        var view = new DocumentView { DisplayForReview = ReviewDisplayMode.Original };
+        view.LoadModel(doc);
+        var visual = view.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Single();
+        visual.TextAlignment.Should().Be(System.Windows.TextAlignment.Center);
+        visual.Inlines.OfType<System.Windows.Documents.Run>().Single().FontStyle.Should().Be(System.Windows.FontStyles.Italic);
+        view.CommitToModel();
+        var saved = (FreeW.Core.Model.Paragraph)view.Model.Blocks[0];
+        saved.StyleId.Should().Be("New");
+        saved.Formatting.Should().Be(current);
+        saved.ParagraphFormatRevision!.PreviousStyleId.Should().Be("Old");
+    }
+
+    [StaFact]
     public void OriginalView_RendersPreviousCharacterFormattingWithoutCommittingIt()
     {
         var doc = FreeW.Core.Model.TextDocument.CreateEmpty();

@@ -26,6 +26,36 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewReviewTests
 {
     [Fact]
+    public async Task OriginalView_UsesPreviousParagraphAlignmentWithoutChangingTheModel()
+    {
+        var originalX = 0d;
+        var currentX = 0d;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                Formatting = new ParagraphFormatting { Alignment = TextAlignment.Right, AlignmentIsSet = true },
+                ParagraphFormatRevision = new(new ParagraphFormatting
+                {
+                    Alignment = TextAlignment.Center, AlignmentIsSet = true
+                }, "Alice", null)
+            };
+            paragraph.Runs.Add(new Run("Review"));
+            doc.Blocks.Add(paragraph);
+            var view = Build(doc);
+            view.ApplyDisplayForReview(ReviewDisplayMode.Original);
+            originalX = view.ReviewGlyphsForTest.First().Rect.X;
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            currentX = view.ReviewGlyphsForTest.First().Rect.X;
+            ((Paragraph)view.Document.Blocks[0]).Formatting.Alignment.Should().Be(TextAlignment.Right);
+        });
+        if (!ran) return;
+        currentX.Should().BeGreaterThan(originalX);
+    }
+
+    [Fact]
     public async Task OriginalView_MeasuresPreviousCharacterFormattingWithoutChangingTheModel()
     {
         var originalWidth = 0d;

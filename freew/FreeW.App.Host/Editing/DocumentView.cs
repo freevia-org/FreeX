@@ -10111,6 +10111,9 @@ public sealed partial class DocumentView : RichTextBox
 
         // FlowDocument margins cannot distinguish inherited spacing from an explicit zero.
         public ParagraphFormatting? AuthoredSpacing { get; init; }
+        public ParagraphFormatRevision? ParagraphFormatRevision { get; init; }
+        public ParagraphFormatting? ReviewCurrentFormatting { get; init; }
+        public ParagraphFormatting? ReviewRenderedFormatting { get; init; }
         public ParagraphFormatting? MirrorIndentFormatting { get; init; }
         public int? MirrorIndentPhysicalPage { get; init; }
         public bool SwapMirrorIndentValues { get; init; }
@@ -10475,15 +10478,19 @@ public sealed partial class DocumentView : RichTextBox
     private static ModelParagraph ReadParagraph(WpfParagraph wpfParagraph, TextDocument document)
     {
         var tag = wpfParagraph.Tag as ParagraphTag;
-        var modelParagraph = new ModelParagraph
-        {
-            Formatting = ReadParagraphFormatting(wpfParagraph, document) with
+        var observedFormatting = ReadParagraphFormatting(wpfParagraph, document);
+        var formatting = tag is { ReviewCurrentFormatting: { } current, ReviewRenderedFormatting: { } rendered }
+            && observedFormatting == rendered ? current : observedFormatting with
             {
                 ListKind = tag?.ListKind ?? ListKind.None,
                 ListLevel = tag?.ListLevel ?? 0,
                 ListStartOverride = tag?.ListStartOverride,
                 WidowControlIsSet = tag?.WidowControlIsSet ?? false
-            },
+            };
+        var modelParagraph = new ModelParagraph
+        {
+            Formatting = formatting,
+            ParagraphFormatRevision = tag?.ParagraphFormatRevision,
             // The bookmark names, style id, section break, and block-level content-control mark (invisible
             // markers with no FlowDocument slot) are preserved across edits via the paragraph Tag (see
             // ParagraphTag).
@@ -13063,7 +13070,8 @@ public sealed partial class DocumentView : RichTextBox
         string? preservedNumberingMarker = null,
         string? preservedNumberingMarkerFont = null)
     {
-        var paraFmt = Resolve(paragraph, document);
+        var displayParagraph = _renderReviewDisplayPolicy.DisplayParagraph(paragraph);
+        var paraFmt = Resolve(displayParagraph, document);
         // Signed body indents need the same projection/readback protection as mirrored edges.
         var indentProjection = paraFmt.MirrorIndents == true
             || (!inTableCell && (paraFmt.IndentLeftPt < 0 || paraFmt.IndentRightPt < 0)) ? paraFmt : null;
@@ -13296,7 +13304,9 @@ public sealed partial class DocumentView : RichTextBox
             paragraph.PreservedNumbering)
         {
             AlignmentIsSet = paraFmt.AlignmentIsSet,
-            AuthoredSpacing = paragraph.Formatting,
+            AuthoredSpacing = displayParagraph.Formatting,
+            ParagraphFormatRevision = paragraph.ParagraphFormatRevision,
+            ReviewCurrentFormatting = ReferenceEquals(displayParagraph, paragraph) ? null : paragraph.Formatting,
             MirrorIndentFormatting = indentProjection,
             SwapMirrorIndentValues = swapMirrorValues,
             Frame = paragraph.Frame,
@@ -13406,6 +13416,9 @@ public sealed partial class DocumentView : RichTextBox
 
         if (!string.IsNullOrWhiteSpace(preservedNumberingMarker) && !IsParagraphMarkHiddenInCurrentView(paragraph))
             PrependMultiLevelMarker(wpf, preservedNumberingMarker, document, preservedNumberingMarkerFont, paraFmt);
+
+        if (!ReferenceEquals(displayParagraph, paragraph))
+            wpf.Tag = ((ParagraphTag)wpf.Tag) with { ReviewRenderedFormatting = ReadParagraphFormatting(wpf, document) };
 
         return wpf;
     }
@@ -13645,7 +13658,9 @@ public sealed partial class DocumentView : RichTextBox
         if (string.IsNullOrEmpty(text))
             return 0;
 
-        var fmt = ProjectForScript(Resolve(run, paragraph, document), text, document);
+        var display = _renderReviewDisplayPolicy.DisplayRunFormatting(run.Formatting, run.FormatRevision);
+        var fmt = ProjectForScript(DocumentRunFormattingResolver.Resolve(document,
+            _renderReviewDisplayPolicy.DisplayParagraph(paragraph), display, run.StyleId, t_importedCellRunStyle), text, document);
         var displayText = text;
         if (document.Page.AutoHyphenation && !paragraph.Formatting.SuppressAutoHyphens)
             displayText = HyphenateForDisplay(displayText, document.Page.DoNotHyphenateCaps);
@@ -13829,7 +13844,7 @@ public sealed partial class DocumentView : RichTextBox
         var effectSet = DocumentEffectSet.FromTheme(document.Theme);
         var displayFormatting = _renderReviewDisplayPolicy.DisplayRunFormatting(run.Formatting, run.FormatRevision);
         var effectiveFormatting = DocumentRunFormattingResolver.Resolve(
-            document, paragraph, displayFormatting, run.StyleId, t_importedCellRunStyle);
+            document, _renderReviewDisplayPolicy.DisplayParagraph(paragraph), displayFormatting, run.StyleId, t_importedCellRunStyle);
 
         if (run.Image is { } image)
         {

@@ -304,18 +304,17 @@ public partial class FunctionLibraryTests
         _eval.Evaluate("=T(42)", MakeSheet()).Should().Be(new TextValue(""));
 
     [Fact]
-    public void T_RangeArgument_PropagatesElementErrors()
+    public void T_RangeArgument_IsItsFirstCell()
     {
+        // As in Excel: T takes a reference, and a range gives its first cell, error included.
         var sheet = MakeSheet(
             (1, 1, new TextValue("hello")),
             (2, 1, ErrorValue.NA),
             (3, 1, new NumberValue(42)));
 
-        AssertColumn(
-            _eval.Evaluate("=T(A1:A3)", sheet),
-            new TextValue("hello"),
-            ErrorValue.NA,
-            new TextValue(""));
+        _eval.Evaluate("=T(A1:A3)", sheet).Should().Be(new TextValue("hello"));
+        _eval.Evaluate("=T(A2:A3)", sheet).Should().Be(ErrorValue.NA);
+        _eval.Evaluate("=T(A3:A3)", sheet).Should().Be(new TextValue(""));
     }
 
     [Fact]
@@ -514,7 +513,8 @@ public partial class FunctionLibraryTests
         var mixed = MakeSheet(
             (1, 1, new TextValue("a b")),
             (2, 1, new NumberValue(42)));
-        AssertTextColumn(_eval.Evaluate("=T(A1:A2)", mixed), "a b", "");
+        // T takes a reference: a range gives its first cell, with no spill, as in Excel.
+        _eval.Evaluate("=T(A1:A2)", mixed).Should().Be(new TextValue("a b"));
         AssertTextColumn(_eval.Evaluate("=ENCODEURL(A1:A2)", mixed), "a%20b", "42");
     }
 
