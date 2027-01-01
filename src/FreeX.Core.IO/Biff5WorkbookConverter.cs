@@ -136,7 +136,6 @@ internal static class Biff5WorkbookConverter
         private int[] _sheetMap = [];
         private int _keptSheetCount;
         private int _formulasAsValues;
-        private readonly int _xfCount = records.TakeWhile(record => record.Sid != Eof).Count(record => record.Sid == 0x00E0);
 
         private void LeaveOut(string what, int count = 1) =>
             _leftOut[what] = _leftOut.GetValueOrDefault(what) + count;
@@ -523,7 +522,7 @@ internal static class Biff5WorkbookConverter
                 switch (record.Sid)
                 {
                     // The same in BIFF5 and BIFF8.
-                    case 0x0203 or 0x027E or 0x00BD or 0x0201 or 0x00BE or 0x0205 or 0x0225 or
+                    case 0x0203 or 0x027E or 0x00BD or 0x0201 or 0x00BE or 0x0205 or 0x0208 or 0x0225 or
                         0x0082 or 0x0080 or 0x0081 or 0x0083 or 0x0084 or 0x0026 or 0x0027 or 0x0028 or
                         0x0029 or 0x002A or 0x002B or 0x000D or 0x000C or 0x000F or 0x0011 or 0x0010 or 0x005F or
                         0x0012 or 0x0013 or 0x0063 or 0x00DD or 0x0041 or 0x001D or 0x00A0 or 0x0236:
@@ -542,9 +541,6 @@ internal static class Biff5WorkbookConverter
                     case 0x0099:
                         if (!sheet.Exists(other => other.Sid == 0x0055))
                             output.Add((record.Sid, data));
-                        break;
-                    case 0x0208:
-                        output.Add((record.Sid, ConvertRow(data)));
                         break;
                     case 0x007D:
                         output.Add((record.Sid, data.Length >= 12 ? data[..12] : [.. data, .. new byte[12 - data.Length]]));
@@ -625,23 +621,6 @@ internal static class Biff5WorkbookConverter
             }
             output.Add((Eof, []));
             return Serialize(output);
-        }
-
-        // BIFF5 keeps whatever was in memory in a row's format word unless the row has a format
-        // (fGhostDirty); BIFF8 reads it as the format and row flags, and Excel refuses the file or
-        // stops when the format is not there.
-        private byte[] ConvertRow(byte[] data)
-        {
-            if (data.Length < 16)
-                return [.. data, .. new byte[16 - data.Length]];
-            var row = data.ToArray();
-            var flags = BinaryPrimitives.ReadUInt16LittleEndian(row.AsSpan(12));
-            var format = BinaryPrimitives.ReadUInt16LittleEndian(row.AsSpan(14)) & 0x0FFF;
-            var ghostDirty = (flags & 0x0080) != 0 && format < _xfCount;
-            row[8] = row[9] = 0; // reserved in BIFF8
-            BinaryPrimitives.WriteUInt16LittleEndian(row.AsSpan(12), (ushort)((flags & 0x00F7 & (ghostDirty ? 0xFF : 0x7F)) | 0x0100));
-            BinaryPrimitives.WriteUInt16LittleEndian(row.AsSpan(14), (ushort)(ghostDirty ? format : 0));
-            return row;
         }
 
         // ---- Rich text ----

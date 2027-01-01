@@ -108,10 +108,10 @@ public sealed class Excel95WorkbookTests
             .Contain("Excel 5.0 and 95 cannot open, so it does not save over the original").And.Contain("Use Save As");
     }
 
-    // Three records real Excel 95 files hold and Excel 365 does not write, made here from the 95
-    // fixture: rows whose format word holds leftover bytes, a shared formula with a nonzero
-    // reserved byte, and STANDARDWIDTH after the cells. As converted, the first crashed Excel,
-    // the second made it refuse the file, and the third reset every column to the standard width.
+    // Two records real Excel 95 files hold and Excel 365 does not write, made here from the 95
+    // fixture: a shared formula with a nonzero reserved byte, and STANDARDWIDTH after the cells.
+    // As converted, the first made Excel refuse the file, and the second reset every column to
+    // the standard width.
     [Fact]
     public void RecordsOnlyExcel95Writes_AreConvertedAsExcelReadsThem()
     {
@@ -121,8 +121,6 @@ public sealed class Excel95WorkbookTests
             for (var i = 0; i < records.Count; i++)
             {
                 var (sid, data) = records[i];
-                if (sid == 0x0208 && (data[12] & 0x80) == 0)
-                    records[i] = (sid, [.. data[..14], 0xE7, 0x43]);
                 if (sid == 0x0006 && BitConverter.ToUInt16(data, 2) == 3 && BitConverter.ToUInt16(data, 0) is >= 1 and <= 3)
                 {
                     // =B2*C2 down to =B4*C4 as one shared formula over D2:D4.
@@ -138,8 +136,6 @@ public sealed class Excel95WorkbookTests
 
         var converted = BookRecords(Biff5WorkbookConverter.TryConvert(patched)!.File, "Workbook");
         converted.Where(record => record.Sid == 0x04BC).Should().ContainSingle().Which.Data[6].Should().Be(0);
-        converted.Where(record => record.Sid == 0x0208 && (record.Data[12] & 0x80) == 0)
-            .Should().OnlyContain(record => record.Data[14] == 0 && record.Data[15] == 0);
         var firstSheet = converted.FindIndex(record => record.Sid == 0x0809 && BitConverter.ToUInt16(record.Data, 2) == 0x0010);
         converted.FindIndex(firstSheet, record => record.Sid == 0x0099).Should()
             .BeLessThan(converted.FindIndex(firstSheet, record => record.Sid == 0x007D));
