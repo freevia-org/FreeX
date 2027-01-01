@@ -1585,23 +1585,23 @@ public sealed class AvaloniaChartRenderer
 
         var dashArray = ToAvaloniaStrokeDashArray(style.TrendlineDashStyle);
 
-        var points = new Points();
-        foreach (var pt in tl.Points)
-            points.Add(new AvaloniaPoint(pt.X, pt.Y));
-
-        var polyline = new AvaloniaPolyline
-        {
-            Stroke = brush,
-            StrokeThickness = style.TrendlineThickness > 0 ? style.TrendlineThickness : 1.5,
-            StrokeJoin = PenLineJoin.Round,
-            Points = points,
-        };
-
-        if (dashArray is not null)
-            polyline.StrokeDashArray = dashArray;
-
         var inkStart = canvas.Children.Count;
-        canvas.Children.Add(polyline);
+        foreach (var run in tl.VisibleRuns())
+        {
+            var points = new Points();
+            foreach (var pt in run)
+                points.Add(new AvaloniaPoint(pt.X, pt.Y));
+            var polyline = new AvaloniaPolyline
+            {
+                Stroke = brush,
+                StrokeThickness = style.TrendlineThickness > 0 ? style.TrendlineThickness : 1.5,
+                StrokeJoin = PenLineJoin.Round,
+                Points = points,
+            };
+            if (dashArray is not null)
+                polyline.StrokeDashArray = dashArray;
+            canvas.Children.Add(polyline);
+        }
         ClipPlotInk(canvas, inkStart);
 
         // F18: equation / R-squared annotation text, mirroring the WPF TextAnnotation placed at the

@@ -27,6 +27,43 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Fact]
+    public async Task NestedTablePageCountFieldsUseFinalPaginationWithoutChangingCache()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var outer = Table.Create(1, 1);
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            var total = Run.NumPagesField("stale-total");
+            var section = Run.ComplexFieldRun(" SECTIONPAGES ", "stale-section");
+            paragraph.Runs.Add(new Run("N="));
+            paragraph.Runs.Add(total);
+            paragraph.Runs.Add(new Run("/S="));
+            paragraph.Runs.Add(section);
+            paragraph.Runs.Add(new Run("!"));
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            doc.Blocks.Add(outer);
+            doc.Blocks.Add(new Paragraph("Second page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            Assert.Equal(2, pages.Count);
+            var text = string.Concat(pages.SelectMany(page => page.Ops.FlattenClips())
+                .OfType<PdfText>().Select(op => op.Text));
+            Assert.Contains("N=2/S=2!", text);
+            Assert.Equal("stale-total", total.Text);
+            Assert.Equal("stale-section", section.Text);
+        });
+        Assert.True(ran);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

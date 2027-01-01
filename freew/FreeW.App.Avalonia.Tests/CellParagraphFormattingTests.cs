@@ -5,6 +5,52 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class CellParagraphFormattingTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProtectedTableFormattingRespectsRevisionPolicy(bool omitFormatting)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 2);
+            table.Rows[0].Cells[0] = new TableCell("first");
+            table.Rows[0].Cells[1] = new TableCell("second");
+            var paragraphs = table.Rows[0].Cells.Select(c => c.Paragraphs[0]).ToArray();
+            var original = paragraphs.Select(p => p.Formatting).ToArray();
+            var doc = TextDocument.CreateEmpty();
+            doc.DoNotTrackFormatting = omitFormatting;
+            doc.Blocks.Clear();
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.SetCellBlockSelection(0, 0, 0, 0, 1);
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetAlignment(TextAlignment.Center);
+            Assert.All(paragraphs, p =>
+            {
+                Assert.Equal(TextAlignment.Center, p.Formatting.Alignment);
+                Assert.Equal(!omitFormatting, p.ParagraphFormatRevision is not null);
+            });
+            view.SetCellTextSelectionForTest(0, 0, 0, 0, 1, 0, 0, 0, 4);
+            view.ToggleBold();
+            var run = Assert.Single(paragraphs[0].Runs, r => r.Text == "irs");
+            Assert.True(run.Formatting.Bold);
+            Assert.Equal(!omitFormatting, run.FormatRevision is not null);
+            view.Undo();
+            view.Undo();
+            Assert.Equal(original, paragraphs.Select(p => p.Formatting));
+            view.Redo();
+            view.Redo();
+            if (!omitFormatting)
+            {
+                view.SetProtection(ProtectionMode.None);
+                view.RejectAllRevisions();
+                Assert.Equal(original, paragraphs.Select(p => p.Formatting));
+                Assert.All(paragraphs[0].Runs, r => Assert.False(r.Formatting.Bold));
+            }
+        }));
+    }
+
     [Fact]
     public async Task AlignmentAndSpacingApplyToSelectedCellsAndUndoTogether()
     {

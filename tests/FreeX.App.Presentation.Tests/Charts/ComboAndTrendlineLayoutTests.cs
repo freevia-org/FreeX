@@ -1,5 +1,8 @@
 using FluentAssertions;
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.Charts.Selection;
+using Free.Shared.Drawing;
+using System.Reflection;
 using FreeX.Core.Model;
 using static FreeX.App.Presentation.Tests.Charts.ChartLayoutTestData;
 
@@ -7,6 +10,34 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ComboAndTrendlineLayoutTests
 {
+    private static IReadOnlyList<LayoutPoint> ClipTrendline(LayoutPoint[] points) =>
+        (IReadOnlyList<LayoutPoint>)typeof(ChartLayoutEngine)
+            .GetMethod("ClipPolylineToRect", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, [points, new LayoutRect(0, 0, 10, 10)])!;
+
+    [Fact]
+    public void Clipped_trendline_keeps_disconnected_visible_runs_separate()
+    {
+        var points = ClipTrendline([new(1, 5), new(2, -5), new(8, -5), new(9, 5)]);
+
+        var trend = new TrendlineLayout { Fit = default, Points = points };
+        var runs = trend.VisibleRuns().ToArray();
+        runs.Should().HaveCount(2);
+        runs.Should().OnlyContain(run => run.Count == 2);
+        runs[0][1].X.Should().BeLessThan(3);
+        runs[1][0].X.Should().BeGreaterThan(7);
+        points.Should().Contain(point => double.IsNaN(point.X));
+        SegmentsHitShape.FromPolyline(points, 0.1).Contains(new LayoutPoint(5, -0.5)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Clipped_trendline_preserves_contiguous_segments()
+    {
+        var points = ClipTrendline([new(1, 5), new(5, 6), new(9, 5)]);
+        var trend = new TrendlineLayout { Fit = default, Points = points };
+        trend.VisibleRuns().Should().ContainSingle().Which.Should().HaveCount(3);
+    }
+
     [Fact]
     public void Percent_stacked_columns_render_scatter_as_raw_markers()
     {
