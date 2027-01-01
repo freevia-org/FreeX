@@ -494,7 +494,7 @@ public static class ChartLayoutEngine
         ChartTypeSupport.SupportsSecondaryAxis(chart.Type) &&
         (chart.SecondaryAxisLogScale ?? (horizontal ? chart.XAxisLogScale : chart.YAxisLogScale));
 
-    private static AxisScale CreateSecondaryValueAxis(ChartModel chart, double dataMin, double dataMax, PlotRect plot, AxisSide side)
+    private static AxisScale CreateSecondaryValueAxis(ChartModel chart, double dataMin, double dataMax, PlotRect plot, AxisSide side, bool exactDataRange = false)
     {
         var horizontal = side is AxisSide.Bottom or AxisSide.Top;
         var reverseOrder = chart.SecondaryAxisReverseOrder ?? (horizontal ? chart.XAxisReverseOrder : chart.YAxisReverseOrder);
@@ -509,7 +509,7 @@ public static class ChartLayoutEngine
 
         return AxisScale.CreateValueAxis(dataMin, dataMax, plot, side,
             chart.SecondaryAxisMinimum, chart.SecondaryAxisMaximum, chart.SecondaryAxisMajorUnit,
-            reverseOrder: reverseOrder);
+            reverseOrder: reverseOrder, exactDataRange: exactDataRange);
     }
 
     /// <summary>
@@ -926,28 +926,27 @@ public static class ChartLayoutEngine
                 : (0.0, (double)Math.Max(1, categoryCount - 1 + forecastSlots));
         var categoryScale = AxisScale.CreateIndexAxis(catMin, catMax, plot, AxisSide.Bottom, chart.XAxisReverseOrder);
 
-        // Combo charts: a secondary value axis on the right carries the assigned series. Stacked
-        // charts do not split across axes (matching the source renderer). The primary axis then scales
-        // to the primary series only, exactly like Excel.
-        var useSecondary = !isStacked && WantsSecondaryAxis(request);
-        Func<ChartSeriesData, bool>? primarySeries = useSecondary
-            ? series => !ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, series.SeriesIndex)
-            : null;
+        var useSecondary = WantsSecondaryAxis(request);
+        bool IsSecondary(ChartSeriesData series) => ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, series.SeriesIndex);
+        var primaryRequest = isStacked && useSecondary
+            ? request.WithSeries(request.Series.Where(series => !IsSecondary(series)).ToArray()) : request;
+        var secondaryRequest = isStacked && useSecondary
+            ? request.WithSeries(request.Series.Where(IsSecondary).ToArray()) : null;
+        Func<ChartSeriesData, bool>? primarySeries = useSecondary ? series => !IsSecondary(series) : null;
 
-        // Excel stacks line and area series as ONE running total (a negative value pulls the stack
-        // down from the series below it); only columns and bars keep separate positive/negative stacks.
         var (dataMin, dataMax) = isStacked
-            ? StackedValueRange(request, categoryCount, isPercent, singleRunningTotal: isStackedLine || isStackedArea,
+            ? StackedValueRange(primaryRequest, categoryCount, isPercent, singleRunningTotal: isStackedLine || isStackedArea,
                 positiveOnly: chart.YAxisLogScale && ChartTypeSupport.SupportsYAxisLogScale(chart.Type))
             : PlainValueRange(request, primarySeries, categoryPositions: categoryPositions,
                 positiveOnly: chart.YAxisLogScale && ChartTypeSupport.SupportsYAxisLogScale(chart.Type));
 
-        // Excel scales line and area value axes with the same rule as columns (see ExcelAxisAutoScale).
         var valueScale = CreateYValueAxis(chart, dataMin, dataMax, plot, AxisSide.Left, exactDataRange: isPercent);
-
-        var secondaryRange = useSecondary ? SecondaryValueRange(request, categoryPositions) : (Min: 0.0, Max: 1.0);
+        var secondaryRange = secondaryRequest is not null
+            ? StackedValueRange(secondaryRequest, categoryCount, isPercent, singleRunningTotal: isStackedLine || isStackedArea,
+                positiveOnly: SecondaryIsLogarithmic(chart, horizontal: false))
+            : useSecondary ? SecondaryValueRange(request, categoryPositions) : (Min: 0.0, Max: 1.0);
         var secondaryScale = useSecondary
-            ? CreateSecondaryValueAxis(chart, secondaryRange.Min, secondaryRange.Max, plot, AxisSide.Right)
+            ? CreateSecondaryValueAxis(chart, secondaryRange.Min, secondaryRange.Max, plot, AxisSide.Right, exactDataRange: isPercent)
             : null;
 
         var seriesLayouts = new List<SeriesLayout>(request.Series.Count);
@@ -956,12 +955,23 @@ public static class ChartLayoutEngine
 
         if (isStacked)
         {
-            if (isStackedLine)
-                LayoutStackedLines(request, categoryCount, isPercent, categoryScale, valueScale, seriesLayouts, dataLabels, categoryPositions);
-            else if (isStackedArea)
-                LayoutStackedAreas(request, categoryCount, isPercent, categoryScale, valueScale, seriesLayouts, dataLabels, categoryPositions);
-            else
-                LayoutStackedColumns(request, categoryCount, isPercent, categoryScale, valueScale, seriesLayouts, dataLabels, categoryPositions);
+            void LayoutGroup(ChartLayoutRequest group, AxisScale scale, bool secondary)
+            {
+                var groupLayouts = new List<SeriesLayout>();
+                if (isStackedLine)
+                    LayoutStackedLines(group, categoryCount, isPercent, categoryScale, scale, groupLayouts, dataLabels, categoryPositions);
+                else if (isStackedArea)
+                    LayoutStackedAreas(group, categoryCount, isPercent, categoryScale, scale, groupLayouts, dataLabels, categoryPositions);
+                else
+                    LayoutStackedColumns(group, categoryCount, isPercent, categoryScale, scale, groupLayouts, dataLabels, categoryPositions);
+                seriesLayouts.AddRange(groupLayouts.Select(layout => layout with { UsesSecondaryAxis = secondary }));
+            }
+
+            LayoutGroup(primaryRequest, valueScale, false);
+            if (secondaryRequest is not null && secondaryScale is not null)
+                LayoutGroup(secondaryRequest, secondaryScale, true);
+            var order = request.Series.Select((series, index) => (series.SeriesIndex, index)).ToDictionary(item => item.SeriesIndex, item => item.index);
+            seriesLayouts.Sort((left, right) => order[left.SeriesIndex].CompareTo(order[right.SeriesIndex]));
         }
         else
         {
@@ -1067,7 +1077,7 @@ public static class ChartLayoutEngine
                 : BuildValueAxisLayout(chart, secondaryScale, secondarySide, secondaryLine, chart.SecondaryAxisNumberFormat, chart.SecondaryAxisNumberFormatCode, chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle, secondary: true),
             Series = seriesLayouts,
             DeviationBars = LayoutDeviationBars(request, categoryScale, valueScale, categoryPositions),
-            StackedSeriesLines = StackedSeriesLinePlanner.Build(chart, seriesLayouts, valueScale, horizontal: false),
+            StackedSeriesLines = StackedSeriesLinePlanner.Build(chart, seriesLayouts, valueScale, horizontal: false, secondaryScale: secondaryScale),
             Legend = legend,
             DataLabels = dataLabels,
         };
@@ -1667,26 +1677,34 @@ public static class ChartLayoutEngine
         var categoryScale = AxisScale.CreateIndexAxis(categoryBounds.Item1, categoryBounds.Item2, plot, AxisSide.Left, chart.YAxisReverseOrder);
         var categoryUnit = DateCategoryUnit(categoryPositions);
 
-        var useSecondary = !isStacked && WantsSecondaryAxis(request);
+        var useSecondary = WantsSecondaryAxis(request);
         bool IsSecondary(ChartSeriesData series) => ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, series.SeriesIndex);
+        var primaryRequest = isStacked && useSecondary
+            ? request.WithSeries(request.Series.Where(series => !IsSecondary(series)).ToArray()) : request;
+        var secondaryRequest = isStacked && useSecondary
+            ? request.WithSeries(request.Series.Where(IsSecondary).ToArray()) : null;
         var (dataMin, dataMax) = isStacked
-            ? StackedValueRange(request, categoryCount, isPercent,
+            ? StackedValueRange(primaryRequest, categoryCount, isPercent,
                 positiveOnly: chart.XAxisLogScale && ChartTypeSupport.SupportsXAxisLogScale(chart.Type))
             : PlainValueRange(request, include: useSecondary ? series => !IsSecondary(series) : null, swapTrendAxes: true, categoryPositions: categoryPositions,
                 positiveOnly: chart.XAxisLogScale && ChartTypeSupport.SupportsXAxisLogScale(chart.Type));
         var valueScale = CreateXValueAxis(chart, dataMin, dataMax, plot, AxisSide.Bottom, exactDataRange: isPercent);
 
-        var secondaryRange = useSecondary
-            ? PlainValueRange(request, IsSecondary, swapTrendAxes: true, categoryPositions: categoryPositions,
+        var secondaryRange = secondaryRequest is not null
+            ? StackedValueRange(secondaryRequest, categoryCount, isPercent,
                 positiveOnly: SecondaryIsLogarithmic(chart, horizontal: true))
-            : (Min: 0.0, Max: 1.0);
+            : useSecondary ? PlainValueRange(request, IsSecondary, swapTrendAxes: true, categoryPositions: categoryPositions,
+                positiveOnly: SecondaryIsLogarithmic(chart, horizontal: true)) : (Min: 0.0, Max: 1.0);
         var secondaryScale = useSecondary
-            ? CreateSecondaryValueAxis(chart, secondaryRange.Min, secondaryRange.Max, plot, AxisSide.Top)
+            ? CreateSecondaryValueAxis(chart, secondaryRange.Min, secondaryRange.Max, plot, AxisSide.Top, exactDataRange: isPercent)
             : null;
 
         var seriesLayouts = new List<SeriesLayout>(request.Series.Count);
         var dataLabels = new List<DataLabelBox>();
-        var (posTotals, negTotals) = isStacked ? StackedTotals(request, categoryCount) : ([], []);
+        var (primaryPosTotals, primaryNegTotals) = isStacked ? StackedTotals(primaryRequest, categoryCount) : ([], []);
+        var (secondaryPosTotals, secondaryNegTotals) = secondaryRequest is not null ? StackedTotals(secondaryRequest, categoryCount) : ([], []);
+        var secondaryPosBases = new double[categoryCount];
+        var secondaryNegBases = new double[categoryCount];
         var posBases = new double[categoryCount];
         var negBases = new double[categoryCount];
         var baselineX = valueScale.Transform(Clamp0(valueScale));
@@ -1703,6 +1721,10 @@ public static class ChartLayoutEngine
         {
             var onSecondary = useSecondary && IsSecondary(series);
             var seriesScale = onSecondary ? secondaryScale! : valueScale;
+            var posTotals = onSecondary ? secondaryPosTotals : primaryPosTotals;
+            var negTotals = onSecondary ? secondaryNegTotals : primaryNegTotals;
+            var activePosBases = onSecondary ? secondaryPosBases : posBases;
+            var activeNegBases = onSecondary ? secondaryNegBases : negBases;
             var bars = new List<SeriesBar>();
 
             // Determine the y-slot offsets (category axis) for this series.
@@ -1740,14 +1762,14 @@ public static class ChartLayoutEngine
                 if (isStacked)
                 {
                     var v = isPercent ? NormalizePercent(raw, i, posTotals, negTotals) : raw;
-                    var start = v >= 0 ? posBases[i] : negBases[i];
+                    var start = v >= 0 ? activePosBases[i] : activeNegBases[i];
                     var end = start + v;
                     valueStartValue = start;
                     valueEndValue = end;
                     x0 = seriesScale.Transform(start);
                     x1 = seriesScale.Transform(end);
                     valueAxisPosition = end;
-                    if (v >= 0) posBases[i] = end; else negBases[i] = end;
+                    if (v >= 0) activePosBases[i] = end; else activeNegBases[i] = end;
                     if (!double.IsFinite(end) || (seriesScale.IsLogarithmic && end <= 0))
                         continue;
                 }
@@ -1830,7 +1852,7 @@ public static class ChartLayoutEngine
                     chart.SecondaryAxisNumberFormat, chart.SecondaryAxisNumberFormatCode,
                     chart.SecondaryAxisLabelAngle ?? chart.XAxisLabelAngle, secondary: true),
             Series = seriesLayouts,
-            StackedSeriesLines = StackedSeriesLinePlanner.Build(chart, seriesLayouts, valueScale, horizontal: true),
+            StackedSeriesLines = StackedSeriesLinePlanner.Build(chart, seriesLayouts, valueScale, horizontal: true, secondaryScale: secondaryScale),
             Legend = legend,
             DataLabels = dataLabels,
         };

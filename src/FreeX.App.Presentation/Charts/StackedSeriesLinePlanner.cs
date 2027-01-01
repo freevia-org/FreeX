@@ -6,7 +6,8 @@ namespace FreeX.App.Presentation.Charts;
 internal static class StackedSeriesLinePlanner
 {
     public static IReadOnlyList<(LayoutPoint From, LayoutPoint To)> Build(
-        ChartModel chart, IReadOnlyList<SeriesLayout> series, AxisScale valueScale, bool horizontal)
+        ChartModel chart, IReadOnlyList<SeriesLayout> series, AxisScale valueScale, bool horizontal,
+        AxisScale? secondaryScale = null)
     {
         if (!chart.ShowSeriesLines || chart.Type is not (ChartType.StackedColumn or ChartType.PercentStackedColumn
             or ChartType.StackedBar or ChartType.PercentStackedBar))
@@ -14,13 +15,14 @@ internal static class StackedSeriesLinePlanner
 
         // The rectangles already include normalization, stacking, date positions and display order.
         // A negative segment's outer edge lies in the opposite direction from a positive segment's.
-        var increasing = valueScale.ScreenMax > valueScale.ScreenMin;
         var lines = new List<(LayoutPoint From, LayoutPoint To)>();
         foreach (var layout in series)
         {
             if (layout.Kind != (horizontal ? SeriesGeometryKind.Bars : SeriesGeometryKind.Columns))
                 continue;
 
+            var scale = layout.UsesSecondaryAxis ? secondaryScale ?? valueScale : valueScale;
+            var increasing = scale.ScreenMax > scale.ScreenMin;
             LayoutPoint? previous = null;
             foreach (var bar in layout.Bars)
             {
