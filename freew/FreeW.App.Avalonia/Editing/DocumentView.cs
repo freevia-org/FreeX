@@ -10327,26 +10327,17 @@ public sealed partial class DocumentView : Control
         return Math.Max(1, (int)Math.Ceiling((double)(lastSlot + 1) / _layoutSlotsPerPage));
     }
 
+    private IEnumerable<Paragraph> BodyPageFieldParagraphs() =>
+        DocumentFieldStories.Enumerate(_doc)
+            .Where(story => story.StoryKind is DocumentFieldStoryKind.MainDocument
+                or DocumentFieldStoryKind.Footnote or DocumentFieldStoryKind.Endnote)
+            .Select(story => story.Paragraph);
+
     private bool HasVisibleBodySectionPagesFields() =>
-        _doc.Blocks.Any(block => block switch
-        {
-            Paragraph paragraph => HasVisibleSectionPagesField(paragraph),
-            Table table => table.Rows.SelectMany(row => row.Cells)
-                .SelectMany(cell => cell.Paragraphs)
-                .Any(HasVisibleSectionPagesField),
-            _ => false,
-        }) || _doc.Footnotes.Values.Any(note => note.Content.Any(HasVisibleSectionPagesField))
-           || _doc.Endnotes.Values.Any(note => note.Content.Any(HasVisibleSectionPagesField));
+        BodyPageFieldParagraphs().Any(HasVisibleSectionPagesField);
 
     private bool HasVisibleBodyNumPagesFields() =>
-        _doc.Blocks.Any(block => block switch
-        {
-            Paragraph paragraph => HasVisibleNumPagesField(paragraph),
-            Table table => table.Rows.SelectMany(row => row.Cells)
-                .SelectMany(cell => cell.Paragraphs).Any(HasVisibleNumPagesField),
-            _ => false,
-        }) || _doc.Footnotes.Values.Any(note => note.Content.Any(HasVisibleNumPagesField))
-            || _doc.Endnotes.Values.Any(note => note.Content.Any(HasVisibleNumPagesField));
+        BodyPageFieldParagraphs().Any(HasVisibleNumPagesField);
 
     private static bool HasVisibleNumPagesField(Paragraph paragraph) => paragraph.Runs.Any(run =>
         run.ComplexField is { Keyword: "NUMPAGES", ShowCode: false, IsLocked: false }
@@ -10555,7 +10546,7 @@ public sealed partial class DocumentView : Control
 
     private static bool HasVisibleSectionPagesField(Paragraph paragraph) =>
         paragraph.Runs.Any(run =>
-            run.ComplexField is { ShowCode: false, Keyword: "SECTIONPAGES" });
+            run.ComplexField is { ShowCode: false, IsLocked: false, Keyword: "SECTIONPAGES" });
 
     private void StabilizeBodySectionPageLayout(
         double textWidth, bool includeSectionFields, bool includeDocumentFields, bool includePageFields)
