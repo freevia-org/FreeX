@@ -53,7 +53,7 @@ public sealed partial class MainWindow
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
 
-        var target = CreateReviewSessionController(address).GetSelectedNoteTarget();
+        var target = CreateReviewSessionController(address ?? _session.SelectedRange.Start).GetSelectedNoteTarget();
         if (target is null)
         {
             RefreshShell(UiText.Get("MainLoc_ReviewTargetNotSelected"));
@@ -81,7 +81,7 @@ public sealed partial class MainWindow
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
 
-        var target = CreateReviewSessionController(address).GetSelectedThreadedCommentTarget();
+        var target = CreateReviewSessionController(address ?? _session.SelectedRange.Start).GetSelectedThreadedCommentTarget();
         if (target is null)
         {
             RefreshShell(UiText.Get("MainLoc_ReviewTargetNotSelected"));

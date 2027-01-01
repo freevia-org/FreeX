@@ -13,6 +13,51 @@ public sealed class PlatformClipboardPartialReadTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ShellHeadlessApp).Assembly);
 
     [Fact]
+    public async Task BitmapFailure_PreservesEncodedImage()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var png = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            using var source = AvaloniaPlatformClipboard.BuildDataTransfer(
+                new PlatformClipboardContent(Image: new PlatformClipboardImage(png)), out var bitmap);
+            using (bitmap)
+            {
+                var sourceItem = ((IAsyncDataTransfer)source).Items.Single();
+                var item = DispatchProxy.Create<IAsyncDataTransferItem, TransferItemProxy>();
+                ((TransferItemProxy)(object)item).Source = sourceItem;
+                var transfer = DispatchProxy.Create<IAsyncDataTransfer, TransferProxy>();
+                ((TransferProxy)(object)transfer).Source = (IAsyncDataTransfer)source;
+                ((TransferProxy)(object)transfer).Item = item;
+                var result = await AvaloniaPlatformClipboard.ReadDataTransferAsync(
+                    transfer, new PlatformClipboardReadRequest(IncludeImage: true));
+                result.Status.Should().Be(PlatformClipboardReadStatus.Success);
+                result.Value!.Image!.PngBytes.Should().Equal(png);
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    public class TransferItemProxy : DispatchProxy
+    {
+        public IAsyncDataTransferItem Source { get; set; } = null!;
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == "TryGetRawAsync" && Equals(args![0], DataFormat.Bitmap))
+                throw new InvalidOperationException("Native bitmap unavailable");
+            return method.Invoke(Source, args);
+        }
+    }
+
+    public class TransferProxy : DispatchProxy
+    {
+        public IAsyncDataTransfer Source { get; set; } = null!;
+        public IAsyncDataTransferItem Item { get; set; } = null!;
+        protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+            method!.Name == "get_Items" ? new[] { Item } : method.Invoke(Source, args);
+    }
+
+    [Fact]
     public async Task FilePathFailure_DoesNotDiscardText()
     {
         await Session.Dispatch(async () =>

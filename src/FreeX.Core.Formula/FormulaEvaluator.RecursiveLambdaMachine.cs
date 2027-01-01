@@ -170,6 +170,7 @@ public sealed partial class FormulaEvaluator
                             {
                                 UnaryOperator.Negate => NegateOp(operand),
                                 UnaryOperator.Percent => PercentOp(operand),
+                                UnaryOperator.Plus => operand,
                                 _ => ErrorValue.Value
                             }
                             : ErrorValue.Value);
@@ -320,7 +321,7 @@ public sealed partial class FormulaEvaluator
                     break;
                 case NamedRangeNode { SheetQualifier: null } named when parameterNames?.Contains(named.Name) == true:
                     break;
-                case UnaryOpNode { Operator: UnaryOperator.Negate or UnaryOperator.Percent } unary:
+                case UnaryOpNode { Operator: UnaryOperator.Negate or UnaryOperator.Percent or UnaryOperator.Plus } unary:
                     pending.Push(unary.Operand);
                     break;
                 case BinaryOpNode binary:

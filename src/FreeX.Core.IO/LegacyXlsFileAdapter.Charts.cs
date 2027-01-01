@@ -690,8 +690,15 @@ public sealed partial class LegacyXlsFileAdapter
         if (link is not { ReferenceType: 2 } || link.FormulaOfLink is not { Length: > 0 } ptgs)
             return null;
         var formula = HSSFFormulaParser.ToFormulaString(workbook, ptgs);
-        return string.IsNullOrWhiteSpace(formula) ? null : formula;
+        return string.IsNullOrWhiteSpace(formula) ? null : DeletedSheetReference.Replace(formula, "#REF!");
     }
+
+    // A series whose sheet was deleted reads #REF!$B$2:$B$4 from an .xls file. Excel writes it as a
+    // bare #REF! in an .xlsx chart, and the chart reader would otherwise take the cells as the
+    // chart's own sheet's.
+    private static readonly System.Text.RegularExpressions.Regex DeletedSheetReference = new(
+        @"(?<![\w'!])#REF!(?:\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?[0-9]+:\$?[0-9]+)(?![A-Za-z0-9_.(])",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private static XElement? DataSource(
         HSSFWorkbook workbook,
@@ -704,7 +711,24 @@ public sealed partial class LegacyXlsFileAdapter
         if (link is null)
             return null;
         if (Formula(workbook, link) is { } formula)
-            return new XElement(ChartMl + (text ? "strRef" : "numRef"), new XElement(ChartMl + "f", formula));
+        {
+            var reference = new XElement(ChartMl + (text ? "strRef" : "numRef"), new XElement(ChartMl + "f", formula));
+            // A series whose sheet was deleted keeps the values it last plotted, as Excel shows it.
+            if (formula == "#REF!" && caches.TryGetValue((series, kind), out var plotted) && plotted.Count > 0)
+            {
+                var cache = new XElement(ChartMl + (text ? "strCache" : "numCache"));
+                if (!text)
+                    cache.Add(new XElement(ChartMl + "formatCode", "General"));
+                cache.Add(Val("ptCount", (plotted.Keys.Max() + 1).ToString(CultureInfo.InvariantCulture)));
+                foreach (var (point, value) in plotted)
+                {
+                    cache.Add(new XElement(ChartMl + "pt", new XAttribute("idx", point.ToString(CultureInfo.InvariantCulture)),
+                        new XElement(ChartMl + "v", value)));
+                }
+                reference.Add(cache);
+            }
+            return reference;
+        }
         if (link.ReferenceType != 1 || !caches.TryGetValue((series, kind), out var points) || points.Count == 0)
             return null;
         var literal = new XElement(ChartMl + (text ? "strLit" : "numLit"),
