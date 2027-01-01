@@ -107,6 +107,9 @@ internal static class XlsxFormControlMapper
         // whitelisted by XlsxWorksheetOleControlNormalizer (R69-io-form-controls-6-1).
         model.LinkedCell ??= NullIfWhiteSpace(controlPr?.Attribute("linkedCell")?.Value);
         model.ListFillRange ??= NullIfWhiteSpace(controlPr?.Attribute("listFillRange")?.Value);
+        // The assigned macro: controlPr's macro, or the VML's FmlaMacro in a file without one.
+        model.Macro ??= NullIfWhiteSpace(controlPr?.Attribute("macro")?.Value) ??
+                        NullIfWhiteSpace(vmlShape?.Element(ExcelVmlNs + "ClientData")?.Element(ExcelVmlNs + "FmlaMacro")?.Value);
 
         return model;
     }
