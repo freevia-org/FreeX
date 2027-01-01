@@ -6,6 +6,35 @@ public readonly record struct StyleReferencePageSpan(int FirstPage, int LastPage
 /// <summary>Resolves a header/footer STYLEREF against the physical page, without changing its cached run.</summary>
 public static class StyleReferencePageResolver
 {
+    /// <summary>Refreshes a stored header/footer cache only when page choice cannot affect the result.</summary>
+    public static string ResolveWithoutPageContext(TextDocument document, ComplexField field, string cached)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(field);
+        // Switches can depend on position, numbering or formatting; leave them to the page resolver.
+        var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
+        if (field.Keyword != "STYLEREF" || field.IsLocked || tokens.Count != 1
+            || tokens[0].Length == 0 || tokens[0].StartsWith('\\'))
+            return cached;
+
+        var argument = tokens[0];
+        if (CharacterStyleReferences.StyleId(document, argument) is not null)
+            return cached;
+        var headingStyleId = argument.Length == 1 && argument[0] is >= '1' and <= '9'
+            ? "Heading" + argument : null;
+        Paragraph? match = null;
+        foreach (var location in DocumentBodyParagraphs.Enumerate(document))
+        {
+            if (!ComplexFieldEngine.StyleRefMatches(document, location.Paragraph, argument, headingStyleId))
+                continue;
+            if (match is not null)
+                return cached;
+            match = location.Paragraph;
+        }
+
+        return match?.PlainText.TrimEnd() is { Length: > 0 } text ? text : cached;
+    }
+
     /// <param name="blockPageIndices">Zero-based physical start page of each body block; -1 means unknown.</param>
     public static string Resolve(
         TextDocument document, ComplexField field, int physicalPageIndex,

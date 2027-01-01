@@ -1170,9 +1170,29 @@ public static class SmartArtLayoutEngine
         for (var i = 0; i < nodes.Count; i++)
         {
             var nodeStyle = stylePlan.GetNodeStyle(i, nodes[i].Level, SmartArtFamily.Process);
-            shapes.Add(MakeBox(
+            var shape = MakeBox(
                 idCounter++, nodes[i].Text, nodeStyle, x, fy + padY, stageWidth, height,
-                NodeFontSizePt, DrawingShapeKind.Chevron, ChevronDepth));
+                NodeFontSizePt, DrawingShapeKind.Chevron, ChevronDepth);
+            if (nodes[i].FormattedText is { } formatted &&
+                string.Equals(formatted.SourceText, nodes[i].Text, StringComparison.Ordinal))
+            {
+                var body = TextBodyModelCloner.CloneTextBody(formatted.Body)!;
+                body.Anchor = VerticalAnchor.Middle;
+                body.Wrap = true;
+                foreach (var paragraph in body.Paragraphs)
+                {
+                    paragraph.Align ??= TextAlign.Center;
+                    foreach (var run in paragraph.Runs)
+                    {
+                        run.Color ??= nodeStyle.Text;
+                        run.FontSizePt ??= NodeFontSizePt;
+                        if (!run.BoldSet)
+                            run.Bold = true;
+                    }
+                }
+                shape.TextBody = body;
+            }
+            shapes.Add(shape);
             x += step;
         }
 
