@@ -143,6 +143,7 @@ public sealed class DocumentReviewEditingSession
         {
             if (blocks[index] is not Paragraph paragraph || paragraph.BlockContentControl is not null
                 || paragraph.SectionBreak is not null || paragraph.BookmarkBoundaries.Count != 0
+                || paragraph.PermissionBoundaries.Count != 0
                 || paragraph.Runs.Any(run => !DocumentEditingSession.IsPortableBodyTextRun(run)
                     || run.CommentId is not null || run.Revision != RevisionKind.None || run.FormatRevision is not null)
                 || !AddCommentCommand.HasCommentableRange(paragraph,
