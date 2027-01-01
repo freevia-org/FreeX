@@ -382,7 +382,11 @@ public sealed partial class MainWindow
         {
             canvas.PointerPressed += (_, args) =>
             {
-                var point = args.GetCurrentPoint(canvas).Position;
+                var current = args.GetCurrentPoint(canvas);
+                if (!current.Properties.IsLeftButtonPressed)
+                    return;
+
+                var point = current.Position;
                 var layoutPoint = new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor);
                 if (SlicerLayoutBuilder.HitTestMultiSelectIcon(layout, layoutPoint) ||
                     layout.ClearFilterIconRect.Width > 0 && layoutPoint.X >= layout.ClearFilterIconRect.Left &&
