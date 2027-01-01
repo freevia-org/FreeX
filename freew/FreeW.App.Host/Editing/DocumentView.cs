@@ -1513,7 +1513,8 @@ public sealed partial class DocumentView : RichTextBox
         // i.e. the insert minus its trailing space (so the word length is Insert.Length - 1).
         else if (result.Outcome == AutoFormatOutcomeKind.Hyperlink && result.LinkTarget is { } target)
         {
-            ApplyAutoHyperlink(range.End, result.Insert.Length - 1, target);
+            ApplyAutoHyperlink(range.End, result.Insert.Length - 1 - result.LinkTrailingPunctuationLength,
+                result.LinkTrailingPunctuationLength, target);
         }
 
         // freew-autocorrect-F1: mark the correction as a tracked insertion when Track Changes is on, the
@@ -1671,9 +1672,11 @@ public sealed partial class DocumentView : RichTextBox
     // Wrap the <wordLength>-character word ending one position before <afterInsert> (the trailing space) in
     // a hyperlink to <target>. Walks back from the caret by insertion positions (same idiom as the ordinal
     // helper) so the span lands on real text. Mirrors ApplyHyperlink's styling so an auto-link looks identical.
-    private void ApplyAutoHyperlink(TextPointer afterInsert, int wordLength, string target)
+    private void ApplyAutoHyperlink(TextPointer afterInsert, int wordLength, int trailingPunctuationLength, string target)
     {
         var linkEnd = afterInsert.GetNextInsertionPosition(LogicalDirection.Backward); // skip the trailing space
+        for (var i = 0; i < trailingPunctuationLength && linkEnd is not null; i++)
+            linkEnd = linkEnd.GetNextInsertionPosition(LogicalDirection.Backward);
         if (linkEnd is null || wordLength <= 0 || !Uri.TryCreate(target, UriKind.Absolute, out var uri))
             return;
         var wordStart = linkEnd;
@@ -7858,7 +7861,7 @@ public sealed partial class DocumentView : RichTextBox
                 BuildFloatingImageVisual(image, snapshot.Rect),
             DocumentFloatingObjectKind.Shape when run.Shape is { IsFloating: true } shape =>
                 BuildFloatingDrawingObjectVisual(
-                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _model),
+                    DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot, _model, _renderReviewDisplayPolicy),
                     shape),
             DocumentFloatingObjectKind.Chart when run.Chart is { IsFloating: true } chart =>
                 BuildFloatingChartVisual(chart, snapshot.Rect),
@@ -7870,7 +7873,7 @@ public sealed partial class DocumentView : RichTextBox
                     wordArt),
             DocumentFloatingObjectKind.Group when run.DrawingGroup is { } group =>
                 BuildFloatingGroupVisual(
-                    DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot),
+                DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot, _model, _renderReviewDisplayPolicy),
                     group),
             _ => null!,
         };
@@ -8216,7 +8219,7 @@ public sealed partial class DocumentView : RichTextBox
         return element;
     }
 
-    private Canvas BuildFloatingShapeTextVisual(DrawingObjectTextPlan text, double widthPx, double heightPx)
+    internal static Canvas BuildFloatingShapeTextVisual(DrawingObjectTextPlan text, double widthPx, double heightPx)
     {
         var isRotated = text.Direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
         var layoutWidth = isRotated ? heightPx : widthPx;
@@ -13830,7 +13833,7 @@ public sealed partial class DocumentView : RichTextBox
         {
             if (shape.IsFloating)
                 return BuildFloatingAnchorRun(run, document, new AnchorMarker(Shape: shape));
-            return WrapHyperlinkIfNeeded(run, BuildShapeRun(shape, effectSet));
+            return WrapHyperlinkIfNeeded(run, BuildShapeRun(shape, effectSet, document));
         }
 
         if (run.Chart is { } chart)
@@ -17282,7 +17285,7 @@ public sealed partial class DocumentView : RichTextBox
     private static void ApplyObjectEffect(FrameworkElement element, DocumentEffectSet effectSet) =>
         element.Effect = CreateObjectEffect(effectSet);
 
-    private static InlineUIContainer BuildShapeRun(Shape shape, DocumentEffectSet effectSet)
+    private static InlineUIContainer BuildShapeRun(Shape shape, DocumentEffectSet effectSet, TextDocument document)
     {
         var widthPx = shape.WidthPt * PxPerPoint;
         var heightPx = shape.HeightPt * PxPerPoint;
@@ -17315,10 +17318,12 @@ public sealed partial class DocumentView : RichTextBox
             ? Math.Max(1, shape.OutlineWidthPt * PxPerPoint)
             : strokeThickness;
 
+        var textPlan = LinkedTextBoxFlowPlanner.BuildTextPlan(shape, document, _renderReviewDisplayPolicy);
+        var textVisual = textPlan is null ? null : BuildFloatingShapeTextVisual(textPlan, widthPx, heightPx);
         FrameworkElement element;
         if (PresetShapeGeometry.ResolveRenderGeometry(shape) is { } cg)
         {
-            element = PresetShapeInlineVisual.Build(shape, cg, widthPx, heightPx, fill, stroke, outlineThickness);
+            element = PresetShapeInlineVisual.Build(shape, cg, widthPx, heightPx, fill, stroke, outlineThickness, textVisual);
         }
         else if (shape.Kind == ShapeKind.Ellipse)
         {
@@ -17330,6 +17335,13 @@ public sealed partial class DocumentView : RichTextBox
                 Stroke = stroke,
                 StrokeThickness = outlineThickness,
             };
+            if (textVisual is not null)
+            {
+                var grid = new Grid { Width = widthPx, Height = heightPx };
+                grid.Children.Add(element);
+                grid.Children.Add(textVisual);
+                element = grid;
+            }
         }
         else
         {
@@ -17342,22 +17354,8 @@ public sealed partial class DocumentView : RichTextBox
                 BorderThickness = new Thickness(outlineThickness),
                 CornerRadius = shape.Kind == ShapeKind.RoundedRectangle ? new CornerRadius(6) : new CornerRadius(0),
             };
-            if (shape.HasText)
-            {
-                var textBlock = new TextBlock
-                {
-                    Text = shape.PlainText,
-                    Margin = new Thickness(4),
-                    TextWrapping = TextWrapping.Wrap,
-                    VerticalAlignment = VerticalAlignment.Top,
-                };
-                // Apply LayoutTransform for rotated text directions.
-                if (shape.TextDirection == ShapeTextDirection.Rotate90)
-                    textBlock.LayoutTransform = new RotateTransform(90);
-                else if (shape.TextDirection == ShapeTextDirection.Rotate270)
-                    textBlock.LayoutTransform = new RotateTransform(270);
-                border.Child = textBlock;
-            }
+            if (textVisual is not null)
+                border.Child = textVisual;
             element = border;
         }
 
@@ -18019,7 +18017,7 @@ public sealed partial class DocumentView : RichTextBox
             return;
 
         CommitToModel();
-        var container = BuildShapeRun(shape, DocumentEffectSet.FromTheme(_model.Theme));
+        var container = BuildShapeRun(shape, DocumentEffectSet.FromTheme(_model.Theme), _model);
         var caret = CaretPosition.GetInsertionPosition(LogicalDirection.Forward) ?? CaretPosition;
         if (caret.Paragraph is { } paragraph)
             paragraph.Inlines.Add(container);
