@@ -1545,6 +1545,37 @@ public sealed class ShippingChartDialogBehaviorTests
     }, useXAxis ? ChartType.Scatter : ChartType.Column);
 
     [Fact]
+    public Task SelectData_CanUseNamedRangeOnAnotherWorksheet() => Run(async f =>
+    {
+        var before = f.Capture();
+        var other = f.Session.Workbook.GetSheet("OtherCharts")!;
+        var source = new GridRange(CellAddress.Parse("A1", other.Id), CellAddress.Parse("B2", other.Id));
+        f.Session.Workbook.DefineNamedRange("OtherData", source);
+        var dialog = await f.OpenAsync("data");
+        Find<TextBox>(dialog, "SelectChartDataRangeBox").Text = "OtherData";
+        await DrainAsync();
+        Find<ListBox>(dialog, "SelectChartDataSeriesList").Items.Should().HaveCount(1);
+        Click(dialog, "SelectChartDataOkButton");
+        await f.AwaitClosedAsync();
+        f.Chart.DataRange.Should().Be(source);
+        f.Session.UndoStackDepth.Should().Be(before.UndoDepth + 1);
+        var read = FreeX.Core.Calc.ViewportService.CreateChartDataCellReader(f.Session.Workbook, f.Chart);
+        read(2, 2).Value.Should().Be(new NumberValue(999));
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(f.Session.Workbook, stream);
+        stream.Position = 0;
+        var loaded = adapter.Load(stream);
+        var loadedChart = loaded.Sheets.Single(sheet => sheet.Name == f.Sheet.Name).Charts.Single();
+        loadedChart.DataRange.Start.Sheet.Should().Be(loaded.Sheets.Single(sheet => sheet.Name == other.Name).Id);
+        f.Session.UndoLastEdit().Success.Should().BeTrue();
+        f.Chart.DataRange.Should().NotBe(source);
+        f.Session.RedoLastEdit().Success.Should().BeTrue();
+        f.Chart.DataRange.Should().Be(source);
+    });
+
+    [Fact]
     public Task SelectData_DefinedRangeUpdatesPreviewAndApplies() => Run(async f =>
     {
         var before = f.Capture();

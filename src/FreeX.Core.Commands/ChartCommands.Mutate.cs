@@ -372,8 +372,11 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
             return protectedOutcome;
         if (chart.IsPivotChart)
             return ChartCommandGuards.SelectedChartIsPivotChart();
-        if (_dataRange.Start.Sheet != _sheetId || _dataRange.End.Sheet != _sheetId)
-            return ChartCommandGuards.ChartDataRangeOnTargetSheet();
+        // The chart stays on its owning sheet while its data can reside on another
+        // worksheet in the same workbook, as with charts moved to a dashboard.
+        if (_dataRange.Start.Sheet != _dataRange.End.Sheet ||
+            ctx.Workbook.GetSheet(_dataRange.Start.Sheet) is null)
+            return CommandGuards.RejectSourceSheetNotFound();
 
         var nextFirstRowIsHeader = _firstRowIsHeader ?? chart.FirstRowIsHeader;
         var nextFirstColIsCategories = _firstColIsCategories ?? chart.FirstColIsCategories;

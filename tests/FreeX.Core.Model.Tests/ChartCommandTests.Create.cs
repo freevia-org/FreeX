@@ -402,7 +402,7 @@ public sealed partial class ChartCommandTests
     }
 
     [Fact]
-    public void ChangeChartSourceCommand_RejectsRangesOnDifferentSheet()
+    public void ChangeChartSourceCommand_AcceptsAnotherWorkbookSheetAndRestoresOnUndo()
     {
         var wb = new Workbook("test");
         var sheet1 = wb.AddSheet("Sheet1");
@@ -416,10 +416,29 @@ public sealed partial class ChartCommandTests
             new CellAddress(sheet2.Id, 4, 3));
         new AddChartCommand(sheet1.Id, originalRange, ChartType.Column, "Sales").Apply(ctx);
 
-        var outcome = new ChangeChartSourceCommand(sheet1.Id, sheet1.Charts[0].Id, otherSheetRange).Apply(ctx);
+        var command = new ChangeChartSourceCommand(sheet1.Id, sheet1.Charts[0].Id, otherSheetRange);
+        var outcome = command.Apply(ctx);
 
-        outcome.Success.Should().BeFalse();
+        outcome.Success.Should().BeTrue();
+        sheet1.Charts[0].DataRange.Should().Be(otherSheetRange);
+        sheet2.Charts.Should().BeEmpty();
+        command.Revert(ctx);
         sheet1.Charts[0].DataRange.Should().Be(originalRange);
+    }
+
+    [Fact]
+    public void ChangeChartSourceCommand_RejectsMissingSourceSheet()
+    {
+        var wb = new Workbook("test");
+        var sheet = wb.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(wb);
+        var original = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 4, 3));
+        new AddChartCommand(sheet.Id, original, ChartType.Column, "Sales").Apply(ctx);
+        var missing = new SheetId(Guid.NewGuid());
+        var invalid = new GridRange(new CellAddress(missing, 1, 1), new CellAddress(missing, 4, 3));
+
+        new ChangeChartSourceCommand(sheet.Id, sheet.Charts[0].Id, invalid).Apply(ctx).Success.Should().BeFalse();
+        sheet.Charts[0].DataRange.Should().Be(original);
     }
 
     [Fact]
