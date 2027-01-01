@@ -56,6 +56,24 @@ public enum ChartQuickCommand
 /// </summary>
 public static class ChartQuickCommandPlanner
 {
+    /// <summary>Cycles the selected axis title's effective formatting without changing other titles.</summary>
+    public static ChartLayoutOptions PlanAxisTitleQuick(
+        ChartModel chart, ChartQuickCommand command, bool horizontal, bool secondary, WorkbookTheme theme)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        ArgumentNullException.ThrowIfNull(theme);
+        var edit = command switch
+        {
+            ChartQuickCommand.AxisTitleColor => new ChartAxisTitleFormatEdit(horizontal, secondary,
+                TextColor: ChartQuickFormatCycler.NextSeriesColor(ChartAxisTitleStyle.Color(chart, theme, horizontal, secondary)),
+                EditColor: true),
+            ChartQuickCommand.AxisTitleFontSize => new ChartAxisTitleFormatEdit(horizontal, secondary,
+                FontSize: ChartQuickFormatCycler.NextAxisTitleFontSize(ChartAxisTitleStyle.FontSize(chart, horizontal, secondary))),
+            _ => throw new ArgumentOutOfRangeException(nameof(command))
+        };
+        return new ChartLayoutOptions { AxisTitleFormatEdit = edit };
+    }
+
     /// <summary>True when <paramref name="seriesIndex"/> names one of the chart's data series.</summary>
     public static bool IsSeriesIndexInRange(ChartModel chart, int seriesIndex) =>
         seriesIndex >= 0 && seriesIndex < Math.Max(1, ChartOptionCycler.GetSeriesCount(chart));
@@ -292,6 +310,8 @@ public static class ChartQuickCommandPlanner
                     ? 9 : (current.FontSize ?? chart.DataLabelFontSize) + 1
             }
         };
+        if (!ChartDataLabelTextPlanner.ShouldRenderLabel(chart, seriesIndex, -1))
+            updated = updated with { IsDeleted = false, ShowValue = true };
         if (index < 0)
             formats.Add(updated);
         else
@@ -334,6 +354,8 @@ public static class ChartQuickCommandPlanner
                     ? 9 : (current.FontSize ?? series?.FontSize ?? chart.DataLabelFontSize) + 1
             }
         };
+        if (!ChartDataLabelTextPlanner.ShouldRenderLabel(chart, seriesIndex, pointIndex))
+            updated = updated with { IsDeleted = false, ShowValue = true };
         if (index < 0) formats.Add(updated);
         else formats[index] = updated;
         return new ChartLayoutOptions(PointDataLabelFormats: formats);

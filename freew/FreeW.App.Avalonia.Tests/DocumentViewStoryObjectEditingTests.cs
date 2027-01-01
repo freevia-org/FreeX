@@ -10,6 +10,232 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewStoryObjectEditingTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Tracked_header_typing_replaces_multiline_selection(bool reverse, bool accept)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("alpha");
+            story.Paragraphs.Add(new Paragraph("beta"));
+            story.Paragraphs.Add(new Paragraph("gamma"));
+            doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            if (reverse) view.SetHeaderSelectionForTest(2, 2, 0, 1);
+            else view.SetHeaderSelectionForTest(0, 1, 2, 2);
+            view.InsertText("X");
+            Assert.Contains(story.Paragraphs.SelectMany(p => p.Runs),
+                run => run.Text == "X" && run.Revision == RevisionKind.Inserted);
+            Assert.Equal(RevisionKind.Deleted, story.Paragraphs[0].MarkRevision);
+            view.Undo();
+            Assert.Equal(new[] { "alpha", "beta", "gamma" }, story.Paragraphs.Select(p => p.PlainText));
+            view.Redo();
+            view.SetProtection(ProtectionMode.None);
+            if (accept)
+            {
+                view.AcceptAllRevisions();
+                Assert.Equal("aXmma", Assert.Single(story.Paragraphs).PlainText);
+            }
+            else
+            {
+                view.RejectAllRevisions();
+                Assert.Equal(new[] { "alpha", "beta", "gamma" }, story.Paragraphs.Select(p => p.PlainText));
+            }
+        }));
+    }
+
+    [Fact]
+    public async Task Tracked_footer_typing_records_insertion()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("Footer");
+            doc.FinalSectionHeadersFooters.Footer = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.PlaceCaretInHeaderFooter(true, 0, 3);
+            view.InsertText("X");
+            Assert.Contains(story.Paragraphs[0].Runs, run => run.Text == "X" && run.Revision == RevisionKind.Inserted);
+            view.SetProtection(ProtectionMode.None);
+            view.RejectAllRevisions();
+            Assert.Equal("Footer", story.PlainText);
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Tracked_header_picture_replaces_multiline_selection(bool reverse, bool accept)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("alpha");
+            story.Paragraphs.Add(new Paragraph("beta"));
+            story.Paragraphs.Add(new Paragraph("gamma"));
+            doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            if (reverse) view.SetHeaderSelectionForTest(2, 2, 0, 1);
+            else view.SetHeaderSelectionForTest(0, 1, 2, 2);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            Assert.Equal(RevisionKind.Deleted, story.Paragraphs[0].MarkRevision);
+            Assert.Equal(RevisionKind.Deleted, story.Paragraphs[1].MarkRevision);
+            Assert.Contains(story.Paragraphs[1].Runs, run => run.Text == "beta" && run.Revision == RevisionKind.Deleted);
+            Assert.Contains(story.Paragraphs.SelectMany(p => p.Runs), run => ReferenceEquals(run.Image, image));
+            view.Undo();
+            Assert.All(story.Paragraphs, p => Assert.Equal(RevisionKind.None, p.MarkRevision));
+            Assert.DoesNotContain(story.Paragraphs.SelectMany(p => p.Runs), run => run.Image is not null);
+            view.Redo();
+            view.SetProtection(ProtectionMode.None);
+            if (accept)
+            {
+                view.AcceptAllRevisions();
+                Assert.Equal("amma", Assert.Single(story.Paragraphs).PlainText);
+                Assert.Contains(story.Paragraphs[0].Runs, run => run.Image is not null);
+            }
+            else
+            {
+                view.RejectAllRevisions();
+                Assert.Equal(new[] { "alpha", "beta", "gamma" }, story.Paragraphs.Select(p => p.PlainText));
+                Assert.DoesNotContain(story.Paragraphs.SelectMany(p => p.Runs), run => run.Image is not null);
+            }
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Text_box_picture_replaces_directed_multiline_selection(bool tracked, bool reverse)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var body = new Paragraph("private body");
+            var shape = new Shape(ShapeKind.TextBox, 200, 100)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            foreach (var text in new[] { "alpha", "beta", "gamma" }) shape.TextParagraphs.Add(new Paragraph(text));
+            body.Runs.Add(Run.FromShape(shape));
+            doc.Blocks.Add(body);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 3000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            if (tracked) view.SetProtection(ProtectionMode.TrackChangesOnly);
+            if (reverse) view.SetShapeParagraphSelectionForTest(2, 2, 0, 1);
+            else view.SetShapeParagraphSelectionForTest(0, 1, 2, 2);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            var inserted = Assert.Single(shape.TextParagraphs.SelectMany(p => p.Runs), run => ReferenceEquals(run.Image, image));
+            Assert.Equal(tracked ? RevisionKind.Inserted : RevisionKind.None, inserted.Revision);
+            if (tracked)
+            {
+                Assert.Equal(3, shape.TextParagraphs.Count);
+                Assert.Equal(RevisionKind.Deleted, shape.TextParagraphs[0].MarkRevision);
+                Assert.Equal(RevisionKind.Deleted, shape.TextParagraphs[1].MarkRevision);
+                Assert.Contains(shape.TextParagraphs[1].Runs, run => run.Text == "beta" && run.Revision == RevisionKind.Deleted);
+            }
+            else Assert.Single(shape.TextParagraphs);
+            view.Undo();
+            Assert.Equal(new[] { "alpha", "beta", "gamma" }, shape.TextParagraphs.Select(p => p.PlainText));
+            Assert.DoesNotContain(shape.TextParagraphs.SelectMany(p => p.Runs), run => run.Image is not null);
+            view.Redo();
+            Assert.Contains(shape.TextParagraphs.SelectMany(p => p.Runs), run => ReferenceEquals(run.Image, image));
+            if (tracked)
+            {
+                view.SetProtection(ProtectionMode.None);
+                view.RejectAllRevisions();
+                Assert.Equal(new[] { "alpha", "beta", "gamma" }, shape.TextParagraphs.Select(p => p.PlainText));
+                Assert.DoesNotContain(shape.TextParagraphs.SelectMany(p => p.Runs), run => run.Image is not null);
+            }
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Picture_in_header_or_footer_is_tracked_and_undoable(bool footer)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter();
+            story.Paragraphs.Add(new Paragraph("LeadTail"));
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.PlaceCaretInHeaderFooter(footer, 0, 4);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            var paragraph = story.Paragraphs[0];
+            var index = paragraph.Runs.FindIndex(run => ReferenceEquals(run.Image, image));
+            Assert.True(index >= 0);
+            Assert.Equal("Lead", string.Concat(paragraph.Runs.Take(index).Select(run => run.Text)));
+            Assert.Equal(RevisionKind.Inserted, paragraph.Runs[index].Revision);
+            view.Undo();
+            Assert.DoesNotContain(story.Paragraphs[0].Runs, run => run.Image is not null);
+            view.Redo();
+            view.SetProtection(ProtectionMode.None);
+            view.RejectAllRevisions();
+            Assert.DoesNotContain(story.Paragraphs[0].Runs, run => run.Image is not null);
+        }));
+    }
+
+    [Fact]
+    public async Task Header_object_replaces_selection_as_tracked_edit()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter();
+            story.Paragraphs.Add(new Paragraph("LeadTail"));
+            doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetHeaderSelectionForTest(0, 1, 0, 4);
+            var image = Picture();
+            view.InsertInlineImage(image);
+            var runs = story.Paragraphs[0].Runs;
+            Assert.Contains(runs, run => run.Text == "ead" && run.Revision == RevisionKind.Deleted);
+            Assert.Contains(runs, run => ReferenceEquals(run.Image, image) && run.Revision == RevisionKind.Inserted);
+            view.Undo();
+            Assert.Equal("LeadTail", story.Paragraphs[0].PlainText);
+            Assert.DoesNotContain(story.Paragraphs[0].Runs, run => run.Image is not null);
+            view.Redo();
+            Assert.Contains(story.Paragraphs[0].Runs, run => run.Text == "ead" && run.Revision == RevisionKind.Deleted);
+            Assert.Contains(story.Paragraphs[0].Runs, run => ReferenceEquals(run.Image, image));
+        }));
+    }
+
+    private static InlineImage Picture() => new(Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="), 24, 24);
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Editing_and_splitting_story_preserves_inline_payloads(bool footer)

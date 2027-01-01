@@ -97,6 +97,36 @@ public sealed class PrintPreviewPaginationContextTests
     }
 
     [Theory]
+    [InlineData(-5, 10, -10, 20)]
+    public void ColumnSparklinePreviewUsesIndependentAxisBounds(double negative, double positive, double minimum, double maximum)
+    {
+        var (workbook, sheet) = CreateBook();
+        sheet.PrintArea = GridRange.Parse("A1:C1", sheet.Id);
+        sheet.SetCell(CellAddress.Parse("A1", sheet.Id), new NumberValue(negative));
+        sheet.SetCell(CellAddress.Parse("B1", sheet.Id), new NumberValue(positive));
+        var series = new CellColor(12, 34, 56);
+        var axis = new CellColor(65, 43, 21);
+        sheet.Sparklines.Add(new SparklineModel
+        {
+            Kind = SparklineKind.Column, DataRange = GridRange.Parse("A1:B1", sheet.Id),
+            Location = CellAddress.Parse("C1", sheet.Id), SeriesColor = series, AxisColor = axis, ShowAxis = true,
+            MinAxisType = SparklineAxisScaling.Custom, ManualMin = minimum,
+            MaxAxisType = SparklineAxisScaling.Custom, ManualMax = maximum
+        });
+        PrintPreviewPaginationContext.TryCreate(workbook, sheet, Measurer, out var context).Should().BeTrue();
+        var instructions = context.BuildPainting(0)!.Instructions;
+        var bars = instructions.Where(item => item.Kind == PrintPreviewPaintKind.Rectangle &&
+            item.Fill == PresentationRgb.FromCellColor(series)).ToArray();
+        bars.Should().HaveCount(2);
+        var heights = bars.Select(bar => bar.Y2).ToArray();
+        (heights[1] / heights[0]).Should().BeApproximately(2, 0.001);
+        var axisLine = instructions.Single(item => item.Kind == PrintPreviewPaintKind.Line &&
+            item.Stroke == PresentationRgb.FromCellColor(axis));
+        bars[0].Y1.Should().BeApproximately(axisLine.Y1, 0.001);
+        (bars[1].Y1 + bars[1].Y2).Should().BeApproximately(axisLine.Y1, 0.001);
+    }
+
+    [Theory]
     [InlineData(SparklineKind.Line, false)]
     [InlineData(SparklineKind.Line, true)]
     [InlineData(SparklineKind.Column, false)]

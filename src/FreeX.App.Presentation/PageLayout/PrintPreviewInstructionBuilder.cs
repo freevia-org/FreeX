@@ -651,9 +651,11 @@ public static class PrintPreviewInstructionBuilder
             model.HighPointColor ?? SparklineDefaultHighColor, model.LowPointColor ?? SparklineDefaultLowColor,
             model.FirstPointColor ?? SparklineDefaultFirstColor, model.LastPointColor ?? SparklineDefaultLastColor);
         var bars = SparklineLayoutEngine.CalculateColumnLayout(
-            model, values, bounds, block.AxisScale.MaximumAbsolute, block.DateAxisPositions);
+            model, values, bounds, block.AxisScale.MaximumAbsolute, block.DateAxisPositions,
+            block.AxisScale.Minimum, block.AxisScale.Maximum);
         for (var i = 0; i < Math.Min(bars.Bars.Count, colors.Count); i++)
-            instructions.Add(PrintPreviewPaintInstruction.Rectangle(bars.Bars[i].Rect, PrintColor(colors[i])));
+            if (bars.Bars[i].Rect.Height > 0)
+                instructions.Add(PrintPreviewPaintInstruction.Rectangle(bars.Bars[i].Rect, PrintColor(colors[i])));
     }
 
     private static void AddSparklineDot(List<PrintPreviewPaintInstruction> instructions, LayoutPoint point,
