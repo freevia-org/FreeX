@@ -197,6 +197,7 @@ public sealed partial class SetChartLayoutCommand
         chart.XAxisTickMarkSkip = 0;
         chart.XAxisLabelOffset = 100;
         chart.XAxisLabelAlignment = ChartAxisLabelAlignment.Center;
+        chart.XAxisLineSuppressed = false;
         chart.XAxisLineColor = null;
         chart.XAxisLineThickness = 1;
     }
@@ -216,6 +217,7 @@ public sealed partial class SetChartLayoutCommand
         chart.YAxisLabelTextThemeColor = null;
         chart.YAxisLabelFontSizeOverride = null;
         chart.YAxisLabelAngle = 0;
+        chart.YAxisLineSuppressed = false;
         chart.YAxisLineColor = null;
         chart.YAxisLineThickness = 1;
     }
@@ -383,6 +385,7 @@ public sealed partial class SetChartLayoutCommand
         chart.YAxisTickLabelPosition = snapshot.YAxisTickLabelPosition ?? ChartAxisTickLabelPosition.NextTo;
         chart.SecondaryAxisTickLabelPosition = snapshot.SecondaryAxisTickLabelPosition;
         chart.SecondaryAxisShowLabels = snapshot.SecondaryAxisShowLabels;
+        chart.SecondaryAxisLineSuppressed = snapshot.SecondaryAxisLineSuppressed;
         chart.SecondaryAxisLineColor = snapshot.SecondaryAxisLineColor;
         chart.SecondaryAxisLineThickness = snapshot.SecondaryAxisLineThickness;
         chart.SecondaryAxisMajorTickStyle = snapshot.SecondaryAxisMajorTickStyle;
@@ -451,6 +454,7 @@ public sealed partial class SetChartLayoutCommand
         chart.XAxisTickMarkSkip = snapshot.XAxisTickMarkSkip ?? 0;
         chart.XAxisLabelOffset = snapshot.XAxisLabelOffset ?? 100;
         chart.XAxisLabelAlignment = snapshot.XAxisLabelAlignment ?? ChartAxisLabelAlignment.Center;
+        chart.XAxisLineSuppressed = snapshot.XAxisLineSuppressed ?? false;
         chart.XAxisLineColor = snapshot.XAxisLineColor;
         chart.XAxisLineThickness = snapshot.XAxisLineThickness ?? 1;
         chart.YAxisMinimum = snapshot.YAxisMinimum;
@@ -473,6 +477,7 @@ public sealed partial class SetChartLayoutCommand
         chart.YAxisLabelTextThemeColor = snapshot.YAxisLabelTextThemeColor;
         chart.YAxisLabelFontSizeOverride = snapshot.YAxisLabelFontSize;
         chart.YAxisLabelAngle = snapshot.YAxisLabelAngle ?? 0;
+        chart.YAxisLineSuppressed = snapshot.YAxisLineSuppressed ?? false;
         chart.YAxisLineColor = snapshot.YAxisLineColor;
         chart.YAxisLineThickness = snapshot.YAxisLineThickness ?? 1;
         chart.SecondaryAxisMinimum = snapshot.SecondaryAxisMinimum;

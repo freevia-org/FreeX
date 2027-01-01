@@ -198,6 +198,7 @@ internal static class XlsxChartAxisReader
                 NumberStyles.Integer, CultureInfo.InvariantCulture, out var labelRotation) && Math.Abs((long)labelRotation) <= 5400000)
             chart.SecondaryAxisLabelAngle = labelRotation / 60000.0;
         var secondaryLine = ReadAxisLine(axisElement.Element(ChartNs + "spPr"));
+        chart.SecondaryAxisLineSuppressed = secondaryLine.Suppressed;
         chart.SecondaryAxisLineColor = secondaryLine.Color;
         chart.SecondaryAxisLineThickness = secondaryLine.Thickness;
         var scaling = axisElement.Element(ChartNs + "scaling");
@@ -799,6 +800,7 @@ internal static class XlsxChartAxisReader
 
     private static void ApplyXAxisLineProperties(ChartModel chart, AxisLineProperties axisLine)
     {
+        chart.XAxisLineSuppressed = axisLine.Suppressed;
         if (axisLine.Color is { } color)
             chart.XAxisLineColor = color;
         if (axisLine.Thickness is { } thickness)
@@ -807,6 +809,7 @@ internal static class XlsxChartAxisReader
 
     private static void ApplyYAxisLineProperties(ChartModel chart, AxisLineProperties axisLine)
     {
+        chart.YAxisLineSuppressed = axisLine.Suppressed;
         if (axisLine.Color is { } color)
             chart.YAxisLineColor = color;
         if (axisLine.Thickness is { } thickness)
@@ -817,7 +820,7 @@ internal static class XlsxChartAxisReader
     {
         var line = shapeProperties?.Element(DrawingNs + "ln");
         if (line is null)
-            return new AxisLineProperties(null, null);
+            return new AxisLineProperties(null, null, false);
 
         var thickness = int.TryParse(line.Attribute("w")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var emus)
             ? Math.Clamp(emus / (double)DrawingMlCoordinateUnits.EmuPerPoint, 0.5, 10)
@@ -827,7 +830,7 @@ internal static class XlsxChartAxisReader
         if (fill is not null && XlsxDrawingColorReader.TryReadConcreteColor(fill, DrawingNs, out var concreteColor))
             color = concreteColor;
 
-        return new AxisLineProperties(color, thickness);
+        return new AxisLineProperties(color, thickness, line.Element(DrawingNs + "noFill") is not null);
     }
 
     private static ChartAxisTickStyle FromXlsxTickMark(string? value, ChartAxisTickStyle fallback) =>
@@ -906,7 +909,7 @@ internal static class XlsxChartAxisReader
             _ => null
         };
 
-    private readonly record struct AxisLineProperties(CellColor? Color, double? Thickness);
+    private readonly record struct AxisLineProperties(CellColor? Color, double? Thickness, bool Suppressed);
 
     private static double? ReadDouble(string? value) =>
         XlsxChartScalarReader.ReadOptionalDouble(value);

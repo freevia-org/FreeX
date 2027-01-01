@@ -108,6 +108,7 @@ internal static class XlsxChartSanitizer
         chart.XAxisLabelTextThemeColor = null;
         chart.XAxisLabelFontSizeOverride = null;
         chart.XAxisLabelAngle = 0;
+        chart.XAxisLineSuppressed = false;
         chart.XAxisLineColor = null;
         chart.XAxisLineThickness = 1;
     }
@@ -131,6 +132,7 @@ internal static class XlsxChartSanitizer
         chart.YAxisLabelTextThemeColor = null;
         chart.YAxisLabelFontSizeOverride = null;
         chart.YAxisLabelAngle = 0;
+        chart.YAxisLineSuppressed = false;
         chart.YAxisLineColor = null;
         chart.YAxisLineThickness = 1;
     }
