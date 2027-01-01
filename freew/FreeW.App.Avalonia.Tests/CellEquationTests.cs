@@ -6,6 +6,68 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class CellEquationTests
 {
+    [Fact]
+    public async Task Editing_own_unaccepted_equation_replaces_the_insertion()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            var original = EquationLinearFormat.Parse("x^2");
+            var replacement = EquationLinearFormat.Parse("y^3");
+            view.InsertEquation(original);
+            view.ReplaceEquation(original, replacement);
+            Assert.Null(EquationLocator.Find(doc, original));
+            var location = EquationLocator.Find(doc, replacement)!;
+            Assert.Equal(RevisionKind.Inserted, location.Paragraph.Runs[location.RunIndex].Revision);
+            view.Undo();
+            Assert.NotNull(EquationLocator.Find(doc, original));
+            Assert.Null(EquationLocator.Find(doc, replacement));
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Enforced_tracking_records_equation_replacement(bool inCell, bool display)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var original = EquationLinearFormat.Parse("x^2");
+            var replacement = EquationLinearFormat.Parse("y^3");
+            replacement.IsDisplayMath = display;
+            var table = Table.Create(1, 1);
+            var paragraph = inCell ? table.Rows[0].Cells[0].Paragraphs[0] : new Paragraph();
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("before "));
+            paragraph.Runs.Add(Run.FromEquation(original));
+            paragraph.Runs.Add(new Run(" after"));
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            if (inCell) doc.Blocks.Add(table);
+            else doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.ReplaceEquation(original, replacement);
+
+            var deleted = EquationLocator.Find(doc, original)!;
+            var inserted = EquationLocator.Find(doc, replacement)!;
+            Assert.Equal(RevisionKind.Deleted, deleted.Paragraph.Runs[deleted.RunIndex].Revision);
+            Assert.Equal(RevisionKind.Inserted, inserted.Paragraph.Runs[inserted.RunIndex].Revision);
+            Assert.False(string.IsNullOrEmpty(inserted.Paragraph.Runs[inserted.RunIndex].RevisionAuthor));
+            view.Undo();
+            Assert.NotNull(EquationLocator.Find(doc, original));
+            Assert.Null(EquationLocator.Find(doc, replacement));
+            view.Redo();
+            Assert.NotNull(EquationLocator.Find(doc, replacement));
+        }));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
