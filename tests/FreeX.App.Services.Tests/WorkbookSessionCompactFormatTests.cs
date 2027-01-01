@@ -40,7 +40,9 @@ public sealed class WorkbookSessionCompactFormatTests
         b2Style.FontSize.Should().Be(24);
         b2Style.BorderRight.Should().Be(expectedBorder);
         b2Style.BorderBottom.Should().Be(expectedBorder);
-        sheet.RowHeights[1].Should().Be(41);
+        // Excel fits one line of Aptos Narrow 24 to 31pt (41.33px), above the flat estimate of 41px.
+        // Row 2 holds no text, so it gets the flat estimate for the size.
+        sheet.RowHeights[1].Should().BeApproximately(31 * 96.0 / 72.0, 0.01);
         sheet.RowHeights[2].Should().Be(41);
 
         var undo = session.UndoLastEdit();
@@ -59,7 +61,9 @@ public sealed class WorkbookSessionCompactFormatTests
         session.CanRedo.Should().BeFalse();
         GetStyle(workbook, sheet, a1).FontSize.Should().Be(24);
         GetStyle(workbook, sheet, b2).BorderBottom.Should().Be(expectedBorder);
-        sheet.RowHeights[1].Should().Be(41);
+        // Excel fits one line of Aptos Narrow 24 to 31pt (41.33px), above the flat estimate of 41px.
+        // Row 2 holds no text, so it gets the flat estimate for the size.
+        sheet.RowHeights[1].Should().BeApproximately(31 * 96.0 / 72.0, 0.01);
         sheet.RowHeights[2].Should().Be(41);
     }
 
@@ -111,7 +115,8 @@ public sealed class WorkbookSessionCompactFormatTests
         SeedCells(summary, new GridRange(summaryA1, summaryB2));
         SeedCells(details, new GridRange(detailsA1, detailsB2));
         var expectedBorder = new CellBorder(BorderStyle.Thin, CellColor.Black);
-        var expectedRowHeight = Math.Min(409.5, FontSizePlanner.EstimateFittingRowHeight(24));
+        // Excel fits one line of Aptos Narrow 24 to 31pt (41.33px), above the flat estimate of 41px.
+        var expectedRowHeight = 31 * 96.0 / 72.0;
         var session = CreateSession(workbook);
         session.SelectAllVisibleSheets();
         session.SelectRange(new GridRange(summaryA1, summaryB2));
@@ -127,8 +132,8 @@ public sealed class WorkbookSessionCompactFormatTests
         GetStyle(workbook, details, detailsB2).Italic.Should().BeTrue();
         GetStyle(workbook, details, detailsB2).FontSize.Should().Be(24);
         GetStyle(workbook, details, detailsB2).BorderBottom.Should().Be(expectedBorder);
-        summary.RowHeights[1].Should().Be(expectedRowHeight);
-        details.RowHeights[2].Should().Be(expectedRowHeight);
+        summary.RowHeights[1].Should().BeApproximately(expectedRowHeight, 0.01);
+        details.RowHeights[2].Should().BeApproximately(expectedRowHeight, 0.01);
         session.IsWorkbookGrouped.Should().BeTrue();
 
         var undo = session.UndoLastEdit();

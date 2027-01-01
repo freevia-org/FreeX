@@ -117,6 +117,57 @@ public sealed class DocumentReviewEditingSession
         RestrictEditingPolicy.AllowsHistory(operation, mutationKind);
 
     public int? TryAddComment(
+        DocumentTextRange range, string text, string author, string initials)
+    {
+        var (start, end) = range.Normalize();
+        if (start.BlockIndex == end.BlockIndex)
+            return TryAddComment(start.BlockIndex, start.Offset, end.Offset, text, author, initials);
+
+        var blocks = _editingSession.Document.Blocks;
+        if (!Allows(RestrictEditingOperationKind.CommentInsert) || string.IsNullOrWhiteSpace(text)
+            || start.BlockIndex < 0 || end.BlockIndex >= blocks.Count || end.BlockIndex - start.BlockIndex > 255)
+            return null;
+
+        // A selection ending at the next paragraph's start does not cover that paragraph's text.
+        if (end.Offset == 0 && blocks[end.BlockIndex - 1] is Paragraph preceding)
+            end = new DocumentTextPosition(end.BlockIndex - 1, preceding.PlainText.Length);
+        if (start.BlockIndex < end.BlockIndex && blocks[start.BlockIndex] is Paragraph initial
+            && start.Offset == initial.PlainText.Length)
+            start = new DocumentTextPosition(start.BlockIndex + 1, 0);
+        if (start.BlockIndex > end.BlockIndex)
+            return null;
+
+        // Only direct, consecutive, ordinary body paragraphs are supported. Never reinterpret a
+        // table/nested-story selection or overwrite an existing comment or protected control.
+        for (var index = start.BlockIndex; index <= end.BlockIndex; index++)
+        {
+            if (blocks[index] is not Paragraph paragraph || paragraph.BlockContentControl is not null
+                || paragraph.SectionBreak is not null || paragraph.BookmarkBoundaries.Count != 0
+                || paragraph.PermissionBoundaries.Count != 0
+                || paragraph.Runs.Any(run => !DocumentEditingSession.IsPortableBodyTextRun(run)
+                    || run.CommentId is not null || run.Revision != RevisionKind.None || run.FormatRevision is not null)
+                || !AddCommentCommand.HasCommentableRange(paragraph,
+                    index == start.BlockIndex ? start.Offset : 0,
+                    index == end.BlockIndex ? end.Offset : int.MaxValue))
+                return null;
+        }
+
+        var first = (Paragraph)blocks[start.BlockIndex];
+        var last = (Paragraph)blocks[end.BlockIndex];
+        if (start.Offset < 0 || start.Offset > first.PlainText.Length || end.Offset < 0 || end.Offset > last.PlainText.Length)
+            return null;
+
+        if (start.BlockIndex == end.BlockIndex)
+            return TryAddComment(start.BlockIndex, start.Offset, end.Offset, text, author, initials);
+
+        var id = _editingSession.Document.NextCommentId();
+        var comment = new Comment(id, text, author, initials) { DateXml = _currentDateXml() };
+        _editingSession.Commands.Execute(new AddCommentAcrossParagraphsCommand(
+            start.BlockIndex, end.BlockIndex, start.Offset, end.Offset, id, comment));
+        return _editingSession.Document.Comments.ContainsKey(id) ? id : null;
+    }
+
+    public int? TryAddComment(
         int blockIndex,
         int startOffset,
         int endOffset,

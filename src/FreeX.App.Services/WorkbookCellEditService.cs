@@ -74,6 +74,18 @@ public sealed class WorkbookCellEditService
     }
 
     /// <summary>
+    /// Executes a command that follows from the last edit (a row refit after typing, pasting or
+    /// filling) as part of that edit's undo step, as Excel does.
+    /// </summary>
+    public WorkbookCellEditResult ExecuteEditCommandJoiningLast(Workbook workbook, IWorkbookCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(command);
+
+        return ApplyHistoryOutcome(workbook, _commandBus.ExecuteJoiningLast(workbook.Id, command));
+    }
+
+    /// <summary>
     /// Executes <paramref name="commandFactory"/> as a repeatable command (F4 / Repeat Last
     /// Action), matching the WPF host's <c>TryExecuteRepeatable*</c> helpers. The factory is
     /// invoked again by <see cref="RepeatLastEdit"/> so it must re-resolve any live state (e.g.

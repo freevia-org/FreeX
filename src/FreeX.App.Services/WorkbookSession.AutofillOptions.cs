@@ -90,6 +90,7 @@ public sealed partial class WorkbookSession
             FreeX.App.Presentation.GridInteraction.GridAutofillPlanner.CalculateCompletedSelectionRange(state.Source, state.Fill));
         _lastAutofill = state with { Mode = mode, CtrlHeld = false };
         _lastAutofillUndoVersion = UndoStackVersion;
+        RefitRowsAfterCellChanges(result.AffectedCells);
         return result;
     }
 }
