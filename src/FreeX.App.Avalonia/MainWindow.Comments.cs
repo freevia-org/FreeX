@@ -68,7 +68,7 @@ public sealed partial class MainWindow
 
     private Task ShowEditThreadedCommentDialogAsync()
     {
-        var target = ReviewSessionController.GetSelectedThreadedCommentTarget();
+        var target = CreateReviewSessionController(_session.SelectedRange.Start).GetSelectedThreadedCommentTarget();
         if (target is null || target.ThreadedComment is null)
         {
             RefreshShell(UiText.Get("Comment_NoComment"));
