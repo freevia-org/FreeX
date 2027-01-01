@@ -299,10 +299,10 @@ public sealed partial class DataToolDialogTests
         source.Should().Contain("new DataTableDialog(");
         source.Should().Contain("request => ApplyDataTableRangeSelection(dialog, request)");
         source.Should().Contain("private void ApplyDataTableRangeSelection(");
+        source.Should().Contain("dialog.ApplyRangeSelection(request.Target, SheetGrid.ActiveCell is { } active && selectedRange.Contains(active) ? active : selectedRange.Start)");
         source.Should().Contain("DataTableRangeSelectionRequest request");
         source.Should().Contain("BeginDialogRangeSelection(");
         source.Should().Contain("request.CollapseDialog");
-        source.Should().Contain("selectedRange => dialog.ApplyRangeSelection(request.Target, selectedRange.Start)");
     }
 
     [Fact]
