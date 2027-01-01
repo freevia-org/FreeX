@@ -1771,7 +1771,7 @@ public partial class MainWindow
         UpdateViewport();
         if (SheetGrid.SelectedRange is { } selectedRange)
         {
-            var activeCell = selectedRange.Start;
+            var activeCell = SheetGrid.ActiveCell ?? selectedRange.Start;
             FormulaBar.Text = FormatFormulaBarText(
                 _workbook.GetSheet(_currentSheetId)?.GetCell(activeCell),
                 activeCell);
@@ -1819,7 +1819,7 @@ public partial class MainWindow
         UpdateViewport();
         if (SheetGrid.SelectedRange is { } selectedRange)
         {
-            var activeCell = selectedRange.Start;
+            var activeCell = SheetGrid.ActiveCell ?? selectedRange.Start;
             FormulaBar.Text = FormatFormulaBarText(
                 _workbook.GetSheet(_currentSheetId)?.GetCell(activeCell),
                 activeCell);
