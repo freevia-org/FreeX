@@ -12,6 +12,49 @@ public sealed class DocumentViewStoryObjectEditingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Typing_in_text_box_marks_only_inserted_text(bool tracked)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var body = new Paragraph("body");
+            var shape = new Shape(ShapeKind.TextBox, 200, 100)
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            shape.TextParagraphs.Add(new Paragraph("alpha"));
+            body.Runs.Add(Run.FromShape(shape));
+            doc.Blocks.Add(body);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 3000));
+            view.SelectFloating(0, 1);
+            Assert.True(view.EnterSelectedShapeTextEditing());
+            if (tracked) view.SetProtection(ProtectionMode.TrackChangesOnly);
+            view.SetShapeParagraphSelectionForTest(0, 2, 0, 2);
+            view.InsertText("X");
+            Assert.Equal("alXpha", shape.TextParagraphs[0].PlainText);
+            if (tracked)
+                Assert.Contains(shape.TextParagraphs[0].Runs, r => r.Text == "X" && r.Revision == RevisionKind.Inserted);
+            else
+                Assert.All(shape.TextParagraphs[0].Runs, r => Assert.Equal(RevisionKind.None, r.Revision));
+            view.Undo();
+            Assert.Equal("alpha", shape.TextParagraphs[0].PlainText);
+            view.Redo();
+            Assert.Equal("alXpha", shape.TextParagraphs[0].PlainText);
+            if (tracked)
+            {
+                view.SetProtection(ProtectionMode.None);
+                view.RejectAllRevisions();
+                Assert.Equal("alpha", shape.TextParagraphs[0].PlainText);
+            }
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Tracked_header_delete_reviews_directed_multiline_selection(bool backward)
     {
         Assert.True(await HeadlessUiThread.Run(() =>
