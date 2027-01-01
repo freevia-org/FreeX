@@ -338,6 +338,8 @@ public sealed class SetRunFormattingCommand(int paragraphIndex, int runIndex, Ru
 public sealed class ReplaceParagraphRunsCommand(int paragraphIndex, Action<Paragraph> rebuild) : IDocumentCommand
 {
     private List<Run>? _previous;
+    private List<BookmarkBoundary>? _previousBookmarks;
+    private List<PermissionBoundary>? _previousPermissions;
     private DropCapLayoutIntent? _previousDropCap;
 
     public string Label => "Format";
@@ -346,6 +348,8 @@ public sealed class ReplaceParagraphRunsCommand(int paragraphIndex, Action<Parag
     {
         if (!SetParagraphFormattingCommand.TryGetParagraph(context, paragraphIndex, out var paragraph)) return;
         _previous = [.. paragraph.Runs];
+        _previousBookmarks = [.. paragraph.BookmarkBoundaries];
+        _previousPermissions = [.. paragraph.PermissionBoundaries];
         _previousDropCap = paragraph.DropCap;
         rebuild(paragraph);
     }
@@ -358,6 +362,10 @@ public sealed class ReplaceParagraphRunsCommand(int paragraphIndex, Action<Parag
         var runs = paragraph.Runs;
         runs.Clear();
         runs.AddRange(_previous);
+        paragraph.BookmarkBoundaries.Clear();
+        paragraph.BookmarkBoundaries.AddRange(_previousBookmarks ?? []);
+        paragraph.PermissionBoundaries.Clear();
+        paragraph.PermissionBoundaries.AddRange(_previousPermissions ?? []);
         paragraph.DropCap = _previousDropCap;
     }
 }
