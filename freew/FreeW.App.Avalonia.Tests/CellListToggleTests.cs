@@ -1,10 +1,97 @@
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
+using FreeW.Core.IO;
 
 namespace FreeW.App.Avalonia.Tests;
 
 public sealed class CellListToggleTests
 {
+    [Theory]
+    [InlineData(ListKind.Bullet)]
+    [InlineData(ListKind.Number)]
+    public async Task Inherited_cell_list_can_be_cancelled_and_round_trips(ListKind kind)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, table) = CreateView();
+            view.Document.Styles["ListStyle"] = new DocumentStyle
+            {
+                Id = "ListStyle", Name = "List Style", Type = StyleType.Paragraph,
+                Paragraph = ParagraphFormatting.Default with { ListKind = kind }
+            };
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.StyleId = "ListStyle";
+            ListKind Effective(Paragraph p) => DocumentParagraphFormattingResolver.Resolve(view.Document, p).ListKind;
+            Assert.Equal(kind, Effective(paragraph));
+            view.PlaceCaretInCell(1, 0, 0, 0, 2);
+            view.ToggleList(kind);
+            Assert.Equal(ListKind.None, Effective(paragraph));
+            Assert.True(paragraph.Formatting.ListKindIsSet);
+            view.Undo();
+            Assert.Equal(kind, Effective(paragraph));
+            view.Redo();
+            Assert.Equal(ListKind.None, Effective(paragraph));
+            using var stream = new MemoryStream();
+            DocxWriter.Write(view.Document, stream);
+            stream.Position = 0;
+            var reopened = DocxReader.Read(stream);
+            var reopenedTable = Assert.IsType<Table>(reopened.Blocks[1]);
+            var reopenedParagraph = reopenedTable.Rows[0].Cells[0].Paragraphs[0];
+            Assert.Equal(ListKind.None, DocumentParagraphFormattingResolver.Resolve(reopened, reopenedParagraph).ListKind);
+            var reopenedView = new DocumentView();
+            reopenedView.LoadDocument(reopened);
+            reopenedView.PlaceCaretInCell(1, 0, 0, 0, 2);
+            reopenedView.ToggleList(kind);
+            Assert.Equal(kind, DocumentParagraphFormattingResolver.Resolve(reopened, reopenedParagraph).ListKind);
+        }));
+    }
+
+    [Theory]
+    [InlineData(ListKind.Bullet, false)]
+    [InlineData(ListKind.Number, false)]
+    [InlineData(ListKind.Bullet, true)]
+    [InlineData(ListKind.Number, true)]
+    public async Task Tracked_inherited_list_cancellation_rejects_after_reopen(ListKind kind, bool importFirst)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, table) = CreateView();
+            view.Document.Styles["ListStyle"] = new DocumentStyle
+            {
+                Id = "ListStyle", Name = "List Style", Type = StyleType.Paragraph,
+                Paragraph = ParagraphFormatting.Default with { ListKind = kind }
+            };
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.StyleId = "ListStyle";
+            if (importFirst)
+            {
+                using var original = new MemoryStream();
+                DocxWriter.Write(view.Document, original);
+                original.Position = 0;
+                var imported = DocxReader.Read(original);
+                view.LoadDocument(imported);
+                table = Assert.IsType<Table>(imported.Blocks[1]);
+                paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+                Assert.NotNull(paragraph.InheritedNumbering);
+            }
+            view.Document.TrackRevisions = true;
+            view.PlaceCaretInCell(1, 0, 0, 0, 1);
+            view.ToggleList(kind);
+            Assert.NotNull(paragraph.ParagraphFormatRevision);
+            using var stream = new MemoryStream();
+            DocxWriter.Write(view.Document, stream);
+            stream.Position = 0;
+            var reopened = DocxReader.Read(stream);
+            var target = Assert.IsType<Table>(reopened.Blocks[1]).Rows[0].Cells[0].Paragraphs[0];
+            var reopenedView = new DocumentView();
+            reopenedView.LoadDocument(reopened);
+            Assert.NotNull(target.ParagraphFormatRevision);
+            Assert.Equal(ListKind.None, DocumentParagraphFormattingResolver.Resolve(reopened, target).ListKind);
+            Assert.True(reopenedView.RejectAllRevisions());
+            Assert.Equal(kind, DocumentParagraphFormattingResolver.Resolve(reopened, target).ListKind);
+        }));
+    }
+
     [Theory]
     [InlineData(ListKind.Bullet)]
     [InlineData(ListKind.Number)]
