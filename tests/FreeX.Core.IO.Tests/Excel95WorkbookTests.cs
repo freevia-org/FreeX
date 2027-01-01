@@ -72,6 +72,40 @@ public sealed class Excel95WorkbookTests
     }
 
     [Fact]
+    public void AnExcel95Original_IsNotSavedOverWhenFreeXLeftSomethingOut()
+    {
+        var folder = Directory.CreateTempSubdirectory("freex-excel95-");
+        try
+        {
+            var original = Path.Combine(folder.FullName, "Objects.xls");
+            File.Copy(Fixture("Excel95Objects.xls"), original);
+            var workbook = new LegacyXlsFileAdapter().Load(new MemoryStream(File.ReadAllBytes(original)));
+
+            LegacyXlsFileAdapter.Excel95OverwriteRefusal(workbook, original).Should()
+                .Contain("\"Objects.xls\" is an Excel 5.0/95 workbook").And.Contain("embedded charts")
+                .And.Contain("chart sheets").And.Contain("Use Save As");
+
+            // Another file, new or in the Excel 97-2003 format, may be written.
+            LegacyXlsFileAdapter.Excel95OverwriteRefusal(workbook, Path.Combine(folder.FullName, "Copy.xls")).Should().BeNull();
+            var excel97 = Path.Combine(folder.FullName, "Excel97.xls");
+            File.Copy(Fixture("Excel95Workbook_SavedAs97.xls"), excel97);
+            LegacyXlsFileAdapter.Excel95OverwriteRefusal(workbook, excel97).Should().BeNull();
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AnExcel95Original_ThatFreeXReadWhole_MayBeSavedOver()
+    {
+        var workbook = Load("Excel95Workbook.xls").Workbook;
+
+        LegacyXlsFileAdapter.Excel95OverwriteRefusal(workbook, Fixture("Excel95Workbook.xls")).Should().BeNull();
+    }
+
+    [Fact]
     public void AnExcel97Workbook_IsNotConverted()
     {
         var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Excel95Workbook_SavedAs97.xls"));
@@ -93,6 +127,8 @@ public sealed class Excel95WorkbookTests
         var load = () => new LegacyXlsFileAdapter().LoadWithWarnings(new MemoryStream(bytes));
         load.Should().Throw<InvalidDataException>();
     }
+
+    private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
 
     private static XlsxLoadResult Load(string name) =>
         new LegacyXlsFileAdapter().LoadWithWarnings(

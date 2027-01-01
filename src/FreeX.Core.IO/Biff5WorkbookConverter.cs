@@ -81,6 +81,27 @@ internal static class Biff5WorkbookConverter
         }
     }
 
+    /// <summary>True when <paramref name="file"/> is an Excel 5.0/95 workbook (BIFF5).</summary>
+    public static bool IsExcel95(byte[] file)
+    {
+        try
+        {
+            var fs = new POIFSFileSystem(new MemoryStream(file, writable: false));
+            if (!fs.Root.HasEntry("Book") && !fs.Root.HasEntry("Workbook"))
+                return false;
+            using var input = fs.CreateDocumentInputStream(fs.Root.HasEntry("Book") ? "Book" : "Workbook");
+            var header = new byte[6];
+            return input.Read(header, 0, 6) == 6 &&
+                   BinaryPrimitives.ReadUInt16LittleEndian(header) == Bof &&
+                   BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(4)) == 0x0500;
+        }
+        // A damaged file is not one FreeX reads as Excel 95.
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
     // Records with their CONTINUE records joined on: BIFF5 continues strings with no flag byte.
     private static List<Rec> ReadRecords(byte[] stream)
     {

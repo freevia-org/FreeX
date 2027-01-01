@@ -349,7 +349,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
     private static string? Excel95SaveWarning(Workbook workbook) =>
         Biff5Sources.TryGetValue(workbook, out var biff5)
             ? "[excel-95]: This workbook was opened from the Excel 5.0/95 format and is saved in the Excel 97-2003 format, which Excel 5.0 and 95 cannot open" +
-              (biff5.LeftOut.Count == 0 ? "." : $". It is saved without: {string.Join("; ", biff5.LeftOut.Keys)}.")
+              (Excel95LeftOut(biff5) is not { Count: > 0 } leftOut ? "." : $". It is saved without: {string.Join("; ", leftOut)}.")
             : null;
 
     internal static bool IsValuesOnly(Workbook workbook) => ValuesOnlyWorkbooks.TryGetValue(workbook, out _);
