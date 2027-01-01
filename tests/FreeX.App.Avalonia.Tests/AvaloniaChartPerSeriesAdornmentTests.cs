@@ -9,6 +9,7 @@ using Avalonia.Media;
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.Charts;
 using FreeX.Core.Model;
+using Free.Shared.Drawing;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -36,6 +37,34 @@ public sealed class AvaloniaChartPerSeriesAdornmentTests
             PlotArea = new PlotRect(0, 0, 300, 200),
             TextMeasurer = new AvaloniaTextMeasurer(),
         };
+
+    [Fact]
+    public async Task DisconnectedTrendlineRunsRenderAsSeparatePolylines()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = ChartType.Column, ShowLegend = false };
+            var original = ChartLayoutEngine.Layout(BuildRequest(chart));
+            var series = original.Series.ToArray();
+            series[0] = series[0] with
+            {
+                Trendline = new TrendlineLayout
+                {
+                    Fit = default,
+                    Points = [new(10, 10), new(20, 20), new(double.NaN, double.NaN), new(80, 20), new(90, 10)]
+                }
+            };
+            var layout = new ChartLayout
+            {
+                Type = original.Type, PlotArea = original.PlotArea, Series = series,
+                CategoryAxis = original.CategoryAxis, ValueAxis = original.ValueAxis
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            var lines = canvas.Children.OfType<Polyline>().ToArray();
+            lines.Should().HaveCount(2);
+            lines.Should().OnlyContain(line => line.Points.Count == 2);
+        }, CancellationToken.None);
+    }
 
     [Fact]
     public async Task Trendline_isDrawnOnlyForTheSeriesThatCarriesIt_withItsOwnThickness()
