@@ -69,6 +69,7 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     // cross-sheet move (source and destination are different Sheet instances).
     private List<StructuredTableModel>? _sourceTablesSnapshot;
     private List<DataTableRegistration>? _dataTablesSnapshot;
+    private List<DataTableBodyRefreshCommand>? _dataTableRefreshes;
     private List<StructuredTableModel>? _destTablesSnapshot;
     // R16-structural-edit-shift-sweep-1/2/3 + R16-chart-datasource-editing-2: a plain (non-verbatim)
     // chart.DataRange, workbook/sheet-scoped defined names, and a moved cell's sparkline are all
@@ -577,7 +578,9 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
             sourceSheet.ReplaceDataTableRanges(sourceSheet.DataTableRegistrations.Select(table => table with
             {
                 TableRange = new GridRange(Move(table.TableRange.Start), Move(table.TableRange.End)),
-                FormulaCell = Move(table.FormulaCell),
+                // The formula cell of a table that stays is where it was: a two-input table's
+                // corner whose formula is cut away stays the corner, now empty, as in Excel.
+                FormulaCell = movingDataTables.Contains(table) ? Move(table.FormulaCell) : table.FormulaCell,
                 InputCell = table.InputCellDeleted ? table.InputCell : Move(table.InputCell),
                 SecondInputCell = table.SecondInputCell is { } second
                     ? table.SecondInputCellDeleted ? second : Move(second)
@@ -587,8 +590,32 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         try { _headerRename?.Apply(ctx); }
         catch (InvalidOperationException ex) { Revert(ctx); return new CommandOutcome(false, ex.Message); }
+
+        // A table that stays where it is but whose formula cell the cut empties, or the paste
+        // fills, reads that cell again: Excel shows 0 in every result when a two-input table's
+        // formula is cut away, and the pasted value or formula when one is pasted there.
+        var refreshedTableCells = new List<CellAddress>();
+        if (ctx.Workbook.CalculationMode == WorkbookCalculationMode.Automatic)
+        {
+            var staying = sourceSheet.DataTableRegistrations
+                .Where(table => !movingDataTables.Contains(table) && _sourceRange.Contains(table.FormulaCell))
+                .Concat(destSheet.DataTableRegistrations
+                    .Where(table => !movingDataTables.Contains(table) && targetRange.Contains(table.FormulaCell)))
+                .Distinct()
+                .ToList();
+            foreach (var table in staying)
+            {
+                var refresh = new DataTableBodyRefreshCommand(table);
+                var outcome = refresh.Apply(ctx);
+                if (!outcome.Success)
+                    continue;
+                (_dataTableRefreshes ??= []).Add(refresh);
+                refreshedTableCells.AddRange(outcome.AffectedCells ?? []);
+            }
+        }
+
         _affectedCells = MergeAffectedCells(affected, _formulaSnapshot.Keys)
-            .Concat(_headerRename?.Affected ?? []).Distinct().ToArray();
+            .Concat(_headerRename?.Affected ?? []).Concat(refreshedTableCells).Distinct().ToArray();
         return new CommandOutcome(
             true,
             AffectedCells: _affectedCells,
@@ -858,6 +885,13 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     {
         if (_snapshot is null)
             return;
+
+        if (_dataTableRefreshes is not null)
+        {
+            for (var i = _dataTableRefreshes.Count - 1; i >= 0; i--)
+                _dataTableRefreshes[i].Revert(ctx);
+            _dataTableRefreshes = null;
+        }
 
         _headerRename?.Revert();
         var sourceSheet = ctx.GetSheet(_sheetId);
