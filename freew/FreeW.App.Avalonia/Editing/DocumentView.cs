@@ -2817,7 +2817,24 @@ public sealed partial class DocumentView : Control
                     && (ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
                         || HasLockedContentControl(paragraph)))
                     continue;
-                HfEditParagraphModel(target, edit, 0);
+                HfEditParagraphModel(target, paragraph =>
+                {
+                    var previous = paragraph.Formatting;
+                    var previousStyle = paragraph.StyleId;
+                    var numbering = paragraph.PreservedNumbering;
+                    edit(paragraph);
+                    var styleChanged = previousStyle != paragraph.StyleId;
+                    if (TrackChangesEnabled && TrackFormattingEnabled && (previous != paragraph.Formatting || styleChanged))
+                    {
+                        var revision = paragraph.ParagraphFormatRevision ?? TrackedFormattingRevisionFactory.ForParagraph(
+                            previous, RevisionAuthor, numbering) with { DateXml = _editingSession.RevisionDateXmlForEdit() };
+                        if (styleChanged && !revision.HasPreviousStyleId)
+                            revision = revision with { HasPreviousStyleId = true, PreviousStyleId = previousStyle };
+                        paragraph.ParagraphFormatRevision = revision;
+                    }
+                    if (previous.ListKind != paragraph.Formatting.ListKind)
+                        paragraph.PreservedNumbering = null;
+                }, 0);
             }
             if (ownsGroup) MutationBus.CommitUndoGroup("Format header/footer");
         }
@@ -2883,8 +2900,9 @@ public sealed partial class DocumentView : Control
             if (ranges.TryGetValue(index, out var range))
             {
                 RevisionEditPlanner.ApplyFormattingRange(paragraph, range.Start, range.End, transform,
-                    styleId is null && !clearStyle ? null : _doc, RevisionAuthor,
-                    _editingSession.RevisionDateXmlForEdit(), styleId, clearStyle);
+                    TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
+                    TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, styleId, clearStyle,
+                    forceTracking: TrackChangesEnabled);
             }
         });
     }
@@ -22534,7 +22552,7 @@ public sealed partial class DocumentView : Control
         }
         if (selection is not { } range
             || !IsValidShapeTextSelection(shape, range, current.BlockIndex, current.RunIndex)
-            || (clearStyle && !CanEditShapeTextSelection(shape, range)))
+            || !CanEditShapeTextSelection(shape, range))
             return;
 
         var startParagraphIndex = range.Start.TextParagraphIndex;
@@ -22554,17 +22572,14 @@ public sealed partial class DocumentView : Control
 
             var from = index == startParagraphIndex ? startOffset : 0;
             var to = index == endParagraphIndex ? endOffset : source.PlainText.Length;
-            if (clearStyle)
-            {
-                var clone = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
-                changed |= RevisionEditPlanner.ApplyFormattingRange(clone, from, to, transform,
-                    TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
-                    TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null, clearStyle: true);
-                paragraphs.Add(clone);
-            }
-            else
-                paragraphs.Add(DocumentModelCloner.CloneParagraphTextRange(
-                    source, from, to, RevisionClonePolicy.Preserve, transform, preserveUnselectedText: true));
+            var paragraph = DocumentModelCloner.CloneParagraphTextRange(source, from, to,
+                RevisionClonePolicy.Preserve, preserveUnselectedText: true);
+            changed |= RevisionEditPlanner.ApplyFormattingRange(paragraph, from, to, transform,
+                TrackChangesEnabled ? _doc : null, TrackChangesEnabled ? RevisionAuthor : null,
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null,
+                clearStyle: clearStyle,
+                forceTracking: TrackChangesEnabled);
+            paragraphs.Add(paragraph);
         }
 
         if (clearStyle && !changed) return;

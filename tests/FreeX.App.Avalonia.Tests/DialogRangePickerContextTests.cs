@@ -20,6 +20,48 @@ public sealed class DialogRangePickerContextTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData("range.sparklines.location-range", "C3")]
+    [InlineData("range.data-table.row-input-cell", "C3")]
+    [InlineData("range.data-table.column-input-cell", "C3")]
+    [InlineData("range.text-to-columns.destination", "C3")]
+    [InlineData("range.pivot-create.destination", "C3")]
+    [InlineData("range.chart-data-source.range", "A1:C3")]
+    public async Task SingleCellFieldsUseActiveCellWhileRangeFieldsKeepSelection(string registration, string expected)
+    {
+        await Session.Dispatch(() =>
+        {
+            using var workbook = new WorkbookSessionFactory().CreateNew(viewportHeight: 720, viewportWidth: 1120);
+            var window = new MainWindow([], workbook);
+            var dialog = new Window();
+            var target = new TextBox { Text = "A1" };
+            var picker = new Button();
+            dialog.Content = new StackPanel { Children = { target, picker } };
+            try
+            {
+                window.Show();
+                dialog.Show();
+                typeof(MainWindow).GetField("_isDialogRangeInteractionProbe", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(window, true);
+                var original = workbook.ActiveCell;
+                typeof(MainWindow).GetMethod("AttachDialogRangePicker", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [dialog, picker, target, registration]);
+                picker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var range = GridRange.Parse("A1:C3", workbook.ActiveSheet.Id);
+                workbook.SelectRanges(range, [range], range.End);
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                target.Text.Should().Be(expected);
+                workbook.ActiveCell.Should().Be(original);
+            }
+            finally
+            {
+                dialog.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData("range.chart-data-source.range", "'Source List'!A1:A3")]
     [InlineData("range.named-ranges.definition-refers-to", "'Source List'!A1:A3")]
     [InlineData("range.text-to-columns.destination", "'Source List'!A1")]
