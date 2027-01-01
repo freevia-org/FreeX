@@ -87,7 +87,42 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         IReadOnlyDictionary<StyleId, short> SourceXfIndexByStyleId,
         IReadOnlyDictionary<SheetId, string> UnmodeledFeatureFingerprint,
         string? ModelFingerprint,
-        IReadOnlyDictionary<SheetId, string> NotesFingerprint);
+        IReadOnlyDictionary<SheetId, string> NotesFingerprint,
+        UnreadFormulaCells UnreadFormulas);
+
+    /// <summary>
+    /// The cells whose formula FreeX could not read when the file was opened, by sheet, and every
+    /// cell as opened. A save back to .xls writes such a formula as the file had it while the cell
+    /// still holds the value it showed and no cell from the file has changed or moved.
+    /// </summary>
+    private sealed record UnreadFormulaCells(
+        IReadOnlyDictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), UnreadFormula>> BySheet,
+        IReadOnlyDictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), LoadedCellContent>> LoadedCells)
+    {
+        public static readonly UnreadFormulaCells None = new(
+            new Dictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), UnreadFormula>>(),
+            new Dictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), LoadedCellContent>>());
+    }
+
+    /// <summary>A formula FreeX cannot read: the value it showed and its tokens as the file has them.</summary>
+    private sealed record UnreadFormula(ScalarValue Value, NPOI.SS.Formula.PTG.Ptg[] Tokens);
+
+    /// <summary>A cell as the file was opened: its formula, or its value when it has none.</summary>
+    private sealed record LoadedCellContent(string? Formula, ScalarValue? Value);
+
+    // Every cell of every sheet as opened, when the file has formulas FreeX cannot read. A kept
+    // formula's references are the file's own row and column positions, and nothing adjusts them:
+    // any row, column or cell inserted, deleted, moved or sorted shifts cells that came from the
+    // file, which this tells apart from the cells as opened (see KeepsUnreadFormulas).
+    private static IReadOnlyDictionary<SheetId, IReadOnlyDictionary<(uint Row, uint Col), LoadedCellContent>> SnapshotLoadedCells(Workbook workbook) =>
+        workbook.Sheets.ToDictionary(
+            sheet => sheet.Id,
+            sheet => (IReadOnlyDictionary<(uint Row, uint Col), LoadedCellContent>)sheet.EnumerateCells()
+                .Where(pair => pair.Cell.HasFormula || pair.Cell.Value is not BlankValue)
+                .ToDictionary(pair => (pair.Address.Row, pair.Address.Col), pair => ContentOf(pair.Cell)));
+
+    private static LoadedCellContent ContentOf(Cell cell) =>
+        cell.HasFormula ? new LoadedCellContent(cell.FormulaText, null) : new LoadedCellContent(null, cell.Value);
 
     // Same bound the .xlsx no-edit fast path uses: fingerprinting serializes the whole model.
     private const int ModelFingerprintCellLimit = 100_000;
@@ -246,7 +281,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     MergeStyleMaps(source.SourceXfIndexByStyleId, writer.XfIndexByStyleId),
                     source.UnmodeledFeatureFingerprint,
                     warnings.Count == 0 ? currentModelFingerprint : null,
-                    source.NotesFingerprint));
+                    source.NotesFingerprint,
+                    source.UnreadFormulas));
         }
 
         foreach (var (model, shape) in writer.WrittenDrawingObjects)
@@ -259,7 +295,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         Workbook workbook,
         byte[] bytes,
         IReadOnlyList<SheetId> sheetIdsBySourceIndex,
-        IReadOnlyDictionary<short, StyleId> styleCache)
+        IReadOnlyDictionary<short, StyleId> styleCache,
+        UnreadFormulaCells unreadFormulas)
     {
         var xfByStyleId = new Dictionary<StyleId, short>();
         foreach (var (xfIndex, styleId) in styleCache.OrderBy(pair => pair.Key))
@@ -273,7 +310,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 xfByStyleId,
                 ComputeUnmodeledFeatureFingerprint(workbook),
                 TryCreateModelFingerprint(workbook),
-                workbook.Sheets.ToDictionary(sheet => sheet.Id, NotesFingerprint)));
+                workbook.Sheets.ToDictionary(sheet => sheet.Id, NotesFingerprint),
+                unreadFormulas));
     }
 
     // A sheet's notes as the model has them, to tell whether they changed since the file was
@@ -1092,6 +1130,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var drawingKept = HasEmbeddedChartStream(target);
             var annotations = CaptureLegacyAnnotations(target, drawingKept);
             _sourceRowHeights = CaptureRowHeights(target);
+            _sourceUnreadFormulas = CaptureUnreadFormulas(modelSheet);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
             var (outsideGrid, overLimit) = ReplacePageBreaks(modelSheet, target);
@@ -1144,6 +1183,65 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // The file's own row heights, in points, before the rows are cleared: a height the model
         // still has, to the pixel, is written back as the file had it.
         private Dictionary<uint, float> _sourceRowHeights = [];
+
+        private Dictionary<(uint Row, uint Col), (NPOI.SS.Formula.PTG.Ptg[] Tokens, ScalarValue Value)> _sourceUnreadFormulas = [];
+
+        // The formulas FreeX could not read when the file was opened (see UnreadFormulaCells), for
+        // the cells on this sheet, while nothing could have moved what they refer to.
+        private Dictionary<(uint Row, uint Col), (NPOI.SS.Formula.PTG.Ptg[] Tokens, ScalarValue Value)> CaptureUnreadFormulas(
+            Sheet modelSheet)
+        {
+            var kept = new Dictionary<(uint Row, uint Col), (NPOI.SS.Formula.PTG.Ptg[] Tokens, ScalarValue Value)>();
+            if (_source is null ||
+                !_source.UnreadFormulas.BySheet.TryGetValue(modelSheet.Id, out var cells) ||
+                !KeepsUnreadFormulas())
+                return kept;
+
+            // The tokens are those the file had when it was opened: a save that wrote values in their
+            // place (say, before an undo) does not lose them for the next one.
+            foreach (var ((row, col), unread) in cells)
+                kept[(row, col)] = (unread.Tokens, unread.Value);
+
+            return kept;
+        }
+
+        private bool? _keepsUnreadFormulas;
+
+        // The kept formulas are written only while the workbook's sheets are the file's own in its
+        // order, and every cell that came from the file, on every sheet, holds what it held then at
+        // the same place. Cells typed into places that were empty may be added.
+        private bool KeepsUnreadFormulas() => _keepsUnreadFormulas ??=
+            _source is not null &&
+            _workbook.Sheets.Select(sheet => sheet.Id).SequenceEqual(_source.SheetIdsBySourceIndex) &&
+            _source.UnreadFormulas.LoadedCells.All(pair =>
+                _workbook.GetSheet(pair.Key) is { } sheet &&
+                pair.Value.All(loaded => sheet.GetCell(loaded.Key.Row, loaded.Key.Col) is { } cell &&
+                                         ContentOf(cell) == loaded.Value));
+
+        // Writes the cell's formula as the opened file had it, when FreeX could not read it and the
+        // cell still holds the value it showed then.
+        private bool TryWriteUnreadFormula(ICell cell, uint row, uint col, Cell modelCell)
+        {
+            if (modelCell.HasFormula ||
+                !_sourceUnreadFormulas.TryGetValue((row, col), out var kept) ||
+                !Equals(kept.Value, modelCell.Value))
+                return false;
+            try
+            {
+                cell.SetCellFormula("0");
+                if (((HSSFCell)cell).CellValueRecord is not NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
+                    return false;
+                formula.SetParsedExpression(kept.Tokens);
+            }
+            catch (Exception exception) when (IsFormulaWriteFailure(exception))
+            {
+                cell.SetBlank();
+                return false;
+            }
+
+            WriteCachedFormulaValue(cell, modelCell.Value);
+            return true;
+        }
 
         private static Dictionary<uint, float> CaptureRowHeights(HSSFSheet target)
         {
@@ -1494,14 +1592,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                 }
 
                 var cell = GetOrCreateRow(target, address.Row).CreateCell((int)address.Col - 1);
+                var keptFormula = false;
                 if (modelCell.HasFormula)
                     WriteFormula(cell, modelCell.FormulaText!, modelCell.Value);
-                else
+                else if (!(keptFormula = TryWriteUnreadFormula(cell, address.Row, address.Col, modelCell)))
                     WriteValue(cell, modelCell.Value);
 
                 if (modelCell.StyleId != StyleId.Default && ResolveStyle(modelCell.StyleId) is { } style)
                     cell.CellStyle = style;
-                if (!modelCell.HasFormula)
+                if (!modelCell.HasFormula && !keptFormula)
                     WriteRichTextRuns(modelSheet, address, modelCell, cell);
             }
 
