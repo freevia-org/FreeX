@@ -18,6 +18,51 @@ public sealed class CrossSheetSparklineDialogTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task EditingSparklineStyleUpdatesGroupButUnchangedDialogPreservesMembers()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var first = new SparklineModel { GroupId = 7, Location = new(sheet.Id, 1, 4), DataRange = GridRange.Parse("A1:C1", sheet.Id) };
+                var second = new SparklineModel { GroupId = 7, Location = new(sheet.Id, 2, 4), DataRange = GridRange.Parse("A2:C2", sheet.Id), ShowHighPoint = true };
+                sheet.Sparklines.AddRange([first, second]);
+                var edit = typeof(MainWindow).GetMethod("ShowEditSparklineDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                async Task Edit(bool change)
+                {
+                    var flow = (Task)edit.Invoke(window, [second])!;
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
+                    var dialog = window.OwnedWindows.OfType<Window>().Single();
+                    T Find<T>(string id) where T : Control => dialog.GetVisualDescendants().OfType<T>()
+                        .Single(control => AutomationProperties.GetAutomationId(control) == id);
+                    if (change)
+                        Find<ComboBox>("SparklineEditTypeBox").SelectedIndex = (int)SparklineKind.Column;
+                    Find<Button>("EditSparklineOkButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await flow.WaitAsync(TimeSpan.FromSeconds(10));
+                }
+
+                await Edit(false);
+                Assert.False(first.ShowHighPoint);
+                Assert.True(second.ShowHighPoint);
+                await Edit(true);
+                Assert.Equal(SparklineKind.Column, first.Kind);
+                Assert.Equal(SparklineKind.Column, second.Kind);
+                Assert.True(first.ShowHighPoint && second.ShowHighPoint);
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task InvalidDateAxisKeepsEditorOpenUntilItMatchesTheProposedGroupSource()
     {
         await Session.Dispatch(async () =>

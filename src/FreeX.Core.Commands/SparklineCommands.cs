@@ -317,17 +317,15 @@ public sealed class SetSparklineDisplayOptionsCommand(SheetId sheetId, Guid spar
 }
 
 /// <summary>
-/// Changes the type / marker / point-emphasis / color options of an existing sparkline (identified by
-/// its id) in place, snapshotting the previous settings so the edit undoes cleanly. The data range and
-/// location are left untouched — those are set at insert time.
+/// Changes the type, marker, point-emphasis and color options of the selected sparkline group.
+/// Each member's previous settings are retained for undo. Data ranges and locations are unchanged.
 /// </summary>
 public sealed class ConfigureSparklineCommand : IWorkbookCommand
 {
     private readonly SheetId _sheetId;
     private readonly Guid _sparklineId;
     private readonly SparklineSettings _settings;
-    private SparklineSettings _previous;
-    private bool _applied;
+    private Dictionary<Guid, SparklineSettings>? _previous;
 
     public string Label => "Edit Sparkline";
 
@@ -351,30 +349,27 @@ public sealed class ConfigureSparklineCommand : IWorkbookCommand
         if (sparkline is null)
             return new CommandOutcome(false, "The sparkline to edit was not found.");
 
-        // r219: the strongest form this guard can take. SparklineSettings is a readonly record
-        // struct and Capture/ApplyTo are visibly inverse over the same eight members, so comparing a
-        // fresh Capture against the request is a COMPLETE mirror by construction -- it cannot drift
-        // out of step with what ApplyTo writes the way a hand-listed field comparison can. The Format
-        // Sparkline dialog pre-fills every one of those controls, so OK-without-editing lands here.
-        var current = SparklineSettings.Capture(sparkline);
-        if (current == _settings)
+        var changed = sheet.Sparklines.Where(item =>
+            (item.Id == _sparklineId || sparkline.GroupId != 0 && item.GroupId == sparkline.GroupId) &&
+            SparklineSettings.Capture(item) != _settings).ToArray();
+        if (changed.Length == 0)
             return new CommandOutcome(true, IsNoOp: true);
 
-        _previous = current;
-        _settings.ApplyTo(sparkline);
-        _applied = true;
-        return new CommandOutcome(true, AffectedCells: [sparkline.Location]);
+        _previous = changed.ToDictionary(item => item.Id, SparklineSettings.Capture);
+        foreach (var item in changed)
+            _settings.ApplyTo(item);
+        return new CommandOutcome(true, AffectedCells: changed.Select(item => item.Location).ToArray());
     }
 
     public void Revert(ICommandContext ctx)
     {
-        if (!_applied)
+        if (_previous is null)
             return;
 
-        var sparkline = ctx.GetSheet(_sheetId).Sparklines.FirstOrDefault(s => s.Id == _sparklineId);
-        if (sparkline is not null)
-            _previous.ApplyTo(sparkline);
-        _applied = false;
+        foreach (var item in ctx.GetSheet(_sheetId).Sparklines)
+            if (_previous.TryGetValue(item.Id, out var previous))
+                previous.ApplyTo(item);
+        _previous = null;
     }
 }
 

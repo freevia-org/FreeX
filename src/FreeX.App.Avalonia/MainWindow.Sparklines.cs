@@ -589,7 +589,8 @@ public sealed partial class MainWindow
             commands.Add(new SetSparklineDisplayOptionsCommand(sheetId, sparkline.Id, displayOptions));
         if (axisChanges is { } axis && NeedsAxisUpdate(axis))
             commands.Add(new SetSparklineAxisOptionsCommand(sheetId, sparkline.Id, axis));
-        commands.Add(new ConfigureSparklineCommand(sheetId, sparkline.Id, settings));
+        if (settings != current)
+            commands.Add(new ConfigureSparklineCommand(sheetId, sparkline.Id, settings));
         var result = _session.ExecuteReviewCommand(new CompositeWorkbookCommand("Edit Sparkline", commands));
         if (!result.Success)
         {
