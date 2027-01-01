@@ -12,6 +12,26 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class ProtectionEnforcementTests
 {
+    [StaFact]
+    public void CommentAcrossBodyParagraphs_AnchorsTheSelectedOffsets()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("first"));
+        doc.Blocks.Add(new Paragraph("second"));
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        var paragraphs = view.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().ToArray();
+        var start = paragraphs[0].Inlines.OfType<System.Windows.Documents.Run>().First().ContentStart.GetPositionAtOffset(2)!;
+        var end = paragraphs[1].Inlines.OfType<System.Windows.Documents.Run>().First().ContentStart.GetPositionAtOffset(3)!;
+        view.Selection.Select(start, end);
+        view.InsertComment("review", "A", "A");
+        var id = doc.Comments.Keys.Should().ContainSingle().Subject;
+        doc.Blocks.OfType<Paragraph>().Select(p => string.Concat(p.Runs
+            .Where(r => r.CommentId == id && !r.IsCommentReference).Select(r => r.Text)))
+            .Should().Equal("rst", "sec");
+    }
+
     private sealed class BodyHistoryCommand : IDocumentCommand
     {
         public string Label => "Insert Body Paragraph";

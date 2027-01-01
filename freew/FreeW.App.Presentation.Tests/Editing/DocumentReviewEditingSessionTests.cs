@@ -7,6 +7,41 @@ namespace FreeW.App.Presentation.Tests.Editing;
 public sealed class DocumentReviewEditingSessionTests
 {
     [Fact]
+    public void AddCommentAcrossParagraphs_AnchorsExactTextAndUndoesAsOneAction()
+    {
+        var document = DocumentWith("first", "middle", "last");
+        var session = DeterministicSession();
+        session.LoadDocument(document);
+        var range = new DocumentTextRange(new(2, 2), new(0, 2));
+        var id = session.Review.TryAddComment(range, "review", "A", "A")!.Value;
+        var paragraphs = document.Blocks.Cast<Paragraph>().ToArray();
+        string Marked(Paragraph p) => string.Concat(p.Runs.Where(r => r.CommentId == id && !r.IsCommentReference).Select(r => r.Text));
+        paragraphs.Select(Marked).Should().Equal("rst", "middle", "la");
+        paragraphs.SelectMany(p => p.Runs).Count(r => r.IsCommentReference && r.CommentId == id).Should().Be(1);
+        session.Commands.Undo().Should().BeTrue();
+        document.Comments.Should().BeEmpty();
+        paragraphs.Select(Marked).Should().OnlyContain(text => text.Length == 0);
+        session.Commands.Redo().Should().BeTrue();
+        paragraphs.Select(Marked).Should().Equal("rst", "middle", "la");
+    }
+
+    [Fact]
+    public void AddCommentAcrossParagraphs_RejectsProtectedOrNonParagraphScopesWithoutMutation()
+    {
+        var document = DocumentWith("first", "second", "third");
+        var session = DeterministicSession();
+        session.LoadDocument(document);
+        var range = new DocumentTextRange(new(0, 1), new(2, 2));
+        document.Protection = new ProtectionSettings(ProtectionMode.ReadOnly);
+        session.Review.TryAddComment(range, "no", "A", "A").Should().BeNull();
+        document.Protection = ProtectionSettings.Unprotected;
+        document.Blocks[1] = new Table();
+        session.Review.TryAddComment(range, "no", "A", "A").Should().BeNull();
+        document.Comments.Should().BeEmpty();
+        session.Commands.CanUndo.Should().BeFalse();
+    }
+
+    [Fact]
     public void AddComment_OwnsIdentityMetadataMutationAndUndo()
     {
         var document = DocumentWith("abcdef");
