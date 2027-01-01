@@ -55,6 +55,7 @@ internal sealed class XlsbWorksheetReader
         XElement? sheetViews = null, currentView = null, cols = null, sheetData = null, currentRow = null;
         XElement? merges = null, validations = null, hyperlinks = null, protectedRanges = null;
         XAttribute[]? strongPassword = null;
+        XElement? sheetPasswordHash = null;
         XElement? rowBreaks = null, colBreaks = null, currentBreaks = null, tableParts = null;
         var row = -1;
         string? defaultRowHeight = null;
@@ -135,9 +136,25 @@ internal sealed class XlsbWorksheetReader
                     _cellMetadata = 0;
                     _valueMetadata = 0;
                     break;
-                case XlsbRecordType.SheetProtection:
-                    _elements.Add(ReadSheetProtection(r));
+                case XlsbRecordType.SheetProtectionIso:
+                {
+                    // The password's hash; the BrtSheetProtection after it repeats the permissions.
+                    var spinCount = r.U32();
+                    r.Skip(4 + 15 * 4);
+                    sheetPasswordHash = new XElement(M("sheetProtection"));
+                    if (!XlsbPasswordHash.Read(r, spinCount, sheetPasswordHash, ""))
+                        sheetPasswordHash = null;
                     break;
+                }
+                case XlsbRecordType.SheetProtection:
+                {
+                    var protection = ReadSheetProtection(r);
+                    if (sheetPasswordHash is not null)
+                        protection.Add(sheetPasswordHash.Attributes());
+                    sheetPasswordHash = null;
+                    _elements.Add(protection);
+                    break;
+                }
                 case XlsbRecordType.RangeProtectionIso:
                     strongPassword = ReadStrongRangePassword(r);
                     break;
