@@ -22363,14 +22363,78 @@ public sealed partial class DocumentView : Control
             || !CanEditShapeTextSelection(shape, selection))
             return;
 
-        var plan = BuildShapeTextReplacement(shape, selection, replacement);
+        var plan = TrackChangesEnabled
+            ? BuildTrackedShapeTextReplacement(shape, selection, replacement)
+            : BuildShapeTextReplacement(shape, selection, replacement);
+        if (plan is null)
+            return;
         MutationBus.Execute(new ReplaceShapeTextParagraphsCommand(
-            current.BlockIndex, current.RunIndex, plan.Paragraphs,
+            current.BlockIndex, current.RunIndex, plan.Value.Paragraphs,
             _activeShapeTextChildPath));
-        _shapeCaret = plan.Caret;
-        _shapeSelectionAnchor = plan.Caret;
+        _shapeCaret = plan.Value.Caret;
+        _shapeSelectionAnchor = plan.Value.Caret;
         InvalidateLayoutAndVisual();
         CaretMoved?.Invoke();
+    }
+
+    private (List<Paragraph> Paragraphs,
+        (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) Caret)?
+        BuildTrackedShapeTextReplacement(Shape shape,
+            ((int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) Start,
+             (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) End) selection,
+            string replacement)
+    {
+        var first = selection.Start.TextParagraphIndex;
+        var last = selection.End.TextParagraphIndex;
+        if (Enumerable.Range(first, last - first).Any(i => shape.TextParagraphs[i].MarkRevision != RevisionKind.None))
+            return null;
+
+        var start = ShapeTextOffset(shape, selection.Start);
+        var end = ShapeTextOffset(shape, selection.End);
+        var formatting = RevisionEditPlanner.FormattingAtOffset(shape.TextParagraphs[first], start);
+        var paragraphs = shape.TextParagraphs.Select(p =>
+            DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve)).ToList();
+        var date = _editingSession.RevisionDateXmlForEdit();
+        var insertion = start;
+        for (var index = first; index <= last; index++)
+        {
+            var paragraph = paragraphs[index];
+            var from = index == first ? start : 0;
+            var to = index == last ? end : paragraph.PlainText.Length;
+            // Zero-width objects are selected by run position, not text offset.
+            for (var r = paragraph.Runs.Count - 1; r >= 0; r--)
+            {
+                var run = paragraph.Runs[r];
+                if (run.Text.Length != 0 || !RevisionEditPlanner.RunCarriesNonTextContent(run)
+                    || index == first && r < selection.Start.TextRunIndex
+                    || index == last && r >= selection.End.TextRunIndex)
+                    continue;
+                if (run.Revision == RevisionKind.Inserted && run.RevisionAuthor == RevisionAuthor)
+                    paragraph.Runs.RemoveAt(r);
+                else if (run.Revision != RevisionKind.Deleted)
+                {
+                    run.Revision = RevisionKind.Deleted;
+                    run.RevisionAuthor = RevisionAuthor;
+                    run.RevisionDateXml = date;
+                }
+            }
+            var before = paragraph.PlainText.Length;
+            RevisionEditPlanner.DeleteRangeAsRevision(paragraph, from, to, RevisionAuthor, date);
+            if (index == first)
+                insertion += to - from - (before - paragraph.PlainText.Length);
+            if (index < last)
+            {
+                paragraph.MarkRevision = RevisionKind.Deleted;
+                paragraph.MarkRevisionAuthor = RevisionAuthor;
+                paragraph.MarkRevisionDateXml = date;
+            }
+        }
+        var next = RevisionEditPlanner.InsertTrackedText(paragraphs[first], insertion, replacement,
+            formatting, RevisionAuthor, date);
+        var rebuilt = new Shape();
+        rebuilt.TextParagraphs.AddRange(paragraphs);
+        return (paragraphs, ShapeTextPositionAtOffset(rebuilt, selection.Start.BlockIndex,
+            selection.Start.RunIndex, first, next));
     }
 
     private bool CanEditShapeTextSelection(Shape shape,
