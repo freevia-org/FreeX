@@ -6662,7 +6662,33 @@ public sealed partial class DocumentView : Control
             var drawLeft = border.Left && !border.BottomOnly;
             var drawRight = border.Right && !border.BottomOnly;
             var widthPt = Math.Max(0.5 / PxPerPoint, border.WidthPt);
-            if (border.LineStyle == BorderLineStyle.Double)
+            if (border.LineStyle == BorderLineStyle.Wave)
+            {
+                var segments = new List<Free.Shared.Pdf.PdfPathSegment>();
+                Free.Shared.Pdf.PdfPathPoint start = default;
+                BorderStroke? previous = null;
+                Free.Shared.Pdf.PdfPathPoint Point(double sx, double sy) =>
+                    new(left + sx / PxPerPoint, top - sy / PxPerPoint);
+                void Flush()
+                {
+                    if (segments.Count == 0) return;
+                    contours.Add(new(start, segments.ToArray(), Closed: false));
+                    segments.Clear();
+                }
+                foreach (var stroke in BorderStrokePlanner.WaveBorderStrokes(
+                             0, 0, clipped.Width, clipped.Height, drawTop, drawLeft, drawBottom, drawRight))
+                {
+                    if (previous is not { } last || last.X2 != stroke.X1 || last.Y2 != stroke.Y1)
+                    {
+                        Flush();
+                        start = Point(stroke.X1, stroke.Y1);
+                    }
+                    segments.Add(Free.Shared.Pdf.PdfPathSegment.LineTo(Point(stroke.X2, stroke.Y2)));
+                    previous = stroke;
+                }
+                Flush();
+            }
+            else if (border.LineStyle == BorderLineStyle.Double)
             {
                 foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
                              0, 0, clipped.Width, clipped.Height, widthPt * PxPerPoint,
@@ -6686,12 +6712,16 @@ public sealed partial class DocumentView : Control
                 BorderLineStyle.Dotted => new Free.Shared.Pdf.PdfDashPattern([widthPt, 2 * widthPt]),
                 _ => null,
             };
-            ops.Add(new Free.Shared.Pdf.PdfPath(
+            var path = new Free.Shared.Pdf.PdfPath(
                 contours,
                 FillColor: null,
                 StrokeColor: ParseColor(border.ColorHex),
                 StrokeWidth: widthPt,
-                StrokeDash: dash));
+                StrokeDash: dash);
+            if (border.LineStyle == BorderLineStyle.Wave)
+                ops.Add(new Free.Shared.Pdf.PdfOpacityGroup(TableCellBorderVisualPlanner.WaveStrokeOpacity, [path]));
+            else
+                ops.Add(path);
         }
 
         return byPage.ToDictionary(
@@ -17686,6 +17716,16 @@ public sealed partial class DocumentView : Control
             return;
 
         var pen = ParagraphBorderPen(border);
+        if (border.LineStyle == BorderLineStyle.Wave)
+        {
+            using var opacity = context.PushOpacity(TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            foreach (var stroke in BorderStrokePlanner.WaveBorderStrokes(
+                         rect.Left, rect.Top, rect.Right, rect.Bottom,
+                         border.Top && !border.BottomOnly, border.Left && !border.BottomOnly,
+                         border.Bottom || border.BottomOnly, border.Right && !border.BottomOnly))
+                context.DrawLine(pen, new Point(stroke.X1, stroke.Y1), new Point(stroke.X2, stroke.Y2));
+            return;
+        }
         if (border.LineStyle == BorderLineStyle.Double)
         {
             foreach (var stroke in BorderStrokePlanner.DoubleBorderStrokes(
