@@ -5,6 +5,40 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class LinkedTextBoxFlowTests
 {
     [Fact]
+    public void OriginalView_RestoresParagraphStyleAndFormattingInEveryLinkedFrame()
+    {
+        var (doc, owner, next) = Chain();
+        doc.Styles["Old"] = new DocumentStyle
+        {
+            Id = "Old", Name = "Old", Run = new RunFormatting { Bold = true }
+        };
+        doc.Styles["New"] = new DocumentStyle
+        {
+            Id = "New", Name = "New", Run = new RunFormatting { Italic = true }
+        };
+        var paragraph = owner.TextParagraphs[0];
+        paragraph.StyleId = "New";
+        paragraph.Formatting = new ParagraphFormatting { Alignment = TextAlignment.Right, AlignmentIsSet = true };
+        paragraph.ParagraphFormatRevision = new(
+            new ParagraphFormatting { Alignment = TextAlignment.Center, AlignmentIsSet = true }, "Alice", null)
+        {
+            HasPreviousStyleId = true, PreviousStyleId = "Old"
+        };
+        foreach (var frame in new[] { owner, next })
+        {
+            var original = LinkedTextBoxFlowPlanner.BuildTextPlan(frame, doc, new(ReviewDisplayMode.Original))!;
+            var current = LinkedTextBoxFlowPlanner.BuildTextPlan(frame, doc, new(ReviewDisplayMode.NoMarkup))!;
+            original.Paragraphs[0].Alignment.Should().Be(TextAlignment.Center);
+            original.Paragraphs[0].Runs[0].Formatting.Bold.Should().BeTrue();
+            original.Paragraphs[0].Runs[0].Formatting.Italic.Should().BeFalse();
+            current.Paragraphs[0].Alignment.Should().Be(TextAlignment.Right);
+            current.Paragraphs[0].Runs[0].Formatting.Italic.Should().BeTrue();
+        }
+        paragraph.StyleId.Should().Be("New");
+        paragraph.Formatting.Alignment.Should().Be(TextAlignment.Right);
+    }
+
+    [Fact]
     public void LinkedStory_ResolvesParagraphAndCharacterStylesBeforeDirectFormatting()
     {
         var (doc, owner, next) = Chain();
