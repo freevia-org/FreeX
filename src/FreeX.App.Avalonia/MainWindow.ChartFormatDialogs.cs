@@ -815,7 +815,7 @@ public sealed partial class MainWindow
         var seriesIndex = requestedSeriesIndex ??
             (selected is { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: >= 0 } element
                 ? element.SeriesIndex
-                : 0);
+                : ChartSeriesFormatPlanner.GetDefaultSeriesIndex(chart));
         var current = ChartSeriesFormatPlanner.Read(chart, seriesIndex);
         var edits = await ShowChartSeriesFormatDialogAsync(chart, seriesCount, current);
         if (edits is null || edits.Count == 0)
