@@ -387,9 +387,9 @@ public static class PrintPreviewInstructionBuilder
         // here (R96-render-cf-databar-iconset-preview-1).
         foreach (var cell in layout.Cells)
         {
-            if (cell.DataBar is { } dataBar)
+            if (!layout.PrintBlackAndWhite && cell.DataBar is { } dataBar)
                 AddDataBar(instructions, dataBar, cell.Bounds);
-            if (cell.IconSet is { } iconSet)
+            if (!layout.PrintBlackAndWhite && cell.IconSet is { } iconSet)
                 AddIconSet(instructions, iconSet, cell.Bounds, cell.IconIsRightToLeft);
         }
 
