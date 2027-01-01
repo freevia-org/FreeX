@@ -37092,9 +37092,8 @@ public sealed partial class DocumentView : Control
             element.FunctionName,
             element.FunctionArgument));
 
-        // Keep genuinely two-dimensional OfficeMath forms intact through pagination. Scripts stay
-        // character-level so the normal text/caret path continues to own their inline behavior.
-        if (element.Kind != EquationVisualElementKind.Segments)
+        // Structured scripts need one measured cell so their nested slots and shared anchor survive layout.
+        if (element.Kind != EquationVisualElementKind.Segments || IsStructuredEquationScript(element))
         {
             foreach (var segment in element.Segments)
                 CaptureEquationVisualSegment(segment);
