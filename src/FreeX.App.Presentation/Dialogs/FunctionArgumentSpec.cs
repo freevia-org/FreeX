@@ -262,6 +262,34 @@ public static class FunctionArgumentCatalog
                 new("Number", "The base number."),
                 new("Power", "The exponent to raise the base number to.")
             ],
+            ["ROUNDUP"] =
+            [
+                new("Number", "The number to round away from zero."),
+                new("Num_digits", "The number of digits to round to.")
+            ],
+            ["ROUNDDOWN"] =
+            [
+                new("Number", "The number to round toward zero."),
+                new("Num_digits", "The number of digits to round to.")
+            ],
+            ["SUMPRODUCT"] =
+            [
+                new("Array1", "The first array or range to multiply."),
+                new("Array2", "An additional array or range to multiply.", Optional: true)
+            ],
+            ["SUBTOTAL"] =
+            [
+                new("Function_num", "The number specifying the subtotal function."),
+                new("Ref1", "The first range to subtotal."),
+                new("Ref2", "An additional range to subtotal.", Optional: true)
+            ],
+            ["AGGREGATE"] =
+            [
+                new("Function_num", "The number specifying the aggregate function."),
+                new("Options", "The number specifying which values to ignore."),
+                new("Ref1", "The first range or array to aggregate."),
+                new("Ref2", "An additional range or the rank for a ranking function.", Optional: true)
+            ],
             ["SUMIF"] =
             [
                 new("Range", "The range to evaluate."),
