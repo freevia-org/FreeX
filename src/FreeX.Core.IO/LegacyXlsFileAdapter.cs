@@ -198,7 +198,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         if (hasVbaProjectPackage)
             warnings.Add(MacroProjectNotPreservedWarning);
 
-        using var hssf = new HSSFWorkbook(OpenHssfFileSystem(sourceBytes, out var moduleSheetIndexes), preserveNodes: true);
+        using var hssf = OpenHssfWorkbook(sourceBytes, out var moduleSheetIndexes);
         // Reading adds nothing to the lists; a save checks it could isolate them.
         NpoiSharedValues.TryIsolate(hssf);
         var workbook = new Workbook("Untitled")
@@ -264,7 +264,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
             LoadSheetLayout(sourceSheet, sheet, palette);
             LoadMergedRegions(sourceSheet, sheet);
-            LoadCells(hssf, sourceSheet, workbook, sheet, styleCache);
+            LoadCells(hssf, sourceSheet, workbook, sheet, styleCache, warnings);
             if (sourceSheet is HSSFSheet dataTableSheet)
                 LegacyXlsDataTables.Load(dataTableSheet, sheet, warnings);
             if (sourceSheet is HSSFSheet hssfSheet)
@@ -497,6 +497,125 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     }
 
     private const string WorkbookStreamName = "Workbook";
+
+    /// <summary>
+    /// The file as NPOI reads it. NPOI 2.8.1 cannot read some chart records Excel writes (a
+    /// CHARTFRTINFO longer than it expects, a short SHTPROPS) and then fails on the whole file, which
+    /// opened as values only. FreeX shows no chart from these records, so a chart record NPOI cannot
+    /// read is given to it under a record number it does not know, kept as raw bytes, and put back
+    /// under its own number before anything reads or writes the records: a save writes it as the
+    /// file had it.
+    /// </summary>
+    internal static HSSFWorkbook OpenHssfWorkbook(byte[] bytes, out IReadOnlySet<int> moduleSheetIndexes)
+    {
+        try
+        {
+            return new HSSFWorkbook(OpenHssfFileSystem(bytes, out moduleSheetIndexes), preserveNodes: true);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            var fileSystem = OpenHssfFileSystem(bytes, out moduleSheetIndexes);
+            var masked = MaskUnreadableChartRecords(fileSystem);
+            if (masked.Count == 0)
+                throw;
+            var hssf = new HSSFWorkbook(fileSystem, preserveNodes: true);
+            RestoreMaskedChartRecords(hssf, masked);
+            return hssf;
+        }
+    }
+
+    // Record numbers BIFF8 does not use, one for each record number masked in a file.
+    private const int MaskedRecordSidBase = 0x7F00;
+
+    private static List<int> MaskUnreadableChartRecords(POIFSFileSystem fileSystem)
+    {
+        var masked = new List<int>();
+        if (!fileSystem.Root.HasEntry(WorkbookStreamName))
+            return masked;
+        byte[] stream;
+        using (var input = fileSystem.CreateDocumentInputStream(WorkbookStreamName))
+        {
+            using var copy = new MemoryStream();
+            input.CopyTo(copy);
+            stream = copy.ToArray();
+        }
+
+        var chartDepth = 0;
+        var position = 0;
+        var changed = false;
+        while (position + 4 <= stream.Length)
+        {
+            int sid = BitConverter.ToUInt16(stream, position);
+            int length = BitConverter.ToUInt16(stream, position + 2);
+            if (position + 4 + length > stream.Length)
+                break;
+            if (sid == FilePassRecord.sid)
+                return [];
+            if (sid == BOFRecord.sid)
+            {
+                if (length >= 4 && BitConverter.ToUInt16(stream, position + 6) == 0x20)
+                    chartDepth++;
+            }
+            else if (sid == EOFRecord.sid)
+            {
+                if (chartDepth > 0)
+                    chartDepth--;
+            }
+            else if (chartDepth > 0 && sid != ContinueRecord.sid && !CanNpoiReadRecord(stream, position, length))
+            {
+                var slot = masked.IndexOf(sid);
+                if (slot < 0)
+                {
+                    if (masked.Count == 0xFF)
+                        break;
+                    masked.Add(sid);
+                    slot = masked.Count - 1;
+                }
+                BitConverter.TryWriteBytes(stream.AsSpan(position, 2), (ushort)(MaskedRecordSidBase + slot));
+                changed = true;
+            }
+            position += 4 + length;
+        }
+
+        if (!changed)
+            return [];
+        fileSystem.Root.CreateOrUpdateDocument(WorkbookStreamName, new MemoryStream(stream, writable: false));
+        return masked;
+    }
+
+    private static bool CanNpoiReadRecord(byte[] stream, int position, int length)
+    {
+        try
+        {
+            var input = new RecordInputStream(new MemoryStream(stream, position, 4 + length, writable: false));
+            input.NextRecord();
+            RecordFactory.CreateSingleRecord(input);
+            return input.Remaining == 0;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    private static void RestoreMaskedChartRecords(HSSFWorkbook hssf, List<int> masked)
+    {
+        for (var index = 0; index < hssf.NumberOfSheets; index++)
+        {
+            if (hssf.GetSheetAt(index) is not HSSFSheet sheet)
+                continue;
+            var records = sheet.Sheet.Records;
+            for (var position = 0; position < records.Count; position++)
+            {
+                if (records[position] is UnknownRecord unknown &&
+                    unknown.Sid - MaskedRecordSidBase is var slot && slot >= 0 && slot < masked.Count)
+                {
+                    var data = UnknownRecordRawDataField?.GetValue(unknown) as byte[] ?? [];
+                    records[position] = new UnknownRecord(masked[slot], data);
+                }
+            }
+        }
+    }
 
     private static bool TryHasVbaProjectPackage(Stream stream)
     {
@@ -2477,9 +2596,11 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         ISheet sourceSheet,
         Workbook workbook,
         Sheet sheet,
-        Dictionary<short, StyleId> styleCache)
+        Dictionary<short, StyleId> styleCache,
+        List<string> warnings)
     {
         var uses1904DateSystem = workbook.Uses1904DateSystem;
+        var unreadFormulas = new List<string>();
         for (var rowIndex = sourceSheet.FirstRowNum; rowIndex <= sourceSheet.LastRowNum; rowIndex++)
         {
             var sourceRow = sourceSheet.GetRow(rowIndex);
@@ -2490,6 +2611,8 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             {
                 var address = new ModelCellAddress(sheet.Id, ToModelIndex(sourceCell.RowIndex), ToModelIndex(sourceCell.ColumnIndex));
                 var cell = MapCell(sourceCell, uses1904DateSystem);
+                if (sourceCell.CellType == CellType.Formula && !cell.HasFormula && !LegacyXlsDataTables.IsResultCell(sourceCell))
+                    unreadFormulas.Add(new CellReference(sourceCell.RowIndex, sourceCell.ColumnIndex).FormatAsString());
                 var styleId = GetStyleId(sourceWorkbook, workbook, sourceCell.CellStyle, styleCache);
                 LoadCellAnnotations(sourceCell, address, sheet);
 
@@ -2559,6 +2682,14 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
                 sheet.SetCell(address, cell);
             }
+        }
+
+        if (unreadFormulas.Count > 0)
+        {
+            var shown = unreadFormulas.Count <= 10 ? string.Join(", ", unreadFormulas)
+                : string.Join(", ", unreadFormulas.Take(10)) + $" and {unreadFormulas.Count - 10} more";
+            warnings.Add($"[formulas]: On sheet '{sheet.Name}', FreeX cannot read the formula in {shown}. " +
+                         "Each cell keeps the value it last showed, and saving the workbook writes that value in place of the formula.");
         }
     }
 
@@ -3053,7 +3184,9 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 
         if (sourceCell.CellType == CellType.Formula)
         {
-            var formulaText = NormalizeFormula(sourceCell.CellFormula);
+            if (ReadFormulaText(sourceCell) is not { } sourceFormula)
+                return Cell.FromValue(MapCachedFormulaValue(sourceCell, uses1904DateSystem));
+            var formulaText = NormalizeFormula(sourceFormula);
             var cell = Cell.FromFormula(formulaText);
             cell.ArrayMode = FormulaArrayMode.Implicit;
             cell.Value = MapCachedFormulaValue(sourceCell, uses1904DateSystem);
@@ -3061,6 +3194,40 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         }
 
         return Cell.FromValue(MapNpoiValue(sourceCell, sourceCell.CellType, uses1904DateSystem));
+    }
+
+    /// <summary>
+    /// The cell's formula. A formula naming a defined name the file does not have (a NAME index
+    /// past the end of the name table) shows #REF! in its place in Excel; NPOI throws on it, which
+    /// cost the whole workbook its formulas. It is rendered with #REF! for that name. Null when the
+    /// formula still cannot be read: the cell keeps its last value and is named in a warning.
+    /// </summary>
+    private static string? ReadFormulaText(NPOICell sourceCell)
+    {
+        try
+        {
+            return sourceCell.CellFormula;
+        }
+        catch (Exception exception) when (exception is ArgumentOutOfRangeException or IndexOutOfRangeException or InvalidOperationException or NotImplementedException)
+        {
+            // Rendered again below with the names it cannot find replaced.
+        }
+
+        try
+        {
+            if (sourceCell is not HSSFCell { CellValueRecord: NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate aggregate } ||
+                sourceCell.Sheet.Workbook is not HSSFWorkbook hssf)
+                return null;
+            var nameCount = hssf.Workbook.NumNames;
+            var tokens = aggregate.FormulaTokens
+                .Select(token => token is NPOI.SS.Formula.PTG.NamePtg name && name.Index >= nameCount ? NPOI.SS.Formula.PTG.ErrPtg.REF_INVALID : token)
+                .ToArray();
+            return HSSFFormulaParser.ToFormulaString(hssf, tokens);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     private static ScalarValue MapCachedFormulaValue(NPOICell sourceCell, bool uses1904DateSystem) =>
