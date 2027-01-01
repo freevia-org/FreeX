@@ -16,43 +16,63 @@ public sealed partial class DocumentView
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
             return false;
 
-        var text = paragraph.PlainText;
+        // A PAGE result can render as "1" while its cached model text has
+        // another length. Compute the gesture in display coordinates, then map
+        // the literal range back to model offsets without entering a field.
+        if (paragraph.Runs.Any(run => run.FieldCodeVisible
+            || run.FieldKind == RunFieldKind.None && (RevisionEditPlanner.RunCarriesNonTextContent(run)
+                || run.FootnoteId is not null || run.EndnoteId is not null
+                || run.IsCommentReference || run.IsPageBreak || run.IsColumnBreak)))
+            return false;
+
+        var text = string.Concat(paragraph.Runs.Select(run => run.FieldKind != RunFieldKind.None
+            ? ResolveSimpleFieldDisplayText(run) : run.Text));
         var caret = _caret.Offset;
         if (caret < 0 || caret > text.Length)
             return false;
         var start = backward ? DocumentTextElements.Previous(text, caret) : DocumentTextElements.Floor(text, caret);
         var end = backward ? DocumentTextElements.Ceiling(text, caret) : DocumentTextElements.Next(text, caret);
-        if (start >= end || !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, start, end - start))
+        if (start >= end)
             return false;
 
-        var position = 0;
+        var displayPosition = 0;
+        var modelPosition = 0;
+        var modelStart = -1;
+        var modelEnd = -1;
         var touchesField = false;
         foreach (var run in paragraph.Runs)
         {
-            var next = position + run.Text.Length;
-            if (run.FieldKind != RunFieldKind.None && run.ComplexField is null
-                && run.CrossReference is null && run.TableFormula is null && run.Control is null
-                && !run.FieldCodeVisible && next > position && (next == start || position == end))
+            var isField = run.FieldKind != RunFieldKind.None;
+            var displayLength = isField ? ResolveSimpleFieldDisplayText(run).Length : run.Text.Length;
+            var next = displayPosition + displayLength;
+            if (isField && run.ComplexField is null && run.CrossReference is null
+                && run.TableFormula is null && run.Control is null && displayLength > 0
+                && (next == start || displayPosition == end))
                 touchesField = true;
-            if (Math.Min(end, next) > Math.Max(start, position)
-                && (run.FootnoteId is not null || run.EndnoteId is not null || run.IsCommentReference
-                    || run.IsPageBreak || run.IsColumnBreak || run.MoveRevisionId is not null
-                    || run.Revision == RevisionKind.Deleted))
-                return false;
-            position = next;
+            if (Math.Min(end, next) > Math.Max(start, displayPosition))
+            {
+                if (isField || run.MoveRevisionId is not null || run.Revision == RevisionKind.Deleted)
+                    return false;
+                if (modelStart < 0)
+                    modelStart = modelPosition + Math.Max(start, displayPosition) - displayPosition;
+                modelEnd = modelPosition + Math.Min(end, next) - displayPosition;
+            }
+            displayPosition = next;
+            modelPosition += run.Text.Length;
         }
-        if (!touchesField)
+        if (!touchesField || modelStart < 0 || modelEnd <= modelStart
+            || !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, modelStart, modelEnd - modelStart))
             return false;
 
         var block = _caret.Block;
-        var removed = end - start;
+        var removed = modelEnd - modelStart;
         if (TrackChangesEnabled)
         {
             MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
             {
                 var oldLength = p.PlainText.Length;
                 RevisionEditPlanner.DeleteRangeAsRevision(
-                    p, start, end, RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
+                    p, modelStart, modelEnd, RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
                 removed = oldLength - p.PlainText.Length;
             }));
         }
@@ -65,7 +85,7 @@ public sealed partial class DocumentView
                 var copies = p.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)).ToList();
                 p.Runs.Clear();
                 p.Runs.AddRange(copies);
-                RevisionEditPlanner.TryReplacePlainTextRange(p, start, end - start, string.Empty);
+                RevisionEditPlanner.TryReplacePlainTextRange(p, modelStart, modelEnd - modelStart, string.Empty);
             }));
             PruneOrphanedCommentAndNoteAnchorsIfAny();
         }

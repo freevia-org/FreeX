@@ -28477,6 +28477,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: true))
+            return;
+
         if (MutationSession.Body.TryApplyDeletion(
                 CurrentBodyTextRange(),
                 DocumentBodyDeleteDirection.Backward,
@@ -28500,9 +28503,6 @@ public sealed partial class DocumentView : Control
         }
 
         if (NormalizedSelection() is not null) { DeleteSelection(); return; }
-        if (TryDeleteLiteralBesideSimpleField(backward: true))
-            return;
-
         // Structurally special paragraphs stay on the renderer-owned path.
         if (_caret.Offset > 0)
         {
@@ -28675,6 +28675,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: false))
+            return;
+
         if (MutationSession.Body.TryApplyDeletion(
                 CurrentBodyTextRange(),
                 DocumentBodyDeleteDirection.Forward,
@@ -28693,9 +28696,6 @@ public sealed partial class DocumentView : Control
         }
 
         if (NormalizedSelection() is not null) { DeleteSelection(); return; }
-        if (TryDeleteLiteralBesideSimpleField(backward: false))
-            return;
-
         // Structurally special paragraphs stay on the renderer-owned path.
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
