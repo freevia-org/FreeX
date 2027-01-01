@@ -465,7 +465,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WritePrintNames();
             for (var index = 0; index < targetSheets.Count; index++)
             {
-                if (IsModule(targetSheets[index]))
+                // A chart sheet from the file is written back as the file has it: it has no cells,
+                // and its chart is not written from the model yet. An Excel 5 module likewise.
+                if (IsModule(targetSheets[index]) || IsHssfChartSheet(targetSheets[index]))
                     continue;
                 WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteDataValidations(_workbook.Sheets[index], (HSSFSheet)targetSheets[index], index);
@@ -485,7 +487,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteWorkbookProtection();
             for (var index = 0; index < targetSheets.Count; index++)
             {
-                if (IsModule(targetSheets[index]))
+                if (IsModule(targetSheets[index]) || IsHssfChartSheet(targetSheets[index]))
                     continue;
                 WriteSheetProtection(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
                 WriteTabColor(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
