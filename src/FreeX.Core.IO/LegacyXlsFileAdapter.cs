@@ -352,6 +352,15 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             LoadCells(hssf, sourceSheet, workbook, sheet, styleCache, warnings, unreadCells);
             if (unreadCells.Count > 0)
                 unreadFormulaCells[sheet.Id] = unreadCells;
+            // An Excel 4.0 macro sheet: its cells load, and the .xls save writes it back as the
+            // macro sheet it is. The other formats have no such sheet in FreeX, so say what a save
+            // to them does.
+            if (sourceSheet is HSSFSheet { Sheet.Records: [BOFRecord { Type: BOFRecordType.Excel4Macro }, ..] })
+            {
+                warnings.Add($"[macro-sheet]: Sheet '{sheet.Name}' is an Excel 4.0 macro sheet. FreeX shows its cells but does not run its macros. " +
+                    "Saving to the Excel 97-2003 format keeps it as a macro sheet; saving to another format writes it as a worksheet, " +
+                    "with the value each macro formula last showed.");
+            }
             if (sourceSheet is HSSFSheet dataTableSheet)
                 LegacyXlsDataTables.Load(dataTableSheet, sheet, warnings);
             if (sourceSheet is HSSFSheet hssfSheet)
@@ -3495,9 +3504,12 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         {
             return sourceCell.CellFormula;
         }
-        catch (Exception exception) when (exception is ArgumentOutOfRangeException or IndexOutOfRangeException or InvalidOperationException or NotImplementedException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // Rendered again below with the names it cannot find replaced.
+            // Rendered again below with the names it cannot find replaced. NPOI also throws a
+            // plain Exception ("bad function index") on an Excel 4 macro function such as
+            // ARGUMENT (81) or RETURN (55), which cost the whole workbook its formulas; such a
+            // cell keeps its value and its tokens, and is named in a warning.
         }
 
         try
