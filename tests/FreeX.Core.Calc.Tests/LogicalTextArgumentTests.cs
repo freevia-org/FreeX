@@ -229,6 +229,39 @@ public class LogicalTextArgumentTests
     public void Poisson_NegativeMeanAtZero_IsComputedAsInExcel(string formula, string expected) =>
         Evaluate(formula).Should().Be(expected);
 
+    [Theory]
+    // FILTER's include also takes the text TRUE or FALSE, typed, in an array or from a cell.
+    [InlineData("ROWS(FILTER(A1:A5,TRUE))", "5")]
+    [InlineData("ROWS(FILTER(A1:A5,FALSE,\"n\"))", "1")]
+    [InlineData("FILTER(A1:A5,FALSE,\"n\")", "n")]
+    [InlineData("ROWS(FILTER(A1:A5,1))", "5")]
+    [InlineData("ROWS(FILTER(A1:A5,\"TRUE\"))", "5")]
+    [InlineData("ROWS(FILTER(A1:A5,K1))", "5")]
+    [InlineData("ROWS(FILTER(A1:A5,{TRUE}))", "5")]
+    [InlineData("ROWS(FILTER(A1:B3,TRUE))", "#VALUE!")]
+    [InlineData("COLUMNS(FILTER(A1:B3,TRUE))", "#VALUE!")]
+    [InlineData("ROWS(FILTER(A1:B1,TRUE))", "1")]
+    [InlineData("COLUMNS(FILTER(A1:B1,TRUE))", "2")]
+    [InlineData("ROWS(FILTER(A1:A1,TRUE))", "1")]
+    [InlineData("ROWS(FILTER(A1:A5,0,\"n\"))", "1")]
+    [InlineData("FILTER(A1:A5,\"x\")", "#VALUE!")]
+    [InlineData("FILTER(A1:A5,NA())", "#N/A")]
+    [InlineData("ROWS(FILTER(A1:A5,A1>5))", "5")]
+    [InlineData("ROWS(FILTER(A1:A5,{TRUE,TRUE}))", "#VALUE!")]
+    [InlineData("SUM(FILTER(A1:A5,TRUE))", "150")]
+    [InlineData("FILTER(5,TRUE)", "5")]
+    [InlineData("FILTER(5,FALSE,\"n\")", "n")]
+    [InlineData("ROWS(FILTER(A1:A5,\"\"))", "#VALUE!")]
+    [InlineData("ROWS(FILTER(A1:A5,{\"TRUE\";\"false\";\"TRUE\";\"FALSE\";\"true\"}))", "3")]
+    [InlineData("ROWS(FILTER(A1:A2,K1:K2))", "1")]
+    [InlineData("ROWS(FILTER(A1:A5,{\"TRUE\";\"false\";\"TRUE\";\"x\";\"true\"}))", "#VALUE!")]
+    [InlineData("ROWS(FILTER(A1:A5,{\"TRUE\";\"false\";\"TRUE\";\"\";\"true\"}))", "#VALUE!")]
+    [InlineData("ROWS(FILTER(A1:B1,{\"TRUE\",\"TRUE\"}))", "1")]
+    [InlineData("ROWS(FILTER(A1:A5,IF(A1:A5>20,\"TRUE\",\"FALSE\")))", "3")]
+    [InlineData("ROWS(FILTER(A1:A5,{\"1\";\"0\";\"1\";\"0\";\"1\"}))", "#VALUE!")]
+    public void Filter_IncludeTakesTextTrueOrFalse(string formula, string expected) =>
+        Evaluate(formula).Should().Be(expected);
+
     private static string Evaluate(string formula)
     {
         var workbook = new Workbook("T");
