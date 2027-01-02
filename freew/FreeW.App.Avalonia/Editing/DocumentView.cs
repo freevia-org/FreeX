@@ -28531,6 +28531,11 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is not null && (TryDeleteWholeSimpleField(backward: true)
+            || TryDeleteLiteralSelectionInSimpleFieldParagraph(pruneAnchors: true)))
+            return;
+        if (NormalizedSelection() is null && TryDeleteWholeSimpleField(backward: true))
+            return;
         if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: true))
             return;
 
@@ -28729,6 +28734,11 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is not null && (TryDeleteWholeSimpleField(backward: false)
+            || TryDeleteLiteralSelectionInSimpleFieldParagraph(pruneAnchors: true)))
+            return;
+        if (NormalizedSelection() is null && TryDeleteWholeSimpleField(backward: false))
+            return;
         if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: false))
             return;
 
@@ -29565,6 +29575,11 @@ public sealed partial class DocumentView : Control
         // AV-CCEDIT: a content-locked field refuses to have its content removed, so a selection that
         // reaches into one deletes nothing — Word likewise declines rather than deleting part of it.
         if (SelectionReachesLockedContentControl(sel))
+            return;
+
+        if (TryDeleteWholeSimpleField(backward: true, pruneAnchors))
+            return;
+        if (TryDeleteLiteralSelectionInSimpleFieldParagraph(pruneAnchors))
             return;
 
         var bodyRange = new DocumentTextRange(

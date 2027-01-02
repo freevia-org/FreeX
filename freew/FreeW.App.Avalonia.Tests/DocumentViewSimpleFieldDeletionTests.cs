@@ -134,7 +134,7 @@ public sealed class DocumentViewSimpleFieldDeletionTests
     }
 
     [Fact]
-    public async Task Read_only_and_field_contents_are_not_deleted()
+    public async Task Read_only_prevents_literal_and_field_deletion()
     {
         Assert.True(await HeadlessUiThread.Run(() =>
         {
@@ -143,7 +143,6 @@ public sealed class DocumentViewSimpleFieldDeletionTests
             view.SetProtection(ProtectionMode.ReadOnly);
             view.Backspace();
             Assert.Equal("A1B", Assert.IsType<Paragraph>(document.Blocks[0]).PlainText);
-            view.SetProtection(ProtectionMode.None);
             view.MoveCaretToBlock(0, 1);
             view.DeleteForwardForTest();
             Assert.Equal("A1B", Assert.IsType<Paragraph>(document.Blocks[0]).PlainText);
