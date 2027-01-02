@@ -7,6 +7,7 @@ public class CrossReferencesTests
     {
         var doc = TextDocument.CreateEmpty();
         doc.Blocks.Clear();
+        doc.MultiLevelList.SetLevelText(1, "%2");
         Paragraph Item(int level) => new("item")
         {
             Formatting = ParagraphFormatting.Default with { ListKind = ListKind.MultiLevel, ListLevel = level }
@@ -32,6 +33,9 @@ public class CrossReferencesTests
 
         CrossReferences.ResolveField(doc,
             new(CrossRefFieldKind.Ref, "nested", CrossRefInsertAs.ParagraphNumber, false), "cached", 0)
+            .Should().Be("2");
+        CrossReferences.ResolveField(doc,
+            new(CrossRefFieldKind.Ref, "nested", CrossRefInsertAs.HeadingNumber, false), "cached", 0)
             .Should().Be("1.2");
     }
 
