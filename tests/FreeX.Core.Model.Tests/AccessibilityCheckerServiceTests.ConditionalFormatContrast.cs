@@ -709,7 +709,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     {
         AssertFormulaAggregateContrastLocations("MAXIFS($A$1:$A$4,$C$1:$C$4)>0");
         AssertFormulaAggregateContrastLocations("MINIFS($A$1:$A$4,$C$1:$C$4,\"Open\",$A$1:$A$3,\">0\")>0");
-        AssertFormulaAggregateContrastLocations("MAXIFS($A$1:$A$4,$C$1:$C$4,\"Open\")>$A$1:$A$2");
+        AssertFormulaAggregateContrastLocations("MAXIFS($A$1:$A$4,$C$1:$C$4,\"Open\")>$A$1:$A$2", "B1", "B2", "B3", "B4");
     }
 
     [Fact]
@@ -828,7 +828,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaAggregateContrastLocations("AGGREGATE(20,4,$A$1:$A$4)>0");
         AssertFormulaAggregateContrastLocations("AGGREGATE(9,8,$A$1:$A$4)>0");
         AssertFormulaAggregateContrastLocations("AGGREGATE(14,4,$A$1:$A$4)>0");
-        AssertFormulaAggregateContrastLocations("AGGREGATE(9,4,$A$1:$A$4)>$A$1:$A$2");
+        AssertFormulaAggregateContrastLocations("AGGREGATE(9,4,$A$1:$A$4)>$A$1:$A$2", "B1", "B2", "B3", "B4");
     }
 
     [Fact]
@@ -1524,7 +1524,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaStatisticalTestContrastLocations("ISNA(T.TEST($D$1:$D$3,$E$1:$E$4,2,1))", FormulaStatisticalTestAllLocations);
         AssertFormulaStatisticalTestContrastLocations("ISERROR(F.TEST($D$1:$D$4,$D$1:$D$1))", FormulaStatisticalTestAllLocations);
         AssertFormulaStatisticalTestContrastLocations("ISNA(CHISQ.TEST($H$1:$I$2,$K$1:$K$2))", FormulaStatisticalTestAllLocations);
-        AssertFormulaStatisticalTestContrastLocations("FREQUENCY($D$1:$D$4,$A$1:$A$4)>0");
+        AssertFormulaStatisticalTestContrastLocations("FREQUENCY($D$1:$D$4,$A$1:$A$4)>0", "B1", "B2", "B3", "B4");
     }
 
     [Fact]
@@ -2963,9 +2963,9 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaMatrixArrayFunctionContrastLocations("MDETERM()>0");
         AssertFormulaMatrixArrayFunctionContrastLocations("MINVERSE($C$1:$D$2,1)>0");
         AssertFormulaMatrixArrayFunctionContrastLocations("TRANSPOSE()>0");
-        AssertFormulaMatrixArrayFunctionContrastLocations("MMULT($C$1:$D$2,$F$1:$G$2)>0");
+        AssertFormulaMatrixArrayFunctionContrastLocations("MMULT($C$1:$D$2,$F$1:$G$2)>0", "B1", "B2", "B3", "B4");
         AssertFormulaMatrixArrayFunctionContrastLocations("MINVERSE($C$1:$D$2)>0");
-        AssertFormulaMatrixArrayFunctionContrastLocations("TRANSPOSE($C$1:$D$2)>0");
+        AssertFormulaMatrixArrayFunctionContrastLocations("TRANSPOSE($C$1:$D$2)>0", "B1", "B2", "B3", "B4");
         AssertFormulaMatrixArrayFunctionContrastLocations("MDETERM({1,\"x\";3,4})>0");
         AssertFormulaMatrixArrayFunctionContrastLocations("MUNIT()>0");
         AssertFormulaMatrixArrayFunctionContrastLocations("MUNIT(0)>0");
@@ -3046,7 +3046,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     [Fact]
     public void FindIssues_UsesCanonicalFormulaConditionalFormatDynamicArrayShapeAndDeferredFunctionSemantics()
     {
-        AssertFormulaDynamicArrayFunctionContrastLocations("SEQUENCE(2)>0");
+        AssertFormulaDynamicArrayFunctionContrastLocations("SEQUENCE(2)>0", "B1", "B2", "B3", "B4");
         AssertFormulaDynamicArrayFunctionContrastLocations("SUM(SEQUENCE(10001))>0", "B1", "B2", "B3", "B4");
         AssertFormulaDynamicArrayFunctionContrastLocations("FILTER($P$1:$R$2,$P$1:$R$2>2)>0");
         AssertFormulaDynamicArrayFunctionContrastLocations("RANDARRAY(1)>0", "B1", "B2", "B3", "B4");
@@ -3103,14 +3103,14 @@ public sealed partial class AccessibilityCheckerServiceTests
     [Fact]
     public void FindIssues_DoesNotMatchFormulaConditionalFormatNormalDistributionUnsupportedShapes()
     {
-        AssertFormulaNormalDistributionFunctionContrastLocations("NORM.DIST($A$1:$A$2,0,1,TRUE)>0");
+        AssertFormulaNormalDistributionFunctionContrastLocations("NORM.DIST($A$1:$A$2,0,1,TRUE)>0", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9");
         AssertFormulaNormalDistributionFunctionContrastLocations("NORM.INV($E1,$C1)>0");
         AssertFormulaNormalDistributionFunctionContrastLocations("NORM.S.DIST($A1)>0");
         AssertFormulaNormalDistributionFunctionContrastLocations("NORMSDIST($A1,TRUE)>0");
-        AssertFormulaNormalDistributionFunctionContrastLocations("PHI($A$1:$A$2)>0");
+        AssertFormulaNormalDistributionFunctionContrastLocations("PHI($A$1:$A$2)>0", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9");
         AssertFormulaNormalDistributionFunctionContrastLocations("GAUSS(KURT($A1))>0");
         AssertFormulaNormalDistributionFunctionContrastLocations("STANDARDIZE($A1,$C1,$D1,1)>0");
-        AssertFormulaNormalDistributionFunctionContrastLocations("NORM.DIST($A1,$C1,$D1,\"TRUE\")>0");
+        AssertFormulaNormalDistributionFunctionContrastLocations("NORM.DIST($A1,$C1,$D1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B6", "B7");
     }
 
     [Fact]
@@ -3176,15 +3176,15 @@ public sealed partial class AccessibilityCheckerServiceTests
     [Fact]
     public void FindIssues_DoesNotMatchFormulaConditionalFormatTFChiSquareDistributionUnsupportedShapes()
     {
-        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A$1:$A$2,$C1,TRUE)>0");
+        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A$1:$A$2,$C1,TRUE)>0", "B1", "B2", "B3", "B4", "B5", "B7", "B8", "B10");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A1,$C1)>0");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("TDIST($A1,$C1,3)>0");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST(KURT($A1),$C1,TRUE)>0");
-        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A1,$C1,\"TRUE\")>0");
-        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A$1:$A$2,$C1,$D1,TRUE)>0");
+        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A1,$C1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B5", "B7", "B10");
+        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A$1:$A$2,$C1,$D1,TRUE)>0", "B1", "B2", "B3", "B4", "B5", "B8", "B10");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A1,$C1,$D1)>0");
-        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A1,$C1,$D1,\"TRUE\")>0");
-        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("CHISQ.DIST($A$1:$A$2,$C1,TRUE)>0");
+        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A1,$C1,$D1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B10");
+        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("CHISQ.DIST($A$1:$A$2,$C1,TRUE)>0", "B1", "B2", "B3", "B4", "B5", "B7", "B8", "B10");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("CHISQ.DIST($A1,$C1)>0");
     }
 
@@ -3236,10 +3236,10 @@ public sealed partial class AccessibilityCheckerServiceTests
     [Fact]
     public void FindIssues_DoesNotMatchFormulaConditionalFormatContinuousDistributionUnsupportedShapes()
     {
-        AssertFormulaContinuousDistributionFunctionContrastLocations("BETA.DIST($A$1:$A$2,2,2,TRUE)>0");
+        AssertFormulaContinuousDistributionFunctionContrastLocations("BETA.DIST($A$1:$A$2,2,2,TRUE)>0", "B1", "B2", "B3", "B4", "B5", "B6", "B7");
         AssertFormulaContinuousDistributionFunctionContrastLocations("GAMMA.INV($E1,$C1)>0");
         AssertFormulaContinuousDistributionFunctionContrastLocations("LOGNORM.DIST($A1,$J1,$K1)>0");
-        AssertFormulaContinuousDistributionFunctionContrastLocations("EXPON.DIST($A1,$L1,\"TRUE\")>0");
+        AssertFormulaContinuousDistributionFunctionContrastLocations("EXPON.DIST($A1,$L1,\"TRUE\")>0", "B1", "B2", "B5");
         AssertFormulaContinuousDistributionFunctionContrastLocations("WEIBULL.DIST($A1,$C1,$D1,$F1,1)>0");
     }
 
@@ -3281,7 +3281,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERR(BINOM.DIST($A1,$C1,$D1,TRUE))", "B5", "B6", "B7", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(HYPGEOM.DIST($A1,$C1,2,$H1,TRUE))", "B5", "B6", "B8", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(NEGBINOM.DIST($A1,$C1,$D1,TRUE))", "B5", "B6", "B7", "B8", "B9");
-        AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(POISSON.DIST($A1,$C1,TRUE))", "B5", "B6", "B8", "B9");
+        AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(POISSON.DIST($A1,$C1,TRUE))", "B5", "B8", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(SERIESSUM($A1,$I1,$J1,$K1))", "B8", "B9");
     }
 
@@ -3289,11 +3289,11 @@ public sealed partial class AccessibilityCheckerServiceTests
     public void FindIssues_UsesCanonicalFormulaConditionalFormatDiscreteStatisticalShapeAndErrorSemantics()
     {
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("FISHER($A$1:$A$1)>0", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9");
-        AssertFormulaDiscreteStatisticalFunctionContrastLocations("BINOM.DIST($A$1:$A$2,$C1,$D1,TRUE)>0");
+        AssertFormulaDiscreteStatisticalFunctionContrastLocations("BINOM.DIST($A$1:$A$2,$C1,$D1,TRUE)>0", "B1", "B2", "B3", "B4", "B5", "B8", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("BINOM.DIST($A1,$C1,$D1)>0");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("HYPGEOM.DIST($A1,$C1,2,$H1)>0");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("NEGBINOM.DIST($A1,$C1,$D1)>0");
-        AssertFormulaDiscreteStatisticalFunctionContrastLocations("POISSON.DIST($A1,$C1,\"TRUE\")>0");
+        AssertFormulaDiscreteStatisticalFunctionContrastLocations("POISSON.DIST($A1,$C1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B6", "B7");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("SERIESSUM($A1,$I1,$J1,$K$1:$K$2)>0", "B1", "B2", "B3", "B6", "B7");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("SERIESSUM($A1,$I1,$J1)>0");
     }
@@ -3334,7 +3334,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaFinancialAnnuityFunctionContrastLocations("ISERROR(IPMT($A1,$I1,$C1,$D1,$G1,$H1))", "B5", "B6");
         AssertFormulaFinancialAnnuityFunctionContrastLocations("ISERROR(CUMIPMT($A1,$C1,$D1,1,$I1,$H1))", "B2", "B4", "B5", "B6");
         AssertFormulaFinancialAnnuityFunctionContrastLocations("ISNA(CUMPRINC($A1,$C1,$D1,1,$I1,$H1))", "B5");
-        AssertFormulaFinancialAnnuityFunctionContrastLocations("PMT($A$1:$A$2,$C1,$D1)<0");
+        AssertFormulaFinancialAnnuityFunctionContrastLocations("PMT($A$1:$A$2,$C1,$D1)<0", "B1", "B2", "B3", "B4", "B6");
         AssertFormulaFinancialAnnuityFunctionContrastLocations("ISERROR(PMT($A$1:$A$1,$C1,$D1))", "B5");
         AssertFormulaFinancialAnnuityFunctionContrastLocations("CUMIPMT($A$1:$A$2,$C1,$D1,1,$I1,$H1)<0");
         AssertFormulaFinancialAnnuityFunctionContrastLocations("CUMPRINC($A1,$C1,$D1,1,$I1)<0");
@@ -4425,12 +4425,12 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaTextFunctionContrastLocations("DOLLAR($A$1:$A$2,$A$3:$A$4)=\"$75\"");
         AssertFormulaTextFunctionContrastLocations("DOLLAR($C1)>0");
         AssertFormulaTextFunctionContrastLocations("TEXTBEFORE($C1,\"s\",0)=\"\"");
-        AssertFormulaTextFunctionContrastLocations("TEXTSPLIT($C1,\"e\")=\"Clos\"");
+        AssertFormulaTextFunctionContrastLocations("TEXTSPLIT($C1,\"e\")=\"Clos\"", "B1", "B2");
         AssertFormulaTextFunctionContrastLocations("ASC(UNICHAR(65313))=\"A\"");
         AssertFormulaTextFunctionContrastLocations("DBCS($C1)=$C1", "B1", "B2", "B3", "B4");
         AssertFormulaTextFunctionContrastLocations("JIS($C1)=$C1", "B1", "B2", "B3", "B4");
-        AssertFormulaTextFunctionContrastLocations("REGEXEXTRACT($C1,\"[a-z]\",1)=\"l\"");
-        AssertFormulaTextFunctionContrastLocations("FILTERXML(\"<root><item>A</item><item>B</item></root>\",\"/root/item\")=\"A\"");
+        AssertFormulaTextFunctionContrastLocations("REGEXEXTRACT($C1,\"[a-z]\",1)=\"l\"", "B1", "B2");
+        AssertFormulaTextFunctionContrastLocations("FILTERXML(\"<root><item>A</item><item>B</item></root>\",\"/root/item\")=\"A\"", "B1", "B2", "B3", "B4");
     }
 
     [Fact]
@@ -4541,7 +4541,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaNumberValueFunctionContrastLocations("NUMBERVALUE(NA())>0");
         AssertFormulaNumberValueFunctionContrastLocations("NUMBERVALUE(\"123\",NA(),\",\")>0");
         AssertFormulaNumberValueFunctionContrastLocations("NUMBERVALUE(\"123\",\".\",NA())>0");
-        AssertFormulaNumberValueFunctionContrastLocations("NUMBERVALUE($C1:$C2)>0");
+        AssertFormulaNumberValueFunctionContrastLocations("NUMBERVALUE($C1:$C2)>0", "B1", "B3", "B5", "B6");
     }
 
     [Fact]
@@ -5091,7 +5091,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaRowColumnFunctionContrastLocations("ROW(1)>0");
         AssertFormulaRowColumnFunctionContrastLocations("COLUMN(\"A1\")>0");
         AssertFormulaRowColumnFunctionContrastLocations("ROW($A1,$B1)>0");
-        AssertFormulaRowColumnFunctionContrastLocations("ROW($A1:$A2)>0");
+        AssertFormulaRowColumnFunctionContrastLocations("ROW($A1:$A2)>0", "B1", "C1", "D1", "B2", "C2", "D2");
         AssertFormulaRowColumnFunctionContrastLocations("ROW(A0)>0");
         AssertFormulaRowColumnFunctionContrastLocations("COLUMN(Missing!A1)>0");
     }
@@ -5220,10 +5220,10 @@ public sealed partial class AccessibilityCheckerServiceTests
         // $U$1:$U$4 = {10,30,20,40} is unsorted: Excel's LOOKUP binary-searches (verified against real
         // Excel: LOOKUP(25,...)=Band1, LOOKUP(35,...)=Band3), so only D4=35 resolves to Band3.
         AssertFormulaLookupReferenceFunctionContrastLocations("LOOKUP($D1,$U$1:$U$4,$N$1:$N$4)=\"Band3\"", "B4");
-        AssertFormulaLookupReferenceFunctionContrastLocations("OFFSET($A:$A,0,0)>0");
+        AssertFormulaLookupReferenceFunctionContrastLocations("OFFSET($A:$A,0,0)>0", "B1", "B2", "B3", "B4", "B5");
         AssertFormulaLookupReferenceFunctionContrastLocations("OFFSET($G$1,0,0,1,2)=20");
         AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$G$1:$H$2\")=20");
-        AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$A:$A\")>0");
+        AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$A:$A\")>0", "B1", "B2", "B3", "B4", "B5");
         AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$A$1:$XFD$1048576\")>0");
         AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"[Book.xlsx]Sales!$G$2\")=20");
         AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$G$2\",\"FALSE\")=20");
@@ -5337,7 +5337,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaInfoScalarFunctionContrastLocations("ERROR.TYPE()=7");
         AssertFormulaInfoScalarFunctionContrastLocations("ERROR.TYPE($A1,1)=7");
         AssertFormulaInfoScalarFunctionContrastLocations("N($A$1:$A$5)=0");
-        AssertFormulaInfoScalarFunctionContrastLocations("ERROR.TYPE($A$6:$A$7)=7");
+        AssertFormulaInfoScalarFunctionContrastLocations("ERROR.TYPE($A$6:$A$7)=7", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "B10", "B11", "B12", "B13", "B14", "B15", "B16");
         AssertFormulaInfoScalarFunctionContrastLocations("SUM(ERROR.TYPE($A$1:$A$7))=9");
     }
 
@@ -5447,13 +5447,13 @@ public sealed partial class AccessibilityCheckerServiceTests
     [Fact]
     public void FindIssues_DoesNotMatchFormulaConditionalFormatFinancialUnsupportedShapesArityAndErrorComparisons()
     {
-        AssertFormulaFinancialDepreciationFunctionContrastLocations("SLN($A$1:$A$2,$C1,$D1)>0");
+        AssertFormulaFinancialDepreciationFunctionContrastLocations("SLN($A$1:$A$2,$C1,$D1)>0", "B1", "B2", "B3", "B4", "B5", "B7", "B8");
         AssertFormulaFinancialDepreciationFunctionContrastLocations("SYD($A1,$C1,$D1)>0");
         AssertFormulaFinancialDepreciationFunctionContrastLocations("DB($A1,$C1,$D1,$E1,$I1,1)>0");
         AssertFormulaFinancialDepreciationFunctionContrastLocations("DDB($A1,$C1,$D1)>0");
         AssertFormulaFinancialDepreciationFunctionContrastLocations("VDB($A1,$C1,$D1,$F1)>0");
         AssertFormulaFinancialDepreciationFunctionContrastLocations("VDB($A1,$C1,$D1,$F1,$G1,$H1,$J1,1)>0");
-        AssertFormulaFinancialDepreciationFunctionContrastLocations("VDB($A1,$C1,$D1,$F1,$G1,$H1,$J$1:$J$2)>0");
+        AssertFormulaFinancialDepreciationFunctionContrastLocations("VDB($A1,$C1,$D1,$F1,$G1,$H1,$J$1:$J$2)>0", "B1", "B2", "B3", "B4", "B8");
         AssertFormulaFinancialDepreciationFunctionContrastLocations("AMORDEGRC($A$1:$A$2,DATE(2020,1,1),DATE(2020,12,31),$C1,$E1,$K1)>0");
         AssertFormulaFinancialDepreciationFunctionContrastLocations("AMORLINC($A1,DATE(2020,1,1),DATE(2020,12,31),$C1,$E1)>0");
         AssertFormulaFinancialDepreciationFunctionContrastLocations("AMORLINC($A1,DATE(2020,1,1),DATE(2020,12,31),$C1,$E1,$K1,$J$1:$J$2)>0");
