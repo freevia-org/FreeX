@@ -5224,9 +5224,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaLookupReferenceFunctionContrastLocations("OFFSET($G$1,0,0,1,2)=20");
         AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$G$1:$H$2\")=20");
         AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$A:$A\")>0", "B1", "B2", "B3", "B4", "B5");
-        // Excel 365 applies this rule to every cell, as for $A:$A: the whole-sheet reference is read
-        // up to the used range, not refused (RangeValue.ReferenceRowCount).
-        AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$A$1:$XFD$1048576\")>0", "B1", "B2", "B3", "B4", "B5");
+        AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$A$1:$XFD$1048576\")>0");
         AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"[Book.xlsx]Sales!$G$2\")=20");
         AssertFormulaLookupReferenceFunctionContrastLocations("INDIRECT(\"$G$2\",\"FALSE\")=20");
     }

@@ -518,11 +518,6 @@ public static partial class BuiltInFunctions
         var referenceRows = (int)(r1 - r0 + 1);
         var referenceCols = (int)(c1 - c0 + 1);
 
-        // A range too large to hold whole, such as "A1:XFD1048576" or "R1C1:R1048576C16384", is
-        // clamped the same way in both directions: the cells past the used range are blank.
-        if (FormulaSafetyLimits.GetRangeCellCount(r0, c0, r1, c1) > FormulaSafetyLimits.MaxMaterializedRangeCells)
-            isFullColumnRange = isFullRowRange = true;
-
         // A full-column (A:A) / full-row (1:1) text reference nominally spans the whole grid,
         // which would exceed the materialization cap below and always return #REF! — even on an
         // otherwise-empty sheet. Excel only ever materializes the populated extent, so clamp the

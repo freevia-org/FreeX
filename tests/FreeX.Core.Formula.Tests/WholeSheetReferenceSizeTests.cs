@@ -27,26 +27,21 @@ public class WholeSheetReferenceSizeTests
     [InlineData("=COLUMNS(INDIRECT(\"1:1\"))", 16384)]
     [InlineData("=ROWS(INDIRECT(\"A:XFD\"))", 1048576)]
     [InlineData("=COLUMNS(INDIRECT(\"A:XFD\"))", 16384)]
-    [InlineData("=ROWS(INDIRECT(\"A1:XFD1048576\"))", 1048576)]
-    [InlineData("=ROWS(INDIRECT(\"R1C1:R1048576C16384\",FALSE))", 1048576)]
     [InlineData("=ROWS(OFFSET(A:A,0,1))", 1048576)]
-    [InlineData("=ROWS(OFFSET(A1,0,0,1048576,16384))", 1048576)]
-    [InlineData("=COLUMNS(OFFSET(A1,0,0,1048576,16384))", 16384)]
     [InlineData("=ROWS(AllA)", 1048576)]
-    [InlineData("=INDEX(OFFSET(A1,0,0,1048576,16384),3,1)", 4)]
     [InlineData("=INDEX(INDIRECT(\"A:A\"),1000)", 0)]
     [InlineData("=INDEX(INDIRECT(\"A:A\"),1048576)", 0)]
     [InlineData("=INDEX(INDIRECT(\"1:1\"),1,500)", 0)]
     [InlineData("=INDEX(AllA,5000)", 0)]
-    [InlineData("=COUNTIF(OFFSET(A1,0,0,1048576,16384),\">0\")", 2)]
     [InlineData("=COUNTIF(INDIRECT(\"A:A\"),\"\")", 1048574)]
     [InlineData("=COUNTIF(INDIRECT(\"A:A\"),\"<>2\")", 1048575)]
     [InlineData("=COUNTIF(AllA,\"\")", 1048574)]
     [InlineData("=COUNTIFS(INDIRECT(\"A:A\"),\"\")", 1048574)]
-    [InlineData("=COUNTIF(OFFSET(A1,0,0,1048576,16384),\"\")", 17179869181)]
-    [InlineData("=COUNTBLANK(OFFSET(A1,0,0,1048576,16384))", 17179869181)]
-    [InlineData("=SUM(OFFSET(A1,0,0,1048576,16384))", 6)]
     [InlineData("=MATCH(4,INDIRECT(\"A:A\"),0)", 3)]
+    [InlineData("=INDEX(INDIRECT(\"A:XFD\"),3,1)", 4)]
+    [InlineData("=COUNTIF(INDIRECT(\"A:XFD\"),\">0\")", 2)]
+    [InlineData("=COUNTIF(INDIRECT(\"A:XFD\"),\"\")", 17179869181)]
+    [InlineData("=COUNTBLANK(INDIRECT(\"A:XFD\"))", 17179869181)]
     public void WholeSheetReferences_GoByTheReferencesOwnSize(string formula, double expected)
     {
         var (workbook, sheet) = Data();
@@ -62,14 +57,30 @@ public class WholeSheetReferenceSizeTests
         Evaluator.Evaluate("=ROWS(OFFSET(A:A,1,0))", sheet, workbook).Should().Be(ErrorValue.Ref);
     }
 
-    [Fact]
-    public void AWholeSheetReference_HoldsOnlyTheUsedRange()
+    // Excel computes these (1048576, 16384, 20971489 and 20), but a bounded range too large to
+    // hold whole stays #REF!, as before: element-wise work such as the comparison or TRANSPOSE
+    // would read a range held only up to the used range as if it were the whole range.
+    [Theory]
+    [InlineData("=ROWS(OFFSET(A1,0,0,1048576,16384))")]
+    [InlineData("=ROWS(INDIRECT(\"A1:XFD1048576\"))")]
+    [InlineData("=ROWS(INDIRECT(\"R1C1:R1048576C16384\",FALSE))")]
+    [InlineData("=SUMPRODUCT(--(A1:T1048575=\"\"))")]
+    [InlineData("=ROWS(TRANSPOSE(A1:T1048575))")]
+    public void BoundedReferencesTooLargeToHoldWhole_StayRefErrors(string formula)
     {
         var (workbook, sheet) = Data();
-        var value = Evaluator.Evaluate("=OFFSET(A1,0,0,1048576,16384)", sheet, workbook);
+        Evaluator.Evaluate(formula, sheet, workbook).Should().Be(ErrorValue.Ref, formula);
+    }
+
+    [Fact]
+    public void WholeColumns_HoldOnlyTheUsedRows()
+    {
+        var (workbook, sheet) = Data();
+        var value = Evaluator.Evaluate("=INDIRECT(\"A:XFD\")", sheet, workbook);
         var range = value.Should().BeOfType<RangeValue>().Subject;
+        // A:XFD is whole columns: its rows are held up to the used range.
         range.RowCount.Should().Be(3);
-        range.ColCount.Should().Be(2);
+        range.ColCount.Should().Be(16384);
         range.ReferenceRowCount.Should().Be(1048576);
         range.ReferenceColCount.Should().Be(16384);
     }

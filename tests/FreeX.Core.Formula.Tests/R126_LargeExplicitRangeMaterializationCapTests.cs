@@ -138,27 +138,24 @@ public sealed class R126_LargeExplicitRangeMaterializationCapTests
     }
 
     [Fact]
-    public void Index_ExplicitBoundedRangeOverTheCap_HoldsOnlyTheUsedRange()
+    public void Index_TrulyExcessiveExplicitBoundedRange_StillReturnsRefError_NoRegression()
     {
-        // 20 columns (A:T) x 1,048,575 rows = 20,971,500 cells, over the 16,777,216 cap. Excel 365
-        // gives 1 here. The cells past the sheet's used range are blank, so only those up to it are
-        // held, as for A:A (RangeValue.ReferenceRowCount): memory stays bounded by the used range.
-        // The end row is one less than CellAddress.MaxRow, so this is not the full-column case,
-        // and the 4-argument form keeps INDEX off its direct-cell fast path.
+        // No-regression sibling: the raised cap must still reject a genuinely pathological
+        // explicit range once its product exceeds the new 16,777,216 ceiling: 20 columns (A:T) x
+        // 1,048,575 rows = 20,971,500 cells. The end row is deliberately ONE LESS than
+        // CellAddress.MaxRow (not the literal max-row sentinel) so ClampOpenEndedRangeToUsed's
+        // full-column/full-row heuristic does NOT fire and shrink it first. The 4-argument
+        // area_num form (area_num=1) is used to force INDEX past its coordinate-only direct-cell
+        // fast path (TryEvaluateIndexDirectRange, which has no arm for 4 arguments) into the
+        // generic registry Index() implementation, whose range argument is wrapped via
+        // BuildRangeValueOrError -- so this genuinely exercises the materialization-cap check
+        // instead of the always-uncapped single-cell fast path, preserving the original
+        // memory-safety intent of the cap against a truly excessive explicit bounded range.
         var (wb, sheet) = MakeWb((1, 1, new NumberValue(1)));
 
-        _eval.Evaluate($"=INDEX(A1:T{CellAddress.MaxRow - 1},1,1,1)", sheet, wb).Should().Be(new NumberValue(1));
-        _eval.Evaluate($"=ROWS(INDEX(A1:T{CellAddress.MaxRow - 1},0,1,1))", sheet, wb).Should().Be(new NumberValue(CellAddress.MaxRow - 1));
-    }
+        var result = _eval.Evaluate($"=INDEX(A1:T{CellAddress.MaxRow - 1},1,1,1)", sheet, wb);
 
-    [Fact]
-    public void Index_ExplicitBoundedRangeOverTheCapWithinTheUsedRange_StillReturnsRefError()
-    {
-        // The cap still guards memory when the used range itself is that large.
-        var (wb, sheet) = MakeWb((1, 1, new NumberValue(1)));
-        sheet.SetCell(new CellAddress(sheet.Id, CellAddress.MaxRow - 1, 20), new NumberValue(2));
-
-        _eval.Evaluate($"=INDEX(A1:T{CellAddress.MaxRow - 1},1,1,1)", sheet, wb).Should().Be(ErrorValue.Ref);
+        result.Should().Be(ErrorValue.Ref);
     }
 
     [Fact]
