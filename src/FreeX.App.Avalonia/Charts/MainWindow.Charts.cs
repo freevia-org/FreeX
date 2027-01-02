@@ -141,58 +141,14 @@ public sealed partial class MainWindow
         var pinnedRows = splitRow is { } splitRowIndex
             ? splitRowIndex > 0 ? splitRowIndex - 1 : 0
             : frozenRows;
+        var columnScale = _session.IsShowingFormulas ? 2d : 1d;
         var horizontal = (
-            Body: SumChartColumnPixels(sheet, pinnedCols + 1, origin.LeftCol > pinnedCols
-                ? origin.LeftCol - pinnedCols - 1
-                : 0),
-            PinnedBand: SumChartColumnPixels(sheet, 1, pinnedCols));
+            Body: SumDrawingColumns(sheet, pinnedCols + 1, Math.Max(pinnedCols + 1, origin.LeftCol)) * columnScale,
+            PinnedBand: SumDrawingColumns(sheet, 1, pinnedCols + 1) * columnScale);
         var vertical = (
-            Body: SumChartRowPixels(sheet, pinnedRows + 1, origin.TopRow > pinnedRows
-                ? origin.TopRow - pinnedRows - 1
-                : 0),
-            PinnedBand: SumChartRowPixels(sheet, 1, pinnedRows));
+            Body: SumDrawingRows(sheet, pinnedRows + 1, Math.Max(pinnedRows + 1, origin.TopRow)),
+            PinnedBand: SumDrawingRows(sheet, 1, pinnedRows + 1));
         return (horizontal, vertical);
-    }
-
-    private static double SumChartColumnPixels(Sheet sheet, uint firstColumn, uint count)
-    {
-        double width = 0;
-        for (var offset = 0u; offset < count; offset++)
-        {
-            var column = firstColumn + offset;
-            if (!sheet.IsColEffectivelyHidden(column))
-                width += ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth));
-        }
-
-        return width;
-    }
-
-    private static double SumChartRowPixels(Sheet sheet, uint firstRow, uint count)
-    {
-        if (count == 0)
-            return 0;
-
-        var lastRow = (ulong)firstRow + count - 1;
-        var height = count * sheet.DefaultRowHeight;
-        foreach (var (row, customHeight) in sheet.RowHeights)
-        {
-            if (row >= firstRow && row <= lastRow)
-                height += customHeight - sheet.DefaultRowHeight;
-        }
-
-        if (sheet.HiddenRows.Count + sheet.FilterHiddenRows.Count + sheet.GroupHiddenRows.Count > 0)
-        {
-            var hiddenRows = new HashSet<uint>(sheet.HiddenRows);
-            hiddenRows.UnionWith(sheet.FilterHiddenRows);
-            hiddenRows.UnionWith(sheet.GroupHiddenRows);
-            foreach (var row in hiddenRows)
-            {
-                if (row >= firstRow && row <= lastRow)
-                    height -= sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight);
-            }
-        }
-
-        return height;
     }
 
     private ChartLayoutRequestBuilder.ChartCellValueAccessor BuildChartSourceAccessor(

@@ -117,6 +117,15 @@ public static class ChartTypeSupport
     public static bool SupportsComboLineOverlay(ChartModel chart) =>
         SupportsComboLineOverlay(chart.Type) && GetDataSeriesCount(chart) >= 2;
 
+    /// <summary>
+    /// Whether the chart can draw some of its series as XY series over its category axis
+    /// (<see cref="ChartModel.ComboScatterSeriesIndexes"/>): a column or area chart, as for a line
+    /// overlay, or a line chart that is not stacked (Excel's line + XY combo).
+    /// </summary>
+    public static bool SupportsComboScatterOverlay(ChartModel chart) =>
+        SupportsComboLineOverlay(chart) ||
+        chart.Type == ChartType.Line && !IsStackedLine(chart) && GetDataSeriesCount(chart) >= 2;
+
     public static bool SupportsXAxisLogScale(ChartType type) =>
         type is ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar or ChartType.ThreeDBar or ChartType.Scatter or ChartType.Bubble;
 

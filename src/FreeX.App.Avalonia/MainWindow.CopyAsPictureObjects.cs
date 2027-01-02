@@ -363,9 +363,9 @@ public sealed partial class MainWindow
             if (!chart.IsVisible || !ChartLayoutEngine.IsSupported(chart.Type))
                 continue;
 
-            var width = Math.Max(1, chart.Width * zoomFactor);
-            var height = Math.Max(1, chart.Height * zoomFactor);
-            var inset = Math.Min(28 * zoomFactor, Math.Min(width, height) / 4);
+            var width = Math.Max(1, chart.Width);
+            var height = Math.Max(1, chart.Height);
+            var inset = Math.Min(28, Math.Min(width, height) / 4);
             var plotArea = new PlotRect(inset, inset, Math.Max(1, width - (2 * inset)), Math.Max(1, height - (2 * inset)));
 
             var sourceSheetId = chart.DataRange.Start.Sheet;
@@ -386,12 +386,20 @@ public sealed partial class MainWindow
 
             try
             {
-                var visual = AvaloniaChartVisualFactory.Render(
+                var chartCanvas = AvaloniaChartVisualFactory.Render(
                     chart,
                     request,
                     _session.Workbook.Theme,
                     width,
                     height).Canvas;
+                Control visual = zoomFactor == 1 ? chartCanvas : new Viewbox
+                {
+                    Width = width * zoomFactor,
+                    Height = height * zoomFactor,
+                    Stretch = Stretch.Fill,
+                    Child = chartCanvas,
+                    IsHitTestVisible = false
+                };
                 AutomationProperties.SetAutomationId(visual, $"ScreenPictureChart{chart.Id:N}");
                 Canvas.SetLeft(visual, (chart.Left - originLeft) * zoomFactor);
                 Canvas.SetTop(visual, (chart.Top - originTop) * zoomFactor);
