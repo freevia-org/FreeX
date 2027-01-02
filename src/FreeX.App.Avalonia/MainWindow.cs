@@ -7909,13 +7909,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     {
         var sheet = _session.ActiveSheet;
         var offset = showHeadings ? 1 : 0;
+        // Frozen columns and split columns both separate independently projected bands.
+        // A scrolled body can skip logical columns between the two bands.
         var splitColumnCount = _session.Viewport.SplitPanes?.LeftColumns.Count ?? 0;
+        var frozenColumns = _session.GetEffectiveFrozenCols();
+        var bandColumnCount = splitColumnCount > 0
+            ? splitColumnCount
+            : columns.TakeWhile(column => column.Col <= frozenColumns).Count();
         for (var ri = 0; ri < rows.Count; ri++)
         for (var ci = 0; ci < columns.Count; ci++)
         {
             var row = rows[ri].Row;
             var col = columns[ci].Col;
-            var isBandStart = ci == 0 || ci == splitColumnCount;
+            var isBandStart = ci == 0 || ci == bandColumnCount;
             if (!isBandStart)
             {
                 var cellAtColumn = sheet.GetCell(new CellAddress(sheet.Id, row, col));
@@ -7936,7 +7942,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 cell.ConditionalDataBar is { ShowValue: false })
                 continue;
             var last = ci;
-            var bandEnd = ci < splitColumnCount ? splitColumnCount : columns.Count;
+            var bandEnd = ci < bandColumnCount ? bandColumnCount : columns.Count;
             while (last + 1 < bandEnd && columns[last + 1].Col <= span.End)
                 last++;
             var style = cell.Style;
