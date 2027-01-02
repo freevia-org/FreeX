@@ -1053,7 +1053,7 @@ public sealed partial class FormulaEvaluator
     }
 
     // The most cells past the held ones an aggregate without a run path (OmittedCellRunValue)
-    // gets one by one: more than four whole columns use only the held cells, as before.
+    // gets one by one: past four whole columns, such an aggregate is #REF!.
     private const long MaxListedOmittedCells = 1L << 22;
 
     // An array computed from a reference past the used range, such as A:A="" or A:A+1, holds only
@@ -1084,8 +1084,13 @@ public sealed partial class FormulaEvaluator
             return;
         }
 
+        // Past the cap, a number from the held cells alone would be wrong: the result is #REF!,
+        // as for any other range too large to hold (FormulaSafetyLimits).
         if (count > MaxListedOmittedCells)
+        {
+            expandedArgs.Add(new RangeMaterializationErrorValue(ErrorValue.Ref));
             return;
+        }
         expandedArgs.EnsureCapacity(expandedArgs.Count + (int)count);
         for (long i = 0; i < count; i++)
             expandedArgs.Add(value);

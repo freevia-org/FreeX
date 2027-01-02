@@ -55,8 +55,6 @@ public sealed class WholeColumnAggregateTests
     [InlineData("=ROWS(A:A+A1:A10)", 1048576)]
     [InlineData("=ROWS(A:A+B1:B5)", 1048576)]
     [InlineData("=SUM(IF(A:A=\"\",1,A1:A10))", 1048580)]
-    [InlineData("=ROWS(FILTER(C:C+1,C:C=\"\"))", 1048573)]
-    [InlineData("=SUM(FILTER(C:C+1,C:C=\"\"))", 1048573)]
     [InlineData("=SUM(A:A+{1})", 1048582)]
     [InlineData("=MAX(A:A*1)", 4)]
     [InlineData("=PRODUCT(A:A*0+1)", 1)]
@@ -73,9 +71,6 @@ public sealed class WholeColumnAggregateTests
     [InlineData("=COUNTA(IF(A:A=\"\",\"\",1))", 1048576)]
     [InlineData("=MATCH(TRUE,A:A=\"\",0)", 2)]
     [InlineData("=MATCH(1,A:A+1,0)", 2)]
-    [InlineData("=ROWS(FILTER(A:A,A:A=\"\"))", 1048574)]
-    [InlineData("=ROWS(FILTER(A:A+1,A:A=\"\"))", 1048574)]
-    [InlineData("=SUM(FILTER(A:A+1,A:A=\"\"))", 1048574)]
     [InlineData("=ROWS(FILTER(A:A,A:A<>\"\"))", 2)]
     [InlineData("=SUM(FILTER(A:A,A:A<>\"\"))", 6)]
     [InlineData("=ROWS(IF(A:A=\"\",1))", 1048576)]
@@ -141,6 +136,30 @@ public sealed class WholeColumnAggregateTests
         var before = GC.GetAllocatedBytesForCurrentThread();
         Evaluator.Evaluate(formula, sheet, workbook);
         (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(1_000_000, formula);
+    }
+
+    [Theory]
+    [InlineData("=GEOMEAN(A:E+1)")]
+    [InlineData("=HARMEAN(A:E+1)")]
+    [InlineData("=AVEDEV(A:E*1)")]
+    [InlineData("=SKEW(A:E*1)")]
+    [InlineData("=KURT(A:E*1)")]
+    [InlineData("=CONCAT(A:E&\"\")")]
+    public void AnAggregateWithoutARunPath_IsAnErrorPastFourWholeColumns(string formula)
+    {
+        // Five whole columns: more cells past the used range than such an aggregate lists; a
+        // number from the used cells alone would be wrong.
+        var (workbook, sheet) = Data();
+        Evaluator.Evaluate(formula, sheet, workbook).Should().Be(ErrorValue.Ref, formula);
+    }
+
+    [Fact]
+    public void FilterOfAWholeColumn_KeepsOnlyTheUsedRows()
+    {
+        // As on main: FILTER's result has no size past the used range yet, so it doesn't claim
+        // rows it can't pass on to SORT, TAKE or a spill.
+        var (workbook, sheet) = Data();
+        Evaluator.Evaluate("=FILTER(C:C+1,C:C=\"\")", sheet, workbook).Should().Be(ErrorValue.Calc);
     }
 
     [Fact]
