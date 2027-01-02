@@ -24,7 +24,7 @@ public sealed partial class WorkbookSession
         return AuthorizeProtectedEdit([new GridRange(cell, cell)], grouped: false);
     }
 
-    public WorkbookCellEditResult ExecuteImportCommand(ImportSheetCommand command, IWorkbookCommand metadataCommand)
+    public WorkbookCellEditResult ExecuteImportCommand(ImportSheetCommand command, IWorkbookCommand metadataCommand, bool preserveSelection = false)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(metadataCommand);
@@ -36,7 +36,8 @@ public sealed partial class WorkbookSession
                 return failure;
         }
 
-        return ExecuteReviewCommand(new CompositeWorkbookCommand("Import Data", [command, metadataCommand]));
+        var composite = new CompositeWorkbookCommand("Import Data", [command, metadataCommand]);
+        return preserveSelection ? ExecuteCommandPreservingSelection(composite) : ExecuteReviewCommand(composite);
     }
 
     public WorkbookCellEditResult ExecuteTextToColumns(GridRange sourceRange, TextToColumnsDialogResult options)

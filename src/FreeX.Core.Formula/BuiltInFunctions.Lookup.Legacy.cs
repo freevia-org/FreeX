@@ -442,6 +442,19 @@ public static partial class BuiltInFunctions
         if (args.Count == 2 && lookupVec.RowCount > 1 && lookupVec.ColCount > 1)
             return LookupArrayForm(args[0], lookupVec);
 
+        // Excel refuses a two-dimensional result vector with #N/A. A two-dimensional lookup vector
+        // is searched along its first row when it is wider than tall, otherwise along its first
+        // column, as in the array form; the result still comes from the third argument.
+        if (args.Count > 2 && args[2] is RangeValue { RowCount: > 1, ColCount: > 1 })
+            return ErrorValue.NA;
+        if (args.Count > 2 && lookupVec.RowCount > 1 && lookupVec.ColCount > 1)
+        {
+            var searched = lookupVec.ColCount > lookupVec.RowCount
+                ? LookupRangeVector.Row(lookupVec, 0)
+                : LookupRangeVector.Column(lookupVec, 0);
+            return LookupVectorForm(args[0], searched, LookupValueVector.FromValue(args[2]));
+        }
+
         if (LookupRangeVector.TryCreate(lookupVec, out var lookupVector))
         {
             var resultVector = args.Count > 2
