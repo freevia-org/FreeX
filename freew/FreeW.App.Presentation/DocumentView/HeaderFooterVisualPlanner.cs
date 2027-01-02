@@ -258,6 +258,13 @@ public static class HeaderFooterVisualPlanner
             else if (field.Keyword == "STYLEREF")
                 resolved = context.ResolveStyleReference?.Invoke(field) is { Length: > 0 } styleText
                     ? styleText : run.Text;
+            else if (field.Keyword is "DOCPROPERTY" or "DOCVARIABLE" or "LASTSAVEDBY"
+                && field.NestedFields is not { Count: > 0 })
+            {
+                // Render a detached run so refreshing metadata never changes the stored field result.
+                var displayRun = new Run(run.Text, run.Formatting) { ComplexField = field };
+                resolved = ComplexFieldEngine.Recompute(context.Document, -1, displayRun);
+            }
             else if (ComplexFieldEngine.HasIntegerFieldPicture(field.Instruction))
             {
                 var number = field.Keyword switch
