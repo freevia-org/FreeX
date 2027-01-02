@@ -1,4 +1,5 @@
 using System.Text;
+using Free.Shared.Drawing;
 using System.Linq;
 using FreeP.Core.IO;
 using FreeP.Core.Model;
@@ -268,23 +269,43 @@ public static class PresentationClipboardContentFactory
     {
         ArgumentNullException.ThrowIfNull(shapes);
         var parts = new List<string>();
-        foreach (var shape in shapes)
+        void Collect(SlideShape shape)
         {
-            if (shape.TextBody is null)
-                continue;
+            if (shape.Kind == SlideShapeKind.Group)
+            {
+                foreach (var child in shape.Children)
+                    Collect(child);
+                return;
+            }
 
-            var shapeText = string.Join(
-                Environment.NewLine,
-                shape.TextBody.Paragraphs.Select(paragraph =>
-                    string.Concat(paragraph.Runs.Select(run => run.Text ?? string.Empty))));
+            if (shape.Kind == SlideShapeKind.Table && shape.Table is { } table)
+            {
+                var rows = table.Rows.Select(row => string.Join("\t", row.Cells.Select(cell =>
+                    QuoteTsv(cell.HMerge || cell.VMerge ? string.Empty : BodyText(cell.TextBody)))));
+                var tableText = string.Join(Environment.NewLine, rows);
+                if (!string.IsNullOrEmpty(tableText))
+                    parts.Add(tableText);
+                return;
+            }
+
+            var shapeText = BodyText(shape.TextBody);
             if (!string.IsNullOrEmpty(shapeText))
                 parts.Add(shapeText);
         }
+        foreach (var shape in shapes)
+            Collect(shape);
 
         return parts.Count == 0
             ? null
             : string.Join(Environment.NewLine + Environment.NewLine, parts);
     }
+
+    private static string BodyText(TextBody? body) => body is null ? string.Empty :
+        string.Join(Environment.NewLine, body.Paragraphs.Select(paragraph =>
+            string.Concat(paragraph.Runs.Select(run => run.Text))));
+
+    private static string QuoteTsv(string text) =>
+        text.IndexOfAny(['\t', '\r', '\n', '"']) < 0 ? text : "\"" + text.Replace("\"", "\"\"") + "\"";
 }
 
 public enum PresentationClipboardPasteSource
