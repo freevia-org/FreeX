@@ -12,7 +12,8 @@ public sealed class VisualEvidencePageLayoutShotSourceTests
         source.Should().Contain("--input-docx requires an existing .docx path.");
         source.Should().Contain("--input-page-count requires a positive integer.");
         source.Should().Contain("--input-output-stem requires a non-empty value.");
-        source.Should().Contain("return RenderInputDocx(outDir, inputDocxCapture);");
+        source.Should().Contain("return RenderInputDocx(outDir, inputDocxCapture, inputPaginationReport);");
+        source.Should().Contain("actualPageCount = fullView.PageCount");
         source.Should().Contain("var sourceDocument = DocxReader.Read(input.FullPath);");
         source.Should().Contain("forceWordComparablePageSurface: true");
         source.Should().Contain("bypassFixtureSource: true");
