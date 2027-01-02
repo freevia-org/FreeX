@@ -475,10 +475,38 @@ public static class PageBreakPreviewLayoutPlanner
         if (range.End.Col < columns[0].Col || range.Start.Col > columns[^1].Col)
             return false;
 
-        var isTopEdgeVisible = TryFindRowTop(rows, range.Start.Row, out var rowTop);
-        var isBottomEdgeVisible = TryFindRowBottom(rows, range.End.Row, out var rowBottom);
-        var isLeftEdgeVisible = TryFindColumnLeft(columns, range.Start.Col, out var columnLeft);
-        var isRightEdgeVisible = TryFindColumnRight(columns, range.End.Col, out var columnRight);
+        // Hidden rows and columns have no viewport metric. Find the displayed cells inside the
+        // range so a hidden boundary snaps to the next visible cell without expanding the
+        // rectangle across unrelated cells. A fully hidden range has no visible bounds.
+        RowMetric? firstRow = null, lastRow = null;
+        foreach (var row in rows)
+        {
+            if (row.Row < range.Start.Row || row.Row > range.End.Row)
+                continue;
+            firstRow ??= row;
+            lastRow = row;
+        }
+
+        ColMetric? firstColumn = null, lastColumn = null;
+        foreach (var column in columns)
+        {
+            if (column.Col < range.Start.Col || column.Col > range.End.Col)
+                continue;
+            firstColumn ??= column;
+            lastColumn = column;
+        }
+
+        if (firstRow is null || lastRow is null || firstColumn is null || lastColumn is null)
+            return false;
+
+        var isTopEdgeVisible = range.Start.Row >= rows[0].Row;
+        var isBottomEdgeVisible = range.End.Row <= rows[^1].Row;
+        var isLeftEdgeVisible = range.Start.Col >= columns[0].Col;
+        var isRightEdgeVisible = range.End.Col <= columns[^1].Col;
+        var rowTop = firstRow.TopOffset;
+        var rowBottom = lastRow.TopOffset + lastRow.Height;
+        var columnLeft = firstColumn.LeftOffset;
+        var columnRight = lastColumn.LeftOffset + lastColumn.Width;
 
         var top = isTopEdgeVisible
             ? rowTop + columnHeaderHeight
@@ -524,24 +552,6 @@ public static class PageBreakPreviewLayoutPlanner
         return false;
     }
 
-    private static bool TryFindRowBottom(IReadOnlyList<RowMetric> rows, uint row, out double bottom)
-    {
-        foreach (var metric in rows)
-        {
-            if (metric.Row == row)
-            {
-                bottom = metric.TopOffset + metric.Height;
-                return true;
-            }
-
-            if (metric.Row > row)
-                break;
-        }
-
-        bottom = 0;
-        return false;
-    }
-
     private static bool TryFindColumnLeft(IReadOnlyList<ColMetric> columns, uint column, out double left)
     {
         foreach (var metric in columns)
@@ -557,24 +567,6 @@ public static class PageBreakPreviewLayoutPlanner
         }
 
         left = 0;
-        return false;
-    }
-
-    private static bool TryFindColumnRight(IReadOnlyList<ColMetric> columns, uint column, out double right)
-    {
-        foreach (var metric in columns)
-        {
-            if (metric.Col == column)
-            {
-                right = metric.LeftOffset + metric.Width;
-                return true;
-            }
-
-            if (metric.Col > column)
-                break;
-        }
-
-        right = 0;
         return false;
     }
 }
