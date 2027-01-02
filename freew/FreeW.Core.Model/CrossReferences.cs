@@ -678,32 +678,48 @@ public static class CrossReferences
     // ListRestartCounter so the two never diverge. Empty when the paragraph is not a numbered item.
     private static string ParagraphNumberAt(TextDocument doc, int? blockIndex)
     {
-        if (blockIndex is not { } target)
+        if (blockIndex is not { } target || target < 0 || target >= doc.Blocks.Count
+            || doc.Blocks[target] is not Paragraph paragraph)
             return string.Empty;
+        return ParagraphNumberAt(doc, paragraph);
+    }
 
-        if (target >= 0 && target < doc.Blocks.Count
-            && doc.Blocks[target] is Paragraph { Formatting.ListKind: ListKind.MultiLevel })
-            return AuthoredHeadingNumber(doc, target, currentLevelOnly: true) ?? string.Empty;
-
-        var blocks = doc.Blocks;
+    private static string ParagraphNumberAt(TextDocument doc, Paragraph target)
+    {
         var counts = new int[MultiLevelListFormat.LevelCount];
-        for (var i = 0; i < blocks.Count; i++)
+        var multi = new MultiLevelListMarkerState(doc.MultiLevelList.NumberFormats, doc.MultiLevelList.LevelTexts);
+        var imported = new Dictionary<ImportedMultiLevelList, MultiLevelListMarkerState>();
+        foreach (var location in DocumentBodyParagraphs.Enumerate(doc))
         {
-            var paragraph = blocks[i] as Paragraph;
-            var numbered = paragraph?.Formatting.ListKind == ListKind.Number;
+            var paragraph = location.Paragraph;
+            var format = paragraph.Formatting;
+            var numbered = format.ListKind == ListKind.Number;
+            if (format.ListKind == ListKind.MultiLevel)
+            {
+                var state = multi;
+                if (format.ImportedMultiLevelList is { } definition)
+                {
+                    if (!imported.TryGetValue(definition, out var existing))
+                        imported[definition] = existing = new(definition.Formats, definition.Texts);
+                    state = existing;
+                }
+                state.Advance(format.ListLevel, format.ListStartOverride);
+                if (ReferenceEquals(paragraph, target))
+                    return state.NumberAt(format.ListLevel, currentLevelOnly: true);
+                continue;
+            }
             // A non-list paragraph does NOT reset the running count -- it simply leaves it untouched, the
             // same as DocumentListMarkerSequencePlanner's Advance(), which an interrupting paragraph never
             // calls (R132). Only an explicit ListStartOverride restarts the sequence.
             if (numbered)
             {
-                var level = Math.Clamp(paragraph!.Formatting.ListLevel, 0, counts.Length - 1);
-                counts[level] = ListRestartCounter.NextCount(counts[level], paragraph.Formatting.ListStartOverride);
+                var level = Math.Clamp(format.ListLevel, 0, counts.Length - 1);
+                counts[level] = ListRestartCounter.NextCount(counts[level], format.ListStartOverride);
                 Array.Clear(counts, level + 1, counts.Length - level - 1);
             }
-            if (i == target)
+            if (ReferenceEquals(paragraph, target))
             {
                 if (!numbered) return string.Empty;
-                var format = paragraph!.Formatting;
                 var count = counts[Math.Clamp(format.ListLevel, 0, counts.Length - 1)];
                 return format.ListMarkerText is not null || format.ListNumberFormat != ListNumberFormat.Decimal
                     ? MultiLevelListMarkerFormatter.FormatSingleLevelMarker(format.ListMarkerText, count, format.ListNumberFormat)
@@ -725,7 +741,9 @@ public static class CrossReferences
             CrossRefInsertAs.Text or CrossRefInsertAs.CaptionLabelAndNumber or CrossRefInsertAs.CaptionText
                 => TryBookmarkedText(doc, field.Target, out var bookmarkedText) ? bookmarkedText : cached,
             CrossRefInsertAs.HeadingNumber => NonEmptyOrCached(HeadingNumberAt(doc, targetBlock), cached),
-            CrossRefInsertAs.ParagraphNumber => NonEmptyOrCached(ParagraphNumberAt(doc, targetBlock), cached),
+            CrossRefInsertAs.ParagraphNumber => BookmarkPageResolution.Find(doc, field.Target) is
+                { StoryKind: DocumentFieldStoryKind.MainDocument } target
+                    ? NonEmptyOrCached(ParagraphNumberAt(doc, target.Paragraph), cached) : cached,
             // r174 remediation: previously AboveBelow(targetBlock, sourceBlockIndex) with no run
             // comparison at all, so two REF targets sharing sourceBlockIndex (e.g. two cells of the same
             // table) always answered "above" regardless of which one is textually first.
