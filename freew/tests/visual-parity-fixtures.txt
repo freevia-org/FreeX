@@ -6,3 +6,4 @@ freew-fidelity-corpus/files/tables/10-nested-table.docx
 freew-fidelity-corpus/files/section-note-reference/mixed-section-geometry.docx|2
 freew-fidelity-corpus/files/section-note-reference/mixed-section-nested-notes.docx|2
 freew-fidelity-corpus/files/section-note-reference/nested-table-footnotes.docx
+freew-fidelity-corpus/files/linked-frames.docx
