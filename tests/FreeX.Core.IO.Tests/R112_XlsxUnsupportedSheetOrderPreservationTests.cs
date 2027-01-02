@@ -46,7 +46,7 @@ public sealed class R112_XlsxUnsupportedSheetOrderPreservationTests
             var sheet = workbook.GetSheet("Data");
             sheet.Should().NotBeNull();
             sheet!.SetCell(new CellAddress(sheet.Id, 2, 2), new TextValue("R112 edit"));
-        });
+        }, asXlsm: true);
 
         AssertRoundTripCellValue(savedBytes, "Data", 2, 2, new TextValue("R112 edit"));
 
@@ -71,7 +71,7 @@ public sealed class R112_XlsxUnsupportedSheetOrderPreservationTests
             var sheet = workbook.GetSheet("Data");
             sheet.Should().NotBeNull();
             sheet!.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("R112 sibling edit"));
-        });
+        }, asXlsm: true);
 
         AssertRoundTripCellValue(savedBytes, "Data", 3, 1, new TextValue("R112 sibling edit"));
         AssertSourceSheetOrder(savedBytes, "Data", "Chart Sidecar", "Dialog Sidecar", "Macro Sidecar");
@@ -216,7 +216,9 @@ public sealed class R112_XlsxUnsupportedSheetOrderPreservationTests
         actualNames.Should().Equal(expectedNames);
     }
 
-    private static byte[] SaveAfterLoadingAndEditing(byte[] sourceBytes, Action<Workbook> edit)
+    // A macro sheet is kept by an .xlsm save; a plain .xlsx cannot hold one (Excel refuses such a
+    // file, and its own Save As .xlsx leaves the macro sheet out), so those saves leave it out.
+    private static byte[] SaveAfterLoadingAndEditing(byte[] sourceBytes, Action<Workbook> edit, bool asXlsm = false)
     {
         var adapter = new XlsxFileAdapter();
         using var source = new MemoryStream(sourceBytes, writable: false);
@@ -224,7 +226,10 @@ public sealed class R112_XlsxUnsupportedSheetOrderPreservationTests
         edit(workbook);
 
         using var saved = new MemoryStream();
-        adapter.Save(workbook, saved);
+        if (asXlsm)
+            new XlsmFileAdapter().Save(workbook, saved);
+        else
+            adapter.Save(workbook, saved);
         return saved.ToArray();
     }
 
