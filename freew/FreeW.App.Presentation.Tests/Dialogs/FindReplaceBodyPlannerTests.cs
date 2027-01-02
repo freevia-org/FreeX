@@ -653,6 +653,17 @@ public sealed class FindReplaceBodyPlannerTests
     }
 
     [Fact]
+    public void WildcardParagraphAndTabCodes_ReplaceAcrossTheBodyProjection()
+    {
+        var document = Doc(new Paragraph("alpha"), new Paragraph("beta\tgamma"));
+        var options = NoOptions with { UseWildcards = true };
+
+        Replace(document, new FindReplaceReplaceRequest("(alpha)^13(beta)^t", @"\2 / \1 ", options))
+            .ReplacedCount.Should().Be(1);
+        Text(document).Should().Equal("beta / alpha gamma");
+    }
+
+    [Fact]
     public void ParagraphMarkMatches_JoinParagraphs_IncludingAdjacentOnes()
     {
         var document = Doc(new Paragraph("alpha"), new Paragraph("beta"), new Paragraph("gamma"));

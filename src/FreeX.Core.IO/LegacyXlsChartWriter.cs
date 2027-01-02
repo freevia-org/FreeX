@@ -12,8 +12,8 @@ namespace FreeX.Core.IO;
 /// 97-2003 reads, built from the DrawingML the .xlsx writer makes of the chart, so both formats
 /// write the same series, titles and axes. Only the records Excel needs to draw the chart are
 /// written; Excel lays it out and gives it its automatic formatting, as for a chart it makes. A
-/// chart this writer cannot write as Excel would show it (a combination, a 3-D or stock chart)
-/// gives null, and the save names it.
+/// chart this writer cannot write as Excel would show it (more than two chart groups, a combination
+/// with a scatter or 3-D group, a Pie of Pie split by custom points) gives null, and the save names it.
 /// </summary>
 internal static class LegacyXlsChartWriter
 {
@@ -28,7 +28,8 @@ internal static class LegacyXlsChartWriter
         CatSerRange = 0x1020, ValueRange = 0x101F, Tick = 0x101E, AxisLineFormat = 0x1021, PlotArea = 0x1035,
         ChartFormat = 0x1014, Bar = 0x1017, Line = 0x1018, Pie = 0x1019, Area = 0x101A, Scatter = 0x101B,
         Radar = 0x103E, RadarArea = 0x1040, Legend = 0x1015, Text = 0x1025, ObjectLink = 0x1027,
-        SiIndex = 0x1065, Number = 0x0203, Label = 0x0204, PrintSize = 0x0033, SerFmt = 0x105D, Chart3DBarShape = 0x105F, PieFormat = 0x100B, AxcExt = 0x1062, Dimensions = 0x0200;
+        SiIndex = 0x1065, Number = 0x0203, Label = 0x0204, PrintSize = 0x0033, SerFmt = 0x105D, Chart3DBarShape = 0x105F, PieFormat = 0x100B, AxcExt = 0x1062, Dimensions = 0x0200,
+        Chart3d = 0x103A, SeriesList = 0x1016, Surface = 0x103F, BopPop = 0x1061, CrtLine = 0x101C, DropBar = 0x103D;
 
     /// <summary>The records of the chart's substream, BOF to EOF, or null when it cannot be written.</summary>
     public static List<(ushort Sid, byte[] Data)>? TryBuild(
@@ -69,29 +70,87 @@ internal static class LegacyXlsChartWriter
 
         var groups = plotArea.Elements()
             .Where(element => element.Name.Namespace == C && element.Name.LocalName.EndsWith("Chart", StringComparison.Ordinal))
+            .Select(element => new PlotGroup(element, element.Name.LocalName))
             .ToList();
-        if (groups.Count != 1)
+        if (groups.Count is 0 or > 2 || groups.Any(group => !IsWritableKind(group.Kind)))
             return null;
-        var group = groups[0];
-        var kind = group.Name.LocalName;
-        if (kind is not ("barChart" or "lineChart" or "pieChart" or "doughnutChart" or "areaChart" or "scatterChart"
-            or "radarChart" or "bubbleChart"))
+        // A combination chart: a 2-D column, bar, line or area group with another, on the same
+        // axes or on a secondary pair; a volume stock chart is a column group with a stock group.
+        if (groups.Count == 2 && groups.Any(group => group.Kind is not ("barChart" or "lineChart" or "areaChart" or "stockChart")))
+            return null;
+        if (groups.Any(group => group.Kind == "ofPieChart" &&
+                                group.Element.Element(C + "splitType")?.Attribute("val")?.Value == "cust"))
             return null;
 
-        var series = new List<SeriesData>();
-        foreach (var ser in group.Elements(C + "ser").OrderBy(ser => IntValue(ser.Element(C + "order"), 0)))
+        var firstKind = BaseKind(groups[0].Kind);
+        var hasAxes = firstKind is not ("pieChart" or "doughnutChart");
+        var threeD = groups[0].Kind is "bar3DChart" or "line3DChart" or "pie3DChart" or "area3DChart" or
+            "surfaceChart" or "surface3DChart";
+
+        // Each group's axes, by the ids it names; groups on the same axes share an axis parent.
+        var axesById = plotArea.Elements()
+            .Where(element => element.Name == C + "catAx" || element.Name == C + "valAx" ||
+                              element.Name == C + "dateAx" || element.Name == C + "serAx")
+            .GroupBy(element => element.Element(C + "axId")?.Attribute("val")?.Value ?? "")
+            .ToDictionary(group => group.Key, group => group.First());
+        var parents = new List<AxisGroup>();
+        foreach (var group in groups)
         {
-            if (ReadSeries(ser, kind, workbook, hostSheetIndex, toBiffFormula) is not { } data)
-                return null;
-            series.Add(data);
+            var ids = group.Element.Elements(C + "axId").Select(id => id.Attribute("val")?.Value ?? "").ToList();
+            var axes = new List<XElement>();
+            if (hasAxes)
+            {
+                foreach (var id in ids)
+                {
+                    // A 3-D chart without a series axis names it as 0.
+                    if (id == "0" && !axesById.ContainsKey(id))
+                        continue;
+                    if (!axesById.TryGetValue(id, out var axis))
+                        return null;
+                    axes.Add(axis);
+                }
+                if (axes.Count(axis => axis.Name != C + "serAx") != 2 || axes.Count(axis => axis.Name == C + "serAx") > 1)
+                    return null;
+            }
+            var key = string.Join(",", ids.Order(StringComparer.Ordinal));
+            var parent = parents.FirstOrDefault(item => item.Key == key);
+            if (parent is null)
+                parents.Add(parent = new AxisGroup(key, axes, []));
+            parent.Groups.Add(group);
+        }
+
+        // A volume stock chart has its prices on a second pair of axes, as Excel writes it: on the
+        // volume's axes Excel would draw the first price series as a column.
+        if (parents.Count == 1 && groups.Count == 2 && groups[0].Kind == "barChart" && groups[1].Kind == "stockChart")
+        {
+            var secondary = parents[0].Axes.Where(axis => axis.Name != C + "serAx").Select(axis => new XElement(axis)).ToList();
+            foreach (var axis in secondary)
+            {
+                if (axis.Name == C + "valAx")
+                    axis.Element(C + "axPos")?.SetAttributeValue("val", "r");
+                else
+                    axis.SetElementValue(C + "delete", null);
+            }
+            foreach (var axis in secondary.Where(axis => axis.Name != C + "valAx"))
+                axis.AddFirst(new XElement(C + "delete", new XAttribute("val", "1")));
+            parents[0].Groups.Remove(groups[1]);
+            parents.Add(new AxisGroup("stock", secondary, [groups[1]]));
+        }
+
+        var series = new List<(SeriesData Data, string Kind, int ChartGroup)>();
+        var chartGroupIndex = 0;
+        foreach (var group in parents.SelectMany(parent => parent.Groups))
+        {
+            var kind = BaseKind(group.Kind);
+            foreach (var ser in group.Element.Elements(C + "ser").OrderBy(ser => IntValue(ser.Element(C + "order"), 0)))
+            {
+                if (ReadSeries(ser, kind, workbook, hostSheetIndex, toBiffFormula) is not { } data)
+                    return null;
+                series.Add((data, kind, chartGroupIndex));
+            }
+            chartGroupIndex++;
         }
         if (series.Count == 0 || series.Count > 255)
-            return null;
-
-        var axes = plotArea.Elements().Where(element => element.Name == C + "catAx" || element.Name == C + "valAx" ||
-                                                       element.Name == C + "dateAx").ToList();
-        var hasAxes = kind is not ("pieChart" or "doughnutChart");
-        if (hasAxes && axes.Count != 2)
             return null;
 
         var records = new List<(ushort, byte[])>();
@@ -117,7 +176,7 @@ internal static class LegacyXlsChartWriter
         AddFrame(records, border: false, chartArea: true);
 
         for (var index = 0; index < series.Count; index++)
-            AddSeries(records, series[index], index, kind);
+            AddSeries(records, series[index].Data, index, series[index].Kind, series[index].ChartGroup);
 
         var plotVisibleOnly = BoolValue(chart.Element(C + "plotVisOnly"), true);
         var blanks = chart.Element(C + "dispBlanksAs")?.Attribute("val")?.Value switch
@@ -127,66 +186,123 @@ internal static class LegacyXlsChartWriter
             _ => (byte)0
         };
         Add(ShtProps, [(byte)(0x18 | (plotVisibleOnly ? 0x02 : 0)), 0, blanks, 0]);
-        Add(AxesUsed, [1, 0]);
-        Add(AxisParent, Bytes(w =>
+        Add(AxesUsed, [(byte)parents.Count, 0]);
+        chartGroupIndex = 0;
+        for (var parentIndex = 0; parentIndex < parents.Count; parentIndex++)
         {
-            w.Write((ushort)0);
-            w.Write(0x02C5);
-            w.Write(0x0371);
-            w.Write(0x0C57);
-            w.Write(0x061D);
-        }));
-        Add(Begin, []);
-        Add(Pos, [2, 0, 2, 0, 0x8F, 0x01, 0, 0, 0x9F, 0x02, 0, 0, 0x8D, 0x0D, 0, 0, 0x1E, 0x09, 0, 0]);
-        if (hasAxes)
-        {
-            var categoryAxis = axes.FirstOrDefault(axis => axis.Name != C + "valAx") ?? axes[0];
-            var valueAxis = axes.First(axis => axis != categoryAxis);
-            if (kind is "scatterChart" or "bubbleChart")
+            var parent = parents[parentIndex];
+            // Where the plot sits, in 1/4000 of the chart: a 3-D plot takes more of it, as Excel
+            // lays out one it makes.
+            var (left, top, width, height) = threeD ? (0x5A, 0x84, 0xC93, 0xE8F) : (0x02C5, 0x0371, 0x0C57, 0x061D);
+            Add(AxisParent, Bytes(w =>
             {
-                // Both are value axes; the one at the bottom (or the first) is X.
-                categoryAxis = axes.FirstOrDefault(axis => axis.Element(C + "axPos")?.Attribute("val")?.Value is "b" or "t") ?? axes[0];
-                valueAxis = axes.First(axis => axis != categoryAxis);
-                AddValueAxis(records, categoryAxis, axisType: 0);
-            }
-            else
+                w.Write((ushort)parentIndex);
+                w.Write(left);
+                w.Write(top);
+                w.Write(width);
+                w.Write(height);
+            }));
+            Add(Begin, []);
+            Add(Pos, parentIndex != 0 ? [2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                : threeD ? [2, 0, 2, 0, 0x5B, 0, 0, 0, 0x83, 0, 0, 0, 0x94, 0x0C, 0, 0, 0x90, 0x0E, 0, 0]
+                : [2, 0, 2, 0, 0x8F, 0x01, 0, 0, 0x9F, 0x02, 0, 0, 0x8D, 0x0D, 0, 0, 0x1E, 0x09, 0, 0]);
+            if (hasAxes)
             {
-                AddCategoryAxis(records, categoryAxis, valueAxis);
+                var planeAxes = parent.Axes.Where(axis => axis.Name != C + "serAx").ToList();
+                var categoryAxis = planeAxes.FirstOrDefault(axis => axis.Name != C + "valAx") ?? planeAxes[0];
+                var valueAxis = planeAxes.First(axis => axis != categoryAxis);
+                if (firstKind is "scatterChart" or "bubbleChart")
+                {
+                    // Both are value axes; the one at the bottom (or the first) is X.
+                    categoryAxis = planeAxes.FirstOrDefault(axis => axis.Element(C + "axPos")?.Attribute("val")?.Value is "b" or "t") ?? planeAxes[0];
+                    valueAxis = planeAxes.First(axis => axis != categoryAxis);
+                    AddValueAxis(records, categoryAxis, axisType: 0);
+                }
+                else
+                {
+                    AddCategoryAxis(records, categoryAxis, valueAxis, threeD);
+                }
+
+                AddValueAxis(records, valueAxis, axisType: 1, threeD);
+                if (parent.Axes.FirstOrDefault(axis => axis.Name == C + "serAx") is { } seriesAxis)
+                    AddSeriesAxis(records, seriesAxis);
+                if (parentIndex == 0)
+                {
+                    AddText(records, AxisTitle(valueAxis), link: 2, vertical: IsVerticalTitle(valueAxis, firstKind));
+                    AddText(records, AxisTitle(categoryAxis), link: 3, vertical: IsVerticalTitle(categoryAxis, firstKind));
+                    // A 3-D chart has walls and a floor where a 2-D chart has its plot area.
+                    if (!threeD)
+                    {
+                        Add(PlotArea, []);
+                        AddFrame(records, border: true, chartArea: false);
+                    }
+                }
             }
 
-            AddValueAxis(records, valueAxis, axisType: 1);
-            AddText(records, AxisTitle(valueAxis), link: 2, vertical: IsVerticalTitle(valueAxis, kind));
-            AddText(records, AxisTitle(categoryAxis), link: 3, vertical: IsVerticalTitle(categoryAxis, kind));
-            Add(PlotArea, []);
-            AddFrame(records, border: true, chartArea: false);
+            foreach (var group in parent.Groups)
+            {
+                var kind = BaseKind(group.Kind);
+                var groupSeries = series.Where(item => item.ChartGroup == chartGroupIndex).ToList();
+                var currentGroup = chartGroupIndex;
+                Add(ChartFormat, Bytes(w =>
+                {
+                    w.Write(new byte[16]);
+                    var varied = kind is "pieChart" or "doughnutChart" ? BoolValue(group.Element.Element(C + "varyColors"), true)
+                        : BoolValue(group.Element.Element(C + "varyColors"), false) && series.Count == 1;
+                    w.Write((ushort)(varied ? 1 : 0));
+                    w.Write((ushort)currentGroup);
+                }));
+                Add(Begin, []);
+                AddChartGroup(records, group.Element, group.Kind, chart.Element(C + "view3D"));
+                // Excel lists every series of a volume stock chart on its price group; without the
+                // list it draws the first price series as a column.
+                if (group.Kind == "stockChart" && groups.Count == 2)
+                    Add(SeriesList, Bytes(w =>
+                    {
+                        w.Write((ushort)series.Count);
+                        for (var item = 1; item <= series.Count; item++)
+                            w.Write((ushort)item);
+                    }));
+                if (chartGroupIndex == 0 && chart.Element(C + "legend") is { } legend)
+                    AddLegend(records, legend, widthPixels * 0.75, heightPixels * 0.75);
+                AddGroupLines(records, group.Element);
+                if (group.Kind == "stockChart")
+                    AddStockGroupFormat(records);
+                else if (groupSeries.Any(item => item.Data.Smooth))
+                    AddSmoothedGroupFormat(records);
+                Add(End, []);
+                chartGroupIndex++;
+            }
+            Add(End, []);
         }
-
-        Add(ChartFormat, Bytes(w =>
-        {
-            w.Write(new byte[16]);
-            var varied = kind is "pieChart" or "doughnutChart" ? BoolValue(group.Element(C + "varyColors"), true)
-                : BoolValue(group.Element(C + "varyColors"), false) && series.Count == 1;
-            w.Write((ushort)(varied ? 1 : 0));
-            w.Write((ushort)0);
-        }));
-        Add(Begin, []);
-        AddChartGroup(records, group, kind);
-        if (chart.Element(C + "legend") is { } legend)
-            AddLegend(records, legend, widthPixels * 0.75, heightPixels * 0.75);
-        if (series.Any(item => item.Smooth))
-            AddSmoothedGroupFormat(records);
-        Add(End, []);
-        Add(End, []);
 
         AddText(records, ChartTitle(chart), link: 1, vertical: false);
         // Excel shows a one-series chart's series name as its title unless that title was deleted.
         if (chart.Element(C + "title") is null && BoolValue(chart.Element(C + "autoTitleDeleted"), false) && series.Count == 1)
             AddDeletedTitle(records);
         Add(End, []);
-        AddSeriesData(records, series);
+        AddSeriesData(records, series.Select(item => item.Data).ToList());
         Add(Eof, []);
         return records;
     }
+
+    private sealed record AxisGroup(string Key, List<XElement> Axes, List<PlotGroup> Groups);
+
+    private static bool IsWritableKind(string kind) =>
+        kind is "barChart" or "bar3DChart" or "lineChart" or "line3DChart" or "pieChart" or "pie3DChart" or
+            "doughnutChart" or "areaChart" or "area3DChart" or "scatterChart" or "radarChart" or "bubbleChart" or
+            "surfaceChart" or "surface3DChart" or "stockChart" or "ofPieChart";
+
+    // The 2-D kind whose series and chart-group records a 3-D, stock or of-pie group shares.
+    private static string BaseKind(string kind) => kind switch
+    {
+        "bar3DChart" => "barChart",
+        "line3DChart" or "stockChart" => "lineChart",
+        "pie3DChart" or "ofPieChart" => "pieChart",
+        "area3DChart" => "areaChart",
+        "surface3DChart" => "surfaceChart",
+        _ => kind
+    };
 
     private static SeriesData? ReadSeries(
         XElement ser, string kind, HSSFWorkbook workbook, int hostSheetIndex, Func<string, string>? toBiffFormula)
@@ -270,7 +386,7 @@ internal static class LegacyXlsChartWriter
             _ => 0
         });
 
-    private static void AddSeries(List<(ushort Sid, byte[] Data)> records, SeriesData series, int index, string kind)
+    private static void AddSeries(List<(ushort Sid, byte[] Data)> records, SeriesData series, int index, string kind, int chartGroup)
     {
         var scatter = kind is "scatterChart" or "bubbleChart";
         records.Add((Series, Bytes(w =>
@@ -310,7 +426,7 @@ internal static class LegacyXlsChartWriter
                 : [0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0x4D, 0x00, 0x4D, 0x00, 0x3C, 0, 0, 0]));
             records.Add((End, []));
         }
-        records.Add((SerToCrt, [0, 0]));
+        records.Add((SerToCrt, BitConverter.GetBytes((ushort)chartGroup)));
         records.Add((End, []));
     }
 
@@ -354,7 +470,7 @@ internal static class LegacyXlsChartWriter
         records.Add((End, []));
     }
 
-    private static void AddCategoryAxis(List<(ushort Sid, byte[] Data)> records, XElement axis, XElement valueAxis)
+    private static void AddCategoryAxis(List<(ushort Sid, byte[] Data)> records, XElement axis, XElement valueAxis, bool threeD = false)
     {
         records.Add((Axis, new byte[18]));
         records.Add((Begin, []));
@@ -370,10 +486,12 @@ internal static class LegacyXlsChartWriter
         records.Add((AxcExt, [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0xEF, 0]));
         records.Add((Tick, TickData(axis)));
         AddAxisLines(records, axis);
+        if (threeD)
+            AddWall(records, border: false);
         records.Add((End, []));
     }
 
-    private static void AddValueAxis(List<(ushort Sid, byte[] Data)> records, XElement axis, ushort axisType)
+    private static void AddValueAxis(List<(ushort Sid, byte[] Data)> records, XElement axis, ushort axisType, bool threeD = false)
     {
         records.Add((Axis, Bytes(w =>
         {
@@ -409,6 +527,8 @@ internal static class LegacyXlsChartWriter
         })));
         records.Add((Tick, TickData(axis)));
         AddAxisLines(records, axis);
+        if (threeD)
+            AddWall(records, border: true);
         records.Add((End, []));
     }
 
@@ -460,8 +580,9 @@ internal static class LegacyXlsChartWriter
         });
     }
 
-    private static void AddChartGroup(List<(ushort Sid, byte[] Data)> records, XElement group, string kind)
+    private static void AddChartGroup(List<(ushort Sid, byte[] Data)> records, XElement group, string groupKind, XElement? view3D)
     {
+        var kind = BaseKind(groupKind);
         var grouping = group.Element(C + "grouping")?.Attribute("val")?.Value;
         var stacked = grouping is "stacked" or "percentStacked";
         var percent = grouping == "percentStacked";
@@ -520,7 +641,147 @@ internal static class LegacyXlsChartWriter
                 records.Add((filled ? RadarArea : Radar, [1, 0, 0, 0]));
                 break;
             }
+            case "surfaceChart":
+            {
+                var wireframe = BoolValue(group.Element(C + "wireframe"), false);
+                // Filled and shaded, as Excel writes a surface it makes; a wireframe is neither.
+                records.Add((Surface, [(byte)(wireframe ? 0 : 3), 0]));
+                break;
+            }
         }
+
+        if (groupKind == "ofPieChart")
+            records.Add((BopPop, OfPieData(group)));
+        if (groupKind is "bar3DChart" or "line3DChart" or "pie3DChart" or "area3DChart" or "surfaceChart" or "surface3DChart")
+            records.Add((Chart3d, Chart3dData(group, groupKind, view3D)));
+    }
+
+    // CHART3D: the view of a 3-D chart, from the chart's view3D and the group's gap depth.
+    private static byte[] Chart3dData(XElement group, string groupKind, XElement? view3D)
+    {
+        var pie = groupKind == "pie3DChart";
+        var contour = groupKind == "surfaceChart";
+        var rotation = IntValue(view3D?.Element(C + "rotY"), contour ? 0 : pie ? 0 : 20);
+        var elevation = IntValue(view3D?.Element(C + "rotX"), contour ? 90 : 15);
+        var perspective = IntValue(view3D?.Element(C + "perspective"), contour ? 0 : 30);
+        var depth = IntValue(view3D?.Element(C + "depthPercent"), 100);
+        var height = view3D?.Element(C + "hPercent") is { } heightElement ? IntValue(heightElement, 100) : (int?)null;
+        var rightAngles = BoolValue(view3D?.Element(C + "rAngAx"), contour);
+        var clustered = groupKind == "bar3DChart" &&
+                        group.Element(C + "grouping")?.Attribute("val")?.Value is not "standard";
+        var gap = IntValue(group.Element(C + "gapDepth"), 150);
+        var flags = pie ? 0
+            : (rightAngles ? 0 : 0x01) | (clustered ? 0x02 : 0) | (height is null ? 0x04 : 0) | 0x10;
+        return Bytes(w =>
+        {
+            w.Write((short)rotation);
+            w.Write((short)elevation);
+            w.Write((short)Math.Clamp(perspective, 0, 100));
+            w.Write((short)Math.Clamp(height ?? 100, 5, 500));
+            w.Write((short)Math.Clamp(depth, 1, 2000));
+            w.Write((short)Math.Clamp(gap, 0, 500));
+            w.Write((ushort)flags);
+        });
+    }
+
+    // BOPPOP: a Pie of Pie or Bar of Pie, and how its points are split into the second plot.
+    private static byte[] OfPieData(XElement group)
+    {
+        var bar = group.Element(C + "ofPieType")?.Attribute("val")?.Value == "bar";
+        var splitType = group.Element(C + "splitType")?.Attribute("val")?.Value;
+        var splitValue = DoubleValue(group.Element(C + "splitPos")) ?? 0;
+        var split = splitType switch
+        {
+            "val" => (ushort)1,
+            "percent" => (ushort)2,
+            _ => (ushort)0
+        };
+        return Bytes(w =>
+        {
+            w.Write((byte)(bar ? 2 : 1));
+            w.Write((byte)(splitType is null or "auto" ? 1 : 0));
+            w.Write(split);
+            w.Write((short)(split == 0 && splitType == "pos" ? Math.Clamp((int)splitValue, 0, 32000) : 0));
+            w.Write((short)(split == 2 ? Math.Clamp((int)splitValue, 0, 100) : 0));
+            w.Write((short)Math.Clamp(IntValue(group.Element(C + "secondPieSize"), 75), 5, 200));
+            w.Write((short)Math.Clamp(IntValue(group.Element(C + "gapWidth"), 150), 0, 500));
+            w.Write(split == 1 ? splitValue : 0d);
+            w.Write((ushort)0);
+        });
+    }
+
+    // DROPBAR pairs for up/down bars, then CRTLINE for drop lines (0), high-low lines (1) and
+    // series lines (2), in the order a chart group holds them.
+    private static void AddGroupLines(List<(ushort Sid, byte[] Data)> records, XElement group)
+    {
+        if (group.Element(C + "upDownBars") is { } upDown)
+        {
+            var gap = (ushort)Math.Clamp(IntValue(upDown.Element(C + "gapWidth"), 150), 0, 500);
+            foreach (var up in new[] { true, false })
+            {
+                records.Add((DropBar, BitConverter.GetBytes(gap)));
+                records.Add((Begin, []));
+                records.Add((LineFormat, [0, 0, 0, 0, 0, 0, 0, 0, 0x09, 0x00, 0x08, 0x00]));
+                records.Add((AreaFormat, up
+                    ? [0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0x09, 0x00, 0x08, 0x00]
+                    : [0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0, 1, 0, 0, 0, 0x08, 0x00, 0x09, 0x00]));
+                records.Add((End, []));
+            }
+        }
+        foreach (var (name, id) in new[] { ("dropLines", (byte)0), ("hiLowLines", (byte)1), ("serLines", (byte)2) })
+        {
+            if (group.Element(C + name) is null)
+                continue;
+            records.Add((CrtLine, [id, 0]));
+            records.Add((LineFormat, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x08, 0x00]));
+        }
+        // A line group is a stock chart in BIFF only with high-low lines or up/down bars, so a
+        // stock chart without either gets high-low lines that are not drawn.
+        if (group.Name == C + "stockChart" && group.Element(C + "hiLowLines") is null && group.Element(C + "upDownBars") is null)
+        {
+            records.Add((CrtLine, [1, 0]));
+            records.Add((LineFormat, [0, 0, 0, 0, 5, 0, 0xFF, 0xFF, 0x08, 0x00, 0x4D, 0x00]));
+        }
+    }
+
+    // A stock chart's default series format, as Excel writes it: no lines and no markers, which
+    // with the high-low lines is what makes Excel read the line group as a stock chart.
+    private static void AddStockGroupFormat(List<(ushort Sid, byte[] Data)> records)
+    {
+        records.Add((DataFormat, [0, 0, 0, 0, 0xFD, 0xFF, 0, 0]));
+        records.Add((Begin, []));
+        records.Add((Chart3DBarShape, [0, 0]));
+        records.Add((LineFormat, [0, 0, 0, 0, 5, 0, 0xFF, 0xFF, 0x08, 0x00, 0x4D, 0x00]));
+        records.Add((AreaFormat, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0x4D, 0x00, 0x4D, 0x00]));
+        records.Add((PieFormat, [0, 0]));
+        records.Add((MarkerFormat, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x4D, 0x00, 0x4D, 0x00, 0x3C, 0, 0, 0]));
+        records.Add((End, []));
+    }
+
+    // The floor (on the category axis) or the walls (on the value axis) of a 3-D chart, white as
+    // Excel makes them; without them Excel draws them black.
+    private static void AddWall(List<(ushort Sid, byte[] Data)> records, bool border)
+    {
+        records.Add((AxisLineFormat, [3, 0]));
+        records.Add((LineFormat, border
+            ? [0x80, 0x80, 0x80, 0, 0, 0, 0, 0, 0, 0, 0x17, 0x00]
+            : [0, 0, 0, 0, 5, 0, 0xFF, 0xFF, 0x08, 0x00, 0x4D, 0x00]));
+        records.Add((AreaFormat, [0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x4E, 0x00, 0x4D, 0x00]));
+    }
+
+    // The series (depth) axis of a 3-D chart.
+    private static void AddSeriesAxis(List<(ushort Sid, byte[] Data)> records, XElement axis)
+    {
+        records.Add((Axis, Bytes(w =>
+        {
+            w.Write((ushort)2);
+            w.Write(new byte[16]);
+        })));
+        records.Add((Begin, []));
+        records.Add((CatSerRange, [0, 0, 2, 0, 1, 0, 0, 0]));
+        records.Add((Tick, TickData(axis)));
+        AddAxisLines(records, axis);
+        records.Add((End, []));
     }
 
     private static void AddLegend(List<(ushort Sid, byte[] Data)> records, XElement legend, double widthPt, double heightPt)
