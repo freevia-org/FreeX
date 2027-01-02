@@ -3324,7 +3324,15 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 sheet.ShownComments.Add(address);
             if (!string.IsNullOrWhiteSpace(comment.Author))
                 sheet.CommentAuthors[address] = comment.Author;
+            LoadCommentRuns(hssfSheet.Workbook, comment, address, sheet);
         }
+    }
+
+    // A note's formatting runs (Excel makes its author line bold), for a save in another format.
+    private static void LoadCommentRuns(NPOIWorkbook sourceWorkbook, IComment comment, ModelCellAddress address, Sheet sheet)
+    {
+        if (comment.String is HSSFRichTextString rich && ReadRichTextRuns(sourceWorkbook, rich) is { } runs)
+            sheet.CommentRuns[address] = runs;
     }
 
     private static void LoadCellAnnotations(NPOICell sourceCell, ModelCellAddress address, Sheet sheet)
@@ -3338,6 +3346,7 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
                 sheet.ShownComments.Add(address);
             if (!string.IsNullOrWhiteSpace(comment!.Author))
                 sheet.CommentAuthors[address] = comment.Author;
+            LoadCommentRuns(sourceCell.Sheet.Workbook, comment, address, sheet);
         }
     }
 

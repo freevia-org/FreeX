@@ -482,7 +482,13 @@ public sealed class VisualEvidenceRunnerScriptTests
             "freew-fidelity-corpus",
             "tools",
             "Render-WordBaseline.ps1"));
-        baselineSource.Should().Contain("@('-TracePath', $TracePath)");
+        baselineSource.Should().Contain("Invoke-WordPdfExport.ps1");
+        baselineSource.Should().Contain("-TracePath $TracePath");
+        var supervisor = File.ReadAllText(RepositoryFile(
+            "freew-fidelity-corpus", "tools", "Invoke-WordPdfExport.ps1"));
+        supervisor.Should().Contain("Quote-CommandLiteral $TracePath");
+        supervisor.Should().Contain("WaitForExit($TimeoutSeconds * 1000)");
+        supervisor.Should().Contain("throw [TimeoutException]::new");
     }
 
     [Fact]
