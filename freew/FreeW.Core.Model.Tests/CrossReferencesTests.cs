@@ -3,6 +3,34 @@ namespace FreeW.Core.Model.Tests;
 public class CrossReferencesTests
 {
     [Fact]
+    public void ParagraphNumber_UsesTheTargetMultilevelDefinitionAndIgnoresOtherLists()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var first = new ImportedMultiLevelList([ListNumberFormat.Decimal, ListNumberFormat.Decimal], [null, null]);
+        var second = new ImportedMultiLevelList([ListNumberFormat.Decimal, ListNumberFormat.Decimal], [null, null]);
+        void Add(string text, ImportedMultiLevelList list, int level) => doc.Blocks.Add(new Paragraph(text)
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                ListKind = ListKind.MultiLevel, ListLevel = level, ImportedMultiLevelList = list
+            }
+        });
+        Add("First chapter", first, 0);
+        Add("First section", first, 1);
+        Add("Independent chapter", second, 0);
+        Add("Independent section", second, 1);
+        Add("Next section", first, 1);
+
+        CrossReferences.ResolveText(doc, CrossRefType.NumberedItem,
+            new CrossRefTarget("Next section", null, 4), CrossRefInsertAs.ParagraphNumber, 0)
+            .Should().Be("1.2");
+        CrossReferences.ResolveText(doc, CrossRefType.NumberedItem,
+            new CrossRefTarget("Independent section", null, 3), CrossRefInsertAs.ParagraphNumber, 0)
+            .Should().Be("1.1");
+    }
+
+    [Fact]
     public void ExplicitPageNumberAtBlock_UsesAuthoredBreaksAndAvoidsUnpaginatedGuesses()
     {
         var unpaginated = TextDocument.CreateEmpty();
