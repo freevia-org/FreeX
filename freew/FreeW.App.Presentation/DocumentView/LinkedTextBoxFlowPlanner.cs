@@ -82,13 +82,21 @@ public static class LinkedTextBoxFlowPlanner
                 full.CaretStops.Where(c => ids.Contains(c.LineIndex)).Select(c => c with { Y = c.Y + dy }).ToArray())
             {
                 Lines = lines.Select(l => l with { Top = l.Top + dy }).ToArray(),
-                Decorations = decorations
+                Decorations = decorations,
+                TabDecorations = ClipTabDecorations(full.TabDecorations, ids, top, bottom, dy)
             };
         }
         return new(width, height, [], []);
     }
 
     private readonly record struct SourcePosition(int Paragraph, int Run, int Offset);
+
+    private static IReadOnlyList<DrawingObjectTabDecoration> ClipTabDecorations(
+        IReadOnlyList<DrawingObjectTabDecoration> decorations, HashSet<int> lineIds,
+        double top, double bottom, double dy) => decorations
+        .Where(d => lineIds.Contains(d.LineIndex) && d.Y1 <= bottom && d.Y2 >= top)
+        .Select(d => d with { Y1 = Math.Max(top, d.Y1) + dy, Y2 = Math.Min(bottom, d.Y2) + dy })
+        .ToArray();
 
     private static Dictionary<int, double> TrailingLeading(DrawingObjectTextLayoutPlan layout, double defaultFontSizePt)
     {
@@ -184,7 +192,12 @@ public static class LinkedTextBoxFlowPlanner
                 var bottom = accepted.Length == 0 ? inset : accepted[^1].Top + accepted[^1].Height;
                 var decorations = full.Decorations.Where(d => d.Y < bottom && d.Y + d.Height > inset)
                     .Select(d => d with { Height = Math.Min(d.Y + d.Height, bottom) - d.Y }).ToArray();
-                return new(width, height, glyphs, carets) { Lines = accepted, Decorations = decorations };
+                return new(width, height, glyphs, carets)
+                {
+                    Lines = accepted,
+                    Decorations = decorations,
+                    TabDecorations = ClipTabDecorations(full.TabDecorations, lineIds, inset, bottom, 0)
+                };
             }
 
             var nextLine = full.Lines.FirstOrDefault(line => !lineIds.Contains(line.Index));

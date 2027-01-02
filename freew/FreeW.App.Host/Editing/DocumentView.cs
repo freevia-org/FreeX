@@ -8332,6 +8332,25 @@ public sealed partial class DocumentView : RichTextBox
                 canvas.Children.Add(line);
             }
         }
+        foreach (var tab in layout.TabDecorations)
+        {
+            if (!tab.IsBar && tab.Leader == TabLeader.None)
+                continue;
+
+            var stroke = TryParseColor(tab.Formatting.ColorHex, out var color)
+                ? new SolidColorBrush(color)
+                : Brushes.Black;
+            var line = new System.Windows.Shapes.Line
+            {
+                X1 = tab.X1, Y1 = tab.Y1, X2 = tab.X2, Y2 = tab.Y2,
+                Stroke = stroke,
+                StrokeThickness = DrawingObjectTabDecorationStroke.Thickness(tab),
+                IsHitTestVisible = false
+            };
+            if (DrawingObjectTabDecorationStroke.DashPattern(tab) is { } pattern)
+                line.StrokeDashArray = new DoubleCollection(pattern);
+            canvas.Children.Add(line);
+        }
         foreach (var glyph in layout.Glyphs)
         {
             var formatting = glyph.Formatting;
