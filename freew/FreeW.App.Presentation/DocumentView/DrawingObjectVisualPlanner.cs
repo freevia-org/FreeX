@@ -112,6 +112,7 @@ public sealed record DrawingObjectTextPlan(
 {
     public IReadOnlyList<DrawingObjectTextParagraphPlan> Paragraphs { get; init; } = [];
     public LinkedTextBoxFramePlan? LinkedFrame { get; init; }
+    public double DefaultTabStopPt { get; init; } = PageSettings.WordDefaultTabStopPt;
 
     public bool IsRich => Paragraphs
         .SelectMany(paragraph => paragraph.Runs)
@@ -210,7 +211,8 @@ public static class DrawingObjectTextLayoutPlanner
             && paragraphs[0].Formatting == ParagraphFormatting.Default;
         return new DrawingObjectTextPlan(string.Join('\n', paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text)))), shape.TextDirection)
         {
-            Paragraphs = isCompactPlainText ? [] : paragraphs
+            Paragraphs = isCompactPlainText ? [] : paragraphs,
+            DefaultTabStopPt = document?.Page.DefaultTabStopPt ?? PageSettings.WordDefaultTabStopPt
         };
     }
 
@@ -365,6 +367,40 @@ public static class DrawingObjectTextLayoutPlanner
                     return width;
                 }
 
+                double[]? tabMeasure = null;
+                ParagraphTabStopPlacementPlan PlaceTab(int offset)
+                {
+                    if (tabMeasure is null)
+                    {
+                        tabMeasure = new double[text.Length];
+                        for (var index = 0; index < text.Length;)
+                        {
+                            var element = System.Globalization.StringInfo.GetNextTextElement(text, index);
+                            if (element[0] is '\t' or '\r' or '\n')
+                            {
+                                index += element.Length;
+                                continue;
+                            }
+                            var formatting = paragraph.Runs[RunAt(index, false)].Formatting;
+                            var display = DrawingObjectTextTypography.Resolve(element, formatting, defaultFontSizePt);
+                            tabMeasure[index] = Math.Max(1, measure(display.Text, display.Formatting)
+                                + DrawingObjectTextTypography.Advance(element, formatting));
+                            index += element.Length;
+                        }
+                    }
+
+                    var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                        offset + 1, text.Length, index => text[index], index => tabMeasure[index],
+                        index => text[index] is '\r' or '\n');
+                    // Stops are measured from the textbox text origin, including paragraph insets.
+                    var pen = current.Left + current.Width;
+                    var placement = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
+                        pen, following.WidthDip, paragraphFormat.TabStops, plan.DefaultTabStopPt,
+                        96.0 / 72.0, following.DecimalOffsetDip);
+                    return ParagraphTabStopLayoutPlanner.ConstrainToLine(
+                        placement, pen, following.WidthDip, contentWidth - current.Right);
+                }
+
                 AddCaret(0, false);
                 for (var offset = 0; offset < text.Length;)
                 {
@@ -376,6 +412,32 @@ public static class DrawingObjectTextLayoutPlanner
                         AddCaret(offset, false);
                         FinishLine();
                         StartLine(current.Alignment);
+                        offset += element.Length;
+                        AddCaret(offset, true);
+                        continue;
+                    }
+
+                    if (character == '\t')
+                    {
+                        var placement = PlaceTab(offset);
+                        // Keep the first following word on this line when it can fit. A tab
+                        // alone must not create an invisible line at the right edge.
+                        var followingWord = MeasureWord(offset + element.Length);
+                        var required = Math.Min(followingWord, lineContentWidth);
+                        if (current.Glyphs.Count > 0
+                            && current.Width + placement.AdvanceDip + required > lineContentWidth)
+                        {
+                            FinishLine(justify: true);
+                            StartLine(current.Alignment);
+                            AddCaret(offset, false);
+                            placement = PlaceTab(offset);
+                            required = Math.Min(followingWord, lineContentWidth);
+                        }
+
+                        AddCaret(offset, false);
+                        current.HasTab = true;
+                        var room = Math.Max(0, lineContentWidth - current.Width - required);
+                        current.Width += Math.Min(placement.AdvanceDip, room);
                         offset += element.Length;
                         AddCaret(offset, true);
                         continue;
@@ -454,7 +516,8 @@ public static class DrawingObjectTextLayoutPlanner
                 _ => 0
             };
             var lastInk = line.Glyphs.FindLastIndex(g => !string.IsNullOrWhiteSpace(g.Text));
-            var spaces = line.Justify
+            // Expanding spaces would move glyphs away from their resolved tab stops.
+            var spaces = line.Justify && !line.HasTab
                 ? line.Glyphs.Take(Math.Max(0, lastInk)).Where(g => g.Text == " ").Select(g => g.X + g.Width).ToArray()
                 : [];
             var extra = spaces.Length > 0 ? Math.Max(0, availableWidth - line.Width) / spaces.Length : 0;
@@ -530,6 +593,7 @@ public static class DrawingObjectTextLayoutPlanner
         public double Right { get; set; }
         public double GapBefore { get; set; }
         public bool Justify { get; set; }
+        public bool HasTab { get; set; }
         public ParagraphFormatting Formatting { get; set; } = ParagraphFormatting.Default;
         public bool Rtl { get; set; }
         public TextLayoutMarker? Marker { get; set; }
