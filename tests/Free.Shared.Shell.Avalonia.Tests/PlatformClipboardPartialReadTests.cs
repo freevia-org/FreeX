@@ -13,6 +13,23 @@ public sealed class PlatformClipboardPartialReadTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ShellHeadlessApp).Assembly);
 
     [Fact]
+    public async Task NativePngMimeFlavor_PreservesEncodedImageWithoutBitmap()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var png = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            using var transfer = new DataTransfer();
+            transfer.Add(DataTransferItem.Create(AvaloniaPlatformClipboard.PngMimeFormat, png));
+            var result = await AvaloniaPlatformClipboard.ReadDataTransferAsync(
+                transfer, new PlatformClipboardReadRequest(IncludeImage: true));
+            result.Status.Should().Be(PlatformClipboardReadStatus.Success);
+            result.Value!.Image!.PngBytes.Should().Equal(png);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BitmapFailure_PreservesEncodedImage()
     {
         await Session.Dispatch(async () =>
