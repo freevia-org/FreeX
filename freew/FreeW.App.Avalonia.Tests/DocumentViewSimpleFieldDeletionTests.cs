@@ -227,6 +227,35 @@ public sealed class DocumentViewSimpleFieldDeletionTests
         }));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Adjacent_deletion_preserves_unsupported_revision_authorship(bool backward, bool nested)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (document, view) = CreateDocument();
+            var paragraph = Assert.IsType<Paragraph>(document.Blocks[0]);
+            var literal = paragraph.Runs[backward ? 0 : 2];
+            view.ToggleTrackChanges();
+            literal.Revision = RevisionKind.Inserted;
+            literal.RevisionAuthor = "Other reviewer";
+            if (nested)
+                literal.NestedRevision = new NestedRevisionInfo(RevisionKind.Deleted, "Earlier reviewer", null);
+            view.MoveCaretToBlock(0, backward ? 1 : 2);
+            if (backward) view.Backspace();
+            else view.DeleteForwardForTest();
+            Assert.Equal("A1B", paragraph.PlainText);
+            Assert.Same(literal, paragraph.Runs[backward ? 0 : 2]);
+            Assert.Equal(RevisionKind.Inserted, literal.Revision);
+            Assert.Equal("Other reviewer", literal.RevisionAuthor);
+            Assert.Equal(nested ? "Earlier reviewer" : null, literal.NestedRevision?.Author);
+            Assert.False(view.CanUndo);
+        }));
+    }
+
     private static (TextDocument Document, DocumentView View) CreateDocument()
     {
         var document = TextDocument.CreateEmpty();

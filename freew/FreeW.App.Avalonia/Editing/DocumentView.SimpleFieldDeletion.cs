@@ -40,6 +40,7 @@ public sealed partial class DocumentView
         var modelStart = -1;
         var modelEnd = -1;
         var touchesField = false;
+        var blocked = false;
         foreach (var run in paragraph.Runs)
         {
             var isField = run.FieldKind != RunFieldKind.None;
@@ -51,8 +52,11 @@ public sealed partial class DocumentView
                 touchesField = true;
             if (Math.Min(end, next) > Math.Max(start, displayPosition))
             {
-                if (isField || run.PositionalTab is not null || run.MoveRevisionId is not null || run.Revision == RevisionKind.Deleted)
-                    return false;
+                if (isField || run.PositionalTab is not null || run.MoveRevisionId is not null
+                    || run.NestedRevision is not null || run.Revision == RevisionKind.Deleted
+                    || TrackChangesEnabled && run.Revision == RevisionKind.Inserted
+                        && !string.Equals(run.RevisionAuthor, RevisionAuthor, StringComparison.Ordinal))
+                    blocked = true;
                 if (modelStart < 0)
                     modelStart = modelPosition + Math.Max(start, displayPosition) - displayPosition;
                 modelEnd = modelPosition + Math.Min(end, next) - displayPosition;
@@ -60,6 +64,8 @@ public sealed partial class DocumentView
             displayPosition = next;
             modelPosition += run.Text.Length;
         }
+        if (touchesField && blocked)
+            return true;
         if (!touchesField || modelStart < 0 || modelEnd <= modelStart
             || !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, modelStart, modelEnd - modelStart))
             return false;
