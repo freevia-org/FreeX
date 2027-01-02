@@ -5,6 +5,15 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class LinuxHyphenationTests
 {
+    [Theory]
+    [InlineData("IĞDIR", "tr_TR", "ığdır")]
+    [InlineData("İSTANBUL", "tr-TR", "istanbul")]
+    [InlineData("INDIGO", "en_US", "indigo")]
+    public void DictionaryCasing_UsesTheSelectedLanguage(string word, string language, string expected)
+    {
+        Assert.Equal(expected, LinuxHyphenationProvider.LowerForDictionary(word, language));
+    }
+
     [Fact]
     public void DictionaryEncodings_RejectAmbiguousMultibyteFormatsAndUnrepresentableText()
     {

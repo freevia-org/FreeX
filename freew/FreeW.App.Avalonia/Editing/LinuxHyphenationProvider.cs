@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -61,8 +62,6 @@ internal sealed class LinuxHyphenationProvider : IDisposable
     {
         if (word.Length < 5 || word.Any(c => !char.IsLetter(c) || c is >= '\ufb00' and <= '\ufb06')
             || !word.IsNormalized(NormalizationForm.FormC)) return null;
-        var lower = word.ToLowerInvariant();
-        if (lower.Length != word.Length) return null;
         lock (_gate)
         {
             var languageKey = (language ?? "", System.Globalization.CultureInfo.CurrentCulture.Name);
@@ -70,6 +69,8 @@ internal sealed class LinuxHyphenationProvider : IDisposable
                 _languages[languageKey] = selected = LinuxSystemSpellingProvider.ResolveLanguage(
                     language, languageKey.Item2, _paths.Keys.ToArray());
             if (selected is null) return null;
+            var lower = LowerForDictionary(word, selected);
+            if (lower.Length != word.Length) return null;
             var key = (selected, lower);
             if (_cache.TryGetValue(key, out var cached)) return cached;
             var encoding = _paths[selected].Encoding;
@@ -117,6 +118,20 @@ internal sealed class LinuxHyphenationProvider : IDisposable
                 Native.Free(positions);
                 Native.Free(cuts);
             }
+        }
+    }
+
+    internal static string LowerForDictionary(string word, string dictionaryLanguage)
+    {
+        // Dictionary patterns follow the language's casing, notably Turkish dotted and dotless I.
+        try
+        {
+            var culture = CultureInfo.GetCultureInfo(dictionaryLanguage.Replace('_', '-'));
+            return word.ToLower(culture);
+        }
+        catch (CultureNotFoundException)
+        {
+            return word.ToLowerInvariant();
         }
     }
 
