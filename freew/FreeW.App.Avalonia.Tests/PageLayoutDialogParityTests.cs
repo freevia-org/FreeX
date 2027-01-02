@@ -119,7 +119,7 @@ public sealed class PageLayoutDialogParityTests
             "BindOrUnavailable(bindings, FreeWRibbonCommandAction.HyphenationManual, ports.OpenManualHyphenationDialog)");
         mainWindow.Should().Contain("OpenManualHyphenationDialog: () => RunUiTask(OpenManualHyphenationDialogAsync)");
         mainWindow.Should().Contain("ManualHyphenationDialog.ShowAndApplyAsync(this, _editor");
-        dialog.Should().Contain("ManualHyphenationPlanner.CreateSession(editor.Document)");
+        dialog.Should().Contain("editor.CreateManualHyphenationSession()");
         dialog.Should().Contain("editor.ApplyManualHyphenation(session.Edits)");
         dialog.Should().Contain("ShowDialog<ManualHyphenationDialogResult?>");
         dialog.Should().NotContain("AutoHyphenation");

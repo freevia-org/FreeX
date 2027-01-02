@@ -124,7 +124,8 @@ public static class ManualHyphenationPlanner
             ? NoChangesMessage
             : $"Manual hyphenation inserted breaks in {acceptedCount} word(s).";
 
-    public static ManualHyphenationSession CreateSession(TextDocument document)
+    public static ManualHyphenationSession CreateSession(TextDocument document,
+        Func<string, string?, IReadOnlyList<int>>? breakPoints = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var entries = new List<(string, IReadOnlyList<(int, ManualHyphenationEdit)>)>();
@@ -132,7 +133,8 @@ public static class ManualHyphenationPlanner
         {
             if (paragraph.Formatting.SuppressAutoHyphens)
                 continue;
-            AddParagraphCandidates(paragraph, document.Page.DoNotHyphenateCaps, entries);
+            AddParagraphCandidates(paragraph, document.Page.DoNotHyphenateCaps,
+                document.DefaultRun.LanguageTag, breakPoints, entries);
         }
         return new ManualHyphenationSession(entries);
     }
@@ -271,6 +273,8 @@ public static class ManualHyphenationPlanner
     private static void AddParagraphCandidates(
         Paragraph paragraph,
         bool doNotHyphenateCaps,
+        string? defaultLanguage,
+        Func<string, string?, IReadOnlyList<int>>? breakPoints,
         ICollection<(string, IReadOnlyList<(int, ManualHyphenationEdit)>)> entries)
     {
         // Shape owner runs mirror the text-box plain text for compatibility. Review the authoritative
@@ -299,12 +303,13 @@ public static class ManualHyphenationPlanner
                     coreEnd--;
                 var word = token[coreStart..coreEnd];
                 var isAllCaps = word.Any(char.IsLetter) && !word.Any(char.IsLower);
-                if (!(doNotHyphenateCaps && isAllCaps))
+                if (word.Length > 0 && !(doNotHyphenateCaps && isAllCaps))
                 {
-                    var points = Hyphenator.BreakPoints(word);
+                    var wordStart = tokenStart + coreStart;
+                    var language = LocateEdit(runs, wordStart + 1).Run.Formatting.LanguageTag ?? defaultLanguage;
+                    var points = breakPoints?.Invoke(word, language) ?? Hyphenator.BreakPoints(word);
                     if (points.Count > 0)
                     {
-                        var wordStart = tokenStart + coreStart;
                         var options = points.Select(point =>
                             (point, LocateEdit(runs, wordStart + point))).ToList();
                         entries.Add((word, options));

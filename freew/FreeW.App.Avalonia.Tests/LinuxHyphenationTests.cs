@@ -64,4 +64,34 @@ public sealed class LinuxHyphenationTests
         });
         Assert.True(ran);
     }
+
+    [Fact]
+    public async System.Threading.Tasks.Task ManualReview_UsesInstalledDictionaryAndDoesNotInventUnknownLanguageBreaks()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var expected = LinuxHyphenationProvider.Default?.BreakPoints("Silbentrennung", "de-DE");
+        if (expected is null)
+        {
+            Assert.NotEqual("1", Environment.GetEnvironmentVariable("FREEW_REQUIRE_SYSTEM_HYPHENATION"));
+            return;
+        }
+        Assert.NotEmpty(expected);
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = new TextDocument();
+            doc.Blocks.Add(new Paragraph { Runs =
+            {
+                new Run("Silbentrennung", new RunFormatting { LanguageTag = "de-DE" }),
+                new Run(" hyphenation", new RunFormatting { LanguageTag = "zz-ZZ" })
+            } });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var session = view.CreateManualHyphenationSession();
+            Assert.Equal("Silbentrennung", session.Current!.Word);
+            Assert.Equal(expected, session.Current.Options.Select(option => option.BreakPoint));
+            session.Skip();
+            Assert.True(session.IsComplete);
+        });
+        Assert.True(ran);
+    }
 }

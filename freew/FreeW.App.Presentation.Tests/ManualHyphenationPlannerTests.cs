@@ -5,6 +5,27 @@ namespace FreeW.App.Presentation.Tests;
 public class ManualHyphenationPlannerTests
 {
     [Fact]
+    public void Session_UsesLanguageOfFirstWordCharacterAndInjectedBreaks()
+    {
+        var document = new TextDocument();
+        document.Blocks.Add(new Paragraph { Runs =
+        {
+            new Run(" ", new RunFormatting { LanguageTag = "en-US" }),
+            new Run("Silben", new RunFormatting { LanguageTag = "de-DE" }),
+            new Run("trennung")
+        } });
+        var calls = new List<(string, string?)>();
+        var session = ManualHyphenationPlanner.CreateSession(document, (word, language) =>
+        {
+            calls.Add((word, language));
+            return [6];
+        });
+
+        calls.Should().ContainSingle().Which.Should().Be(("Silbentrennung", "de-DE"));
+        session.Current!.Options.Should().ContainSingle(option => option.DisplayText == "Silben-trennung");
+    }
+
+    [Fact]
     public void Session_ReviewsBodyAndTableWordsInOrderWithoutMutatingUntilApplied()
     {
         var document = new TextDocument();
