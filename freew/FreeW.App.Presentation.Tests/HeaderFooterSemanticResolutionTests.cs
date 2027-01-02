@@ -6,6 +6,21 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class HeaderFooterSemanticResolutionTests
 {
     [Fact]
+    public void HeaderMetadataFieldsRefreshWithoutChangingTheirCachedResults()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Properties.Title = "Current title";
+        var context = new HeaderFooterFieldResolutionContext(document, "1", 1, 1, 1);
+        var title = Run.ComplexFieldRun("DOCPROPERTY Title \\* Upper", "old title");
+        HeaderFooterVisualPlanner.ResolveFieldText(title, context).Should().Be("CURRENT TITLE");
+        title.Text.Should().Be("old title");
+        var locked = new Run("frozen") { ComplexField = new ComplexField("DOCPROPERTY Title").WithLock(true) };
+        HeaderFooterVisualPlanner.ResolveFieldText(locked, context).Should().Be("frozen");
+        HeaderFooterVisualPlanner.ResolveFieldText(Run.ComplexFieldRun("DOCVARIABLE missing", "cached"), context)
+            .Should().Be("cached");
+    }
+
+    [Fact]
     public void HeaderReferencesResolveCurrentBodyTextWithoutMutatingCachedOrLockedFields()
     {
         var document = TextDocument.CreateEmpty();
