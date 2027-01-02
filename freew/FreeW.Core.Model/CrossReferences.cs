@@ -304,7 +304,7 @@ public static class CrossReferences
             CrossRefInsertAs.CaptionLabelAndNumber => CaptionTextFor(doc, type, target, labelAndNumber: true),
             CrossRefInsertAs.CaptionText => CaptionTextFor(doc, type, target, labelAndNumber: false),
             CrossRefInsertAs.PageNumber => "1",
-            CrossRefInsertAs.HeadingNumber => HeadingNumberAt(doc, target.BlockIndex),
+            CrossRefInsertAs.HeadingNumber => FullNumberAt(doc, target.BlockIndex),
             CrossRefInsertAs.ParagraphNumber => ParagraphNumberAt(doc, target.BlockIndex),
             // No source run exists yet at insertion time (the field is being freshly created), so this
             // stays block-only comparison -- unchanged from before the r174 shared tie-break.
@@ -676,6 +676,14 @@ public static class CrossReferences
     // paragraph carrying ListStartOverride (docx's w:lvlOverride/startOverride) restarts it, the same
     // restart rule DocumentListMarkerSequencePlanner uses for the on-screen list markers, shared here via
     // ListRestartCounter so the two never diverge. Empty when the paragraph is not a numbered item.
+    private static string FullNumberAt(TextDocument doc, int? blockIndex)
+    {
+        if (blockIndex is { } index && index >= 0 && index < doc.Blocks.Count
+            && doc.Blocks[index] is Paragraph { Formatting.ListKind: ListKind.MultiLevel } paragraph)
+            return ParagraphNumberAt(doc, paragraph, fullNumber: true);
+        return HeadingNumberAt(doc, blockIndex);
+    }
+
     private static string ParagraphNumberAt(TextDocument doc, int? blockIndex)
     {
         if (blockIndex is not { } target || target < 0 || target >= doc.Blocks.Count
@@ -740,7 +748,11 @@ public static class CrossReferences
         {
             CrossRefInsertAs.Text or CrossRefInsertAs.CaptionLabelAndNumber or CrossRefInsertAs.CaptionText
                 => TryBookmarkedText(doc, field.Target, out var bookmarkedText) ? bookmarkedText : cached,
-            CrossRefInsertAs.HeadingNumber => NonEmptyOrCached(HeadingNumberAt(doc, targetBlock), cached),
+            CrossRefInsertAs.HeadingNumber => BookmarkPageResolution.Find(doc, field.Target) is
+                { StoryKind: DocumentFieldStoryKind.MainDocument } fullTarget
+                    && fullTarget.Paragraph.Formatting.ListKind == ListKind.MultiLevel
+                    ? NonEmptyOrCached(ParagraphNumberAt(doc, fullTarget.Paragraph, fullNumber: true), cached)
+                    : NonEmptyOrCached(HeadingNumberAt(doc, targetBlock), cached),
             CrossRefInsertAs.ParagraphNumber => BookmarkPageResolution.Find(doc, field.Target) is
                 { StoryKind: DocumentFieldStoryKind.MainDocument } target
                     ? NonEmptyOrCached(ParagraphNumberAt(doc, target.Paragraph), cached) : cached,
