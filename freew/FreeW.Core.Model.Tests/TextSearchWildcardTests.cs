@@ -11,33 +11,64 @@ namespace FreeW.Core.Model.Tests;
 /// </summary>
 public sealed class TextSearchWildcardTests
 {
+    private const string Atom = @"[^\r\n\f\u0001\u0002\u0003\u0005\u0007\u000E\u0013\u0015\u0016\uFFFC]";
     // ── WildcardToRegex translation table ─────────────────────────────────────────────────────────
 
     [Theory]
     [InlineData("hello",        @"hello")]           // plain literal — no metachar → escaped verbatim
-    [InlineData("*",            @".*?")]             // * → zero-or-more (non-greedy, mirrors Word)
-    [InlineData("?",            @".")]               // ? → any single char
-    [InlineData("h*",           @"h.*?")]            // leading literal + *
-    [InlineData("h?llo",        @"h.llo")]           // ? in middle
-    [InlineData("[abc]",        @"[abc]")]           // simple char class
-    [InlineData("[a-z]",        @"[a-z]")]           // range class
-    [InlineData("[!abc]",       @"[^abc]")]          // negated class [!…] → [^…]
+    [InlineData("*",            Atom + "*?")]
+    [InlineData("?",            Atom)]
+    [InlineData("h*",           "h" + Atom + "*?")]
+    [InlineData("h?llo",        "h" + Atom + "llo")]
+    [InlineData("[abc]",        "(?:(?=" + Atom + ")[abc])")]
+    [InlineData("[a-z]",        "(?:(?=" + Atom + ")[a-z])")]
+    [InlineData("[!abc]",       "(?:(?=" + Atom + ")[^abc])")]
     [InlineData("<word",        @"\b(?=\w)word")]    // < = word-start boundary
     [InlineData("word>",        @"word\b(?<=\w)")]   // > = word-end boundary
     [InlineData("<cat>",        @"\b(?=\w)cat\b(?<=\w)")] // < … > = whole word via wildcards
-    [InlineData("h[ae]llo",    @"h[ae]llo")]         // class embedded in word
-    [InlineData("t*[aeiou]t",  @"t.*?[aeiou]t")]    // * plus class
+    [InlineData("h[ae]llo",    "h(?:(?=" + Atom + ")[ae])llo")]
+    [InlineData("t*[aeiou]t",  "t" + Atom + "*?(?:(?=" + Atom + ")[aeiou])t")]
     [InlineData("a.b",          @"a\.b")]            // . is not a wildcard — must be escaped
     [InlineData("(test)",       @"(?:test)")]
     [InlineData(@"\(test\)",  @"\(test\)")]
     [InlineData("a@",           @"a+")]
     [InlineData("(ab){2,3}",   @"(?:ab){2,3}")]
-    [InlineData("[a-z]{2,}",    @"[a-z]{2,}")]
+    [InlineData("[a-z]{2,}",    "(?:(?=" + Atom + ")[a-z]){2,}")]
     [InlineData("a+b",          @"a\+b")]            // + is literal
     public void WildcardToRegex_ProducesExpectedPattern(string wildcard, string expectedRegex)
     {
         var actual = TextSearch.WildcardToRegex(wildcard);
         Assert.Equal(expectedRegex, actual);
+    }
+
+    [Theory]
+    [InlineData('\r')]
+    [InlineData('\n')]
+    [InlineData('\f')]
+    [InlineData(FindSpecialCodes.CellMark)]
+    [InlineData(FindSpecialCodes.ObjectPlaceholder)]
+    [InlineData(FindSpecialCodes.GraphicMark)]
+    [InlineData(FindSpecialCodes.FootnoteMark)]
+    [InlineData(FindSpecialCodes.EndnoteMark)]
+    [InlineData(FindSpecialCodes.CommentMark)]
+    [InlineData(FindSpecialCodes.FieldStart)]
+    [InlineData(FindSpecialCodes.FieldEnd)]
+    [InlineData(FindSpecialCodes.SectionBreakMark)]
+    [InlineData(FindSpecialCodes.ColumnBreak)]
+    public void WildcardsCannotConsumeStructuralBoundaries(char boundary)
+    {
+        var text = "a" + boundary + "b";
+        foreach (var pattern in new[] { "a?b", "a*b", "a[!x]b" })
+            Assert.Empty(TextSearch.FindAll(text, pattern, true, false, true));
+    }
+
+    [Fact]
+    public void WildcardsStillMatchTabsAndExplicitBreaks()
+    {
+        Assert.Single(TextSearch.FindAll("a\tb", "a?b", true, false, true));
+        Assert.Single(TextSearch.FindAll("a\rb", "a^13b", true, false, true));
+        Assert.Single(TextSearch.FindAll("a\nb", "a^lb", true, false, true));
+        Assert.Single(TextSearch.FindAll("a\tb", "a^tb", true, false, true));
     }
 
     [Theory]
