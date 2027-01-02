@@ -40,19 +40,38 @@ internal static class LinuxSymbolDisplay
 
     internal static char Glyph(char value, RunFormatting format, bool enabled)
     {
-        if (!enabled || !IsSymbol(format)
-            || value is < '\uf020' or > '\uf0ff')
+        if (!enabled)
             return value;
+        var original = value;
+        var font = Font(format);
+        // Explicit w:sym runs may encode the font's byte directly instead of in F0xx.
+        if (value is >= '\u0020' and <= '\u00ff' && !string.IsNullOrEmpty(format.SymbolFont)
+            && string.Equals(font, format.SymbolFont, StringComparison.OrdinalIgnoreCase))
+            value = (char)(0xf000 + value);
+        if (value is < '\uf020' or > '\uf0ff')
+            return value;
+        if (LinuxDingbatMap.Table(font) is { } table)
+        {
+            var glyph = LinuxDingbatMap.Glyph(value, table);
+            return glyph == value ? original : glyph;
+        }
+        if (!string.Equals(font, "Symbol", StringComparison.OrdinalIgnoreCase)) return original;
         var mapped = UnicodeByByte[value - 0xf000];
-        return mapped == '\0' ? value : mapped;
+        return mapped == '\0' ? original : mapped;
     }
 
-    internal static RunFormatting Formatting(RunFormatting format, bool enabled) =>
-        enabled && IsSymbol(format)
-            ? format with { FontFamily = "DejaVu Sans", SymbolFont = "Symbol" }
+    internal static RunFormatting Formatting(RunFormatting format, bool enabled)
+    {
+        var font = Font(format);
+        return enabled && font is not null
+            ? format with { FontFamily = "DejaVu Sans", SymbolFont = font }
             : format;
+    }
 
-    private static bool IsSymbol(RunFormatting format) =>
-        string.Equals(format.SymbolFont, "Symbol", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(format.FontFamily, "Symbol", StringComparison.OrdinalIgnoreCase);
+    private static string? Font(RunFormatting format)
+    {
+        static bool Supported(string? font) => string.Equals(font, "Symbol", StringComparison.OrdinalIgnoreCase)
+            || LinuxDingbatMap.Table(font) is not null;
+        return Supported(format.SymbolFont) ? format.SymbolFont : Supported(format.FontFamily) ? format.FontFamily : null;
+    }
 }
