@@ -69,6 +69,11 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
         if (!string.IsNullOrWhiteSpace(copy.CodeName))
             copy.CodeName = DuplicateSheetCodeNameGenerator.GenerateUniqueCodeName(ctx.Workbook);
 
+        // Excel copies the sheet's macro code along; FreeX cannot, so a macro-enabled save names
+        // the copy (XlsxDerivedFormatSaveWorkflow). A copy of a copy goes back to the original.
+        if (ctx.Workbook.HasVbaProjectPackage)
+            copy.CopiedFromCodeName = source.CopiedFromCodeName ?? source.CodeName;
+
         DuplicateSheetDrawingCloner.CopyDrawingCollections(source, copy, copyId);
 
         // R103: Slicers/Timelines are workbook-level collections keyed to a host sheet only

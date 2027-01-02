@@ -35,6 +35,8 @@ public sealed class R201_NativeDtoCoverageContractTests
         ["Workbook.LayoutEditBalance"] = "counts this session's edits against the file it opened; not part of its content",
         ["CellStyle.TableStyleBase"] =
             "marks a style FreeX painted for an Excel table, for the xlsx save only; a .fxl keeps the painted style as the cell's style",
+        ["Sheet.CopiedFromCodeName"] =
+            "marks a sheet copied this session, for the macro-enabled save's warning; a .fxl carries no VBA project to name it against",
         ["Sheet.ViewModeZoomMemory"] =
             "per-session zoom memory of the views left this session; the live ZoomPercent of the current view is saved",
         ["Workbook.HasPendingManualRecalculation"] =
