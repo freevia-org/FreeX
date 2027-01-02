@@ -11,7 +11,7 @@ namespace FreeX.Core.IO.Tests;
 /// plot holds points chosen one by one (a custom split), and a column chart with XY (scatter)
 /// series. Both are written as Excel writes them; the record layouts follow .xls files Excel 365
 /// saved. The XY series of a column chart also keep their own group in .xlsx saves, and in .xlsx
-/// reads without a line group.
+/// reads without a line group. So do the XY series of a line or area chart.
 /// </summary>
 public sealed class XyComboAndCustomSplitChartSaveTests
 {
@@ -105,6 +105,52 @@ public sealed class XyComboAndCustomSplitChartSaveTests
         var reread = new XlsxFileAdapter().Load(new MemoryStream(saved.ToArray())).Sheets[0].Charts.Single();
         reread.Type.Should().Be(ChartType.Column);
         reread.ComboScatterSeriesIndexes.Should().Equal(1);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Line, "lineChart", new[] { 0, 2 })]
+    [InlineData(ChartType.Area, "areaChart", new[] { 2 })]
+    public void ALineOrAreaChartWithXySeries_KeepsThemInAnXyGroupThroughXlsx(ChartType type, string baseGroup, int[] scatter)
+    {
+        // Before, a line chart with XY series read back as an XY chart of the XY series alone, and
+        // an area chart lost its XY series' type.
+        var workbook = Data(points: 4, valueColumns: 4, out var sheet);
+        var chart = Chart(sheet, type, points: 4, valueColumns: 4);
+        chart.ComboScatterSeriesIndexes = [.. scatter];
+        sheet.Charts.Add(chart);
+
+        var xml = XlsxChartXmlWriter.ToChartXml(chart, workbook, sheet);
+        XNamespace c = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        var plotArea = xml.Descendants(c + "plotArea").Single();
+        plotArea.Elements(c + baseGroup).Elements(c + "ser").Should().HaveCount(4 - scatter.Length);
+        plotArea.Elements(c + "scatterChart").Elements(c + "ser").Should().HaveCount(scatter.Length);
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        var reread = new XlsxFileAdapter().Load(new MemoryStream(saved.ToArray())).Sheets[0].Charts.Single();
+        reread.Type.Should().Be(type);
+        reread.ComboScatterSeriesIndexes.Should().Equal(scatter);
+        // The whole range, not just the XY series' columns.
+        (reread.DataRange!.RowCount, reread.DataRange.ColCount).Should().Be((5u, 5u));
+    }
+
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Area)]
+    public void ALineOrAreaChartWithAnXySeries_IsWrittenWithAnXyGroup(ChartType type)
+    {
+        var workbook = Data(points: 4, valueColumns: 3, out var sheet);
+        var chart = Chart(sheet, type, points: 4, valueColumns: 3);
+        chart.ComboScatterSeriesIndexes = [1];
+        sheet.Charts.Add(chart);
+
+        var (bytes, warnings) = Save(workbook);
+
+        warnings.Should().BeEmpty();
+        var stream = ChartStreams(Records(bytes)).Should().ContainSingle().Subject;
+        stream.Where(record => record.Sid == SerToCrtSid).Select(record => BitConverter.ToUInt16(record.Data))
+            .Should().Equal(0, 0, 1);
+        stream.Count(record => record.Sid == ScatterSid).Should().Be(1);
     }
 
     private static Workbook Data(int points, int valueColumns, out Sheet sheet)

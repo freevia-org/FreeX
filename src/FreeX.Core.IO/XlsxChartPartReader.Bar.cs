@@ -151,36 +151,7 @@ public static partial class XlsxChartPartReader
             }
         }
 
-        foreach (var scatterChart in scatterCharts)
-        {
-            var scatterUsesSecondaryAxis = XlsxChartSeriesRangeReader.UsesSecondaryValueAxis(plotArea, scatterChart);
-            var fallbackSeriesIndex = 0;
-            foreach (var series in scatterChart.Elements(ChartNs + "ser"))
-            {
-                var seriesIndex = XlsxChartSeriesRangeReader.ReadSeriesIndex(series, fallbackSeriesIndex);
-                result.SeriesPlotOrder.Add(seriesIndex);
-                XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, seriesIndex, result);
-                hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
-                // Scatter series uses xVal/yVal; read their ranges as category/value ranges
-                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
-
-                result.ComboScatterSeriesIndexes.Add(seriesIndex);
-                if (XlsxChartSeriesRangeReader.TryReadSeriesValueColumn(series, sheetId, sheetNameResolver, "yVal") is { } scatterValueColumn)
-                    result.SeriesColumnMappings.Add(new ChartSeriesColumnMapping(seriesIndex, scatterValueColumn));
-                if (scatterUsesSecondaryAxis)
-                    result.SecondaryAxisSeriesIndexes.Add(seriesIndex);
-
-                if (XlsxChartSeriesFormatReader.TryReadSeriesLine(series, seriesIndex, out var format))
-                    result.SeriesFormats.Add(format);
-
-                // R44-io-chart-datapoint-3-1: see the barChart loop above.
-                XlsxChartSeriesFormatReader.ApplyPiePointFills(series, seriesIndex, result);
-                XlsxChartDataLabelReader.ApplyPointDataLabels(series, seriesIndex, result);
-                XlsxChartTrendlineErrorBarReader.ApplyTrendline(series, result);
-                XlsxChartTrendlineErrorBarReader.ApplyErrorBars(series, result);
-                fallbackSeriesIndex++;
-            }
-        }
+        ReadComboScatterGroups(plotArea, scatterCharts, sheetId, sheetNameResolver, result, ranges, ref hasTitleRange);
 
         // When all val/cat formulas are named ranges, fall back to embedded cache data.
         // Also fall back when all formulas are cross-sheet refs (viewport can't provide those cells).
@@ -446,6 +417,69 @@ public static partial class XlsxChartPartReader
     /// authoritative series list; partial/ambiguous mappings are still passed through and the
     /// renderer decides whether to trust them.
     /// </summary>
+    // A series of the base group (line or area) of a chart that also has XY series: its place in the
+    // plot order and its value column, as the combo reader records them for every group, so the
+    // XY series keep their own columns (ChartModel.SeriesColumnMappings).
+    private static void AddComboBaseSeries(
+        XElement series,
+        int seriesIndex,
+        SheetId sheetId,
+        IReadOnlyDictionary<string, SheetId>? sheetNameResolver,
+        ChartModel result)
+    {
+        result.SeriesPlotOrder.Add(seriesIndex);
+        if (XlsxChartSeriesRangeReader.TryReadSeriesValueColumn(series, sheetId, sheetNameResolver) is { } valueColumn)
+            result.SeriesColumnMappings.Add(new ChartSeriesColumnMapping(seriesIndex, valueColumn));
+    }
+
+    // The XY series of a column, line or area chart (<c:scatterChart> groups beside the chart's own
+    // group): ChartModel.ComboScatterSeriesIndexes, drawn over the chart's category axis.
+    private static void ReadComboScatterGroups(
+        XElement? plotArea,
+        IReadOnlyList<XElement> scatterCharts,
+        SheetId sheetId,
+        IReadOnlyDictionary<string, SheetId>? sheetNameResolver,
+        ChartModel result,
+        List<GridRange> ranges,
+        ref bool hasTitleRange)
+    {
+        foreach (var scatterChart in scatterCharts)
+        {
+            var scatterUsesSecondaryAxis = XlsxChartSeriesRangeReader.UsesSecondaryValueAxis(plotArea, scatterChart);
+            var fallbackSeriesIndex = 0;
+            foreach (var series in scatterChart.Elements(ChartNs + "ser"))
+            {
+                var seriesIndex = XlsxChartSeriesRangeReader.ReadSeriesIndex(series, fallbackSeriesIndex);
+                result.SeriesPlotOrder.Add(seriesIndex);
+                XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, seriesIndex, result);
+                hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
+                // Scatter series uses xVal/yVal; read their ranges as category/value ranges
+                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
+
+                result.ComboScatterSeriesIndexes.Add(seriesIndex);
+                if (XlsxChartSeriesRangeReader.TryReadSeriesValueColumn(series, sheetId, sheetNameResolver, "yVal") is { } scatterValueColumn)
+                    result.SeriesColumnMappings.Add(new ChartSeriesColumnMapping(seriesIndex, scatterValueColumn));
+                if (scatterUsesSecondaryAxis)
+                    result.SecondaryAxisSeriesIndexes.Add(seriesIndex);
+
+                if (XlsxChartSeriesFormatReader.TryReadSeriesLine(series, seriesIndex, out var format))
+                    result.SeriesFormats.Add(format);
+
+                // R44-io-chart-datapoint-3-1: see the barChart loop in TryReadBarLineComboChart.
+                XlsxChartSeriesFormatReader.ApplyPiePointFills(series, seriesIndex, result);
+                XlsxChartDataLabelReader.ApplyPointDataLabels(series, seriesIndex, result);
+                XlsxChartTrendlineErrorBarReader.ApplyTrendline(series, result);
+                XlsxChartTrendlineErrorBarReader.ApplyErrorBars(series, result);
+                fallbackSeriesIndex++;
+            }
+        }
+
+        if (scatterCharts.Count == 0)
+            return;
+        result.ComboScatterSeriesIndexes = result.ComboScatterSeriesIndexes.Where(index => index >= 0).Distinct().Order().ToList();
+        result.SeriesColumnMappings = NormalizeSeriesColumnMappings(result.SeriesColumnMappings);
+    }
+
     private static List<ChartSeriesColumnMapping> NormalizeSeriesColumnMappings(
         List<ChartSeriesColumnMapping> mappings)
     {

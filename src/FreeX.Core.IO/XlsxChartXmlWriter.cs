@@ -171,10 +171,10 @@ internal static partial class XlsxChartXmlWriter
         var comboAreaIndexes = chart.Type == ChartType.Column
             ? chart.ComboAreaSeriesIndexes.Where(index => index >= 0 && index < seriesCount && !comboLineIndexes.Contains(index)).ToHashSet()
             : [];
-        // XY series of a column or area chart, as the renderer draws them
+        // XY series of a column, area or line chart, as the renderer draws them
         // (ChartRenderPolicyPlanner.IsComboScatterSeries); without their own group they were
-        // written as columns or areas.
-        var comboScatterIndexes = ChartTypeSupport.SupportsComboLineOverlay(chart)
+        // written as columns, areas or lines.
+        var comboScatterIndexes = ChartTypeSupport.SupportsComboScatterOverlay(chart)
             ? chart.ComboScatterSeriesIndexes
                 .Where(index => index >= 0 && index < seriesCount && !comboLineIndexes.Contains(index) && !comboAreaIndexes.Contains(index))
                 .ToHashSet()
@@ -194,6 +194,26 @@ internal static partial class XlsxChartXmlWriter
             if (primaryScatter.Count > 0)
                 yield return (CreateScatterPlotChart(chart, workbook, sheet, chartNs, drawingNs, primaryScatter.Contains), false);
             yield return (CreateScatterPlotChart(chart, workbook, sheet, chartNs, drawingNs, secondaryIndexes.Contains), true);
+            yield break;
+        }
+
+        if (comboScatterIndexes.Count > 0 && chart.Type == ChartType.Line)
+        {
+            // Excel's line + XY combo: the line group(s), then the XY group(s) (z-order line, XY).
+            var primaryLine = Enumerable.Range(0, seriesCount)
+                .Where(index => !secondaryIndexes.Contains(index) && !comboScatterIndexes.Contains(index))
+                .ToHashSet();
+            var secondaryLine = secondaryIndexes.Where(index => !comboScatterIndexes.Contains(index)).ToHashSet();
+            var primaryScatter = comboScatterIndexes.Where(index => !secondaryIndexes.Contains(index)).ToHashSet();
+            var secondaryScatter = comboScatterIndexes.Where(secondaryIndexes.Contains).ToHashSet();
+            if (primaryLine.Count > 0)
+                yield return (CreateLinePlotChart(chart, workbook, sheet, chartNs, drawingNs, primaryLine.Contains), false);
+            if (secondaryLine.Count > 0)
+                yield return (CreateLinePlotChart(chart, workbook, sheet, chartNs, drawingNs, secondaryLine.Contains), true);
+            if (primaryScatter.Count > 0)
+                yield return (CreateScatterPlotChart(chart, workbook, sheet, chartNs, drawingNs, primaryScatter.Contains), false);
+            if (secondaryScatter.Count > 0)
+                yield return (CreateScatterPlotChart(chart, workbook, sheet, chartNs, drawingNs, secondaryScatter.Contains), true);
             yield break;
         }
 

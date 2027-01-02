@@ -426,7 +426,8 @@ public static class ChartRenderPolicyPlanner
 
     /// <summary>Returns whether the series is rendered as a combo scatter overlay.</summary>
     public static bool IsComboScatterSeries(ChartModel chart, int seriesIndex) =>
-        ChartTypeSupport.SupportsComboLineOverlay(chart.Type) &&
+        (ChartTypeSupport.SupportsComboLineOverlay(chart.Type) ||
+         chart.Type == ChartType.Line && !ChartTypeSupport.IsStackedLine(chart)) &&
         seriesIndex >= 0 &&
         chart.ComboScatterSeriesIndexes.Contains(seriesIndex);
 

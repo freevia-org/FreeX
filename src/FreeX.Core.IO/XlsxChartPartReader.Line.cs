@@ -240,7 +240,8 @@ public static partial class XlsxChartPartReader
         IReadOnlyList<XElement> lineCharts,
         SheetId sheetId,
         IReadOnlyDictionary<string, SheetId>? sheetNameResolver,
-        out ChartModel chart)
+        out ChartModel chart,
+        IReadOnlyList<XElement>? scatterCharts = null)
     {
         var ranges = new List<GridRange>();
         var hasTitleRange = false;
@@ -251,6 +252,8 @@ public static partial class XlsxChartPartReader
             LineGrouping = ReadLineGrouping(lineCharts.FirstOrDefault()),
             Title = XlsxChartLevelReader.ReadTitle(chartXml)
         };
+        scatterCharts ??= [];
+        var hasScatter = scatterCharts.Count > 0;
 
         foreach (var lineChart in lineCharts)
         {
@@ -270,6 +273,8 @@ public static partial class XlsxChartPartReader
                 // Secondary Axis on the first series too (R25-chart-axis-series-deep-1, mirrors Bar.cs).
                 if (usesSecondaryAxis)
                     result.SecondaryAxisSeriesIndexes.Add(seriesIndex);
+                if (hasScatter)
+                    AddComboBaseSeries(series, seriesIndex, sheetId, sheetNameResolver, result);
 
                 if (XlsxChartSeriesFormatReader.TryReadSeriesLine(series, seriesIndex, out var format))
                     result.SeriesFormats.Add(format);
@@ -282,9 +287,11 @@ public static partial class XlsxChartPartReader
             }
         }
 
+        ReadComboScatterGroups(plotArea, scatterCharts, sheetId, sheetNameResolver, result, ranges, ref hasTitleRange);
+
         // R110-io-chart-series-embedded-line: mirrors XlsxChartPartReader.Bar.cs's
         // TryReadBarChart fallback — see the identical block/comment in TryReadLineLikeChart above.
-        var allLineSeriesElements = lineCharts.SelectMany(c => c.Elements(ChartNs + "ser")).ToList();
+        var allLineSeriesElements = lineCharts.Concat(scatterCharts).SelectMany(c => c.Elements(ChartNs + "ser")).ToList();
         var lineEmbeddedData = XlsxChartSeriesRangeReader.TryReadEmbeddedSeriesData(allLineSeriesElements, sheetId)
                                ?? XlsxChartSeriesRangeReader.TryReadCrossSheetEmbeddedData(allLineSeriesElements, sheetId, sheetNameResolver);
         if (lineEmbeddedData is not null)
@@ -333,7 +340,7 @@ public static partial class XlsxChartPartReader
             sheetId,
             sheetNameResolver);
         ApplyVerbatimSeriesFormulasIfNeeded(
-            lineCharts.SelectMany(c => c.Elements(ChartNs + "ser")),
+            lineCharts.Concat(scatterCharts).SelectMany(c => c.Elements(ChartNs + "ser")),
             sheetId,
             sheetNameResolver,
             result);
