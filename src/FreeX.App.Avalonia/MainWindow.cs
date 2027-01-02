@@ -5934,27 +5934,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             ApplyDrawingObjectZOrder(overlay, _session.ActiveSheet);
         }
 
-        // Formula-auditing trace arrows live in an app-side set, not in viewport.DrawingObjects —
-        // paint them before the early-out so they render even with no other drawing objects.
-        AddFormulaTraceArrowOverlay(overlay, viewport);
-
-        // Data ▸ Circle Invalid Data overlay is also app-side — paint before the early-out.
-        AddValidationCircleOverlay(overlay, viewport);
-
-        // Review ▸ New/Edit Comment uses the same selected-cell inline editor as WPF. Keep it
-        // above the worksheet even when the sheet has no drawing objects.
-        AddNoteInlineEditorOverlay(overlay, viewport, showHeadings, zoomFactor);
-        AddThreadedCommentInlineEditorOverlay(overlay, viewport, showHeadings, zoomFactor);
-
-        // Freeze Panes divider: the frozen rows/columns are already pinned at the head of
-        // viewport.RowMetrics/ColMetrics (BuildFrozenAwareRowMetrics/ColMetrics), so only the
-        // separating line itself needs to be drawn here — mirrors WPF's RenderFreezeDivider.
-        AddFreezePaneDividerOverlay(overlay, viewport, showHeadings, zoomFactor);
-
         if (objectDisplay != AppOptionsObjectDisplay.All || viewport.DrawingObjects is not { Count: > 0 })
         {
             if (objectDisplay == AppOptionsObjectDisplay.All)
                 ApplyDrawingObjectZOrder(overlay, _session.ActiveSheet);
+            AddWorksheetAdornments(overlay, viewport, showHeadings, zoomFactor);
             return overlay;
         }
 
@@ -6003,8 +5987,32 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         ApplyDrawingObjectZOrder(overlay, _session.ActiveSheet);
+        AddWorksheetAdornments(overlay, viewport, showHeadings, zoomFactor);
         AddTextBoxInlineEditorOverlay(overlay, viewport, showHeadings, zoomFactor);
         return overlay;
+    }
+
+    // Worksheet interaction visuals must remain above drawing objects, even after
+    // the authored object order is applied.
+    private void AddWorksheetAdornments(Canvas overlay, ViewportModel viewport, bool showHeadings, double zoomFactor)
+    {
+        // Formula-auditing trace arrows live in an app-side set, not in viewport.DrawingObjects —
+        // paint them before the early-out so they render even with no other drawing objects.
+        AddFormulaTraceArrowOverlay(overlay, viewport);
+
+        // Data ▸ Circle Invalid Data overlay is also app-side — paint before the early-out.
+        AddValidationCircleOverlay(overlay, viewport);
+
+        // Review ▸ New/Edit Comment uses the same selected-cell inline editor as WPF. Keep it
+        // above the worksheet even when the sheet has no drawing objects.
+        AddNoteInlineEditorOverlay(overlay, viewport, showHeadings, zoomFactor);
+        AddThreadedCommentInlineEditorOverlay(overlay, viewport, showHeadings, zoomFactor);
+
+        // Freeze Panes divider: the frozen rows/columns are already pinned at the head of
+        // viewport.RowMetrics/ColMetrics (BuildFrozenAwareRowMetrics/ColMetrics), so only the
+        // separating line itself needs to be drawn here — mirrors WPF's RenderFreezeDivider.
+        AddFreezePaneDividerOverlay(overlay, viewport, showHeadings, zoomFactor);
+
     }
 
     private static void ApplyDrawingObjectZOrder(Canvas overlay, Sheet sheet)
