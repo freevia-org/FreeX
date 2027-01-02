@@ -148,6 +148,18 @@ public sealed class TextSearchWildcardTests
     }
 
     [Fact]
+    public void FindAll_Wildcard_SpecialCodesAndEscapesMatchTheirCharacters()
+    {
+        const string text = "a\rb\tc\nd ^13 ^t";
+        Assert.Equal(new[] { (0, 3) }, TextSearch.FindAll(text, "a^13b", true, false, true));
+        Assert.Equal(new[] { (2, 3) }, TextSearch.FindAll(text, "b^Tc", true, false, true));
+        Assert.Equal(new[] { (4, 3) }, TextSearch.FindAll(text, "c^ld", true, false, true));
+        Assert.Equal(new[] { (8, 3) }, TextSearch.FindAll(text, @"\^13", true, false, true));
+        Assert.Equal(new[] { (12, 2) }, TextSearch.FindAll(text, "^^t", true, false, true));
+        Assert.Equal(new[] { (8, 3) }, TextSearch.FindAll(text, "^13", true, false));
+    }
+
+    [Fact]
     public void FindAll_Wildcard_EmptyPattern_YieldsNoMatches()
     {
         var matches = TextSearch.FindAll("anything", "", matchCase: true, wholeWord: false, useWildcards: true).ToList();
