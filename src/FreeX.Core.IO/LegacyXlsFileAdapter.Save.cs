@@ -3010,12 +3010,16 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             run.FontName is not null || run.FontSize is not null || run.FontColor is not null ||
             run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null || run.AccountingUnderline is not null;
 
+        private readonly Dictionary<Sheet, Dictionary<CellAddress, IReadOnlyList<CellTextRun>>> _resolvedCommentRuns = [];
+
         // A note's text with its formatting runs (see Sheet.CommentRuns); runs fill in from Excel's
         // note font, Tahoma 9.
         private HSSFRichTextString CommentString(Sheet modelSheet, CellAddress address, string text)
         {
             var rich = new HSSFRichTextString(text);
-            if (modelSheet.GetCommentRuns(address) is not { } runs)
+            if (!_resolvedCommentRuns.TryGetValue(modelSheet, out var sheetRuns))
+                _resolvedCommentRuns[modelSheet] = sheetRuns = modelSheet.ResolveCommentRuns();
+            if (sheetRuns.GetValueOrDefault(address) is not { } runs)
                 return rich;
 
             var theme = _workbook.Theme;
