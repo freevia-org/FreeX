@@ -145,4 +145,16 @@ public sealed class ReviewCommandSourceTests
         controllerSource.Should().Contain("SetActiveCell));");
     }
 
+    [Fact]
+    public void ReviewCommands_TargetTheActiveCell_NotTheSelectionCorner()
+    {
+        // Excel puts a new note or comment on the active cell (C3 with B2:D4 selected), so both the
+        // selected target and the command's range go through ReviewTargetCellPlanner.
+        var controllerSource = DialogSourceTestSupport.ReadHostSources("MainWindow.ReviewSessionController.cs");
+
+        controllerSource.Should().Contain("() => ReviewTargetCellPlanner.Resolve(SheetGrid.SelectedRange, SheetGrid.ActiveCell),");
+        controllerSource.Should().Contain("range => plan.CreateCommand(ReviewTargetCellPlanner.Resolve(range, SheetGrid.ActiveCell)),");
+        controllerSource.Should().NotContain("() => SheetGrid.SelectedRange,");
+    }
+
 }
