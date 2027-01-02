@@ -681,19 +681,34 @@ public static class CrossReferences
         if (blockIndex is not { } target)
             return string.Empty;
 
+        if (target >= 0 && target < doc.Blocks.Count
+            && doc.Blocks[target] is Paragraph { Formatting.ListKind: ListKind.MultiLevel })
+            return AuthoredHeadingNumber(doc, target, currentLevelOnly: true) ?? string.Empty;
+
         var blocks = doc.Blocks;
-        var count = 0;
+        var counts = new int[MultiLevelListFormat.LevelCount];
         for (var i = 0; i < blocks.Count; i++)
         {
             var paragraph = blocks[i] as Paragraph;
-            var numbered = paragraph?.Formatting.ListKind is ListKind.Number or ListKind.MultiLevel;
+            var numbered = paragraph?.Formatting.ListKind == ListKind.Number;
             // A non-list paragraph does NOT reset the running count -- it simply leaves it untouched, the
             // same as DocumentListMarkerSequencePlanner's Advance(), which an interrupting paragraph never
             // calls (R132). Only an explicit ListStartOverride restarts the sequence.
             if (numbered)
-                count = ListRestartCounter.NextCount(count, paragraph!.Formatting.ListStartOverride);
+            {
+                var level = Math.Clamp(paragraph!.Formatting.ListLevel, 0, counts.Length - 1);
+                counts[level] = ListRestartCounter.NextCount(counts[level], paragraph.Formatting.ListStartOverride);
+                Array.Clear(counts, level + 1, counts.Length - level - 1);
+            }
             if (i == target)
-                return numbered ? count.ToString(CultureInfo.InvariantCulture) + ")" : string.Empty;
+            {
+                if (!numbered) return string.Empty;
+                var format = paragraph!.Formatting;
+                var count = counts[Math.Clamp(format.ListLevel, 0, counts.Length - 1)];
+                return format.ListMarkerText is not null || format.ListNumberFormat != ListNumberFormat.Decimal
+                    ? MultiLevelListMarkerFormatter.FormatSingleLevelMarker(format.ListMarkerText, count, format.ListNumberFormat)
+                    : count.ToString(CultureInfo.InvariantCulture) + ")";
+            }
         }
         return string.Empty;
     }
