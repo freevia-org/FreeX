@@ -118,7 +118,11 @@ public sealed class LegacyXlsChartWriteTests
     {
         var workbook = WorkbookWithData(out var sheet);
         sheet.Charts.Add(Chart(sheet, "Columns", ChartType.Column));
-        sheet.Charts.Add(Chart(sheet, "Pie 3-D", ChartType.ThreeDPie, top: 400));
+        // A Pie of Pie split by chosen points has no BIFF form this writer makes.
+        var ofPie = Chart(sheet, "Pie of Pie", ChartType.PieOfPie, top: 400);
+        ofPie.OfPieSplitType = ChartOfPieSplitType.Custom;
+        ofPie.OfPieCustomSplitPoints = [2];
+        sheet.Charts.Add(ofPie);
 
         var (bytes, warnings) = Save(workbook);
 
