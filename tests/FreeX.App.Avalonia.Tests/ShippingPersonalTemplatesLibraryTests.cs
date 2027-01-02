@@ -130,8 +130,11 @@ public sealed class ShippingPersonalTemplatesLibraryTests
                 Session(window).Should().BeSameAs(fixture.Session);
             }
             finally { storage.AllowOpen(); }
-            await UntilAsync(() => Session(window).ActiveSheet.GetValue(1, 1) is TextValue { Value: "TEMPLATE-ORIGINAL" });
-            await UntilAsync(() => storage.ActiveLeases == 0);
+            // The open releases its folder lease only once the actual load has finished, so wait for
+            // that rather than for a fixed time: a cold first load takes seconds on a busy runner.
+            await UntilSettledAsync(storage.OpenLeaseReleased);
+            storage.ActiveLeases.Should().Be(0);
+            Session(window).ActiveSheet.GetValue(1, 1).Should().Be(new TextValue("TEMPLATE-ORIGINAL"));
             storage.ValueAtOpenLeaseDispose.Should().Be(new TextValue("TEMPLATE-ORIGINAL"),
                 "the lease must cover the awaited production load, not only enumeration or path lookup");
             Session(window).CurrentFilePath.Should().BeNull("templates open as new documents, never adopt the source path");
@@ -257,6 +260,15 @@ public sealed class ShippingPersonalTemplatesLibraryTests
         (WorkbookSession)typeof(ShippingMainWindow).GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
     private static string StorePath() => JsonSettingsStore<Dictionary<string, string>>.GetProductFilePath(
         "personal-templates.json", PlatformApplicationDataPathProvider.Instance);
+    // Waits for an operation of the app itself to finish, however long it takes; the bound only
+    // catches a real hang.
+    private static async Task UntilSettledAsync(Task settled)
+    {
+        var hang = DateTime.UtcNow.AddSeconds(60);
+        while (!settled.IsCompleted && DateTime.UtcNow < hang) { await Fixture.DrainAsync(); await Task.Delay(10); }
+        settled.IsCompleted.Should().BeTrue("the template open must finish and release its folder lease");
+    }
+
     private static async Task UntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -275,6 +287,7 @@ public sealed class ShippingPersonalTemplatesLibraryTests
         private readonly string _folder;
         private readonly TaskCompletionSource<IReadOnlyList<IStorageFolder>> _pick = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _open = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _openLeaseReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Storage(string folder)
         {
             _folder = folder;
@@ -294,6 +307,7 @@ public sealed class ShippingPersonalTemplatesLibraryTests
         public int ActiveLeases { get; private set; }
         public Func<ScalarValue>? OnOpenLeaseDispose { get; set; }
         public ScalarValue? ValueAtOpenLeaseDispose { get; private set; }
+        public Task OpenLeaseReleased => _openLeaseReleased.Task;
         public void CancelPicker() => _pick.TrySetResult([]);
         public void AllowOpen() => _open.TrySetResult();
         public IStorageProvider CreateProvider(TopLevel topLevel) => Proxy<IStorageProvider>((method, args) => method.Name switch
@@ -334,6 +348,7 @@ public sealed class ShippingPersonalTemplatesLibraryTests
                         {
                             ActiveLeases--;
                             if (openIntent && OnOpenLeaseDispose is not null) ValueAtOpenLeaseDispose = OnOpenLeaseDispose();
+                            if (openIntent) _openLeaseReleased.TrySetResult();
                         }
                         disposed = true; return null;
                     default: throw new NotSupportedException("Unexpected controlled folder member: " + method.Name);

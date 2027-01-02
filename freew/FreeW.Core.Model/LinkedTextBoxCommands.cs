@@ -118,7 +118,7 @@ public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int tar
                     }
         if (owner is null || target is null || ReferenceEquals(owner, target)
             || !Eligible(owner) || !Eligible(target) || target.LinkedTextBox is not null
-            || target.TextParagraphs.Any(p => p.PlainText.Length != 0))
+            || !IsEmptyTarget(target))
             return false;
 
         // An explicitly identified empty box may be linked only if it is not
@@ -170,4 +170,25 @@ public sealed class LinkTextBoxesCommand(int sourceBlock, int sourceRun, int tar
         && shape.TextDirection is ShapeTextDirection.Horizontal or ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270
         && double.IsFinite(shape.RotationAngle)
         && double.IsFinite(shape.WidthPt) && double.IsFinite(shape.HeightPt) && shape.WidthPt > 0 && shape.HeightPt > 0;
+
+    private static bool IsEmptyTarget(Shape shape)
+    {
+        // Linking replaces the target's story. Textless runs can still own drawings,
+        // fields or annotations, so PlainText alone is not a safe emptiness check.
+        if (shape.TextParagraphs.Count > 1) return false;
+        return shape.TextParagraphs.All(p => p.PlainText.Length == 0
+            && p.BookmarkNames.Count == 0 && p.BookmarkBoundaries.Count == 0
+            && p.PermissionBoundaries.Count == 0 && p.SectionBreak is null
+            && p.SpanningFieldStart is null && p.SpanningFieldOwner is null && !p.EndsSpanningField
+            && p.MarkRevision == RevisionKind.None && p.ParagraphFormatRevision is null
+            && p.Runs.All(r => r.Image is null && r.Equation is null && r.Shape is null
+                && r.WordArt is null && r.Ruby is null && r.Chart is null && r.EmbeddedObject is null
+                && r.SmartArt is null && r.PreservedDrawing is null && r.DrawingGroup is null
+                && r.SubDocument is null && r.FieldKind == RunFieldKind.None && r.ComplexField is null
+                && r.TableFormula is null && r.Citation is null && r.CrossReference is null
+                && r.FootnoteId is null && r.EndnoteId is null && r.CommentId is null && !r.IsCommentReference
+                && !r.IsPageBreak && !r.IsColumnBreak && r.Revision == RevisionKind.None
+                && r.Control is null && r.InlineCustomXml is null && r.SmartTag is null
+                && r.HyperlinkUrl is null && r.HyperlinkAnchor is null));
+    }
 }
