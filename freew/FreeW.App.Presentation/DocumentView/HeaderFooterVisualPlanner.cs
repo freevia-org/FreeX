@@ -185,6 +185,9 @@ public static class HeaderFooterVisualPlanner
                 return DocumentFieldDisplayPlanner.ResolveCrossReferenceCode(reference);
             if (!run.FieldLocked && reference.Kind == CrossRefFieldKind.PageRef)
                 return context.ResolvePageReference?.Invoke(new ComplexField(reference.Instruction)) ?? run.Text;
+            if (!run.FieldLocked && reference.Kind == CrossRefFieldKind.Ref
+                && reference.InsertAs != CrossRefInsertAs.AboveBelow)
+                return CrossReferences.ResolveField(context.Document, reference, run.Text, -1);
             return run.Text;
         }
 
@@ -238,6 +241,20 @@ public static class HeaderFooterVisualPlanner
         {
             if (field.Keyword == "PAGEREF")
                 resolved = context.ResolvePageReference?.Invoke(field) ?? run.Text;
+            else if (field.Keyword == "REF")
+            {
+                // Position and relative-number switches need the field's location in the body.
+                if (!ComplexFieldEngine.HasSwitch(field.Instruction, 'p')
+                    && !ComplexFieldEngine.HasSwitch(field.Instruction, 'r'))
+                {
+                    var insertAs = ComplexFieldEngine.HasSwitch(field.Instruction, 'w') ? CrossRefInsertAs.HeadingNumber
+                        : ComplexFieldEngine.HasSwitch(field.Instruction, 'n') ? CrossRefInsertAs.ParagraphNumber
+                        : CrossRefInsertAs.Text;
+                    resolved = CrossReferences.ResolveField(context.Document,
+                        new(CrossRefFieldKind.Ref, ComplexFieldEngine.Argument(field.Instruction), insertAs, false),
+                        run.Text, -1);
+                }
+            }
             else if (field.Keyword == "STYLEREF")
                 resolved = context.ResolveStyleReference?.Invoke(field) is { Length: > 0 } styleText
                     ? styleText : run.Text;
