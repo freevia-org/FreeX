@@ -11668,6 +11668,47 @@ public sealed partial class DocumentView : Control
     // Word reserves a small additional body-frame clearance above a footnote band.
     // Keep that reserve out of the painted note geometry; it only controls reflow.
     private const double FootnoteBodyReserveSafetyDip = 24.0;
+    private readonly Dictionary<string, IReadOnlyList<Paragraph>?> _noteSeparatorCache = new();
+
+    private IReadOnlyList<Paragraph>? CustomFootnoteSeparator(bool continuation)
+        => CustomNoteSeparator(footnote: true, continuation);
+
+    private IReadOnlyList<Paragraph>? CustomNoteSeparator(bool footnote, bool continuation)
+    {
+        var separators = footnote ? _doc.FootnoteSeparators : _doc.EndnoteSeparators;
+        if (!separators.TryGetValue(continuation ? "continuationSeparator" : "separator", out var xml))
+            return null;
+        if (!_noteSeparatorCache.TryGetValue(xml, out var paragraphs))
+            _noteSeparatorCache[xml] = paragraphs = NoteSeparatorReader.ReadText(xml);
+        return paragraphs;
+    }
+
+    private double FootnoteSeparatorBandHeight(double width, bool continuation) =>
+        CustomFootnoteSeparator(continuation) is { } paragraphs
+            ? (paragraphs.Count == 0 ? 0 : MeasureNoteContentHeight(string.Empty, paragraphs, 0, width)) + FootnoteSeparatorHeight
+            : FootnoteTopPadding + FootnoteSeparatorHeight;
+
+    private double PlaceFootnoteSeparator(double x, double y, double width, bool continuation)
+    {
+        if (CustomFootnoteSeparator(continuation) is { } paragraphs)
+            return (paragraphs.Count == 0 ? y : LayoutNoteContent(string.Empty, paragraphs, x, y, width)) + FootnoteSeparatorHeight;
+        var ruleWidth = continuation ? width : Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width);
+        _noteSeparators.Add((x, x + ruleWidth, y));
+        return y + FootnoteTopPadding;
+    }
+
+    private double EndnoteSeparatorHeight(double width, bool continuation) =>
+        CustomNoteSeparator(footnote: false, continuation) is { } paragraphs
+            ? (paragraphs.Count == 0 ? 0 : MeasureNoteContentHeight(string.Empty, paragraphs, 0, width)) + EndnoteSeparatorToTextGap
+            : EndnoteSeparatorToTextGap;
+
+    private double PlaceEndnoteSeparator(double x, double y, double width, bool continuation)
+    {
+        if (CustomNoteSeparator(footnote: false, continuation) is { } paragraphs)
+            return (paragraphs.Count == 0 ? y : LayoutNoteContent(string.Empty, paragraphs, x, y, width)) + EndnoteSeparatorToTextGap;
+        _noteSeparators.Add((x, x + Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width), y));
+        return y + EndnoteSeparatorToTextGap;
+    }
     private const double EndnoteAfterBodyGap = 20.0;
     private const double EndnoteSeparatorToTextGap = 7.0;
     private const double EndnoteInterNoteSpacing = 15.0;
@@ -12569,14 +12610,17 @@ public sealed partial class DocumentView : Control
             var firstBand = Math.Max(
                 Build("Ag", RunFormatting.Default with { FontSizePt = NoteFontSizePt }).Height,
                 textHeight * 0.75);
+            var separatorExtra = Math.Max(0, FootnoteSeparatorBandHeight(geometry.Width, false)
+                - FootnoteTopPadding - FootnoteSeparatorHeight);
             var continuationBand = Math.Max(firstBand, textHeight - FootnoteTopPadding);
             var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(
                 _doc,
                 ids,
                 pg + 1,
                 geometry.Width,
-                firstBand,
-                continuationBand,
+                Math.Max(1, firstBand - separatorExtra),
+                Math.Max(1, continuationBand - Math.Max(0, FootnoteSeparatorBandHeight(geometry.Width, true)
+                    - FootnoteTopPadding - FootnoteSeparatorHeight)),
                 atomicEquations: true,
                 measureText: (layout, text) => Build(text, RunFormatting.Default with
                 {
@@ -12599,7 +12643,7 @@ public sealed partial class DocumentView : Control
             // the entire logical note. Normal one-page notes retain the existing rendering path below.
             _footnoteBandHeightByPage[pg] = Math.Min(
                 firstBand,
-                plan.Pages[0].EstimatedHeightDip + FootnoteTopPadding + FootnoteBodyReserveSafetyDip);
+                plan.Pages[0].EstimatedHeightDip + FootnoteTopPadding + FootnoteBodyReserveSafetyDip + separatorExtra);
             if (plan.HasContinuation)
             {
                 _footnoteContinuationByBodyPage[pg] = plan;
@@ -12608,7 +12652,8 @@ public sealed partial class DocumentView : Control
                 {
                     _footnoteBandHeightByPage[nextBodyPage] = Math.Min(
                         continuationBand,
-                        plan.Pages[^1].EstimatedHeightDip + FootnoteTopPadding + FootnoteBodyReserveSafetyDip);
+                        plan.Pages[^1].EstimatedHeightDip + FootnoteTopPadding + FootnoteBodyReserveSafetyDip
+                            + Math.Max(0, FootnoteSeparatorBandHeight(geometry.Width, true) - FootnoteTopPadding - FootnoteSeparatorHeight));
                 }
             }
         }
@@ -12728,7 +12773,7 @@ public sealed partial class DocumentView : Control
             var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, footerTop);
 
             // DB2: true total band height = separator + true wrapped heights of all notes on this page.
-            var trueHeight = FootnoteTopPadding + FootnoteSeparatorHeight;
+            var trueHeight = FootnoteSeparatorBandHeight(geometry.Width, continuation: false);
             for (var index = 0; index < orderedIds.Count; index++)
             {
                 var id = orderedIds[index];
@@ -12760,10 +12805,7 @@ public sealed partial class DocumentView : Control
             var availBandHeight = Math.Max(6, footnoteBottom - bandTop);
 
             // Separator rule: a short line (~1.5") at the left of the content column.
-            var sepWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
-            _noteSeparators.Add((geometry.Left, geometry.Left + sepWidth, bandTop));
-
-            var y = bandTop + FootnoteTopPadding;
+            var y = PlaceFootnoteSeparator(geometry.Left, bandTop, geometry.Width, continuation: false);
             for (var index = 0; index < orderedIds.Count; index++)
             {
                 var id = orderedIds[index];
@@ -12811,19 +12853,20 @@ public sealed partial class DocumentView : Control
         (double Y, double XOffset) PlaceLine(double y, double height)
         {
             var spacing = Math.Max(0, y - previousEnd);
-            var gap = firstLine ? EndnoteAfterBodyGap + EndnoteSeparatorToTextGap : 0;
+            var gap = firstLine ? EndnoteAfterBodyGap + EndnoteSeparatorHeight(width, false) : 0;
             _layoutContentY += spacing;
             var contentY = ReserveContentY(height + (firstLine ? gap : 0));
             var slot = (int)(contentY / _layoutTextAreaHeight);
             if (firstLine || slot != lastSlot)
             {
-                contentY = ReserveContentY(height + (firstLine ? gap : EndnoteSeparatorToTextGap));
+                var separatorHeight = EndnoteSeparatorHeight(width, continuation: !firstLine);
+                contentY = ReserveContentY(height + (firstLine ? gap : separatorHeight));
                 slot = (int)(contentY / _layoutTextAreaHeight);
                 var separatorGap = firstLine && contentY % _layoutTextAreaHeight > 0 ? EndnoteAfterBodyGap : 0;
                 var separatorY = ContentYToPageSpaceY(contentY + separatorGap);
                 var separatorLeft = ColumnLeftFor(contentY);
-                _noteSeparators.Add((separatorLeft, separatorLeft + Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width), separatorY));
-                contentY += separatorGap + EndnoteSeparatorToTextGap;
+                PlaceEndnoteSeparator(separatorLeft, separatorY, width, continuation: !firstLine);
+                contentY += separatorGap + separatorHeight;
             }
             firstLine = false;
             lastSlot = slot;
@@ -12848,9 +12891,9 @@ public sealed partial class DocumentView : Control
                 var project = CreateNoteFragmentProjector(isFootnote: false);
                 var measure = CreateNoteFragmentProjector(trackSources: false, isFootnote: false);
                 var remaining = Math.Max(1, CurrentSectionTextHeight - _layoutContentY % _layoutTextAreaHeight
-                    - (firstLine ? EndnoteAfterBodyGap + EndnoteSeparatorToTextGap : 0));
+                    - (firstLine ? EndnoteAfterBodyGap + EndnoteSeparatorHeight(width, false) : 0));
                 var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(_doc, [id], 1, width,
-                    remaining, Math.Max(1, CurrentSectionTextHeight - EndnoteSeparatorToTextGap),
+                    remaining, Math.Max(1, CurrentSectionTextHeight - EndnoteSeparatorHeight(width, true)),
                     atomicEquations: true, preserveTables: true, isFootnote: false,
                     includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible,
                     displayText: ResolveNoteRunDisplayText,
@@ -12899,10 +12942,8 @@ public sealed partial class DocumentView : Control
                 page++;
                 var geometry = EndnotePageGeometry(page);
                 var pageTop = _surfacePlan.PageTopDip(page) + geometry.Top;
-                var separator = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
-                _noteSeparators.Add((geometry.Left, geometry.Left + separator, pageTop));
                 bottom = _surfacePlan.PageTopDip(page) + LayoutPaperSizeAt(page).Height - geometry.Bottom;
-                y = pageTop + EndnoteSeparatorToTextGap;
+                y = PlaceEndnoteSeparator(geometry.Left, pageTop, geometry.Width, continuation: true);
                 left = geometry.Left;
             }
             return (y, left - firstLeft);
@@ -12961,16 +13002,14 @@ public sealed partial class DocumentView : Control
         var pageTop = _surfacePlan.PageTopDip(finalPage);
         var usableBottom = pageTop + LayoutPaperSizeAt(finalPage).Height - bottomMargin;
         separatorY = Math.Max(pageTop + top, finalBodyBottom + EndnoteAfterBodyGap);
-        return separatorY + EndnoteSeparatorToTextGap + lineHeight <= usableBottom;
+        return separatorY + EndnoteSeparatorHeight(EndnotePageGeometry(finalPage).Width, false) + lineHeight <= usableBottom;
     }
 
 
     private void LayoutEndnoteRegion(double separatorY, double left, double width,
         Func<double, double, (double Y, double XOffset)> placeLine, Func<int> currentPage)
     {
-        var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width);
-        _noteSeparators.Add((left, left + separatorWidth, separatorY));
-        var y = separatorY + EndnoteSeparatorToTextGap;
+        var y = PlaceEndnoteSeparator(left, separatorY, width, continuation: false);
         var options = _doc.EndnoteNumbering;
         var ids = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: false, _doc.Endnotes.Keys.ToList());
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: false);
@@ -13379,13 +13418,13 @@ public sealed partial class DocumentView : Control
                 var page = continuation.Pages[fragmentPageIndex];
                 var physicalPage = PhysicalPageForFootnoteFragment(logicalBodyPage, fragmentPageIndex);
                 var geometry = FootnotePageGeometry(logicalBodyPage, physicalPage);
-                var separatorWidth = page.SeparatorKind == DocumentFootnoteSeparatorKind.Continuation
-                    ? geometry.Width
-                    : Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
+                var isContinuation = page.SeparatorKind == DocumentFootnoteSeparatorKind.Continuation;
+                var separatorExtra = Math.Max(0, FootnoteSeparatorBandHeight(geometry.Width, isContinuation)
+                    - FootnoteTopPadding - FootnoteSeparatorHeight);
                 var pageTop = _surfacePlan.PageTopDip(physicalPage);
                 var pageBottom = pageTop + geometry.Height;
                 var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, pageBottom - geometry.FooterDistance);
-                var bandHeight = Math.Min(page.AvailableHeightDip, footnoteBottom - (pageTop + geometry.Top));
+                var bandHeight = Math.Min(page.AvailableHeightDip + separatorExtra, footnoteBottom - (pageTop + geometry.Top));
                 var bodyPage = fragmentPageIndex == 0 ? logicalBodyPage
                     : _footnotePhysicalPagePlan.Pages.FirstOrDefault(p => p.PhysicalPageIndex == physicalPage)?.LogicalBodyPageIndex;
                 var bandTop = FootnotePlacementForPage(logicalBodyPage) == FootnotePlacement.BeneathText
@@ -13394,10 +13433,9 @@ public sealed partial class DocumentView : Control
                         bodyPage is { } logical ? BodyBottomForFootnotes(logical, physicalPage) : pageTop + geometry.Top - 2)
                     : Math.Max(pageTop + geometry.Top, footnoteBottom - bandHeight);
 
-                if (page.SeparatorKind != DocumentFootnoteSeparatorKind.None)
-                    _noteSeparators.Add((geometry.Left, geometry.Left + separatorWidth, bandTop));
-
-                var y = bandTop + FootnoteTopPadding;
+                var y = page.SeparatorKind != DocumentFootnoteSeparatorKind.None
+                    ? PlaceFootnoteSeparator(geometry.Left, bandTop, geometry.Width, isContinuation)
+                    : bandTop;
                 int? previousNoteId = null;
                 foreach (var fragment in page.Fragments)
                 {
@@ -26998,6 +27036,10 @@ public sealed partial class DocumentView : Control
         {
             return;
         }
+
+        if (bodyRange.Normalize().IsCollapsed
+            && TryInsertAtSimpleFieldBoundary(paragraph, bodyStart.BlockIndex, bodyStart.Offset, text))
+            return;
 
         // AV-NOTE: IsTextReplaceable, not IsEditable — a footnote/endnote reference must not freeze
         // the paragraph's text (Word keeps it editable). IsEditable stays the LAYOUT selector.

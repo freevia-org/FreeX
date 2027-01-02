@@ -388,7 +388,8 @@ public sealed class Parser
         if (Current.Type == TokenType.Plus)
         {
             Advance();
-            return ParseUnary();
+            var operand = ParseUnary();
+            return new UnaryOpNode(UnaryOperator.Plus, operand);
         }
 
         return ParseIntersection();

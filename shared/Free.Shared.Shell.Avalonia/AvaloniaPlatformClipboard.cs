@@ -225,16 +225,30 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
 
             if (request.IncludeImage)
             {
+                byte[]? originalPng = null;
                 try
                 {
-                    // Prefer the encoded bytes we wrote ourselves; re-encoding a decoded bitmap is
-                    // lossy and, on some backends, produces nothing.
-                    var originalPng = await transfer.TryGetValueAsync(OriginalPngFormat);
-                    using var bitmap = await transfer.TryGetBitmapAsync();
+                    originalPng = await transfer.TryGetValueAsync(OriginalPngFormat);
                     if (originalPng is { Length: > 0 })
+                        image = new PlatformClipboardImage(originalPng);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    firstError ??= ex;
+                }
+
+                try
+                {
+                    // A native bitmap can fail independently of the encoded application flavor.
+                    using var bitmap = await transfer.TryGetBitmapAsync();
+                    if (image is not null)
                     {
                         image = new PlatformClipboardImage(
-                            originalPng,
+                            image.PngBytes,
                             bitmap?.PixelSize.Width,
                             bitmap?.PixelSize.Height);
                     }

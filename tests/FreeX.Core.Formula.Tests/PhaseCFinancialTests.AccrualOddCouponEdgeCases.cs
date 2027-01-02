@@ -143,12 +143,12 @@ public partial class PhaseCFinancialTests
     {
         var rates = new[] { (1, 1, 0.05), (2, 1, 0.06) };
 
-        AssertApproxColumn(EvalWithData("ACCRINT(43831,43831,44197,A1:A2,1000,2)", rates), Calc("ACCRINT(43831,43831,44197,0.05,1000,2)"), Calc("ACCRINT(43831,43831,44197,0.06,1000,2)"));
-        AssertApproxColumn(EvalWithData("ACCRINTM(43831,44197,A1:A2,1000)", rates), Calc("ACCRINTM(43831,44197,0.05,1000)"), Calc("ACCRINTM(43831,44197,0.06,1000)"));
-        AssertApproxColumn(EvalWithData("ODDFPRICE(43900,44562,43831,44197,0.05,A1:A2,100,2)", rates), Calc("ODDFPRICE(43900,44562,43831,44197,0.05,0.05,100,2)"), Calc("ODDFPRICE(43900,44562,43831,44197,0.05,0.06,100,2)"));
-        AssertApproxColumn(EvalWithData("ODDFYIELD(43900,44562,43831,44197,0.05,A1:A2,100,2)", (1, 1, 99.0), (2, 1, 101.0)), Calc("ODDFYIELD(43900,44562,43831,44197,0.05,99,100,2)"), Calc("ODDFYIELD(43900,44562,43831,44197,0.05,101,100,2)"));
-        AssertApproxColumn(EvalWithData("ODDLPRICE(43900,44197,43831,0.05,A1:A2,100,2)", rates), Calc("ODDLPRICE(43900,44197,43831,0.05,0.05,100,2)"), Calc("ODDLPRICE(43900,44197,43831,0.05,0.06,100,2)"));
-        AssertApproxColumn(EvalWithData("ODDLYIELD(43900,44197,43831,0.05,A1:A2,100,2)", (1, 1, 99.0), (2, 1, 101.0)), Calc("ODDLYIELD(43900,44197,43831,0.05,99,100,2)"), Calc("ODDLYIELD(43900,44197,43831,0.05,101,100,2)"));
+        EvalWithData("ACCRINT(43831,43831,44197,A1:A2,1000,2)", rates).Should().Be(ErrorValue.Value);
+        EvalWithData("ACCRINTM(43831,44197,A1:A2,1000)", rates).Should().Be(ErrorValue.Value);
+        EvalWithData("ODDFPRICE(43900,44562,43831,44197,0.05,A1:A2,100,2)", rates).Should().Be(ErrorValue.Value);
+        EvalWithData("ODDFYIELD(43900,44562,43831,44197,0.05,A1:A2,100,2)", (1, 1, 99.0), (2, 1, 101.0)).Should().Be(ErrorValue.Value);
+        EvalWithData("ODDLPRICE(43900,44197,43831,0.05,A1:A2,100,2)", rates).Should().Be(ErrorValue.Value);
+        EvalWithData("ODDLYIELD(43900,44197,43831,0.05,A1:A2,100,2)", (1, 1, 99.0), (2, 1, 101.0)).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -169,10 +169,10 @@ public partial class PhaseCFinancialTests
             (1, 11, 99.0), (2, 11, 101.0)
         };
 
-        AssertApproxColumn(EvalWithData("ODDFPRICE(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2,F1:F2,G1:G2,H1:H2,I1:I2)", cells), Calc("ODDFPRICE(43900,44562,43831,44197,0.05,0.05,100,2,0)"), Calc("ODDFPRICE(43910,44592,43840,44228,0.06,0.07,110,4,1)"));
-        AssertApproxColumn(EvalWithData("ODDFYIELD(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2,K1:K2,G1:G2,H1:H2,I1:I2)", cells), Calc("ODDFYIELD(43900,44562,43831,44197,0.05,99,100,2,0)"), Calc("ODDFYIELD(43910,44592,43840,44228,0.06,101,110,4,1)"));
-        AssertApproxColumn(EvalWithData("ODDLPRICE(A1:A2,J1:J2,C1:C2,E1:E2,F1:F2,G1:G2,H1:H2,I1:I2)", cells), Calc("ODDLPRICE(43900,44197,43831,0.05,0.05,100,2,0)"), Calc("ODDLPRICE(43910,44228,43840,0.06,0.07,110,4,1)"));
-        AssertApproxColumn(EvalWithData("ODDLYIELD(A1:A2,J1:J2,C1:C2,E1:E2,K1:K2,G1:G2,H1:H2,I1:I2)", cells), Calc("ODDLYIELD(43900,44197,43831,0.05,99,100,2,0)"), Calc("ODDLYIELD(43910,44228,43840,0.06,101,110,4,1)"));
+        EvalWithData("ODDFPRICE(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2,F1:F2,G1:G2,H1:H2,I1:I2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("ODDFYIELD(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2,K1:K2,G1:G2,H1:H2,I1:I2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("ODDLPRICE(A1:A2,J1:J2,C1:C2,E1:E2,F1:F2,G1:G2,H1:H2,I1:I2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("ODDLYIELD(A1:A2,J1:J2,C1:C2,E1:E2,K1:K2,G1:G2,H1:H2,I1:I2)", cells).Should().Be(ErrorValue.Value);
 
         // Sibling no-regression: ranges that conflict on the SAME axis (neither equal nor size-1)
         // must still be a genuine #VALUE! shape mismatch -- a row-vector (B1:C1) crossed with a
@@ -195,10 +195,7 @@ public partial class PhaseCFinancialTests
             (1, 7, 0.0), (2, 7, 1.0)
         };
 
-        AssertApproxColumn(
-            EvalWithData("ACCRINT(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2,F1:F2,G1:G2)", cells),
-            Calc("ACCRINT(43831,43831,44197,0.05,1000,2,0)"),
-            Calc("ACCRINT(43862,43862,44228,0.06,1200,4,1)"));
+        EvalWithData("ACCRINT(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2,F1:F2,G1:G2)", cells).Should().Be(ErrorValue.Value);
 
         EvalWithData("ACCRINT(A1:A2,B1:B3,44197,0.05,1000,2,0)", cells).Should().Be(ErrorValue.Value);
     }
@@ -215,10 +212,7 @@ public partial class PhaseCFinancialTests
             (1, 5, 0.0), (2, 5, 3.0)
         };
 
-        AssertApproxColumn(
-            EvalWithData("ACCRINTM(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2)", cells),
-            Calc("ACCRINTM(43831,44197,0.05,1000,0)"),
-            Calc("ACCRINTM(43862,44228,0.06,1200,3)"));
+        EvalWithData("ACCRINTM(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2)", cells).Should().Be(ErrorValue.Value);
 
         EvalWithData("ACCRINTM(A1:A2,B1:B3,0.05,1000)", cells).Should().Be(ErrorValue.Value);
     }

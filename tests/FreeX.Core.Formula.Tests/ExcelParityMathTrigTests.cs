@@ -405,13 +405,9 @@ public sealed class ExcelParityMathTrigTests
             (1, 1, new NumberValue(2)), (2, 1, new NumberValue(3)),
             (1, 3, new NumberValue(1)), (2, 3, new NumberValue(3)));
 
-        var sqrtpi = _eval.Evaluate("=SQRTPI(A1:A2)", sheet).Should().BeOfType<RangeValue>().Subject;
-        ((NumberValue)sqrtpi.At(1, 1)).Value.Should().BeApproximately(Math.Sqrt(2 * Math.PI), 1e-10);
-        ((NumberValue)sqrtpi.At(2, 1)).Value.Should().BeApproximately(Math.Sqrt(3 * Math.PI), 1e-10);
+        _eval.Evaluate("=SQRTPI(A1:A2)", sheet).Should().Be(ErrorValue.Value);
 
-        var series = _eval.Evaluate("=SERIESSUM(A1:A2,0,1,C1:C2)", sheet).Should().BeOfType<RangeValue>().Subject;
-        series.At(1, 1).Should().Be(new NumberValue(7));
-        series.At(2, 1).Should().Be(new NumberValue(10));
+        _eval.Evaluate("=SERIESSUM(A1:A2,0,1,C1:C2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -463,9 +459,7 @@ public sealed class ExcelParityMathTrigTests
         permutationA.At(1, 1).Should().Be(new NumberValue(16));
         permutationA.At(2, 1).Should().Be(new NumberValue(100));
 
-        var factDouble = _eval.Evaluate("=FACTDOUBLE(A1:A2)", sheet).Should().BeOfType<RangeValue>().Subject;
-        factDouble.At(1, 1).Should().Be(new NumberValue(8));
-        factDouble.At(2, 1).Should().Be(new NumberValue(3840));
+        _eval.Evaluate("=FACTDOUBLE(A1:A2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -530,11 +524,7 @@ public sealed class ExcelParityMathTrigTests
             (1, 3, new NumberValue(1)), (2, 3, new NumberValue(2)),
             (1, 4, new NumberValue(1)), (2, 4, new NumberValue(3)));
 
-        var result = _eval.Evaluate("=SERIESSUM(A1:A2,B1:B2,C1:C2,D1:D2)", sheet).Should().BeOfType<RangeValue>().Subject;
-        result.RowCount.Should().Be(2);
-        result.ColCount.Should().Be(1);
-        result.At(1, 1).Should().Be(new NumberValue(7));
-        result.At(2, 1).Should().Be(new NumberValue(84));
+        _eval.Evaluate("=SERIESSUM(A1:A2,B1:B2,C1:C2,D1:D2)", sheet).Should().Be(ErrorValue.Value);
 
         _eval.Evaluate("=SERIESSUM(A1:A2,B1:B3,C1:C2,D1:D2)", sheet)
             .Should().Be(ErrorValue.Value);

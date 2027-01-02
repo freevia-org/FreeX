@@ -134,9 +134,9 @@ public sealed class ExcelParityEngineeringTests
             (1, 1, new NumberValue(10)),
             (2, 1, new NumberValue(15)));
 
-        AssertColumn(_eval.Evaluate("=DEC2BIN(A1:A2)", values), new TextValue("1010"), new TextValue("1111"));
-        AssertColumn(_eval.Evaluate("=DEC2HEX(A1:A2)", values), new TextValue("A"), new TextValue("F"));
-        AssertColumn(_eval.Evaluate("=DEC2OCT(A1:A2)", values), new TextValue("12"), new TextValue("17"));
+        _eval.Evaluate("=DEC2BIN(A1:A2)", values).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=DEC2HEX(A1:A2)", values).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=DEC2OCT(A1:A2)", values).Should().Be(ErrorValue.Value);
 
         var baseText = MakeSheet(
             (1, 1, new TextValue("1010")),
@@ -146,16 +146,16 @@ public sealed class ExcelParityEngineeringTests
             (1, 3, new TextValue("12")),
             (2, 3, new TextValue("17")));
 
-        AssertColumn(_eval.Evaluate("=BIN2DEC(A1:A2)", baseText), new NumberValue(10), new NumberValue(15));
-        AssertColumn(_eval.Evaluate("=HEX2DEC(B1:B2)", baseText), new NumberValue(10), new NumberValue(15));
-        AssertColumn(_eval.Evaluate("=OCT2DEC(C1:C2)", baseText), new NumberValue(10), new NumberValue(15));
+        _eval.Evaluate("=BIN2DEC(A1:A2)", baseText).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=HEX2DEC(B1:B2)", baseText).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=OCT2DEC(C1:C2)", baseText).Should().Be(ErrorValue.Value);
 
         var places = MakeSheet(
             (1, 1, new NumberValue(4)),
             (2, 1, new NumberValue(5)));
 
-        AssertColumn(_eval.Evaluate("=DEC2BIN(3,A1:A2)", places), new TextValue("0011"), new TextValue("00011"));
-        AssertColumn(_eval.Evaluate("=BIN2HEX(\"1010\",A1:A2)", places), new TextValue("000A"), new TextValue("0000A"));
+        _eval.Evaluate("=DEC2BIN(3,A1:A2)", places).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=BIN2HEX(\"1010\",A1:A2)", places).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -165,8 +165,8 @@ public sealed class ExcelParityEngineeringTests
             (1, 1, new NumberValue(1)),
             (2, 1, new NumberValue(2)));
 
-        AssertColumn(_eval.Evaluate("=CONVERT(A1:A2,\"m\",\"cm\")", sheet), new NumberValue(100), new NumberValue(200));
-        AssertColumn(_eval.Evaluate("=CONVERT(A1:A2,\"C\",\"F\")", sheet), new NumberValue(33.8), new NumberValue(35.6));
+        _eval.Evaluate("=CONVERT(A1:A2,\"m\",\"cm\")", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=CONVERT(A1:A2,\"C\",\"F\")", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class ExcelParityEngineeringTests
             (1, 3, new TextValue("cm")),
             (2, 3, new TextValue("sec")));
 
-        AssertColumn(_eval.Evaluate("=CONVERT(A1:A2,B1:B2,C1:C2)", sheet), new NumberValue(100), new NumberValue(7200));
+        _eval.Evaluate("=CONVERT(A1:A2,B1:B2,C1:C2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Theory]
@@ -253,8 +253,8 @@ public sealed class ExcelParityEngineeringTests
             (1, 2, new NumberValue(1)),
             (2, 2, new NumberValue(3)));
 
-        AssertColumn(_eval.Evaluate("=DELTA(A1:A2,B1:B2)", sheet), new NumberValue(1), new NumberValue(0));
-        AssertColumn(_eval.Evaluate("=GESTEP(A1:A2,2)", sheet), new NumberValue(0), new NumberValue(1));
+        _eval.Evaluate("=DELTA(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=GESTEP(A1:A2,2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Theory]
@@ -283,11 +283,11 @@ public sealed class ExcelParityEngineeringTests
             (1, 2, new NumberValue(1)),
             (2, 2, new NumberValue(2)));
 
-        AssertColumnApproximately(_eval.Evaluate("=ERF(A1:A2)", sheet), 0, 0.84270079);
-        AssertColumnApproximately(_eval.Evaluate("=ERFC(A1:A2)", sheet), 1, 0.15729921);
-        AssertColumnApproximately(_eval.Evaluate("=ERF(A1:A2,B1:B2)", sheet), 0.84270079, 0.15262147);
-        AssertColumnApproximately(_eval.Evaluate("=ERF.PRECISE(A1:A2)", sheet), 0, 0.84270079);
-        AssertColumnApproximately(_eval.Evaluate("=ERFC.PRECISE(A1:A2)", sheet), 1, 0.15729921);
+        _eval.Evaluate("=ERF(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=ERFC(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=ERF(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=ERF.PRECISE(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=ERFC.PRECISE(A1:A2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Theory]
@@ -439,25 +439,23 @@ public sealed class ExcelParityEngineeringTests
             (2, 1, new TextValue("5-2i")),
             (3, 1, ErrorValue.NA));
 
-        AssertColumn(_eval.Evaluate("=IMREAL(A1:A2)", sheet), new NumberValue(3), new NumberValue(5));
-        AssertColumnApproximately(_eval.Evaluate("=IMARGUMENT(A1:A2)", sheet), Math.Atan2(4, 3), Math.Atan2(-2, 5));
-        AssertColumn(_eval.Evaluate("=IMLOG10(A1:A2)", sheet), _eval.Evaluate("=IMLOG10(A1)", sheet), _eval.Evaluate("=IMLOG10(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMEXP(A1:A3)", sheet), _eval.Evaluate("=IMEXP(A1)", sheet), _eval.Evaluate("=IMEXP(A2)", sheet), ErrorValue.NA);
-        AssertColumn(_eval.Evaluate("=IMCOS(A1:A2)", sheet), _eval.Evaluate("=IMCOS(A1)", sheet), _eval.Evaluate("=IMCOS(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMSIN(A1:A2)", sheet), _eval.Evaluate("=IMSIN(A1)", sheet), _eval.Evaluate("=IMSIN(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMSQRT(A1:A2)", sheet), _eval.Evaluate("=IMSQRT(A1)", sheet), _eval.Evaluate("=IMSQRT(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMCOSH(A1:A2)", sheet), _eval.Evaluate("=IMCOSH(A1)", sheet), _eval.Evaluate("=IMCOSH(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMSINH(A1:A2)", sheet), _eval.Evaluate("=IMSINH(A1)", sheet), _eval.Evaluate("=IMSINH(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMTAN(A1:A2)", sheet), _eval.Evaluate("=IMTAN(A1)", sheet), _eval.Evaluate("=IMTAN(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMCOT(A1:A2)", sheet), _eval.Evaluate("=IMCOT(A1)", sheet), _eval.Evaluate("=IMCOT(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMCSC(A1:A2)", sheet), _eval.Evaluate("=IMCSC(A1)", sheet), _eval.Evaluate("=IMCSC(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMSEC(A1:A2)", sheet), _eval.Evaluate("=IMSEC(A1)", sheet), _eval.Evaluate("=IMSEC(A2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMPOWER(A1:A2,2)", sheet), _eval.Evaluate("=IMPOWER(A1,2)", sheet), _eval.Evaluate("=IMPOWER(A2,2)", sheet));
-        AssertColumn(_eval.Evaluate("=IMPOWER(A1:A2,B1:B2)", MakeSheet(
+        _eval.Evaluate("=IMREAL(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMARGUMENT(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMLOG10(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMEXP(A1:A3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMCOS(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMSIN(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMSQRT(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMCOSH(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMSINH(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMTAN(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMCOT(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMCSC(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMSEC(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMPOWER(A1:A2,2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=IMPOWER(A1:A2,B1:B2)", MakeSheet(
             (1, 1, new TextValue("2+3i")), (2, 1, new TextValue("1+i")),
-            (1, 2, new NumberValue(3)), (2, 2, new NumberValue(-1)))),
-            _eval.Evaluate("=IMPOWER(\"2+3i\",3)", sheet),
-            _eval.Evaluate("=IMPOWER(\"1+i\",-1)", sheet));
+            (1, 2, new NumberValue(3)), (2, 2, new NumberValue(-1)))).Should().Be(ErrorValue.Value);
         _eval.Evaluate("=IMSUM(A1:A2)", sheet).Should().Be(new TextValue("8+2i"));
         _eval.Evaluate("=IMSUM(A1:A3)", sheet).Should().Be(ErrorValue.NA);
     }

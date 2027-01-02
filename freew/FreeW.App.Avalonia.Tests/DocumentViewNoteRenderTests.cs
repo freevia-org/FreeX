@@ -388,6 +388,57 @@ public sealed class DocumentViewNoteRenderTests
         Assert.True(ran);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CustomEndnoteSeparator_IsPlacedBeforeNotes(bool sectionEnd)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, "Firstnote");
+            doc.EndnoteSeparators["separator"] = "<w:endnote xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'><w:p><w:r><w:rPr><w:i/></w:rPr><w:t>Divider</w:t></w:r></w:p></w:endnote>";
+            if (sectionEnd)
+            {
+                ((Paragraph)doc.Blocks[0]).SectionBreak = new Section(new PageSettings());
+                var second = new Paragraph("Second body");
+                second.Runs.Add(Run.EndnoteReference(2));
+                doc.Blocks.Add(second);
+                doc.Endnotes[2] = new Endnote(2, "Secondnote");
+                doc.EndnoteNumbering.EndnotePlacement = EndnotePlacement.SectionEnd;
+            }
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            Assert.Empty(view.NoteSeparators);
+            var dividers = view.NoteRenderStyledItems.Where(item => item.Text == "Divider").OrderBy(item => item.Y).ToArray();
+            Assert.Equal(sectionEnd ? 2 : 1, dividers.Length);
+            Assert.All(dividers, item => Assert.True(item.Format.Italic));
+            Assert.True(dividers[0].Y < view.NoteRenderItems.Single(item => item.Text == "Firstnote").Y);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task CustomEndnoteContinuationSeparator_IsUsedOnLaterPages()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, string.Join(" ", Enumerable.Repeat("longword", 900)));
+            const string ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            doc.EndnoteSeparators["separator"] = $"<w:endnote xmlns:w='{ns}'><w:p><w:r><w:t>Initialdivider</w:t></w:r></w:p></w:endnote>";
+            doc.EndnoteSeparators["continuationSeparator"] = $"<w:endnote xmlns:w='{ns}'><w:p><w:r><w:t>Nextdivider</w:t></w:r></w:p></w:endnote>";
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 12000));
+            Assert.Empty(view.NoteSeparators);
+            var first = view.NoteRenderItems.Single(item => item.Text == "Initialdivider");
+            var later = view.NoteRenderItems.Where(item => item.Text == "Nextdivider").ToArray();
+            Assert.NotEmpty(later);
+            Assert.All(later, item => Assert.True(item.Y > first.Y));
+        });
+        Assert.True(ran);
+    }
+
     [Fact]
     public async Task SectionEndnotes_AppearBeforeTheNextSection()
     {
@@ -580,6 +631,33 @@ public sealed class DocumentViewNoteRenderTests
             var zero = Gap(0);
             Assert.Equal(DocumentNoteRegionPlanner.DefaultRowGapDip, Gap(null) - zero, 2);
             Assert.Equal(12 * 96.0 / 72.0, Gap(12) - zero, 2);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CustomFootnoteSeparator_ReplacesStockRule(bool blank)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "Footnote body");
+            var content = blank ? "" : "<w:r><w:rPr><w:b/><w:color w:val='123456'/></w:rPr><w:t>Customdivider</w:t></w:r>";
+            doc.FootnoteSeparators["separator"] = $"<w:footnote xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' w:type='separator'><w:p>{content}</w:p></w:footnote>";
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            Assert.Empty(view.NoteSeparators);
+            var custom = view.NoteRenderStyledItems.Where(item => item.Text == "Customdivider").ToArray();
+            if (blank) Assert.Empty(custom);
+            else
+            {
+                var item = Assert.Single(custom);
+                Assert.True(item.Format.Bold);
+                Assert.Equal("#123456", item.Format.ColorHex);
+                Assert.True(item.Y < view.NoteRenderItems.First(note => note.Text.StartsWith("Footnote", StringComparison.Ordinal)).Y);
+            }
         });
         Assert.True(ran);
     }

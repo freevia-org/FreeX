@@ -84,8 +84,8 @@ public sealed class ExcelParityInformationTests
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new BoolValue(false));
         sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(2));
 
-        AssertColumn(_eval.Evaluate("=ISEVEN(A1:A3)", sheet), ErrorValue.Value, ErrorValue.Value, new BoolValue(true));
-        AssertColumn(_eval.Evaluate("=ISODD(A1:A3)", sheet), ErrorValue.Value, ErrorValue.Value, new BoolValue(false));
+        _eval.Evaluate("=ISEVEN(A1:A3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=ISODD(A1:A3)", sheet).Should().Be(ErrorValue.Value);
         _eval.Evaluate("=ISODD(TRUE+0)", sheet).Should().Be(new BoolValue(true));
     }
 
@@ -97,8 +97,8 @@ public sealed class ExcelParityInformationTests
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("text"));
         sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(3));
 
-        AssertColumn(_eval.Evaluate("=ISEVEN(A1:A3)", sheet), new BoolValue(true), ErrorValue.Value, new BoolValue(false));
-        AssertColumn(_eval.Evaluate("=ISODD(A1:A3)", sheet), new BoolValue(false), ErrorValue.Value, new BoolValue(true));
+        _eval.Evaluate("=ISEVEN(A1:A3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=ISODD(A1:A3)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]

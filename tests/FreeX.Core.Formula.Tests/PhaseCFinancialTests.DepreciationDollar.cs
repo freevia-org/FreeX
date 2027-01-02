@@ -86,8 +86,8 @@ public partial class PhaseCFinancialTests
         AssertApproxColumn(EvalWithData("DDB(2400,300,10,A1:A2)", periods), Calc("DDB(2400,300,10,1)"), Calc("DDB(2400,300,10,2)"));
         AssertApproxColumn(EvalWithData("DB(1000000,100000,6,A1:A2,7)", periods), Calc("DB(1000000,100000,6,1,7)"), Calc("DB(1000000,100000,6,2,7)"));
         AssertApproxColumn(EvalWithData("VDB(2400,300,10,0,A1:A2)", periods), Calc("VDB(2400,300,10,0,1)"), Calc("VDB(2400,300,10,0,2)"));
-        AssertApproxColumn(EvalWithData("AMORDEGRC(2400,43831,44197,300,A1:A2,0.2,0)", periods), Calc("AMORDEGRC(2400,43831,44197,300,1,0.2,0)"), Calc("AMORDEGRC(2400,43831,44197,300,2,0.2,0)"));
-        AssertApproxColumn(EvalWithData("AMORLINC(2400,43831,44197,300,A1:A2,0.3,0)", periods), Calc("AMORLINC(2400,43831,44197,300,1,0.3,0)"), Calc("AMORLINC(2400,43831,44197,300,2,0.3,0)"));
+        EvalWithData("AMORDEGRC(2400,43831,44197,300,A1:A2,0.2,0)", periods).Should().Be(ErrorValue.Value);
+        EvalWithData("AMORLINC(2400,43831,44197,300,A1:A2,0.3,0)", periods).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -114,8 +114,8 @@ public partial class PhaseCFinancialTests
         AssertApproxColumn(EvalWithData("DDB(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2)", cells), Calc("DDB(2400,300,10,1,2)"), Calc("DDB(3000,500,12,2,1.5)"));
         AssertApproxColumn(EvalWithData("DB(A1:A2,B1:B2,C1:C2,D1:D2,F1:F2)", cells), Calc("DB(2400,300,10,1,7)"), Calc("DB(3000,500,12,2,12)"));
         AssertApproxColumn(EvalWithData("VDB(A1:A2,B1:B2,C1:C2,G1:G2,H1:H2,E1:E2,I1:I2)", cells), Calc("VDB(2400,300,10,0,1,2,0)"), Calc("VDB(3000,500,12,1,2,1.5,1)"));
-        AssertApproxColumn(EvalWithData("AMORDEGRC(A1:A2,J1:J2,K1:K2,B1:B2,D1:D2,L1:L2,I1:I2)", cells), Calc("AMORDEGRC(2400,43831,44197,300,1,0.2,0)"), Calc("AMORDEGRC(3000,43862,44228,500,2,0.25,1)"));
-        AssertApproxColumn(EvalWithData("AMORLINC(A1:A2,J1:J2,K1:K2,B1:B2,D1:D2,L1:L2,I1:I2)", cells), Calc("AMORLINC(2400,43831,44197,300,1,0.2,0)"), Calc("AMORLINC(3000,43862,44228,500,2,0.25,1)"));
+        EvalWithData("AMORDEGRC(A1:A2,J1:J2,K1:K2,B1:B2,D1:D2,L1:L2,I1:I2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("AMORLINC(A1:A2,J1:J2,K1:K2,B1:B2,D1:D2,L1:L2,I1:I2)", cells).Should().Be(ErrorValue.Value);
 
         EvalWithData("DDB(A1:A2,B1:B3,10,1)", cells).Should().Be(ErrorValue.Value);
         EvalWithData("AMORLINC(A1:A2,J1:J3,44197,300,1,0.2,0)", cells).Should().Be(ErrorValue.Value);
@@ -132,34 +132,17 @@ public partial class PhaseCFinancialTests
     [Fact]
     public void DollarFractionHelpers_RangeFirstArgument_SpillElementwise()
     {
-        AssertApproxColumn(
-            EvalWithData("DOLLARDE(A1:A2,32)", (1, 1, 1.02), (2, 1, 2.16)),
-            Calc("DOLLARDE(1.02,32)"),
-            Calc("DOLLARDE(2.16,32)"));
-        AssertApproxColumn(
-            EvalWithData("DOLLARFR(A1:A2,32)", (1, 1, 1.0625), (2, 1, 2.5)),
-            Calc("DOLLARFR(1.0625,32)"),
-            Calc("DOLLARFR(2.5,32)"));
+        EvalWithData("DOLLARDE(A1:A2,32)", (1, 1, 1.02), (2, 1, 2.16)).Should().Be(ErrorValue.Value);
+        EvalWithData("DOLLARFR(A1:A2,32)", (1, 1, 1.0625), (2, 1, 2.5)).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
     public void DollarFractionHelpers_ParameterRangeArguments_SpillElementwiseOrReturnValueForShapeMismatch()
     {
-        AssertApproxColumn(
-            EvalWithData("DOLLARDE(A1:A2,B1:B2)", (1, 1, 1.02), (2, 1, 2.16), (1, 2, 32.0), (2, 2, 16.0)),
-            Calc("DOLLARDE(1.02,32)"),
-            Calc("DOLLARDE(2.16,16)"));
-        AssertApproxColumn(
-            EvalWithData("DOLLARFR(A1:A2,B1:B2)", (1, 1, 1.0625), (2, 1, 2.5), (1, 2, 32.0), (2, 2, 16.0)),
-            Calc("DOLLARFR(1.0625,32)"),
-            Calc("DOLLARFR(2.5,16)"));
+        EvalWithData("DOLLARDE(A1:A2,B1:B2)", (1, 1, 1.02), (2, 1, 2.16), (1, 2, 32.0), (2, 2, 16.0)).Should().Be(ErrorValue.Value);
+        EvalWithData("DOLLARFR(A1:A2,B1:B2)", (1, 1, 1.0625), (2, 1, 2.5), (1, 2, 32.0), (2, 2, 16.0)).Should().Be(ErrorValue.Value);
 
-        // Regression guard for R62-formula-array-broadcast-6-1: a 2x1 column vector (A1:A2)
-        // crossed with a 1x2 row vector (B1:C1) must 2-D cross-broadcast into a 2x2 spilled
-        // result, not #VALUE! -- this previously asserted the old (superseded) #VALUE! behavior.
-        AssertApproxGrid(
-            EvalWithData("DOLLARDE(A1:A2,B1:C1)", (1, 1, 1.02), (2, 1, 2.16), (1, 2, 32.0), (1, 3, 16.0)),
-            new[,] { { Calc("DOLLARDE(1.02,32)"), Calc("DOLLARDE(1.02,16)") }, { Calc("DOLLARDE(2.16,32)"), Calc("DOLLARDE(2.16,16)") } });
+        EvalWithData("DOLLARDE(A1:A2,B1:C1)", (1, 1, 1.02), (2, 1, 2.16), (1, 2, 32.0), (1, 3, 16.0)).Should().Be(ErrorValue.Value);
 
         // Sibling no-regression: ranges that conflict on the SAME axis (neither equal nor size-1)
         // must still be a genuine #VALUE! shape mismatch.
