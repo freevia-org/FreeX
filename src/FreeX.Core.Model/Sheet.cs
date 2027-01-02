@@ -687,6 +687,13 @@ public sealed partial class Sheet
     /// <summary>Optional VBA/OOXML sheet code name metadata.</summary>
     public string? CodeName { get; set; }
 
+    /// <summary>
+    /// The code name of the sheet this one was copied from in this session, when the workbook
+    /// has a VBA project. Excel copies a sheet's macro code with the sheet; FreeX cannot write
+    /// VBA, so a macro-enabled save names a copy whose source had code (not saved, not cloned).
+    /// </summary>
+    public string? CopiedFromCodeName { get; set; }
+
     /// <summary>Worksheet custom-property metadata loaded from XLSX customPr elements.</summary>
     public List<WorksheetCustomProperty> CustomProperties { get; } = [];
     public List<WorksheetTextImportSource> TextImportSources { get; } = [];
@@ -962,6 +969,22 @@ public sealed partial class Sheet
     /// dictionary avoids changing the Comments value type and its 60+ call sites.
     /// </summary>
     public Dictionary<CellAddress, string> CommentAuthors { get; } = [];
+
+    /// <summary>
+    /// The formatting runs of a note's text (a bold author line, a word in color), keyed by address,
+    /// as read from the file, so a save in another format keeps them. They apply only while their
+    /// text is still the note's text (see <see cref="GetCommentRuns"/>): a note edited or moved in
+    /// FreeX is written as plain text, as before.
+    /// </summary>
+    public Dictionary<CellAddress, IReadOnlyList<CellTextRun>> CommentRuns { get; } = [];
+
+    /// <summary>The note's formatting runs, or null when it has none or its text has changed.</summary>
+    public IReadOnlyList<CellTextRun>? GetCommentRuns(CellAddress address) =>
+        CommentRuns.TryGetValue(address, out var runs) && runs.Count > 0 &&
+        Comments.TryGetValue(address, out var text) &&
+        string.Equals(string.Concat(runs.Select(run => run.Text)), text, StringComparison.Ordinal)
+            ? runs
+            : null;
 
     /// <summary>Threaded cell comments keyed by address.</summary>
     public Dictionary<CellAddress, ThreadedComment> ThreadedComments { get; } = [];

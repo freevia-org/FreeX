@@ -42,7 +42,7 @@ internal sealed class XlsbSharedStringTable
 
         var text = new StringBuilder();
         var formatting = new List<(int Start, int FontIndex)>();
-        // Leading plain text before the first run.
+        // Leading plain text before the first run keeps the cell's font (no StrRun).
         if (container.Element(M("t")) is { } leading)
             text.Append(leading.Value);
         foreach (var run in runs)
@@ -50,9 +50,16 @@ internal sealed class XlsbSharedStringTable
             var value = run.Element(M("t"))?.Value ?? string.Empty;
             if (value.Length == 0)
                 continue;
-            var font = styles.GetRunFontIndex(run.Element(M("rPr")));
-            if (formatting.Count == 0 && text.Length > 0)
-                formatting.Add((0, 0));
+            var properties = run.Element(M("rPr"));
+            // Text before the first run that has its own properties takes the cell's font, in
+            // .xlsx and in .xlsb alike: Excel writes no StrRun for it. Writing one with font 0 would
+            // replace the cell's font there, which lost a bold or italic first word.
+            if (properties is null && formatting.Count == 0)
+            {
+                text.Append(value);
+                continue;
+            }
+            var font = styles.GetRunFontIndex(properties);
             if (formatting.Count > 0 && formatting[^1].Start == text.Length)
                 formatting[^1] = (text.Length, font);
             else

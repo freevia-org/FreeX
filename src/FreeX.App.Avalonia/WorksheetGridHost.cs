@@ -10,6 +10,8 @@ using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
 
+internal enum WorksheetSelectionAction { Select, Add, Remove }
+
 internal sealed record WorksheetAutomationCell(
     string Name, string Value, string HelpText, bool IsSelected, bool IsActive, Rect Bounds);
 
@@ -25,6 +27,7 @@ internal sealed class WorksheetGridHost : ContentControl
     private Dictionary<uint, int> _columnIndices = [];
     private Func<uint, uint, WorksheetAutomationCell>? _readCell;
     private Control? _surface;
+    private Action<uint, uint, WorksheetSelectionAction>? _changeSelection;
     private bool _bordersDirty = true;
     private bool _publishPending;
     private bool _publishQueued;
@@ -43,7 +46,8 @@ internal sealed class WorksheetGridHost : ContentControl
         Control surface,
         IReadOnlyList<uint> rows,
         IReadOnlyList<uint> columns,
-        Func<uint, uint, WorksheetAutomationCell> readCell)
+        Func<uint, uint, WorksheetAutomationCell> readCell,
+        Action<uint, uint, WorksheetSelectionAction>? changeSelection = null)
     {
         if (_closed)
             return;
@@ -54,6 +58,7 @@ internal sealed class WorksheetGridHost : ContentControl
         _columnIndices = _columns.Select((value, index) => (value, index)).ToDictionary(item => item.value, item => item.index);
         _coordinates = _rows.SelectMany(row => _columns.Select(column => (row, column))).ToArray();
         _readCell = readCell;
+        _changeSelection = changeSelection;
         // Event subscribers must see children from the same snapshot as counts/GetItem,
         // including while an evicted item's location-change notification is delivered.
         _bordersDirty = true;
@@ -76,6 +81,7 @@ internal sealed class WorksheetGridHost : ContentControl
     {
         _surface = null;
         _readCell = null;
+        _changeSelection = null;
         _coordinates = [];
         _rows = [];
         _columns = [];
@@ -289,9 +295,16 @@ internal sealed class WorksheetGridHost : ContentControl
             ControlAutomationPeer.CreatePeerForElement(_host).GetProvider<ISelectionProvider>();
 
         public void SetValue(string? value) => throw new InvalidOperationException("Use the worksheet editor to change a cell value.");
-        public void AddToSelection() => throw new InvalidOperationException("Use worksheet navigation to change the selection.");
-        public void RemoveFromSelection() => throw new InvalidOperationException("Use worksheet navigation to change the selection.");
-        public void Select() => throw new InvalidOperationException("Use worksheet navigation to change the selection.");
+        public void AddToSelection() => ChangeSelection(WorksheetSelectionAction.Add);
+        public void RemoveFromSelection() => ChangeSelection(WorksheetSelectionAction.Remove);
+        public void Select() => ChangeSelection(WorksheetSelectionAction.Select);
+
+        private void ChangeSelection(WorksheetSelectionAction action)
+        {
+            if (_host._changeSelection is null || Row < 0 || Column < 0 || !_host.IsEffectivelyEnabled)
+                throw new InvalidOperationException("The worksheet cell is unavailable.");
+            _host._changeSelection(_key.Row, _key.Column, action);
+        }
 
         protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.DataItem;
         protected override string GetClassNameCore() => "GridViewCell";

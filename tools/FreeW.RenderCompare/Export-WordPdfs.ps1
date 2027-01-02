@@ -26,9 +26,7 @@ if (-not $PdfStagingDir) {
 }
 $PdfStagingDir = [IO.Path]::GetFullPath($PdfStagingDir)
 New-Item -ItemType Directory -Force -Path $PdfStagingDir | Out-Null
-$wordExportHelper = Join-Path $PSScriptRoot '..\..\freew-fidelity-corpus\tools\Export-WordPdf.ps1'
-$powerShellExe = Join-Path $PSHOME 'powershell.exe'
-if (-not (Test-Path -LiteralPath $powerShellExe)) { $powerShellExe = 'powershell.exe' }
+$wordExportHelper = Join-Path $PSScriptRoot '..\..\freew-fidelity-corpus\tools\Invoke-WordPdfExport.ps1'
 
 $results = @()
 foreach ($f in (Get-ChildItem -Path $CorpusDir -Filter *.docx | Sort-Object Name)) {
@@ -37,11 +35,11 @@ foreach ($f in (Get-ChildItem -Path $CorpusDir -Filter *.docx | Sort-Object Name
   $rec = [ordered]@{ file = $f.Name; pages = $null; status = 'ok'; error = '' }
   $stagedPdf = Join-Path $PdfStagingDir ("fw-{0}-{1}.pdf" -f $PID, $results.Count)
   try {
-    & $powerShellExe -NoProfile -ExecutionPolicy Bypass -File $wordExportHelper -InputPath $f.FullName -OutputPath $stagedPdf
-    if ($LASTEXITCODE -ne 0) { throw "Word PDF child exited with code $LASTEXITCODE." }
+    & $wordExportHelper -InputPath $f.FullName -OutputPath $stagedPdf
     if (-not (Test-Path -LiteralPath $stagedPdf)) { throw 'Word PDF child completed without creating a PDF.' }
     Move-Item -LiteralPath $stagedPdf -Destination $pdf -Force
-  } catch { $rec.status = 'fail'; $rec.error = $_.Exception.Message }
+  } catch [TimeoutException] { throw }
+  catch { $rec.status = 'fail'; $rec.error = $_.Exception.Message }
   finally { if (Test-Path -LiteralPath $stagedPdf) { Remove-Item -LiteralPath $stagedPdf -Force -ErrorAction SilentlyContinue } }
   "$($rec.status) $($f.Name) pages=$($rec.pages) $($rec.error)" | Add-Content $log
   $results += (New-Object psobject -Property $rec)

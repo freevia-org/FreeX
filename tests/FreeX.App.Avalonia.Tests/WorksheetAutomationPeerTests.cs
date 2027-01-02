@@ -53,30 +53,33 @@ public sealed class WorksheetAutomationPeerTests
     });
 
     [Fact]
-    public Task CellProviders_KeepMutationOwnedByTheWorksheetEditor() => Run(window =>
+    public Task CellProviders_ChangeSelectionThroughWorksheetAndKeepValuesReadOnly() => Run(window =>
     {
         var sheet = window.Session.ActiveSheet;
         var address = Address(sheet, 1, 1);
         sheet.SetCell(address, new NumberValue(42));
         Refresh(window);
-        var range = window.Session.SelectedRange;
         var grid = GridPeer(window);
-        var cell = Cell(grid, "A1");
-        var value = cell.GetProvider<IValueProvider>()!;
-        var selection = cell.GetProvider<ISelectionItemProvider>()!;
+        var value = Cell(grid, "A1").GetProvider<IValueProvider>()!;
+        var first = Cell(grid, "A1").GetProvider<ISelectionItemProvider>()!;
+        var second = Cell(grid, "C3").GetProvider<ISelectionItemProvider>()!;
 
         value.IsReadOnly.Should().BeTrue();
-        selection.SelectionContainer.Should().BeSameAs(grid.GetProvider<ISelectionProvider>());
+        first.SelectionContainer.Should().BeSameAs(grid.GetProvider<ISelectionProvider>());
         Action setValue = () => value.SetValue("99");
-        Action select = selection.Select;
-        Action add = selection.AddToSelection;
-        Action remove = selection.RemoveFromSelection;
         setValue.Should().Throw<InvalidOperationException>();
-        select.Should().Throw<InvalidOperationException>();
-        add.Should().Throw<InvalidOperationException>();
-        remove.Should().Throw<InvalidOperationException>();
+
+        first.Select();
+        window.Session.ActiveCell.Should().Be(address);
+        second.AddToSelection();
+        window.Session.SelectedRanges.Should().HaveCount(2);
+        window.Session.ActiveCell.Should().Be(Address(sheet, 3, 3));
+        second.RemoveFromSelection();
+        window.Session.SelectedRanges.Should().ContainSingle();
+        window.Session.ActiveCell.Should().Be(address);
+        Action removeLast = first.RemoveFromSelection;
+        removeLast.Should().Throw<InvalidOperationException>();
         sheet.GetValue(address).Should().Be(new NumberValue(42));
-        window.Session.SelectedRange.Should().Be(range);
     });
 
     [Fact]

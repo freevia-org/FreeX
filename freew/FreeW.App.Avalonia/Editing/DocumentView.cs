@@ -12423,10 +12423,10 @@ public sealed partial class DocumentView : Control
                 var coreLength = word.TrimEnd(' ').Length;
                 var core = word[..coreLength];
                 var trailing = word[coreLength..];
-                var automaticOffsets = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
+                var automaticOffsets = BuildHostHyphenationOffsets(
                         core,
-                        _doc.Page,
-                        ResolveParagraphFmt(para))
+                        ResolveParagraphFmt(para),
+                        offset => HyphenationLanguage(SliceNoteSpans(spans, wordStart + offset, 1).First().Format))
                     .Where(offset => offset > 0 && offset < core.Length)
                     .Distinct()
                     .OrderBy(offset => offset)
@@ -13834,8 +13834,8 @@ public sealed partial class DocumentView : Control
                 cell.EquationElement is null && !IsTextHiddenInCurrentView(cell.Fmt) && reviewPolicy.RevisionDecision(cell.Revision).IsTextVisible
                     ? cell.Ch
                     : ' ').ToArray());
-            var nextAutomaticHyphenWidths = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
-                    nextAutomaticHyphenationText, _doc.Page, nextPf)
+            var nextAutomaticHyphenWidths = BuildHostHyphenationOffsets(
+                    nextAutomaticHyphenationText, nextPf, offset => HyphenationLanguage(nextCells[offset].Fmt))
                 .Where(offset => offset > 0 && offset < nextCells.Count)
                 .Distinct()
                 .ToDictionary(
@@ -14562,10 +14562,10 @@ public sealed partial class DocumentView : Control
             && cell.EquationElement is null
                 ? cell.Ch
                 : ' ').ToArray());
-        var automaticHyphenWidths = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
+        var automaticHyphenWidths = BuildHostHyphenationOffsets(
                 automaticHyphenationText,
-                _doc.Page,
-                pf)
+                pf,
+                offset => HyphenationLanguage(cells[offset].Fmt))
             .Where(offset => offset > 0 && offset < cells.Count)
             .Distinct()
             .ToDictionary(
@@ -17816,10 +17816,12 @@ public sealed partial class DocumentView : Control
 
         var displayText = new string(items.Select(item => item.Hidden ? ' ' : item.Ch).ToArray());
         var measured = items.Select(item => item.Width).ToArray();
-        var automaticHyphenWidths = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
+        var automaticHyphenWidths = BuildHostHyphenationOffsets(
                 displayText,
-                _doc.Page,
-                ResolveParagraphFmt(paragraph))
+                ResolveParagraphFmt(paragraph),
+                offset => items[offset].RunIndex >= 0 && items[offset].RunIndex < paragraph.Runs.Count
+                    ? HyphenationLanguage(ResolveCellRunFmt(paragraph.Runs[items[offset].RunIndex], paragraph, forceBold, tableStyle))
+                    : _doc.DefaultRun.LanguageTag)
             .Where(offset => offset > 0 && offset < items.Count)
             .Distinct()
             .ToDictionary(
@@ -28529,6 +28531,11 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is not null && (TryDeleteWholeSimpleField(backward: true)
+            || TryDeleteLiteralSelectionInSimpleFieldParagraph(pruneAnchors: true)))
+            return;
+        if (NormalizedSelection() is null && TryDeleteWholeSimpleField(backward: true))
+            return;
         if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: true))
             return;
 
@@ -28727,6 +28734,11 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is not null && (TryDeleteWholeSimpleField(backward: false)
+            || TryDeleteLiteralSelectionInSimpleFieldParagraph(pruneAnchors: true)))
+            return;
+        if (NormalizedSelection() is null && TryDeleteWholeSimpleField(backward: false))
+            return;
         if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: false))
             return;
 
@@ -29563,6 +29575,11 @@ public sealed partial class DocumentView : Control
         // AV-CCEDIT: a content-locked field refuses to have its content removed, so a selection that
         // reaches into one deletes nothing — Word likewise declines rather than deleting part of it.
         if (SelectionReachesLockedContentControl(sel))
+            return;
+
+        if (TryDeleteWholeSimpleField(backward: true, pruneAnchors))
+            return;
+        if (TryDeleteLiteralSelectionInSimpleFieldParagraph(pruneAnchors))
             return;
 
         var bodyRange = new DocumentTextRange(

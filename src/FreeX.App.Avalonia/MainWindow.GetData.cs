@@ -754,7 +754,7 @@ public sealed partial class MainWindow
     {
         if (!ReferenceEquals(_session, session) || _isOpening || _isSaving)
             return false;
-        return PivotApplication.PlanRefreshAll() is { } plan && ApplyPivotApplicationPlan(plan);
+        return PivotApplication.PlanRefreshAll() is { } plan && ApplyPivotApplicationPlan(plan, preserveSelection: true);
     }
 
     internal Task RefreshImportedDataFromPathAsync(

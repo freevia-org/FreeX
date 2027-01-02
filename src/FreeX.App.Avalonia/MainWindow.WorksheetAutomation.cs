@@ -1,5 +1,7 @@
 using Avalonia;
 using FreeX.App.Presentation.Accessibility;
+using FreeX.App.Presentation.Shell;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 using AvaloniaGrid = Avalonia.Controls.Grid;
 
@@ -126,6 +128,55 @@ public sealed partial class MainWindow
                 bounds);
         }
 
-        _sheetGridHost.UpdateAutomationViewport(surface, rows, columns, ReadCell);
+        _sheetGridHost.UpdateAutomationViewport(surface, rows, columns, ReadCell, (row, column, action) =>
+        {
+            if (_session.ActiveSheet.Id != sheetId)
+                throw new InvalidOperationException("The worksheet is no longer active.");
+
+            ChangeAutomationCellSelection(new CellAddress(sheetId, row, column), action);
+        });
+    }
+
+    private void ChangeAutomationCellSelection(CellAddress address, WorksheetSelectionAction action)
+    {
+        if (!CommandGuards.CanSelectCell(_session.Workbook, _session.ActiveSheet, address))
+            throw new InvalidOperationException("Selection is prohibited by worksheet protection.");
+
+        if (action == WorksheetSelectionAction.Select)
+        {
+            SelectCell(address);
+            return;
+        }
+
+        var selected = _session.SelectedRanges.Count > 0
+            ? _session.SelectedRanges.ToArray()
+            : [_session.SelectedRange];
+        var isSelected = selected.Any(range => range.Contains(address));
+        if (action == WorksheetSelectionAction.Add)
+        {
+            if (!isSelected)
+                AddAdditionalCellSelection(address);
+            return;
+        }
+
+        if (!isSelected)
+            return;
+
+        var cell = _session.ActiveSheet.MergedRegions.FirstOrDefault(range => range.Contains(address), new GridRange(address, address));
+        var remaining = selected.SelectMany(range => GridRangeSubtraction.Subtract(range, cell)).ToArray();
+        if (remaining.Length == 0)
+            throw new InvalidOperationException("The last selected cell cannot be removed.");
+
+        if (!TryCommitPendingFormulaEdit())
+            return;
+
+        var active = remaining.Any(range => range.Contains(_session.ActiveCell))
+            ? _session.ActiveCell : remaining[0].Start;
+        var primary = remaining.First(range => range.Contains(active));
+        ClearSelectionExtensionState();
+        ClearSelectedDrawingObject();
+        _session.SelectRanges(primary, remaining, active);
+        RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(primary)));
+        FocusShellRegion(ShellFocusTarget.Worksheet);
     }
 }

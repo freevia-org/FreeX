@@ -58,7 +58,10 @@ internal static class XlsxRichRunLoader
             var sheetByPath = BuildSheetPathMap(archive, workbook);
 
             foreach (var (worksheetPath, sheet) in sheetByPath)
+            {
                 LoadWorksheetRichRuns(archive, worksheetPath, sheet, sstEntries, theme, indexedColors);
+                LoadCommentRuns(archive, worksheetPath, sheet, theme, indexedColors);
+            }
         }
         catch
         {
@@ -103,6 +106,27 @@ internal static class XlsxRichRunLoader
         }
 
         return anyRich ? result : null;
+    }
+
+    // A note's formatting runs (Excel makes its author line bold), for a save in another format.
+    private static void LoadCommentRuns(
+        ZipArchive archive,
+        string worksheetPath,
+        Sheet sheet,
+        WorkbookTheme theme,
+        WorkbookIndexedColorPalette indexedColors)
+    {
+        if (sheet.Comments.Count == 0)
+            return;
+        foreach (var (row, col, text) in XlsxWorksheetCommentReader.ReadTextElements(archive, worksheetPath))
+        {
+            var address = new CellAddress(sheet.Id, row, col);
+            if (sheet.Comments.ContainsKey(address) &&
+                XlsxRichRunReader.ReadRuns(text, WorkbookNs, theme, indexedColors) is { Count: > 0 } runs)
+            {
+                sheet.CommentRuns[address] = runs;
+            }
+        }
     }
 
     // ── Sheet path resolution ────────────────────────────────────────────────

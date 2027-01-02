@@ -30,7 +30,14 @@ internal static class XlsxDerivedFormatSaveWorkflow
 
         package.Position = 0;
         using (var archive = new ZipArchive(package, ZipArchiveMode.Update, leaveOpen: true))
+        {
             XlsxPackageXmlEditor.EnsureSpecificContentType(archive, WorkbookPartName, workbookContentType);
+            if (preserveVbaProject && collectWarnings &&
+                CopiedSheetMacroWarnings.Build(workbook, archive) is { Count: > 0 } macroWarnings)
+            {
+                result = new XlsxSaveResult(result.Warnings.Concat(macroWarnings).ToList().AsReadOnly());
+            }
+        }
 
         package.Position = 0;
         SaveStreamPreparer.TruncateFromCurrentPosition(destination);
