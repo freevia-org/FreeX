@@ -131,6 +131,8 @@ public static partial class BuiltInFunctions
         // immediately before first_interest, even when settlement precedes that quasi-coupon date (which
         // can produce a negative accrual). For an odd first-interest date, Excel continues to accrue from
         // issue. TRUE always uses issue as the accrual start.
+        // Unlike most logical arguments, ACCRINT's calc_method refuses the text TRUE or FALSE in Excel.
+        if (calcMethodValue is TextValue or DirectTextLiteralValue) return ErrorValue.Value;
         bool calcMethod = calcMethodValue is BlankValue || ToBool(calcMethodValue);
         int monthsPerPeriod = 12 / freq;
         int monthsFromIssueToFirstInterest = (fi.Year - sd.Year) * 12 + fi.Month - sd.Month;

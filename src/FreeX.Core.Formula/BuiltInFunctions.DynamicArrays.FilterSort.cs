@@ -94,7 +94,14 @@ public static partial class BuiltInFunctions
             return true;
         }
 
-        return false;
+        // Excel also takes the text TRUE or FALSE, in any case, typed or from a cell; other text,
+        // including "1" and "", is #VALUE!.
+        return value switch
+        {
+            DirectTextLiteralValue text => TryLogicalText(text.Value, out included),
+            TextValue text => TryLogicalText(text.Value, out included),
+            _ => false,
+        };
     }
 
     private static ScalarValue FilterEmptyResult(ScalarValue ifEmpty) =>
