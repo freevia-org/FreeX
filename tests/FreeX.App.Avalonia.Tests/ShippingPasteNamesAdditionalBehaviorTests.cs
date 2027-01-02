@@ -21,6 +21,27 @@ public sealed class ShippingPasteNamesAdditionalBehaviorTests
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Fact]
+    public Task PasteList_StartsAtActiveCellWithinSelection_AndCanBeUndone() => Run(async f =>
+    {
+        var topLeft = new CellAddress(f.Sheet.Id, 3, 3);
+        var range = new GridRange(topLeft, f.Target);
+        f.Session.SelectRanges(range, [range], f.Target);
+        var dialog = await f.OpenAsync();
+        Click(dialog, "PasteNamesPasteListButton");
+        await f.AwaitClosedAsync();
+
+        f.Sheet.GetCell(topLeft).Should().BeNull();
+        f.Sheet.GetValue(f.Target).Should().Be(new TextValue("Revenue"));
+        f.Session.ActiveCell.Should().Be(f.Target);
+        f.Session.SelectedRange.Should().Be(range);
+        f.Session.UndoLastEdit().Success.Should().BeTrue();
+        f.Sheet.GetValue(f.Target).Should().Be(new NumberValue(77));
+        f.Session.ActiveCell.Should().Be(f.Target);
+        f.Session.RedoLastEdit().Success.Should().BeTrue();
+        f.Sheet.GetValue(f.Target).Should().Be(new TextValue("Revenue"));
+    });
+
     [Theory]
     [InlineData("=+2")]
     [InlineData("=SUM(")]
