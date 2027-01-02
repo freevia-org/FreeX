@@ -101,7 +101,7 @@ public sealed class FormulaCommandSourceTests
         source.Should().Contain("new CreateNamedRangesFromSelectionCommand(");
         source.Should().Contain("PasteNamesPlanner.BuildItems(_workbook, FormatWorkbookRange)");
         source.Should().Contain("new PasteNamesDialog(items)");
-        source.Should().Contain("PasteNamesPlanner.TryBuildPasteListEdits(range.Start, items, out var edits, out var error)");
+        source.Should().Contain("PasteNamesPlanner.TryBuildPasteListEdits(SheetGrid.ActiveCell ?? range.Start, items, out var edits, out var error)");
         source.Should().Contain("DescribePasteNamesListError(error)");
         source.Should().Contain("DefinedNameUiPolicy.GetPasteNamesListErrorResourceKey(error, DefinedNameUiProfile.Wpf)");
         source.Should().Contain("DefinedNameUiPolicy.PlanUseInFormula(");
