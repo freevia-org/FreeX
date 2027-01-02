@@ -17,7 +17,7 @@ public static class FreeWAvaloniaXpsExport
             : PortableXpsWriter.Analyze(document, options);
     }
 
-    public static void Save(DocumentView view, Stream stream, XpsWriterOptions? options = null)
+    public static IReadOnlyList<string> Save(DocumentView view, Stream stream, XpsWriterOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(stream);
@@ -25,10 +25,11 @@ public static class FreeWAvaloniaXpsExport
             throw new ArgumentException("XPS export requires a writable stream.", nameof(stream));
 
         var document = view.BuildPdfContent();
+        var diagnostics = new List<string>();
         if (options is null)
         {
-            stream.Write(SkiaXpsWriter.WriteToBytes(document));
-            return;
+            stream.Write(SkiaXpsWriter.WriteToBytes(document, diagnostics));
+            return diagnostics;
         }
         byte[] bytes;
         try
@@ -50,6 +51,7 @@ public static class FreeWAvaloniaXpsExport
             bytes = PortableXpsWriter.WriteToBytes(rasterDocument, options);
         }
         stream.Write(bytes);
+        return diagnostics;
     }
 
 }

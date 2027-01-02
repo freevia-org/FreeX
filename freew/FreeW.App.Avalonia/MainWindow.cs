@@ -4170,8 +4170,8 @@ public sealed partial class MainWindow : Window
             path,
             (stream, _) =>
             {
-                FreeWAvaloniaXpsExport.Save(_editor, stream);
-                return ValueTask.FromResult(new FreeWExportArtifact());
+                var diagnostics = FreeWAvaloniaXpsExport.Save(_editor, stream);
+                return ValueTask.FromResult(new FreeWExportArtifact(WarningCount: diagnostics.Count));
             });
         _status.Text = execution.Message;
     }
