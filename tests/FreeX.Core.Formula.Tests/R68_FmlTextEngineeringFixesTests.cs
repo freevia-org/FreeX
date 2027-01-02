@@ -17,9 +17,8 @@ namespace FreeX.Core.Formula.Tests;
 ///     terms) regardless of how wide the "?" run is.
 ///   R68-formula-text-format-6-2: UPPER("straße") returned "STRAßE" because .NET's
 ///     ToUpperInvariant maps German ß 1:1, whereas Excel/Windows casing expands it to "SS".
-///   R68-formula-engineering-6-1: COMPLEX(3,4,A1) with A1 blank returned "3+4i" (falling back to
-///     the default "i" suffix) instead of #VALUE!; the default must only apply when the suffix
-///     argument slot is genuinely omitted, not when it's present-but-blank.
+///   R68-formula-engineering-6-1: COMPLEX(3,4,A1) with A1 blank. Rechecked in Excel 365 (build
+///     20729): it is "3+4i", as are COMPLEX(3,4,"") and COMPLEX(3,4,), so an empty suffix is "i".
 ///   R68-formula-engineering-6-2: the IMSUB/IMSUM/IMPRODUCT/IMDIV i/j-notation mismatch guard
 ///     only compared Suffix when both operands had a non-zero Imaginary part, so an explicit
 ///     zero-coefficient suffix like "3+0j" wasn't caught against "5+2i". The guard now compares
@@ -112,16 +111,15 @@ public sealed class R68_FmlTextEngineeringFixesTests
         _eval.Evaluate("=UPPER(\"café\")", MakeSheet()).Should().Be(new TextValue("CAFÉ"));
     }
 
-    // ── R68-formula-engineering-6-1: COMPLEX's blank-but-present suffix arg is #VALUE! ──────
+    // ── R68-formula-engineering-6-1: COMPLEX's blank-but-present suffix arg is "i" ──────────
 
     [Fact]
-    public void Complex_BlankSuffixCellReference_ReturnsValueError()
+    public void Complex_BlankSuffixCellReference_DefaultsToI()
     {
-        // A1 is never set, so referencing it evaluates to BlankValue -- present in the arg
-        // slot, distinct from the argument being omitted entirely.
+        // A1 is never set, so referencing it evaluates to BlankValue. Excel 365 gives "3+4i".
         var sheet = new Sheet(SheetId.New(), "S");
 
-        _eval.Evaluate("=COMPLEX(3,4,A1)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=COMPLEX(3,4,A1)", sheet).Should().Be(new TextValue("3+4i"));
     }
 
     [Fact]
