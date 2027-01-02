@@ -70,7 +70,8 @@ public static partial class BuiltInFunctions
             }
         }
 
-        return new NumberValue(count);
+        // The blank cells of a reference past the used range are not held (RangeValue.ReferenceRowCount).
+        return new NumberValue(count + range.OmittedBlankCellCount);
     }
 
     private static ScalarValue VarS(IReadOnlyList<ScalarValue> args, IEvalContext ctx)

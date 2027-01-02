@@ -83,7 +83,12 @@ public static partial class BuiltInFunctions
 
         if (IsConditionalCriteriaTooLong(criteria)) return ErrorValue.Value;
         var criteriaMatcher = CompileCriteriaAllowingErrors(criteria);
-        return new NumberValue(CountMatchingCells(rangeArg, criteriaMatcher));
+        // The blank cells of a reference past the used range, such as INDIRECT("A:A"), are not
+        // held in the range; they count when the criteria match a blank cell.
+        long omittedBlanks = rangeArg.OmittedBlankCellCount > 0 && criteriaMatcher.Matches(BlankValue.Instance)
+            ? rangeArg.OmittedBlankCellCount
+            : 0;
+        return new NumberValue(CountMatchingCells(rangeArg, criteriaMatcher) + omittedBlanks);
     }
 
     // ── AVERAGEIF ──────────────────────────────────────────────────────────────
@@ -182,7 +187,7 @@ public static partial class BuiltInFunctions
                 if (criteriaSet.Includes(r, c)) count++;
             }
         }
-        return new NumberValue(count);
+        return new NumberValue(count + criteriaSet.OmittedMatchingBlankCount());
     }
 
     // ── AVERAGEIFS ─────────────────────────────────────────────────────────────
@@ -437,6 +442,24 @@ public static partial class BuiltInFunctions
         }
 
         public RangeValue ShapeRange { get; }
+
+        // The cells of the references past the held ones (see RangeValue.ReferenceRowCount) that
+        // every criterion includes: they are blank in every range when the ranges are the same
+        // size both as held and as references.
+        public long OmittedMatchingBlankCount()
+        {
+            var omitted = ShapeRange.OmittedBlankCellCount;
+            if (omitted <= 0)
+                return 0;
+            foreach (var pair in _pairs)
+            {
+                if (pair.Range.ReferenceRowCount != ShapeRange.ReferenceRowCount ||
+                    pair.Range.ReferenceColCount != ShapeRange.ReferenceColCount ||
+                    !pair.Criteria.Matches(BlankValue.Instance))
+                    return 0;
+            }
+            return omitted;
+        }
 
         public bool Includes(int row, int col)
         {

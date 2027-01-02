@@ -7,6 +7,22 @@ namespace FreeW.Core.IO.Tests;
 
 public class FreeWFidelityCorpusManifestTests
 {
+    [Fact]
+    public void LinkedFrameReference_HasOneResolvableStory()
+    {
+        var path = Path.Combine(FindRepoDirectory("freew-fidelity-corpus"), "files", "linked-frames.docx");
+        using var stream = File.OpenRead(path);
+        var document = DocxReader.Read(stream);
+        var frames = document.Paragraphs.SelectMany(p => p.Runs)
+            .Where(r => r.Shape is not null).Select(r => r.Shape!).ToArray();
+        frames.Should().HaveCount(2);
+        frames[0].WidthPt.Should().Be(170);
+        frames[1].WidthPt.Should().Be(220);
+        LinkedTextBoxStory.Resolve(document, frames[1])!.Select(f => f.Shape)
+            .Should().Equal(frames);
+        frames[0].PlainText.Should().Contain("A linked story flows");
+    }
+
     private static readonly string[] ExpectedHeader =
     [
         "id",

@@ -183,6 +183,9 @@ public static class TextSearch
         return false;
     }
 
+    // Wildcard atoms must not consume projected objects or implicit story boundaries.
+    private const string WildcardCharacter = @"[^\r\n\f\u0001\u0002\u0003\u0005\u0007\u000E\u0013\u0015\u0016\uFFFC]";
+
     private static string WildcardToRegex(string pattern, bool captureGroups)
     {
         ArgumentNullException.ThrowIfNull(pattern);
@@ -198,13 +201,13 @@ public static class TextSearch
             switch (c)
             {
                 case '*':
-                    sb.Append(".*?");
+                    sb.Append(WildcardCharacter).Append("*?");
                     canRepeat = false;
                     i++;
                     break;
 
                 case '?':
-                    sb.Append('.');
+                    sb.Append(WildcardCharacter);
                     canRepeat = true;
                     i++;
                     break;
@@ -304,10 +307,12 @@ public static class TextSearch
                     {
                         // We found the closing ']': emit the class verbatim, translating '[!' to '[^'.
                         var inner = pattern.Substring(i + 1, j - i - 1);
+                        sb.Append("(?:(?=").Append(WildcardCharacter).Append(')');
                         if (inner.StartsWith("!", StringComparison.Ordinal))
                             sb.Append("[^").Append(inner.Substring(1)).Append(']');
                         else
                             sb.Append('[').Append(inner).Append(']');
+                        sb.Append(')');
                         i = j + 1;
                     }
                     else

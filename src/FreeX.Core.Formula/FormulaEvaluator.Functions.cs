@@ -240,12 +240,14 @@ public sealed partial class FormulaEvaluator
                 // materialization cap (returning #REF!). Excel only ever reads the populated extent,
                 // so clamp the open end to the sheet's used range — both the streamed (GetRangeValues)
                 // and structured (BuildRangeValue) branches below then operate on a bounded range.
+                var referenceRange = range;
                 range = ClampOpenEndedRangeToUsed(range, context);
 
                 if (isStructured)
                 {
-                    // Build a 2-D RangeValue for structured functions
-                    expandedArgs.Add(BuildRangeValueOrError(range, context));
+                    // Build a 2-D RangeValue for structured functions. BuildRangeValue clamps the
+                    // same way, and keeps the reference's own size for ROWS, INDEX and COUNTIF.
+                    expandedArgs.Add(BuildRangeValueOrError(referenceRange, context));
                 }
                 else
                 {

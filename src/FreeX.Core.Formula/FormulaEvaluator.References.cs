@@ -1134,6 +1134,7 @@ public sealed partial class FormulaEvaluator
         // arguments, a real architectural change (equivalent to option (a), a sparse/lazy RangeValue
         // that preserves declared dimensions while materializing only populated cells) left as a
         // dedicated follow-up rather than attempted piecemeal here.
+        var (referenceRows, referenceCols) = ReferenceSize(range);
         range = ClampOpenEndedRangeToUsed(range, context);
 
         // Normalize so r0 ≤ r1 and c0 ≤ c1 — Excel accepts B5:A1 and treats it as A1:B5.
@@ -1144,6 +1145,9 @@ public sealed partial class FormulaEvaluator
         uint c1 = Math.Max(range.Start.ColumnNumber, range.End.ColumnNumber);
         long rows = r1 - r0 + 1;
         long cols = c1 - c0 + 1;
+        // A bounded range too large to hold whole, such as A1:XFD1048576, stays #REF!: element-wise
+        // work (comparisons, TRANSPOSE, SUMPRODUCT over them) would read a range held only up to
+        // the used range as if it were the whole range.
         if (rows * cols > FormulaSafetyLimits.MaxMaterializedRangeCells)
             throw new FormulaEvalException("#REF!", "Range contains more than 1,000,000 cells");
         var cells = new ScalarValue[(int)rows, (int)cols];
@@ -1156,8 +1160,25 @@ public sealed partial class FormulaEvaluator
             }
         // Materialized directly from a worksheet reference — its coordinates map to real cells, so
         // mark it so SUBTOTAL/AGGREGATE honour hidden-row / nested-aggregate exclusion (RangeValue.IsSheetReference).
-        return new RangeValue(cells, r0, c0) { SheetName = range.SheetName, IsSheetReference = true };
+        return new RangeValue(cells, r0, c0)
+        {
+            SheetName = range.SheetName,
+            IsSheetReference = true,
+            ReferenceRowCount = referenceRows,
+            ReferenceColCount = referenceCols,
+        };
     }
+
+    // The height and width of a reference as written, before any clamp to the used range.
+    private static (int Rows, int Cols) ReferenceSize(RangeRefNode range) =>
+        ((int)(Math.Max(range.Start.Row, range.End.Row) - Math.Min(range.Start.Row, range.End.Row) + 1),
+         (int)(Math.Max(range.Start.ColumnNumber, range.End.ColumnNumber) -
+               Math.Min(range.Start.ColumnNumber, range.End.ColumnNumber) + 1));
+
+    private static RangeRefNode NormalizedRange(string? sheetName, uint r0, uint c0, uint r1, uint c1) =>
+        new(new CellRefNode(FreeX.Core.Model.CellAddress.NumberToColumnName(c0), r0, SheetName: sheetName),
+            new CellRefNode(FreeX.Core.Model.CellAddress.NumberToColumnName(c1), r1, SheetName: sheetName),
+            sheetName);
 
     // Clamp the open end of a full-column/full-row reference to the target sheet's used extent.
     // Only ranges that reach the grid limit (End at MaxRow/MaxCol) are touched; explicit bounded
@@ -1385,8 +1406,8 @@ public sealed partial class FormulaEvaluator
                     selected.StartCol, selected.SheetName, isRow: true),
                 "COLUMN" => BuildPositionalNumbers(selected.StartCol, selected.StartCol + (uint)selected.ColCount - 1,
                     selected.StartRow, selected.SheetName, isRow: false),
-                "ROWS" => new NumberValue(selected.RowCount),
-                "COLUMNS" => new NumberValue(selected.ColCount),
+                "ROWS" => new NumberValue(selected.ReferenceRowCount),
+                "COLUMNS" => new NumberValue(selected.ReferenceColCount),
                 _ => new NumberValue(1)
             };
             return true;
@@ -2369,6 +2390,8 @@ public sealed partial class FormulaEvaluator
         var baseArg = node.Arguments[0];
 
         uint baseRow, baseCol; int baseHeight, baseWidth; string? baseSheet = null;
+        // A whole-column or whole-row base, which is held only up to the used range, as on main.
+        var baseHeldToUsedRange = false;
         switch (baseArg)
         {
             case CellRefNode cellRef:
@@ -2397,11 +2420,10 @@ public sealed partial class FormulaEvaluator
             case FullColumnRangeRefNode fullColumnRange:
                 if (fullColumnRange.SheetName is not null && !context.SheetExists(fullColumnRange.SheetName))
                     return ErrorValue.Ref;
-                // Clamp the open row extent to the sheet's used range first — same as the direct
-                // A:A reference path (BuildRangeValue/ClampOpenEndedRangeToUsed) — so that
-                // OFFSET(A:A,...) materializes the populated extent instead of the full
-                // 1,048,576-row column, which would otherwise always exceed the materialization cap.
-                var clampedColumnRange = ClampOpenEndedRangeToUsed(ToRangeRef(fullColumnRange), context);
+                // The base is the whole column: OFFSET(A:A,0,1) is all of column B, as in Excel.
+                // The result is clamped to the used range below, as the direct A:A reference is.
+                var clampedColumnRange = ToRangeRef(fullColumnRange);
+                baseHeldToUsedRange = true;
                 uint fc0 = Math.Min(clampedColumnRange.Start.ColumnNumber, clampedColumnRange.End.ColumnNumber);
                 uint fc1 = Math.Max(clampedColumnRange.Start.ColumnNumber, clampedColumnRange.End.ColumnNumber);
                 uint fcr0 = Math.Min(clampedColumnRange.Start.Row, clampedColumnRange.End.Row);
@@ -2414,8 +2436,9 @@ public sealed partial class FormulaEvaluator
             case FullRowRangeRefNode fullRowRange:
                 if (fullRowRange.SheetName is not null && !context.SheetExists(fullRowRange.SheetName))
                     return ErrorValue.Ref;
-                // Same used-range clamp as above, for the open column extent of a full-row base.
-                var clampedRowRange = ClampOpenEndedRangeToUsed(ToRangeRef(fullRowRange), context);
+                // The same for a whole-row base.
+                var clampedRowRange = ToRangeRef(fullRowRange);
+                baseHeldToUsedRange = true;
                 uint fr0 = Math.Min(clampedRowRange.Start.Row, clampedRowRange.End.Row);
                 uint fr1 = Math.Max(clampedRowRange.Start.Row, clampedRowRange.End.Row);
                 uint frc0 = Math.Min(clampedRowRange.Start.ColumnNumber, clampedRowRange.End.ColumnNumber);
@@ -2433,7 +2456,8 @@ public sealed partial class FormulaEvaluator
                 if (namedReference is ErrorValue namedError) return namedError;
                 var namedRange = (RangeValue)namedReference;
                 baseRow = namedRange.StartRow; baseCol = namedRange.StartCol;
-                baseHeight = namedRange.RowCount; baseWidth = namedRange.ColCount;
+                baseHeight = namedRange.ReferenceRowCount; baseWidth = namedRange.ReferenceColCount;
+                baseHeldToUsedRange = namedRange.OmittedBlankCellCount > 0;
                 baseSheet = namedRange.SheetName;
                 break;
             case FunctionCallNode fn when fn.FunctionName is "OFFSET" or "INDIRECT" or "ANCHORARRAY" or "INDEX" or "CHOOSE" or "XLOOKUP":
@@ -2456,7 +2480,8 @@ public sealed partial class FormulaEvaluator
                 if (nestedReference is ErrorValue nestedError) return nestedError;
                 if (nestedReference is not RangeValue nestedRange) return ErrorValue.Value;
                 baseRow = nestedRange.StartRow; baseCol = nestedRange.StartCol;
-                baseHeight = nestedRange.RowCount; baseWidth = nestedRange.ColCount;
+                baseHeight = nestedRange.ReferenceRowCount; baseWidth = nestedRange.ReferenceColCount;
+                baseHeldToUsedRange = nestedRange.OmittedBlankCellCount > 0;
                 baseSheet = nestedRange.SheetName;
                 break;
             default:
@@ -2521,6 +2546,22 @@ public sealed partial class FormulaEvaluator
             c1Final > FreeX.Core.Model.CellAddress.MaxCol)
             return ErrorValue.Ref;
 
+        int referenceRows = (int)(r1Final - r0Final + 1);
+        int referenceCols = (int)(c1Final - c0Final + 1);
+        // From a whole-column or whole-row base, a result that reaches the last row or column holds
+        // only the cells up to the sheet's used range, as the base did before it was offset and
+        // as a direct A:A reference does; ROWS, INDEX and COUNTIF still go by its full size
+        // (RangeValue.ReferenceRowCount). Any other result is held whole, or is #REF! when too
+        // large, as before.
+        if (baseHeldToUsedRange &&
+            (r1Final == FreeX.Core.Model.CellAddress.MaxRow || c1Final == FreeX.Core.Model.CellAddress.MaxCol))
+        {
+            var clamped = ClampOpenEndedRangeToUsed(
+                NormalizedRange(baseSheet, (uint)r0Final, (uint)c0Final, (uint)r1Final, (uint)c1Final), context);
+            r1Final = clamped.End.Row;
+            c1Final = clamped.End.ColumnNumber;
+        }
+
         int rowSpan = (int)(r1Final - r0Final + 1);
         int colSpan = (int)(c1Final - c0Final + 1);
         if ((long)rowSpan * colSpan > FormulaSafetyLimits.MaxMaterializedRangeCells) return ErrorValue.Ref;
@@ -2535,7 +2576,13 @@ public sealed partial class FormulaEvaluator
             }
         // OFFSET yields a genuine worksheet reference — its coordinates map to real cells, so mark it
         // so SUBTOTAL/AGGREGATE honour hidden-row / nested-aggregate exclusion (RangeValue.IsSheetReference).
-        return new RangeValue(cells, (uint)r0Final, (uint)c0Final) { SheetName = baseSheet, IsSheetReference = true };
+        return new RangeValue(cells, (uint)r0Final, (uint)c0Final)
+        {
+            SheetName = baseSheet,
+            IsSheetReference = true,
+            ReferenceRowCount = referenceRows,
+            ReferenceColCount = referenceCols,
+        };
     }
 
 }

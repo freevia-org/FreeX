@@ -27,7 +27,7 @@ public sealed class R287_WildcardPatternsCannotBacktrackCatastrophicallyTests
     /// Word grouping must not activate unrelated regex operators.
     [Theory]
     [InlineData("(a+)+b", @"(?:a\+)\+b")]
-    [InlineData("(x|x)*y", @"(?:x\|x).*?y")]
+    [InlineData("(x|x)*y", @"(?:x\|x)[^\r\n\f\u0001\u0002\u0003\u0005\u0007\u000E\u0013\u0015\u0016\uFFFC]*?y")]
     [InlineData("a{1,9999}", @"a{1,9999}")]
     [InlineData("^(a|b)+$", @"\^(?:a\|b)\+\$")]
     public void RegexOperatorsOutsideWordGrammarAreLiteral(string needle, string expected)
