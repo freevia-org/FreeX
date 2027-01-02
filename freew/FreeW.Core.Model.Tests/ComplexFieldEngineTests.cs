@@ -8,6 +8,33 @@ namespace FreeW.Core.Model.Tests;
 public class ComplexFieldEngineTests
 {
     [Fact]
+    public void RefRelativeNumber_UsesSourceAndTargetParagraphsWithinTheSameTable()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        Paragraph Item(int level) => new("item")
+        {
+            Formatting = ParagraphFormatting.Default with { ListKind = ListKind.MultiLevel, ListLevel = level }
+        };
+        doc.Blocks.Add(Item(0));
+        var source = Item(1);
+        var field = Run.ComplexFieldRun("REF target \\r \\p", "cached");
+        source.Runs.Add(field);
+        var target = Item(1);
+        target.BookmarkNames.Add("target");
+        var cell = new TableCell();
+        cell.Paragraphs.Add(source);
+        cell.Paragraphs.Add(target);
+        var row = new TableRow();
+        row.Cells.Add(cell);
+        var table = new Table();
+        table.Rows.Add(row);
+        doc.Blocks.Add(table);
+
+        ComplexFieldEngine.Recompute(doc, 1, field, source, source.Runs.Count - 1).Should().Be("2 below");
+    }
+
+    [Fact]
     public void RefRelativeNumber_UsesSharedOutlineContextAndPreservesUnsupportedResults()
     {
         var doc = TextDocument.CreateEmpty();

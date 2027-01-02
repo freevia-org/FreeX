@@ -99,6 +99,8 @@ public sealed class PlatformClipboardNativeTextFormatTests
             using (sourceBitmap)
             {
                 var asyncTransfer = (IAsyncDataTransfer)transfer;
+                (await asyncTransfer.TryGetValueAsync(AvaloniaPlatformClipboard.PngMimeFormat))
+                    .Should().Equal(png);
                 using var publicBitmap = await asyncTransfer.TryGetBitmapAsync();
                 publicBitmap.Should().NotBeNull();
                 publicBitmap!.PixelSize.Width.Should().Be(1);

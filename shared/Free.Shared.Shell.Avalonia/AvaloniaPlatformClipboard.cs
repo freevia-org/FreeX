@@ -147,6 +147,10 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
         bitmap = null;
         if (content.Image?.PngBytes is { Length: > 0 } pngBytes && HasPngSignature(pngBytes))
         {
+            // Native Linux clipboard consumers commonly request image/png directly.
+            // Publish the encoded flavor even if the optional bitmap decoder fails.
+            item.Set(PngMimeFormat, pngBytes);
+            item.Set(OriginalPngFormat, pngBytes);
             try
             {
                 bitmap = new Bitmap(new MemoryStream(pngBytes, writable: false));
@@ -156,7 +160,6 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
                 // not guaranteed to produce anything at all: under Avalonia's headless backend Save
                 // writes zero bytes, so a copy would paste an empty image. This app-scoped flavor is
                 // invisible to other applications, which still see the standard bitmap format.
-                item.Set(OriginalPngFormat, pngBytes);
             }
             catch
             {
