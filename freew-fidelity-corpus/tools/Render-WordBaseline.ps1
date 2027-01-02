@@ -113,9 +113,7 @@ $pdfDir = [IO.Path]::GetFullPath($PdfStagingDir)
 $null = New-Item -ItemType Directory -Force $pdfDir
 
 Write-Host "== Word baseline: $($files.Count) doc(s) -> $wordDir ==" -ForegroundColor Cyan
-$wordExportScript = Join-Path $scriptDir 'Export-WordPdf.ps1'
-$powerShellExe = Join-Path $PSHOME 'powershell.exe'
-if (-not (Test-Path -LiteralPath $powerShellExe)) { $powerShellExe = 'powershell.exe' }
+$wordExportScript = Join-Path $scriptDir 'Invoke-WordPdfExport.ps1'
 $wordMode = if ($ReuseRunningWord) { 'reusing running Word COM instance' } else { "isolated Word COM child (visible=$(-not $HiddenWord))" }
 Write-Host "Word baseline mode: $wordMode"
 $ok = 0; $fail = 0; $fileIndex = 0
@@ -127,12 +125,7 @@ foreach ($docx in @($files)) {
     $pdf = Join-Path $pdfDir "fw-$PID-$currentIndex.pdf"
     try {
         Write-WordBaselineTrace "export $name -> $pdf"
-        $exportArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wordExportScript, '-InputPath', $docx, '-OutputPath', $pdf)
-        if ($ReuseRunningWord) { $exportArgs += '-ReuseRunningWord' }
-        if ($HiddenWord) { $exportArgs += '-HiddenWord' }
-        if ($TracePath) { $exportArgs += @('-TracePath', $TracePath) }
-        & $powerShellExe @exportArgs
-        if ($LASTEXITCODE -ne 0) { throw "Word PDF child exited with code $LASTEXITCODE." }
+        & $wordExportScript -InputPath $docx -OutputPath $pdf -ReuseRunningWord:$ReuseRunningWord -HiddenWord:$HiddenWord -TracePath $TracePath
         if (-not (Test-Path -LiteralPath $pdf)) { throw 'Word PDF child completed without creating a PDF.' }
         Write-WordBaselineTrace "raster $name"
         $rasterArgs = @($rasterDll.FullName, $pdf, $wordDir)
@@ -148,6 +141,7 @@ foreach ($docx in @($files)) {
         Write-Host "  ok   $name"
         $ok++
     }
+    catch [TimeoutException] { throw }
     catch {
         Write-Warning "  FAIL $name : $($_.Exception.Message)"
         $fail++
