@@ -659,7 +659,11 @@ public static partial class DataValidationService
             // The validation formula is not stored in the cell it validates, so INDIRECT back to that cell is a plain read.
             var result = new FormulaEvaluator().Evaluate(ast, sheet, workbook, currentCell: address, isIterativeCalculationPass: true);
 
-            // Excel treats FALSE, 0, and any error/blank as invalid.
+            // Excel uses the top-left value of a range or array result, as for a conditional-format
+            // rule: =$A$1:$A$5=$A1 accepts an entry in the first row only. FALSE, 0, and any
+            // error/blank are invalid.
+            while (result is RangeValue { RowCount: > 0, ColCount: > 0 } range)
+                result = range.Cells[0, 0];
             var passes = result switch
             {
                 BoolValue b   => b.Value,

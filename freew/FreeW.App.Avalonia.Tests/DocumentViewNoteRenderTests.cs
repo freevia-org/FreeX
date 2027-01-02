@@ -638,6 +638,36 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task CustomSeparator_ResolvesParagraphAndCharacterStyles(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "Notebody") : DocWithFootnote(1, "Notebody");
+            doc.Styles["DividerPara"] = new DocumentStyle
+            {
+                Id = "DividerPara", Name = "Divider paragraph", Paragraph = new ParagraphFormatting { SpaceAfterPt = 12, SpaceAfterIsSet = true }
+            };
+            doc.Styles["DividerChar"] = new DocumentStyle
+            {
+                Id = "DividerChar", Name = "Divider character", Type = StyleType.Character,
+                Run = new RunFormatting { Bold = true, FontSizePt = 18 }
+            };
+            var separators = endnote ? doc.EndnoteSeparators : doc.FootnoteSeparators;
+            separators["separator"] = "<w:note xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'><w:p><w:pPr><w:pStyle w:val='DividerPara'/></w:pPr><w:r><w:rPr><w:rStyle w:val='DividerChar'/></w:rPr><w:t>Divider</w:t></w:r></w:p></w:note>";
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var divider = view.NoteRenderStyledItems.Single(item => item.Text == "Divider");
+            Assert.True(divider.Format.Bold);
+            Assert.Equal(18d, divider.Format.FontSizePt);
+            Assert.True(view.NoteRenderItems.Single(item => item.Text == "Notebody").Y - divider.Y > 30);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task CustomFootnoteSeparator_ReplacesStockRule(bool blank)
     {
         var ran = await OnUiThread(() =>
