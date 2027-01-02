@@ -602,6 +602,9 @@ public sealed partial class FormulaEvaluator
             }
         }
 
+        if (PassesMultiCellReferenceToAnalysisToolPakValue(functionName, expandedArgs))
+            return ErrorValue.Value;
+
         try
         {
             return func(expandedArgs, context);

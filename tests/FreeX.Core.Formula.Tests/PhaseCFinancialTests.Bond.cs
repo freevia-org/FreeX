@@ -157,14 +157,14 @@ public partial class PhaseCFinancialTests
     {
         var cells = new[] { (1, 1, 0.05), (2, 1, 0.06) };
 
-        AssertApproxColumn(EvalWithData("PRICE(43831,45658,0.08,A1:A2,100,2)", cells), Calc("PRICE(43831,45658,0.08,0.05,100,2)"), Calc("PRICE(43831,45658,0.08,0.06,100,2)"));
-        AssertApproxColumn(EvalWithData("YIELD(43831,45658,0.08,A1:A2,100,2)", (1, 1, 99.0), (2, 1, 101.0)), Calc("YIELD(43831,45658,0.08,99,100,2)"), Calc("YIELD(43831,45658,0.08,101,100,2)"));
-        AssertApproxColumn(EvalWithData("PRICEDISC(43831,44197,A1:A2,100)", cells), Calc("PRICEDISC(43831,44197,0.05,100)"), Calc("PRICEDISC(43831,44197,0.06,100)"));
-        AssertApproxColumn(EvalWithData("YIELDDISC(43831,44197,A1:A2,100)", (1, 1, 95.0), (2, 1, 96.0)), Calc("YIELDDISC(43831,44197,95,100)"), Calc("YIELDDISC(43831,44197,96,100)"));
-        AssertApproxColumn(EvalWithData("PRICEMAT(43831,44197,43831,0.05,A1:A2)", cells), Calc("PRICEMAT(43831,44197,43831,0.05,0.05)"), Calc("PRICEMAT(43831,44197,43831,0.05,0.06)"));
-        AssertApproxColumn(EvalWithData("YIELDMAT(43831,44197,43831,0.05,A1:A2)", (1, 1, 99.0), (2, 1, 101.0)), Calc("YIELDMAT(43831,44197,43831,0.05,99)"), Calc("YIELDMAT(43831,44197,43831,0.05,101)"));
-        AssertApproxColumn(EvalWithData("DURATION(43831,45656,0.08,A1:A2,2)", cells), Calc("DURATION(43831,45656,0.08,0.05,2)"), Calc("DURATION(43831,45656,0.08,0.06,2)"));
-        AssertApproxColumn(EvalWithData("MDURATION(43831,45656,0.08,A1:A2,2)", cells), Calc("MDURATION(43831,45656,0.08,0.05,2)"), Calc("MDURATION(43831,45656,0.08,0.06,2)"));
+        EvalWithData("PRICE(43831,45658,0.08,A1:A2,100,2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("YIELD(43831,45658,0.08,A1:A2,100,2)", (1, 1, 99.0), (2, 1, 101.0)).Should().Be(ErrorValue.Value);
+        EvalWithData("PRICEDISC(43831,44197,A1:A2,100)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("YIELDDISC(43831,44197,A1:A2,100)", (1, 1, 95.0), (2, 1, 96.0)).Should().Be(ErrorValue.Value);
+        EvalWithData("PRICEMAT(43831,44197,43831,0.05,A1:A2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("YIELDMAT(43831,44197,43831,0.05,A1:A2)", (1, 1, 99.0), (2, 1, 101.0)).Should().Be(ErrorValue.Value);
+        EvalWithData("DURATION(43831,45656,0.08,A1:A2,2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("MDURATION(43831,45656,0.08,A1:A2,2)", cells).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -183,14 +183,14 @@ public partial class PhaseCFinancialTests
             (1, 9, 44197.0), (2, 9, 44228.0)
         };
 
-        AssertApproxColumn(EvalWithData("PRICE(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2,F1:F2,G1:G2)", cells), Calc("PRICE(43831,45658,0.08,0.05,100,2,0)"), Calc("PRICE(43845,45672,0.07,0.06,110,4,1)"));
-        AssertApproxColumn(EvalWithData("YIELD(A1:A2,B1:B2,C1:C2,H1:H2,E1:E2,F1:F2,G1:G2)", cells), Calc("YIELD(43831,45658,0.08,99,100,2,0)"), Calc("YIELD(43845,45672,0.07,101,110,4,1)"));
-        AssertApproxColumn(EvalWithData("PRICEDISC(A1:A2,I1:I2,D1:D2,E1:E2,G1:G2)", cells), Calc("PRICEDISC(43831,44197,0.05,100,0)"), Calc("PRICEDISC(43845,44228,0.06,110,1)"));
-        AssertApproxColumn(EvalWithData("YIELDDISC(A1:A2,I1:I2,H1:H2,E1:E2,G1:G2)", cells), Calc("YIELDDISC(43831,44197,99,100,0)"), Calc("YIELDDISC(43845,44228,101,110,1)"));
-        AssertApproxColumn(EvalWithData("PRICEMAT(A1:A2,I1:I2,A1:A2,C1:C2,D1:D2,G1:G2)", cells), Calc("PRICEMAT(43831,44197,43831,0.08,0.05,0)"), Calc("PRICEMAT(43845,44228,43845,0.07,0.06,1)"));
-        AssertApproxColumn(EvalWithData("YIELDMAT(A1:A2,I1:I2,A1:A2,C1:C2,H1:H2,G1:G2)", cells), Calc("YIELDMAT(43831,44197,43831,0.08,99,0)"), Calc("YIELDMAT(43845,44228,43845,0.07,101,1)"));
-        AssertApproxColumn(EvalWithData("DURATION(A1:A2,B1:B2,C1:C2,D1:D2,F1:F2,G1:G2)", cells), Calc("DURATION(43831,45658,0.08,0.05,2,0)"), Calc("DURATION(43845,45672,0.07,0.06,4,1)"));
-        AssertApproxColumn(EvalWithData("MDURATION(A1:A2,B1:B2,C1:C2,D1:D2,F1:F2,G1:G2)", cells), Calc("MDURATION(43831,45658,0.08,0.05,2,0)"), Calc("MDURATION(43845,45672,0.07,0.06,4,1)"));
+        EvalWithData("PRICE(A1:A2,B1:B2,C1:C2,D1:D2,E1:E2,F1:F2,G1:G2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("YIELD(A1:A2,B1:B2,C1:C2,H1:H2,E1:E2,F1:F2,G1:G2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("PRICEDISC(A1:A2,I1:I2,D1:D2,E1:E2,G1:G2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("YIELDDISC(A1:A2,I1:I2,H1:H2,E1:E2,G1:G2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("PRICEMAT(A1:A2,I1:I2,A1:A2,C1:C2,D1:D2,G1:G2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("YIELDMAT(A1:A2,I1:I2,A1:A2,C1:C2,H1:H2,G1:G2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("DURATION(A1:A2,B1:B2,C1:C2,D1:D2,F1:F2,G1:G2)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("MDURATION(A1:A2,B1:B2,C1:C2,D1:D2,F1:F2,G1:G2)", cells).Should().Be(ErrorValue.Value);
 
         EvalWithData("PRICE(A1:A2,B1:B3,0.08,0.05,100,2,0)", cells).Should().Be(ErrorValue.Value);
     }

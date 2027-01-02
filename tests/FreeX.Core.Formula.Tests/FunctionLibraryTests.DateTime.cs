@@ -159,21 +159,15 @@ public partial class FunctionLibraryTests
             (2, 1, new NumberValue(new DateTime(2024, 1, 8).ToOADate())));
 
         AssertColumn(_eval.Evaluate("=WEEKDAY(A1:A2,2)", dates), new NumberValue(7), new NumberValue(1));
-        AssertColumn(_eval.Evaluate("=WEEKNUM(A1:A2,2)", dates), new NumberValue(1), new NumberValue(2));
+        _eval.Evaluate("=WEEKNUM(A1:A2,2)", dates).Should().Be(ErrorValue.Value);
         AssertColumn(_eval.Evaluate("=ISOWEEKNUM(A1:A2)", dates), new NumberValue(1), new NumberValue(2));
 
         var monthEnds = MakeSheet(
             (1, 1, new NumberValue(new DateTime(2024, 1, 31).ToOADate())),
             (2, 1, new NumberValue(new DateTime(2024, 2, 29).ToOADate())));
 
-        AssertColumn(
-            _eval.Evaluate("=EDATE(A1:A2,1)", monthEnds),
-            new NumberValue(new DateTime(2024, 2, 29).ToOADate()),
-            new NumberValue(new DateTime(2024, 3, 29).ToOADate()));
-        AssertColumn(
-            _eval.Evaluate("=EOMONTH(A1:A2,1)", monthEnds),
-            new NumberValue(new DateTime(2024, 2, 29).ToOADate()),
-            new NumberValue(new DateTime(2024, 3, 31).ToOADate()));
+        _eval.Evaluate("=EDATE(A1:A2,1)", monthEnds).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=EOMONTH(A1:A2,1)", monthEnds).Should().Be(ErrorValue.Value);
 
         var textDates = MakeSheet(
             (1, 1, new TextValue("2024-01-07")),
@@ -240,13 +234,11 @@ public partial class FunctionLibraryTests
             (1, 2, new NumberValue(new DateTime(2024, 1, 5).ToOADate())),
             (1, 3, new NumberValue(new DateTime(2024, 1, 31).ToOADate())));
 
-        AssertColumn(_eval.Evaluate("=WORKDAY(A1:A2,1)", sheet),
-            new NumberValue(new DateTime(2024, 1, 2).ToOADate()),
-            new NumberValue(new DateTime(2024, 1, 3).ToOADate()));
-        AssertColumn(_eval.Evaluate("=NETWORKDAYS(A1:A2,B1)", sheet), new NumberValue(5), new NumberValue(4));
+        _eval.Evaluate("=WORKDAY(A1:A2,1)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=NETWORKDAYS(A1:A2,B1)", sheet).Should().Be(ErrorValue.Value);
         AssertColumn(_eval.Evaluate("=DAYS(B1,A1:A2)", sheet), new NumberValue(4), new NumberValue(3));
         AssertColumn(_eval.Evaluate("=DAYS360(A1:A2,C1)", sheet), new NumberValue(30), new NumberValue(29));
-        AssertColumn(_eval.Evaluate("=YEARFRAC(A1:A2,C1,0)", sheet), new NumberValue(30.0 / 360.0), new NumberValue(29.0 / 360.0));
+        _eval.Evaluate("=YEARFRAC(A1:A2,C1,0)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -265,9 +257,9 @@ public partial class FunctionLibraryTests
         AssertColumn(_eval.Evaluate("=DAYS(B1:B2,A1:A2)", sheet), new NumberValue(4), new NumberValue(8));
         AssertColumn(_eval.Evaluate("=DAYS360(A1:A2,B1:B2)", sheet), new NumberValue(4), new NumberValue(8));
         AssertColumn(_eval.Evaluate("=DAYS360(A1:A2,B1:B2,D1:D2)", sheet), new NumberValue(4), new NumberValue(8));
-        AssertColumn(_eval.Evaluate("=YEARFRAC(A1:A2,B1:B2,0)", sheet), new NumberValue(4.0 / 360.0), new NumberValue(8.0 / 360.0));
-        AssertColumn(_eval.Evaluate("=YEARFRAC(A1:A2,B1:B2,C1:C2)", sheet), new NumberValue(4.0 / 360.0), new NumberValue(8.0 / 365.0));
-        AssertColumn(_eval.Evaluate("=NETWORKDAYS(A1:A2,B1:B2)", sheet), new NumberValue(5), new NumberValue(7));
+        _eval.Evaluate("=YEARFRAC(A1:A2,B1:B2,0)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=YEARFRAC(A1:A2,B1:B2,C1:C2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=NETWORKDAYS(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -283,7 +275,7 @@ public partial class FunctionLibraryTests
             (1, 3, new NumberValue(new DateTime(2024, 1, 10).ToOADate())));
 
         AssertGrid(_eval.Evaluate("=DAYS(B1:C1,A1:A2)", sheet), new double[,] { { 4, 9 }, { 3, 8 } });
-        AssertGrid(_eval.Evaluate("=NETWORKDAYS(A1:A2,B1:C1)", sheet), new double[,] { { 5, 8 }, { 4, 7 } });
+        _eval.Evaluate("=NETWORKDAYS(A1:A2,B1:C1)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -312,7 +304,7 @@ public partial class FunctionLibraryTests
         _eval.Evaluate("=DAYS360(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
         _eval.Evaluate("=DAYS360(A1:A2,B1,B1:B3)", sheet).Should().Be(ErrorValue.Value);
         _eval.Evaluate("=YEARFRAC(A1:A2,B1:B3,0)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=YEARFRAC(A1:A2,B1,B1:B3)", sheet).Should().BeOfType<RangeValue>(); // 3x1: the axes grow to the longer length
+        _eval.Evaluate("=YEARFRAC(A1:A2,B1,B1:B3)", sheet).Should().Be(ErrorValue.Value); // 3x1: the axes grow to the longer length
     }
 
     [Fact]
@@ -330,7 +322,7 @@ public partial class FunctionLibraryTests
             (1, 3, new NumberValue(new DateTime(2024, 1, 10).ToOADate())));
 
         AssertGrid(_eval.Evaluate("=DAYS360(A1:A2,B1:C1)", sheet), new double[,] { { 4, 9 }, { 3, 8 } });
-        AssertGrid(_eval.Evaluate("=YEARFRAC(A1:A2,B1:C1,0)", sheet), new double[,] { { 4.0 / 360.0, 9.0 / 360.0 }, { 3.0 / 360.0, 8.0 / 360.0 } });
+        _eval.Evaluate("=YEARFRAC(A1:A2,B1:C1,0)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -340,18 +332,9 @@ public partial class FunctionLibraryTests
             (1, 1, new NumberValue(1)),
             (2, 1, new NumberValue(2)));
 
-        AssertColumn(
-            _eval.Evaluate("=EDATE(DATE(2024,1,31),A1:A2)", offsets),
-            new NumberValue(new DateTime(2024, 2, 29).ToOADate()),
-            new NumberValue(new DateTime(2024, 3, 31).ToOADate()));
-        AssertColumn(
-            _eval.Evaluate("=EOMONTH(DATE(2024,1,31),A1:A2)", offsets),
-            new NumberValue(new DateTime(2024, 2, 29).ToOADate()),
-            new NumberValue(new DateTime(2024, 3, 31).ToOADate()));
-        AssertColumn(
-            _eval.Evaluate("=WORKDAY(DATE(2024,1,1),A1:A2)", offsets),
-            new NumberValue(new DateTime(2024, 1, 2).ToOADate()),
-            new NumberValue(new DateTime(2024, 1, 3).ToOADate()));
+        _eval.Evaluate("=EDATE(DATE(2024,1,31),A1:A2)", offsets).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=EOMONTH(DATE(2024,1,31),A1:A2)", offsets).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=WORKDAY(DATE(2024,1,1),A1:A2)", offsets).Should().Be(ErrorValue.Value);
         AssertColumn(_eval.Evaluate("=WEEKDAY(DATE(2024,1,7),A1:A2)", offsets), new NumberValue(1), new NumberValue(7));
     }
 
@@ -364,18 +347,9 @@ public partial class FunctionLibraryTests
             (1, 2, new NumberValue(1)),
             (2, 2, new NumberValue(2)));
 
-        AssertColumn(
-            _eval.Evaluate("=EDATE(A1:A2,B1:B2)", sheet),
-            new NumberValue(new DateTime(2024, 2, 29).ToOADate()),
-            new NumberValue(new DateTime(2024, 4, 29).ToOADate()));
-        AssertColumn(
-            _eval.Evaluate("=EOMONTH(A1:A2,B1:B2)", sheet),
-            new NumberValue(new DateTime(2024, 2, 29).ToOADate()),
-            new NumberValue(new DateTime(2024, 4, 30).ToOADate()));
-        AssertColumn(
-            _eval.Evaluate("=WORKDAY(A1:A2,B1:B2)", sheet),
-            new NumberValue(new DateTime(2024, 2, 1).ToOADate()),
-            new NumberValue(new DateTime(2024, 3, 4).ToOADate()));
+        _eval.Evaluate("=EDATE(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=EOMONTH(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=WORKDAY(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
         AssertColumn(_eval.Evaluate("=WEEKDAY(A1:A2,B1:B2)", sheet), new NumberValue(4), new NumberValue(4));
     }
 
@@ -392,21 +366,9 @@ public partial class FunctionLibraryTests
             (1, 2, new NumberValue(1)),
             (1, 3, new NumberValue(2)));
 
-        AssertGrid(_eval.Evaluate("=EDATE(A1:A2,B1:C1)", sheet), new[,]
-        {
-            { new DateTime(2024, 2, 29).ToOADate(), new DateTime(2024, 3, 31).ToOADate() },
-            { new DateTime(2024, 3, 29).ToOADate(), new DateTime(2024, 4, 29).ToOADate() },
-        });
-        AssertGrid(_eval.Evaluate("=EOMONTH(A1:A2,B1:C1)", sheet), new[,]
-        {
-            { new DateTime(2024, 2, 29).ToOADate(), new DateTime(2024, 3, 31).ToOADate() },
-            { new DateTime(2024, 3, 31).ToOADate(), new DateTime(2024, 4, 30).ToOADate() },
-        });
-        AssertGrid(_eval.Evaluate("=WORKDAY(A1:A2,B1:C1)", sheet), new[,]
-        {
-            { new DateTime(2024, 2, 1).ToOADate(), new DateTime(2024, 2, 2).ToOADate() },
-            { new DateTime(2024, 3, 1).ToOADate(), new DateTime(2024, 3, 4).ToOADate() },
-        });
+        _eval.Evaluate("=EDATE(A1:A2,B1:C1)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=EOMONTH(A1:A2,B1:C1)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=WORKDAY(A1:A2,B1:C1)", sheet).Should().Be(ErrorValue.Value);
         AssertGrid(_eval.Evaluate("=WEEKDAY(A1:A2,B1:C1)", sheet), new double[,] { { 4, 3 }, { 5, 4 } });
     }
 
@@ -1144,10 +1106,7 @@ public partial class FunctionLibraryTests
             (2, 2, new NumberValue(-1)),
             (3, 2, new NumberValue(1)));
 
-        AssertColumn(
-            _eval.Evaluate("=WORKDAY.INTL(A1:A2,B1:B2,\"0000011\")", sheet),
-            new NumberValue(new DateTime(2026, 5, 21).ToOADate()),
-            new NumberValue(new DateTime(2026, 5, 18).ToOADate()));
+        _eval.Evaluate("=WORKDAY.INTL(A1:A2,B1:B2,\"0000011\")", sheet).Should().Be(ErrorValue.Value);
 
         _eval.Evaluate("=WORKDAY.INTL(A1:A2,B1:B3,\"0000011\")", sheet)
             .Should().Be(ErrorValue.Value);
@@ -1175,10 +1134,7 @@ public partial class FunctionLibraryTests
             (2, 2, new NumberValue(new DateTime(2026, 5, 18).ToOADate())),
             (3, 2, new NumberValue(new DateTime(2026, 5, 19).ToOADate())));
 
-        AssertColumn(
-            _eval.Evaluate("=NETWORKDAYS.INTL(A1:A2,B1:B2,\"0000011\")", sheet),
-            new NumberValue(5),
-            new NumberValue(-5));
+        _eval.Evaluate("=NETWORKDAYS.INTL(A1:A2,B1:B2,\"0000011\")", sheet).Should().Be(ErrorValue.Value);
 
         _eval.Evaluate("=NETWORKDAYS.INTL(A1:A2,B1:B3,\"0000011\")", sheet)
             .Should().Be(ErrorValue.Value);
