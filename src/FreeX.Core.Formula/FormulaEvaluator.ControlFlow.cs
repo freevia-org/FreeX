@@ -90,7 +90,62 @@ public sealed partial class FormulaEvaluator
                     : selected;
             }
 
-        return new RangeValue(cells, conditionRange.StartRow, conditionRange.StartCol) { SheetName = conditionRange.SheetName };
+        var result = new RangeValue(cells, conditionRange.StartRow, conditionRange.StartCol) { SheetName = conditionRange.SheetName };
+        return conditionRange.OmittedCellCount > 0
+            ? WithIfOmittedCells(result, conditionRange, trueBranch, falseBranch)
+            : result;
+    }
+
+    // A condition computed from a reference past the used range, such as A:A="", keeps the
+    // reference's size (RangeValue.OmittedCellValue): the result does too, with the branch its
+    // cells past the result's held ones pick. A branch is a value, an array of the condition's
+    // size, or a bounded array that ends before those cells, where it is #N/A, as in Excel.
+    // The condition must reach past the result along one axis only (a whole column or row).
+    private static RangeValue WithIfOmittedCells(RangeValue result, RangeValue condition, ScalarValue trueBranch, ScalarValue falseBranch)
+    {
+        var alongRows = condition.ReferenceColCount == result.ColCount && condition.ReferenceRowCount > result.RowCount;
+        var alongCols = condition.ReferenceRowCount == result.RowCount && condition.ReferenceColCount > result.ColCount;
+        if (!alongRows && !alongCols)
+            return result;
+        if (!TryOmittedBranch(trueBranch, out var whenTrue) || !TryOmittedBranch(falseBranch, out var whenFalse))
+            return result;
+        var omittedCondition = condition.OmittedValue;
+        ScalarValue omitted = omittedCondition is ErrorValue error
+            ? error
+            : TryCoerceCondition(omittedCondition) switch
+            {
+                true => whenTrue,
+                false => whenFalse,
+                null => ErrorValue.Value,
+            };
+        return result with
+        {
+            ReferenceRowCount = condition.ReferenceRowCount,
+            ReferenceColCount = condition.ReferenceColCount,
+            OmittedCellValue = omitted,
+        };
+
+        bool TryOmittedBranch(ScalarValue branch, out ScalarValue value)
+        {
+            if (branch is not RangeValue range)
+            {
+                value = branch;
+                return true;
+            }
+            if (range.OmittedCellCount > 0)
+            {
+                value = range.OmittedValue;
+                return range.ReferenceRowCount == condition.ReferenceRowCount && range.ReferenceColCount == condition.ReferenceColCount;
+            }
+            if (range is { RowCount: 1, ColCount: 1 })
+            {
+                value = range.Cells[0, 0];
+                return true;
+            }
+            // A bounded array: #N/A past its end, unless it spreads along the condition's axis.
+            value = ErrorValue.NA;
+            return alongRows ? range.RowCount > 1 : range.ColCount > 1;
+        }
     }
 
     /// <summary>
@@ -119,9 +174,11 @@ public sealed partial class FormulaEvaluator
     /// </summary>
     private static ScalarValue BroadcastElementAt(RangeValue range, int row, int col, int targetRows, int targetCols)
     {
-        int r = range.RowCount == 1 ? 0 : row;
-        int c = range.ColCount == 1 ? 0 : col;
-        return r >= range.RowCount || c >= range.ColCount ? ErrorValue.NA : range.Cells[r, c];
+        int r = range.ReferenceRowCount == 1 ? 0 : row;
+        int c = range.ReferenceColCount == 1 ? 0 : col;
+        if (r < range.RowCount && c < range.ColCount) return range.Cells[r, c];
+        // Past the held cells of a reference past the used range: the value of the cells past them.
+        return r < range.ReferenceRowCount && c < range.ReferenceColCount ? range.OmittedValue : ErrorValue.NA;
     }
 
     /// <summary>Whether a dimension of size <paramref name="source"/> can broadcast to <paramref name="target"/> (equal, or either side is 1).</summary>
@@ -163,6 +220,8 @@ public sealed partial class FormulaEvaluator
 
     private static bool RangeHasMatchingError(RangeValue range, Func<ErrorValue, bool> catches)
     {
+        if (range.OmittedCellCount > 0 && range.OmittedValue is ErrorValue omittedError && catches(omittedError))
+            return true;
         for (int r = 0; r < range.RowCount; r++)
             for (int c = 0; c < range.ColCount; c++)
                 if (range.Cells[r, c] is ErrorValue error && catches(error))
@@ -191,7 +250,25 @@ public sealed partial class FormulaEvaluator
                     : value;
             }
 
-        return new RangeValue(cells, range.StartRow, range.StartCol) { SheetName = range.SheetName };
+        var replaced = new RangeValue(cells, range.StartRow, range.StartCol) { SheetName = range.SheetName };
+        if (range.OmittedCellCount == 0)
+            return replaced;
+        // The cells past the used range of an array such as 1/A:A (RangeValue.OmittedCellValue).
+        ScalarValue? omitted = range.OmittedValue is not ErrorValue omittedError || !catches(omittedError)
+            ? range.OmittedValue
+            : fallbackRange is null ? fallback
+            : fallbackRange is { ReferenceRowCount: 1, ReferenceColCount: 1 } ? fallbackRange.Cells[0, 0]
+            : fallbackRange.ReferenceRowCount == range.ReferenceRowCount && fallbackRange.ReferenceColCount == range.ReferenceColCount &&
+              fallbackRange.RowCount == range.RowCount && fallbackRange.ColCount == range.ColCount ? fallbackRange.OmittedValue
+            : null;
+        return omitted is null
+            ? replaced
+            : replaced with
+            {
+                ReferenceRowCount = range.ReferenceRowCount,
+                ReferenceColCount = range.ReferenceColCount,
+                OmittedCellValue = omitted is RangeValue ? ErrorValue.Value : omitted,
+            };
     }
 
     private static bool IsNAError(ErrorValue error) => error.Code == ErrorValue.NA.Code;

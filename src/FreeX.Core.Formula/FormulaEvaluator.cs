@@ -288,6 +288,12 @@ public sealed record LambdaValue(IReadOnlyList<string> Parameters, FormulaNode B
 
 internal sealed record DirectTextLiteralValue(string Value) : ScalarValue;
 internal sealed record ReferencedScalarValue(ScalarValue Value) : ScalarValue;
+/// <summary>
+/// <see cref="Count"/> copies of one argument value, for an aggregate over the cells past the used
+/// range of an array such as A:A+1 (RangeValue.OmittedCellValue); see
+/// FormulaEvaluator.EvaluateWithOmittedCellRuns. Never reaches a function's own code.
+/// </summary>
+internal sealed record OmittedCellRunValue(ScalarValue Value, long Count) : ScalarValue;
 /// <summary>An element of a literal/computed array passed to an "A" statistical function (as opposed to a cell reference or direct scalar).</summary>
 internal sealed record ArrayElementScalarValue(ScalarValue Value) : ScalarValue;
 internal sealed record OmittedLambdaArgumentValue : ScalarValue

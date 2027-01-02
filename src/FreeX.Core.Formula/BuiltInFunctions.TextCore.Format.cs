@@ -37,6 +37,9 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue TextFormatValue(ScalarValue val, string fmt, bool uses1904DateSystem = false)
     {
+        // A blank is the number 0 (Excel: TEXT(Z99,"0") is "0", TEXT(Z99,"0;-0;""zero""") is "zero").
+        if (val is BlankValue)
+            val = new NumberValue(0);
         // Numbers and dates format through the same Excel number-format engine the grid uses, so TEXT() and
         // cell display stay consistent — including the '?' digit placeholder, grouping, and scaling that a
         // naive .NET ToString renders as literal characters. A TextValue also goes through the engine: Excel
