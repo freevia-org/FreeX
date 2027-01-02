@@ -32,6 +32,9 @@ public sealed class WordFieldDateTimeFormatterTests
     [InlineData(14, "h:mm 'a/p' AM/PM", "2:05 a/p PM")]
     [InlineData(0, "h:mm AM/PM", "12:05 AM")]
     [InlineData(14, "h:mm AM/PM", "2:05 PM")]
+    [InlineData(0, "h:mm am/pm", "12:05 am")]
+    [InlineData(14, "h:mm am/pm", "2:05 pm")]
+    [InlineData(14, "h:mm 'am/pm' am/pm", "2:05 am/pm pm")]
     public void TryFormat_AppliesMeridiemPicturesWithoutChangingQuotedLiterals(int hour, string picture, string expected)
     {
         WordFieldDateTimeFormatter.TryFormat(

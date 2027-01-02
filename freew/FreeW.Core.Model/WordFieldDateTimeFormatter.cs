@@ -62,7 +62,19 @@ public static class WordFieldDateTimeFormatter
             if (picture.AsSpan(i).StartsWith("AM/PM", StringComparison.Ordinal)
                 || picture.AsSpan(i).StartsWith("am/pm", StringComparison.Ordinal))
             {
-                builder.Append("tt");
+                if (picture[i] == 'A')
+                    builder.Append("tt");
+                else
+                {
+                    var designator = value.Hour < 12
+                        ? culture.DateTimeFormat.AMDesignator
+                        : culture.DateTimeFormat.PMDesignator;
+                    var lower = designator.ToLower(culture);
+                    if (lower.Length == 0)
+                        builder.Append("''");
+                    foreach (var literal in lower)
+                        builder.Append('\\').Append(literal);
+                }
                 i += 5;
                 continue;
             }
