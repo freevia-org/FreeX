@@ -133,8 +133,10 @@ internal static class SecurityDescriptorText
         {
             return ReadSddl(binary);
         }
-        catch (FormatException)
+        catch (Exception exception) when (exception is FormatException or ArgumentException or IndexOutOfRangeException or OverflowException)
         {
+            // A malformed descriptor from a file (an offset past the end, one that overflows) is
+            // not converted, like any other this class cannot read.
             return null;
         }
     }
@@ -146,8 +148,10 @@ internal static class SecurityDescriptorText
         {
             return WriteBinary(sddl);
         }
-        catch (FormatException)
+        catch (Exception exception) when (exception is FormatException or ArgumentException or IndexOutOfRangeException or OverflowException)
         {
+            // A malformed descriptor from a file (an offset past the end, one that overflows) is
+            // not converted, like any other this class cannot read.
             return null;
         }
     }

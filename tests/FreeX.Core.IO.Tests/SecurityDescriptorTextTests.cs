@@ -75,4 +75,27 @@ public sealed class SecurityDescriptorTextTests
         var truncated = ExcelEveryone[..^4];
         SecurityDescriptorText.ToSddl(truncated).Should().BeNull();
     }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void MalformedOffsets_AreNotConverted(int field)
+    {
+        // The owner, group and DACL offsets; one near int.MaxValue wraps a bounds check, and a file
+        // may hold any value there.
+        foreach (var offset in new[] { int.MaxValue - 3, int.MaxValue, int.MinValue, ExcelEveryone.Length - 1 })
+        {
+            var binary = (byte[])ExcelEveryone.Clone();
+            BitConverter.GetBytes(offset).CopyTo(binary, field);
+            SecurityDescriptorText.ToSddl(binary).Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public void TruncatedDescriptors_AreNotConverted()
+    {
+        for (var length = 0; length < ExcelEveryone.Length; length++)
+            FluentActions.Invoking(() => SecurityDescriptorText.ToSddl(ExcelEveryone[..length])).Should().NotThrow();
+    }
 }
