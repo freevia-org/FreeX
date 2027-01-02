@@ -126,6 +126,7 @@ public static class TextSearch
     /// <item><c>&lt;</c> → word-start boundary (<c>\b(?=\w)</c>).</item>
     /// <item><c>&gt;</c> → word-end boundary (<c>\b(?&lt;=\w)</c>).</item>
     /// <item><c>@</c> and <c>{n,m}</c> repeat the preceding character, class or group.</item>
+    /// <item><c>^13</c> matches a paragraph mark; <c>^t</c> and <c>^l</c> match a tab and manual line break.</item>
     /// <item>Parentheses group expressions; a backslash quotes the next character.</item>
     /// <item>All other regex metacharacters are escaped so they are treated as literals.</item>
     /// </list>
@@ -207,6 +208,32 @@ public static class TextSearch
                     canRepeat = true;
                     i++;
                     break;
+
+                case '^' when i + 1 < pattern.Length:
+                {
+                    // Word uses ^13 instead of ^p in wildcard searches.
+                    char? value = char.ToLowerInvariant(pattern[i + 1]) switch
+                    {
+                        't' => FindSpecialCodes.Tab,
+                        'l' => FindSpecialCodes.ManualLineBreak,
+                        '^' => '^',
+                        _ => null
+                    };
+                    var length = 2;
+                    if (pattern.AsSpan(i).StartsWith("^13", StringComparison.Ordinal))
+                    {
+                        value = FindSpecialCodes.ParagraphMark;
+                        length = 3;
+                    }
+                    if (value is { } character)
+                    {
+                        sb.Append(Regex.Escape(character.ToString()));
+                        canRepeat = true;
+                        i += length;
+                        break;
+                    }
+                    goto default;
+                }
 
                 case '\\':
                     if (++i == pattern.Length)
