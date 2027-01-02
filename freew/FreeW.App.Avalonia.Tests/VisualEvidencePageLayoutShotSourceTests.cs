@@ -34,6 +34,7 @@ public sealed class VisualEvidencePageLayoutShotSourceTests
         source.Should().Contain("var sectionPageSurface = useInputDocxSectionPageSurface");
         source.Should().Contain("ResolveInputDocxSectionPageSurfacePlan(sourceDocument, pageNumber, pageCount)");
         source.Should().Contain("BuildSectionGeometrySurfacePlans(document, pageCount)");
+        source.Should().Contain("!document.Blocks.OfType<Paragraph>().Any(p => p.SectionBreak is not null)");
         source.Should().Contain("normalizeToWordBaselineRasterSurface || ShouldNormalizeSectionPageSurfaceToWordBaseline(scenarioId)");
     }
 

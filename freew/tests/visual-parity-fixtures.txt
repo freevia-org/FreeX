@@ -1,5 +1,5 @@
-freew-fidelity-corpus/files/review/footnotes.docx
-freew-fidelity-corpus/files/review/header-footer-basic.docx
+freew-fidelity-corpus/files/review/footnotes.docx|3
+freew-fidelity-corpus/files/review/header-footer-basic.docx|3
 freew-fidelity-corpus/files/tables/06-merged-cells.docx
 freew-fidelity-corpus/files/tables/07-text-direction.docx
 freew-fidelity-corpus/files/tables/10-nested-table.docx
