@@ -326,18 +326,21 @@ public static partial class BuiltInFunctions
         // column_num argument omitted, modern Excel does NOT collapse to a single cell in
         // column 1 — it spills the whole selected row as a 1xN array (mirrors the explicit
         // INDEX(array, row_num, 0) / INDEX(array, row_num,) form below).
+        // A reference past the used range, such as INDIRECT("A:A"), holds only the cells up to it;
+        // its shape and bounds are those of the whole reference, and the cells past the held ones
+        // are blank (RangeValue.ReferenceRowCount).
         if (singleIndexArgument)
         {
-            if (table.RowCount == 1) { colNum = rowNum; rowNum = 1; }
-            else if (table.ColCount == 1) { colNum = 1; /* rowNum already correct */ }
+            if (table.ReferenceRowCount == 1) { colNum = rowNum; rowNum = 1; }
+            else if (table.ReferenceColCount == 1) { colNum = 1; /* rowNum already correct */ }
             else { colNum = 0; }
         }
 
         // Negative indices → #VALUE! (out-of-range positive → #REF! per Excel)
         if (rowNum < 0) return ErrorValue.Value;
         if (colNum < 0) return ErrorValue.Value;
-        if (rowNum > table.RowCount) return ErrorValue.Ref;
-        if (colNum > table.ColCount) return ErrorValue.Ref;
+        if (rowNum > table.ReferenceRowCount) return ErrorValue.Ref;
+        if (colNum > table.ReferenceColCount) return ErrorValue.Ref;
 
         if (rowNum == 0 && colNum == 0)
             return table;
@@ -346,7 +349,7 @@ public static partial class BuiltInFunctions
         {
             var col = new ScalarValue[table.RowCount, 1];
             for (int r = 0; r < table.RowCount; r++)
-                col[r, 0] = table.Cells[r, colNum - 1];
+                col[r, 0] = colNum <= table.ColCount ? table.Cells[r, colNum - 1] : BlankValue.Instance;
             // If the source table is a genuine worksheet reference, the selected column's
             // coordinates map to real cells too, so carry StartRow/StartCol/SheetName forward
             // (offset to the selected column) and mark it so ROW()/COLUMN() and
@@ -354,7 +357,12 @@ public static partial class BuiltInFunctions
             // construction in FormulaEvaluator.References.cs). A computed-array base has no real
             // coordinates, so it must stay position-less.
             return table.IsSheetReference
-                ? new RangeValue(col, table.StartRow, table.StartCol + (uint)(colNum - 1)) { SheetName = table.SheetName, IsSheetReference = true }
+                ? new RangeValue(col, table.StartRow, table.StartCol + (uint)(colNum - 1))
+                {
+                    SheetName = table.SheetName,
+                    IsSheetReference = true,
+                    ReferenceRowCount = table.ReferenceRowCount,
+                }
                 : new RangeValue(col);
         }
 
@@ -362,14 +370,21 @@ public static partial class BuiltInFunctions
         {
             var row = new ScalarValue[1, table.ColCount];
             for (int c = 0; c < table.ColCount; c++)
-                row[0, c] = table.Cells[rowNum - 1, c];
+                row[0, c] = rowNum <= table.RowCount ? table.Cells[rowNum - 1, c] : BlankValue.Instance;
             // Same reasoning as the whole-column branch above, offset to the selected row.
             return table.IsSheetReference
-                ? new RangeValue(row, table.StartRow + (uint)(rowNum - 1), table.StartCol) { SheetName = table.SheetName, IsSheetReference = true }
+                ? new RangeValue(row, table.StartRow + (uint)(rowNum - 1), table.StartCol)
+                {
+                    SheetName = table.SheetName,
+                    IsSheetReference = true,
+                    ReferenceColCount = table.ReferenceColCount,
+                }
                 : new RangeValue(row);
         }
 
-        return table.At(rowNum, colNum);
+        return rowNum <= table.RowCount && colNum <= table.ColCount
+            ? table.At(rowNum, colNum)
+            : BlankValue.Instance;
     }
 
     private static ScalarValue Match(IReadOnlyList<ScalarValue> args, IEvalContext ctx)

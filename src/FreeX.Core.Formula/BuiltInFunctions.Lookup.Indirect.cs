@@ -515,6 +515,8 @@ public static partial class BuiltInFunctions
         uint r1 = Math.Max(startRow, endRow);
         uint c0 = Math.Min(startCol, endCol);
         uint c1 = Math.Max(startCol, endCol);
+        var referenceRows = (int)(r1 - r0 + 1);
+        var referenceCols = (int)(c1 - c0 + 1);
 
         // A full-column (A:A) / full-row (1:1) text reference nominally spans the whole grid,
         // which would exceed the materialization cap below and always return #REF! — even on an
@@ -552,7 +554,13 @@ public static partial class BuiltInFunctions
 
         // INDIRECT resolves to a genuine worksheet reference — its coordinates map to real cells, so
         // mark it so SUBTOTAL/AGGREGATE honour hidden-row / nested-aggregate exclusion (RangeValue.IsSheetReference).
-        return new RangeValue(cells, r0, c0) { SheetName = sheetName, IsSheetReference = true };
+        return new RangeValue(cells, r0, c0)
+        {
+            SheetName = sheetName,
+            IsSheetReference = true,
+            ReferenceRowCount = referenceRows,
+            ReferenceColCount = referenceCols,
+        };
     }
 
 
