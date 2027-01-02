@@ -20,7 +20,7 @@ public sealed class FormulaTraceBehaviorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task TraceUsesSelectionStartForBothDirectionsWithinSelection(bool precedents)
+    public async Task TraceUsesActiveCellForBothDirectionsWithinSelection(bool precedents)
     {
         await Session.Dispatch(() =>
         {
@@ -46,8 +46,8 @@ public sealed class FormulaTraceBehaviorTests
 
                 Invoke(window, precedents ? "TraceFormulaPrecedents" : "TraceFormulaDependents");
                 Arrows(window).Should().ContainSingle().Which.Should().Be(precedents
-                    ? new FormulaTraceArrow(source, start, FormulaTraceArrowKind.Precedent)
-                    : new FormulaTraceArrow(start, dependent, FormulaTraceArrowKind.Dependent));
+                    ? new FormulaTraceArrow(otherSource, active, FormulaTraceArrowKind.Precedent)
+                    : new FormulaTraceArrow(active, otherDependent, FormulaTraceArrowKind.Dependent));
             }
             finally
             {
