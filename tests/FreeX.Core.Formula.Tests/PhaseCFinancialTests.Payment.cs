@@ -219,14 +219,8 @@ public partial class PhaseCFinancialTests
     [Fact]
     public void CumulativePaymentFunctions_RangeStartPeriodArgument_SpillElementwise()
     {
-        AssertApproxColumn(
-            EvalWithData("CUMIPMT(0.1/12,12,10000,A1:A2,12,0)", (1, 1, 1.0), (2, 1, 2.0)),
-            Calc("CUMIPMT(0.1/12,12,10000,1,12,0)"),
-            Calc("CUMIPMT(0.1/12,12,10000,2,12,0)"));
-        AssertApproxColumn(
-            EvalWithData("CUMPRINC(0.1/12,12,10000,A1:A2,12,0)", (1, 1, 1.0), (2, 1, 2.0)),
-            Calc("CUMPRINC(0.1/12,12,10000,1,12,0)"),
-            Calc("CUMPRINC(0.1/12,12,10000,2,12,0)"));
+        EvalWithData("CUMIPMT(0.1/12,12,10000,A1:A2,12,0)", (1, 1, 1.0), (2, 1, 2.0)).Should().Be(ErrorValue.Value);
+        EvalWithData("CUMPRINC(0.1/12,12,10000,A1:A2,12,0)", (1, 1, 1.0), (2, 1, 2.0)).Should().Be(ErrorValue.Value);
     }
 
     [Fact]

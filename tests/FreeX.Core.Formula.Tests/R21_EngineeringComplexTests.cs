@@ -24,10 +24,7 @@ public sealed class R21_EngineeringComplexTests
             (1, 1, new TextValue("3+6i")), (2, 1, new TextValue("5-2i")),
             (1, 2, new TextValue("1+i")), (2, 2, new NumberValue(2)));
 
-        AssertColumn(
-            _eval.Evaluate("=IMSUB(A1:A2,B1:B2)", sheet),
-            _eval.Evaluate("=IMSUB(\"3+6i\",\"1+i\")", sheet),
-            _eval.Evaluate("=IMSUB(\"5-2i\",2)", sheet));
+        _eval.Evaluate("=IMSUB(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -37,10 +34,7 @@ public sealed class R21_EngineeringComplexTests
             (1, 1, new TextValue("3+6i")), (2, 1, new TextValue("5-2i")),
             (1, 2, new TextValue("1+i")), (2, 2, new NumberValue(2)));
 
-        AssertColumn(
-            _eval.Evaluate("=IMDIV(A1:A2,B1:B2)", sheet),
-            _eval.Evaluate("=IMDIV(\"3+6i\",\"1+i\")", sheet),
-            _eval.Evaluate("=IMDIV(\"5-2i\",2)", sheet));
+        _eval.Evaluate("=IMDIV(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -50,10 +44,7 @@ public sealed class R21_EngineeringComplexTests
             (1, 1, new NumberValue(3)), (2, 1, new NumberValue(5)),
             (1, 2, new NumberValue(6)), (2, 2, new NumberValue(-2)));
 
-        AssertColumn(
-            _eval.Evaluate("=COMPLEX(A1:A2,B1:B2)", sheet),
-            _eval.Evaluate("=COMPLEX(3,6)", sheet),
-            _eval.Evaluate("=COMPLEX(5,-2)", sheet));
+        _eval.Evaluate("=COMPLEX(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Theory]

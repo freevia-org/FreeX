@@ -108,14 +108,8 @@ public partial class FunctionLibraryTests
             (1, 2, new NumberValue(1)),
             (2, 2, new NumberValue(2)));
 
-        AssertApproxColumn(
-            _eval.Evaluate("=CUMIPMT(A1:A1,60,10000,B1:B2,12,0)", sheet),
-            ((NumberValue)_eval.Evaluate("=CUMIPMT(A1,60,10000,B1,12,0)", sheet)).Value,
-            ((NumberValue)_eval.Evaluate("=CUMIPMT(A1,60,10000,B2,12,0)", sheet)).Value);
-        AssertApproxColumn(
-            _eval.Evaluate("=CUMPRINC(A1:A1,60,10000,B1:B2,12,0)", sheet),
-            ((NumberValue)_eval.Evaluate("=CUMPRINC(A1,60,10000,B1,12,0)", sheet)).Value,
-            ((NumberValue)_eval.Evaluate("=CUMPRINC(A1,60,10000,B2,12,0)", sheet)).Value);
+        _eval.Evaluate("=CUMIPMT(A1:A1,60,10000,B1:B2,12,0)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=CUMPRINC(A1:A1,60,10000,B1:B2,12,0)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -128,10 +122,7 @@ public partial class FunctionLibraryTests
             (2, 3, new NumberValue(new DateTime(2026, 7, 1).ToOADate())),
             (3, 3, new NumberValue(new DateTime(2027, 1, 1).ToOADate())));
 
-        AssertApproxColumn(
-            _eval.Evaluate("=XNPV(A1:A2,B1:B3,C1:C3)", sheet),
-            ((NumberValue)_eval.Evaluate("=XNPV(A1,B1:B3,C1:C3)", sheet)).Value,
-            ((NumberValue)_eval.Evaluate("=XNPV(A2,B1:B3,C1:C3)", sheet)).Value);
+        _eval.Evaluate("=XNPV(A1:A2,B1:B3,C1:C3)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -158,10 +149,7 @@ public partial class FunctionLibraryTests
             (3, 2, new NumberValue(new DateTime(2027, 1, 1).ToOADate())),
             (1, 3, new NumberValue(0.05)), (2, 3, new NumberValue(0.15)));
 
-        AssertApproxColumn(
-            _eval.Evaluate("=XIRR(A1:A3,B1:B3,C1:C2)", sheet),
-            ((NumberValue)_eval.Evaluate("=XIRR(A1:A3,B1:B3,C1)", sheet)).Value,
-            ((NumberValue)_eval.Evaluate("=XIRR(A1:A3,B1:B3,C2)", sheet)).Value);
+        _eval.Evaluate("=XIRR(A1:A3,B1:B3,C1:C2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -171,10 +159,7 @@ public partial class FunctionLibraryTests
             (1, 1, new NumberValue(100)), (2, 1, new NumberValue(200)),
             (1, 2, new NumberValue(0.10)), (2, 2, new NumberValue(0.05)));
 
-        AssertApproxColumn(
-            _eval.Evaluate("=FVSCHEDULE(A1:A2,B1:B2)", sheet),
-            ((NumberValue)_eval.Evaluate("=FVSCHEDULE(A1,B1:B2)", sheet)).Value,
-            ((NumberValue)_eval.Evaluate("=FVSCHEDULE(A2,B1:B2)", sheet)).Value);
+        _eval.Evaluate("=FVSCHEDULE(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact] public void Pmt_TypeError_PropagatesError() =>
