@@ -638,7 +638,7 @@ public static class CrossReferences
         return string.Empty;
     }
 
-    internal static string? AuthoredHeadingNumber(TextDocument doc, int target, bool currentLevelOnly)
+    private static string? AuthoredHeadingNumber(TextDocument doc, int target, bool currentLevelOnly)
     {
         var multi = new MultiLevelListMarkerState(doc.MultiLevelList.NumberFormats, doc.MultiLevelList.LevelTexts);
         var imported = new Dictionary<ImportedMultiLevelList, MultiLevelListMarkerState>();
@@ -684,7 +684,7 @@ public static class CrossReferences
         return ParagraphNumberAt(doc, paragraph);
     }
 
-    private static string ParagraphNumberAt(TextDocument doc, Paragraph target)
+    internal static string ParagraphNumberAt(TextDocument doc, Paragraph target, bool fullNumber = false)
     {
         var counts = new int[MultiLevelListFormat.LevelCount];
         var multi = new MultiLevelListMarkerState(doc.MultiLevelList.NumberFormats, doc.MultiLevelList.LevelTexts);
@@ -705,7 +705,7 @@ public static class CrossReferences
                 }
                 state.Advance(format.ListLevel, format.ListStartOverride);
                 if (ReferenceEquals(paragraph, target))
-                    return state.NumberAt(format.ListLevel, currentLevelOnly: true);
+                    return state.NumberAt(format.ListLevel, currentLevelOnly: !fullNumber);
                 continue;
             }
             // A non-list paragraph does NOT reset the running count -- it simply leaves it untouched, the
