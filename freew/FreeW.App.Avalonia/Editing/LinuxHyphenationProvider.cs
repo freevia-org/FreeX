@@ -3,17 +3,18 @@ using System.Text;
 
 namespace FreeW.App.Avalonia.Editing;
 
-/// <summary>Optional system UTF-8 hyphenation dictionaries. Nonstandard spelling changes are not display breaks.</summary>
+/// <summary>Optional system hyphenation dictionaries. Nonstandard spelling changes are not display breaks.</summary>
 internal sealed class LinuxHyphenationProvider : IDisposable
 {
     private static readonly Lazy<LinuxHyphenationProvider?> Instance = new(Create);
     private readonly object _gate = new();
-    private readonly Dictionary<string, string> _paths;
+    private sealed record DictionaryFile(string Path, Encoding Encoding);
+    private readonly Dictionary<string, DictionaryFile> _paths;
     private readonly Dictionary<string, IntPtr> _dictionaries = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string Language, string Culture), string?> _languages = [];
     private readonly Dictionary<(string Language, string Word), IReadOnlyList<int>?> _cache = [];
 
-    private LinuxHyphenationProvider(Dictionary<string, string> paths) => _paths = paths;
+    private LinuxHyphenationProvider(Dictionary<string, DictionaryFile> paths) => _paths = paths;
 
     internal static LinuxHyphenationProvider? Default => Instance.Value;
 
@@ -23,12 +24,13 @@ internal sealed class LinuxHyphenationProvider : IDisposable
         if (!OperatingSystem.IsLinux() || !Directory.Exists(directory)) return null;
         try
         {
-            var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            var paths = new Dictionary<string, DictionaryFile>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in Directory.EnumerateFiles(directory, "hyph_*.dic").Order(StringComparer.Ordinal))
             {
-                using var reader = File.OpenText(path);
-                if (!string.Equals(reader.ReadLine()?.Trim(), "UTF-8", StringComparison.OrdinalIgnoreCase)) continue;
-                paths.TryAdd(Path.GetFileNameWithoutExtension(path)[5..], path);
+                var header = File.ReadLines(path, Encoding.ASCII).FirstOrDefault();
+                if (DictionaryEncoding(header) is not { } encoding) continue;
+                paths.TryAdd(Path.GetFileNameWithoutExtension(path)[5..], new(path, encoding));
             }
             if (paths.Count == 0) return null;
             var provider = new LinuxHyphenationProvider(paths);
@@ -38,14 +40,29 @@ internal sealed class LinuxHyphenationProvider : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
+    internal static Encoding? DictionaryEncoding(string? header)
+    {
+        if (string.IsNullOrWhiteSpace(header)) return null;
+        var name = header.Trim();
+        if (name == "UTF-8") return new UTF8Encoding(false, true);
+        // libhyphen treats only the exact UTF-8 marker as multibyte. Other dictionaries
+        // must use a single-byte encoding so source offsets remain unambiguous.
+        if (name.StartsWith("ISO8859-", StringComparison.OrdinalIgnoreCase))
+            name = "iso-8859-" + name[8..];
+        try
+        {
+            var encoding = Encoding.GetEncoding(name, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+            return encoding.IsSingleByte ? encoding : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException) { return null; }
+    }
+
     internal IReadOnlyList<int>? BreakPoints(string word, string? language)
     {
         if (word.Length < 5 || word.Any(c => !char.IsLetter(c) || c is >= '\ufb00' and <= '\ufb06')
             || !word.IsNormalized(NormalizationForm.FormC)) return null;
         var lower = word.ToLowerInvariant();
         if (lower.Length != word.Length) return null;
-        var bytes = Encoding.UTF8.GetBytes(lower);
-        if (bytes.Length > 64) return null;
         lock (_gate)
         {
             var languageKey = (language ?? "", System.Globalization.CultureInfo.CurrentCulture.Name);
@@ -55,9 +72,14 @@ internal sealed class LinuxHyphenationProvider : IDisposable
             if (selected is null) return null;
             var key = (selected, lower);
             if (_cache.TryGetValue(key, out var cached)) return cached;
+            var encoding = _paths[selected].Encoding;
+            byte[] bytes;
+            try { bytes = encoding.GetBytes(lower); }
+            catch (EncoderFallbackException) { return null; }
+            if ((encoding.IsSingleByte && bytes.Length != lower.Length) || bytes.Length > 64) return null;
             if (!_dictionaries.TryGetValue(selected, out var dictionary))
             {
-                try { dictionary = Native.Load(_paths[selected]); }
+                try { dictionary = Native.Load(_paths[selected].Path); }
                 catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
                 { dictionary = IntPtr.Zero; }
                 _dictionaries[selected] = dictionary;
