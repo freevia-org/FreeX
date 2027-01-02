@@ -286,7 +286,7 @@ public partial class MainWindow
         if (_inlineEditor?.IsVisible == true || _textBoxInlineEditor?.IsVisible == true)
             return;
 
-        if (SheetGrid.SelectedRange?.Start is not { } activeCell ||
+        if (GetActiveSelectionCell() is not { } activeCell ||
             _workbook.GetSheet(_currentSheetId) is not { } sheet)
         {
             return;
