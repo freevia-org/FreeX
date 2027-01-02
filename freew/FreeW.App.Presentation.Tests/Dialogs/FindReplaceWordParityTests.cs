@@ -370,6 +370,16 @@ public sealed class FindReplaceWordParityTests
 
     // ---- Stories -----------------------------------------------------------------------------
 
+    [Fact]
+    public void StoryWildcardReplacement_RetainsBoundaryContext()
+    {
+        var document = new TextDocument { Header = new HeaderFooter("red blue") };
+        var request = new FindReplaceReplaceRequest("([a-z]@) <", @"\1!", new(false, false, true));
+
+        ReplaceAllInStories(document, request).Should().Be(1);
+        document.Header!.Paragraphs[0].PlainText.Should().Be("red!blue");
+    }
+
     private static TextDocument BuildStoryDocument()
     {
         var document = new TextDocument();

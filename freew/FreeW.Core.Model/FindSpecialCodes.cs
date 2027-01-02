@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -254,17 +255,35 @@ public static class FindSpecialCodes
     public static string ExpandReplacement(
         string? replacement,
         string? foundText,
-        Func<string?>? clipboardText = null)
+        Func<string?>? clipboardText = null,
+        IReadOnlyList<string>? wildcardCaptures = null)
     {
         if (string.IsNullOrEmpty(replacement))
             return string.Empty;
-        if (replacement.IndexOf('^') < 0)
+        if (replacement.IndexOf('^') < 0 && (wildcardCaptures is null || replacement.IndexOf('\\') < 0))
             return replacement;
 
         var result = new StringBuilder(replacement.Length + (foundText?.Length ?? 0));
         for (var i = 0; i < replacement.Length; i++)
         {
             var c = replacement[i];
+            if (c == '\\' && wildcardCaptures is not null && i + 1 < replacement.Length)
+            {
+                var next = replacement[i + 1];
+                if (next == '\\')
+                {
+                    result.Append('\\');
+                    i++;
+                    continue;
+                }
+                var group = next - '0';
+                if (group is >= 1 and <= 9 && group < wildcardCaptures.Count)
+                {
+                    result.Append(WithoutStructuralMarks(wildcardCaptures[group]));
+                    i++;
+                    continue;
+                }
+            }
             if (c != '^' || i + 1 >= replacement.Length)
             {
                 result.Append(c);
