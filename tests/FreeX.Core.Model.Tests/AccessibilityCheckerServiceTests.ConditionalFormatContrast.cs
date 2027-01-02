@@ -5056,12 +5056,12 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDateFunctionContrastLocations("ISERROR(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),8))", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("ISERROR(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),\"1234567\"))", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("ISERROR(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),1,-1))", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(-1,1,NA()))", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(DATE(2023,3,15),1,NA()))", "B1", "B2", "B3", "B4");
+        AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(-1,1,NA()))");
+        AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(DATE(2023,3,15),1,NA()))");
         AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(DATE(2023,3,15),1,1,NA()))", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(DATE(2023,3,15),1,1,$E$4:$E$4))", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(-1,DATE(2023,3,16),NA()))", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),NA()))", "B1", "B2", "B3", "B4");
+        AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(-1,DATE(2023,3,16),NA()))");
+        AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),NA()))");
         AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),1,NA()))", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),1,$E$4:$E$4))", "B1", "B2", "B3", "B4");
     }

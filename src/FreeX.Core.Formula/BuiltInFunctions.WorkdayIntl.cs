@@ -10,10 +10,13 @@ public static partial class BuiltInFunctions
     /// Parses a weekend argument: number code 1-17 OR 7-char "0"/"1" string.
     /// Returns Mon-Sun mask (mask[0]=Mon,…,mask[6]=Sun). True = weekend day.
     /// </summary>
-    private static (bool[]? Mask, ErrorValue? Error) ParseWeekendMask(ScalarValue value)
+    // An error as the weekend is not passed on in Excel: NETWORKDAYS.INTL gives #VALUE! and
+    // WORKDAY.INTL gives #NUM!, for NA() or {#N/A} alike.
+    private static (bool[]? Mask, ErrorValue? Error) ParseWeekendMask(ScalarValue value, ErrorValue errorForErrorWeekend)
     {
         var mask = new bool[7];
-        if (value is ErrorValue error) return (null, error);
+        if (value is RangeValue { RowCount: 1, ColCount: 1 } single) value = single.Cells[0, 0];
+        if (value is ErrorValue) return (null, errorForErrorWeekend);
         if (value is BlankValue)
         {
             mask[5] = true; // Sat
@@ -57,8 +60,14 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue NetworkdaysIntl(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        if (args.Count > 2 && IsMultiCellWeekend(args[2]))
+        {
+            var liftedHolidays = args.Count > 3 ? args[3] : null;
+            return MapTernaryTextArgs(args[0], args[1], args[2], (startDate, endDate, weekend) =>
+                NetworkdaysIntl(liftedHolidays is null ? [startDate, endDate, weekend] : [startDate, endDate, weekend, liftedHolidays], ctx));
+        }
         if (!WorkdayRangesCompatible(args[0], args[1])) return ErrorValue.Value;
-        var (mask, maskErr) = ParseWeekendMask(args.Count > 2 ? args[2] : BlankValue.Instance);
+        var (mask, maskErr) = ParseWeekendMask(args.Count > 2 ? args[2] : BlankValue.Instance, ErrorValue.Value);
         if (maskErr is not null) return maskErr;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
         TryCollectWorkdayHolidays(args.Count > 3 ? args[3] : null, uses1904DateSystem, true, out var holidays, out var holidayError);
@@ -95,14 +104,37 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue WorkdayIntl(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        if (args.Count > 2 && IsMultiCellWeekend(args[2]))
+        {
+            var liftedHolidays = args.Count > 3 ? args[3] : null;
+            return MapTernaryTextArgs(args[0], args[1], args[2], (startDate, days, weekend) =>
+                WorkdayIntl(liftedHolidays is null ? [startDate, days, weekend] : [startDate, days, weekend, liftedHolidays], ctx));
+        }
         if (!WorkdayRangesCompatible(args[0], args[1])) return ErrorValue.Value;
-        var (mask, maskErr) = ParseWeekendMask(args.Count > 2 ? args[2] : BlankValue.Instance);
-        if (maskErr is not null) return maskErr;
+        var (mask, maskErr) = ParseWeekendMask(args.Count > 2 ? args[2] : BlankValue.Instance, ErrorValue.Num);
         var uses1904DateSystem = ctx.Uses1904DateSystem;
+        // Unlike NETWORKDAYS.INTL, WORKDAY.INTL reports a bad or erroneous start date or day count
+        // before a bad weekend: =WORKDAY.INTL(NA(),1,NA()) is #N/A and =WORKDAY.INTL(-1,1,"x") is
+        // #NUM! in Excel.
+        if (maskErr is not null)
+        {
+            return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) =>
+            {
+                if (WorkdayDateArgument(startDate, uses1904DateSystem) is ErrorValue startError) return startError;
+                if (!TryWorkdayOffset(daysValue, uses1904DateSystem, out _, out var daysError)) return daysError!;
+                return maskErr;
+            });
+        }
         TryCollectWorkdayHolidays(args.Count > 3 ? args[3] : null, uses1904DateSystem, false, out var holidays, out var holidayError);
 
         return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) => WorkdayIntlScalar(startDate, daysValue, mask!, holidays, holidayError, uses1904DateSystem));
     }
+
+    // Excel takes a weekend argument with several values (an array such as {1;2} or a range) item
+    // by item, together with the start and day arguments: =WORKDAY.INTL(45000,5,{1;11}) spills two
+    // dates. The holidays argument stays a single list for every item.
+    private static bool IsMultiCellWeekend(ScalarValue weekend) =>
+        weekend is RangeValue { RowCount: var rows, ColCount: var cols } && (rows > 1 || cols > 1);
 
     private static ScalarValue WorkdayIntlScalar(ScalarValue startDate, ScalarValue daysValue, bool[] mask, HashSet<double> holidays, ErrorValue? holidayError, bool uses1904DateSystem)
     {
