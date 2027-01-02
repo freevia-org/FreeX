@@ -342,7 +342,7 @@ public sealed class PageSetupDialogPlannerTests
 
         PageSetupDialogPlanner.DefaultHeaderDistancePt.Should().Be(36);
         PageSetupDialogPlanner.DefaultFooterDistancePt.Should().Be(36);
-        state.HeaderDistanceText.Should().Be("36");
+        state.HeaderDistanceText.Should().Be("0");
         state.FooterDistanceText.Should().Be("36");
     }
 

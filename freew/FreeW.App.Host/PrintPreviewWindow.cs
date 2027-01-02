@@ -936,8 +936,8 @@ internal static class PrintLayout
         || left.MarginBottomPt != right.MarginBottomPt
         || left.Landscape != right.Landscape
         || left.GutterPt != right.GutterPt
-        || left.HeaderDistancePt != right.HeaderDistancePt
-        || left.FooterDistancePt != right.FooterDistancePt
+        || left.HeaderDistanceOverridePt != right.HeaderDistanceOverridePt
+        || left.FooterDistanceOverridePt != right.FooterDistanceOverridePt
         || left.ColumnCount != right.ColumnCount
         || left.ColumnSpacingPt != right.ColumnSpacingPt
         || left.ColumnsLineBetween != right.ColumnsLineBetween

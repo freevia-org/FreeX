@@ -3357,8 +3357,8 @@ public static class MailMerge
         to.MarginBottomPt = from.MarginBottomPt;
         to.Landscape = from.Landscape;
         to.GutterPt = from.GutterPt;
-        to.HeaderDistancePt = from.HeaderDistancePt;
-        to.FooterDistancePt = from.FooterDistancePt;
+        to.HeaderDistanceOverridePt = from.HeaderDistanceOverridePt;
+        to.FooterDistanceOverridePt = from.FooterDistanceOverridePt;
         to.MirrorMargins = from.MirrorMargins;
         to.GutterAtTop = from.GutterAtTop;
         to.ColumnCount = from.ColumnCount;

@@ -9159,8 +9159,8 @@ public static partial class DocxWriter
                 // Header/footer distance from the page edge (@w:header / @w:footer) and the binding gutter
                 // (@w:gutter) are emitted only when set (> 0), so documents that never touched them round-trip
                 // byte-unchanged. @w:header/@w:footer carry the schema attribute order (after bottom, before gutter).
-                page.HeaderDistancePt > 0 ? new XAttribute(W + "header", PointsToDxa(page.HeaderDistancePt)) : null,
-                page.FooterDistancePt > 0 ? new XAttribute(W + "footer", PointsToDxa(page.FooterDistancePt)) : null,
+                page.HeaderDistanceOverridePt is >= 0 ? new XAttribute(W + "header", PointsToDxa(page.HeaderDistancePt)) : null,
+                page.FooterDistanceOverridePt is >= 0 ? new XAttribute(W + "footer", PointsToDxa(page.FooterDistancePt)) : null,
                 page.GutterPt > 0 ? new XAttribute(W + "gutter", PointsToDxa(page.GutterPt)) : null),
             // Page border (w:pgBorders): a uniform box on all four edges, offset from the page edge.
             // Emitted only when set; w:sz is in eighths of a point, matching w:pBdr edges.

@@ -10817,7 +10817,6 @@ public sealed partial class DocumentView : Control
     private void BuildHeaderFooterItems()
     {
         // Default fallback header/footer distance: Word default 0.5 in = 36 pt.
-        const double DefaultHfDistancePt = 36.0;
 
         var diffOddEven = HeaderFooterPagePlanner.UsesDifferentOddEvenPages(_doc);
 
@@ -10855,15 +10854,11 @@ public sealed partial class DocumentView : Control
             var footerSlot = slots.FooterSlot;
 
             // Header distance from page top (in DIP).
-            var headerDistPt = sectionPage.HeaderDistancePt > 0
-                ? sectionPage.HeaderDistancePt
-                : DefaultHfDistancePt;
+            var headerDistPt = sectionPage.EffectiveHeaderDistancePt;
             var headerDistDip = headerDistPt * PxPerPoint;
 
             // Footer distance from page bottom (in DIP).
-            var footerDistPt = sectionPage.FooterDistancePt > 0
-                ? sectionPage.FooterDistancePt
-                : DefaultHfDistancePt;
+            var footerDistPt = sectionPage.EffectiveFooterDistancePt;
             var footerDistDip = footerDistPt * PxPerPoint;
 
             // Header/footer tabs and alignment use the owning section's printable width, not the
@@ -13191,14 +13186,13 @@ public sealed partial class DocumentView : Control
     private (double Left, double Width, double Top, double Bottom, double Height, double FooterDistance)
         FootnotePageGeometry(int logicalPage, int physicalPage)
     {
-        const double defaultFooterDistancePt = 36;
         if (_surfacePlan.PageStack is null)
         {
             var (baseLeft, _, _, _) = PageLayout.MarginsDip(_doc.Page, 0);
             var (pageLeft, _, _, _) = PageLayout.MarginsDip(_doc.Page, physicalPage);
             var offset = _surfacePlan.IsPrintLayout ? pageLeft - baseLeft : 0;
             return (_contentLeft + offset, _contentWidth, _marginTopDip, _marginBottomDip, _pageHeightPx,
-                (_doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : defaultFooterDistancePt) * PxPerPoint);
+                _doc.Page.EffectiveFooterDistancePt * PxPerPoint);
         }
 
         var settings = _slotBodySections.TryGetValue(logicalPage, out var section)
@@ -13208,7 +13202,7 @@ public sealed partial class DocumentView : Control
         var size = LayoutPaperSize(settings);
         return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
                 size.Width - left - right), top, bottom, size.Height,
-            (settings.FooterDistancePt > 0 ? settings.FooterDistancePt : defaultFooterDistancePt) * PxPerPoint);
+            settings.EffectiveFooterDistancePt * PxPerPoint);
     }
 
     private static bool SamePaperSize(PageSettings first, PageSettings second) =>

@@ -598,10 +598,10 @@ public static class PageSetupDialogPlanner
             DifferentFirstPage: page.DifferentFirstPage,
             DifferentOddEvenPages: page.DifferentOddEvenPages,
             HeaderDistanceText: FormatPoints(
-                page.HeaderDistancePt > 0 ? page.HeaderDistancePt : DefaultHeaderDistancePt,
+                page.EffectiveHeaderDistancePt,
                 culture),
             FooterDistanceText: FormatPoints(
-                page.FooterDistancePt > 0 ? page.FooterDistancePt : DefaultFooterDistancePt,
+                page.EffectiveFooterDistancePt,
                 culture),
             VerticalAlignmentIndex: Math.Max(0, IndexOf(VerticalAlignmentValues, page.VerticalAlignment)),
             GutterPositionIndex: page.GutterAtTop ? 1 : 0,

@@ -10,7 +10,6 @@ public sealed record PageBorderTextFrame(
 
 public static class PageBorderTextFramePlanner
 {
-    private const double DefaultHeaderFooterDistancePt = 36;
 
     public static PageBorderTextFrame Build(
         PageSettings page,
@@ -30,10 +29,10 @@ public static class PageBorderTextFramePlanner
         var space = Math.Max(0, border.SpacePt) * scale;
         var topReferencePt = doNotSurroundHeader
             ? page.MarginTopPt
-            : EffectiveDistance(page.HeaderDistancePt);
+            : page.EffectiveHeaderDistancePt;
         var bottomReferencePt = doNotSurroundFooter
             ? page.MarginBottomPt
-            : EffectiveDistance(page.FooterDistancePt);
+            : page.EffectiveFooterDistancePt;
 
         return new PageBorderTextFrame(
             X: Math.Max(0, page.MarginLeftPt * scale - space - registration),
@@ -50,6 +49,4 @@ public static class PageBorderTextFramePlanner
                 + 2 * (space + registration)));
     }
 
-    private static double EffectiveDistance(double distancePt) =>
-        distancePt > 0 ? distancePt : DefaultHeaderFooterDistancePt;
 }
