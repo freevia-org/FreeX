@@ -49,8 +49,12 @@ public partial class ConditionalFormatTests
         GetCell(GetViewport(workbook, sheet), 1, 2).Style!.FillColor.Should().Be(fill);
     }
 
-    [Fact]
-    public void FormulaRule_MultiCellComputedArrayStillFailsClosed()
+    // Excel uses the top-left value of an array result: =SEQUENCE(2) formats the cell (1 is
+    // TRUE) and =SEQUENCE(2)-1 does not (0 is FALSE), both measured in Excel 365.
+    [Theory]
+    [InlineData("SEQUENCE(2)", true)]
+    [InlineData("SEQUENCE(2)-1", false)]
+    public void FormulaRule_MultiCellComputedArrayUsesItsTopLeftValue(string formula, bool formatted)
     {
         var (workbook, sheet) = MakeWorkbook();
         var target = new CellAddress(sheet.Id, 1, 2);
@@ -61,10 +65,10 @@ public partial class ConditionalFormatTests
             AppliesTo = new GridRange(target, target),
             Priority = 1,
             RuleType = CfRuleType.Formula,
-            FormulaText = "SEQUENCE(2)",
+            FormulaText = formula,
             FormatIfTrue = new CellStyle { FillColor = fill }
         });
 
-        GetCell(GetViewport(workbook, sheet), 1, 2).Style!.FillColor.Should().NotBe(fill);
+        (GetCell(GetViewport(workbook, sheet), 1, 2).Style?.FillColor == fill).Should().Be(formatted);
     }
 }

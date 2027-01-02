@@ -372,8 +372,11 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
             return protectedOutcome;
         if (chart.IsPivotChart)
             return ChartCommandGuards.SelectedChartIsPivotChart();
-        if (_dataRange.Start.Sheet != _sheetId || _dataRange.End.Sheet != _sheetId)
-            return ChartCommandGuards.ChartDataRangeOnTargetSheet();
+        // The chart stays on its owning sheet while its data can reside on another
+        // worksheet in the same workbook, as with charts moved to a dashboard.
+        if (_dataRange.Start.Sheet != _dataRange.End.Sheet ||
+            ctx.Workbook.GetSheet(_dataRange.Start.Sheet) is null)
+            return CommandGuards.RejectSourceSheetNotFound();
 
         var nextFirstRowIsHeader = _firstRowIsHeader ?? chart.FirstRowIsHeader;
         var nextFirstColIsCategories = _firstColIsCategories ?? chart.FirstColIsCategories;
@@ -501,7 +504,9 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
         chart.FirstRowIsHeader = nextFirstRowIsHeader;
         chart.FirstColIsCategories = nextFirstColIsCategories;
         chart.SeriesInRows = nextSeriesInRows;
-        return new CommandOutcome(true, AffectedCells: [_dataRange.Start]);
+        // A cross-sheet source is read-only for this command. Reporting its first
+        // cell as edited would navigate the view to the data sheet on undo/redo.
+        return new CommandOutcome(true, AffectedCells: _dataRange.Start.Sheet == _sheetId ? [_dataRange.Start] : []);
     }
 
     private static bool IsPointRangeExtension(ChartModel chart, GridRange range,

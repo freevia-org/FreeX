@@ -507,7 +507,7 @@ public sealed partial class MainWindow
         if (dataRange != chart.DataRange || choice.FirstColumnIsCategories != chart.FirstColIsCategories ||
             choice.SwitchRowColumn != chart.SeriesInRows)
         {
-            var commandResult = _session.ExecuteReviewCommand(
+            var commandResult = _session.ExecuteCommandPreservingSelection(
                 ChartCommandWorkflowPlanner.BuildChangeSourceCommand(
                     _session.ActiveSheet.Id, chart, dataRange, choice.FirstColumnIsCategories, choice.SwitchRowColumn));
             if (!commandResult.Success)
@@ -519,7 +519,7 @@ public sealed partial class MainWindow
 
         if (choice.PendingStockReferences is { Count: > 0 } stockReferences)
         {
-            var update = _session.ExecuteReviewCommand(new SetChartStockDataReferencesCommand(
+            var update = _session.ExecuteCommandPreservingSelection(new SetChartStockDataReferencesCommand(
                 _session.ActiveSheet.Id, chart.Id, stockReferences));
             if (!update.Success)
             {
@@ -532,7 +532,7 @@ public sealed partial class MainWindow
         {
             foreach (var (index, reference) in xyReferences)
             {
-                var update = _session.ExecuteReviewCommand(new SetChartXySeriesReferencesCommand(
+                var update = _session.ExecuteCommandPreservingSelection(new SetChartXySeriesReferencesCommand(
                     _session.ActiveSheet.Id, chart.Id, index, reference.Name, reference.X, reference.Y, reference.Size));
                 if (!update.Success)
                 {
@@ -546,7 +546,7 @@ public sealed partial class MainWindow
         {
             foreach (var (seriesIndex, formula) in valueReferences)
             {
-                var update = _session.ExecuteReviewCommand(new SetChartSeriesValuesCommand(
+                var update = _session.ExecuteCommandPreservingSelection(new SetChartSeriesValuesCommand(
                     _session.ActiveSheet.Id, chart.Id, seriesIndex, formula));
                 if (!update.Success)
                 {
@@ -560,7 +560,7 @@ public sealed partial class MainWindow
         {
             foreach (var (seriesIndex, formula) in nameReferences)
             {
-                var rename = _session.ExecuteReviewCommand(new SetChartSeriesNameReferenceCommand(
+                var rename = _session.ExecuteCommandPreservingSelection(new SetChartSeriesNameReferenceCommand(
                     _session.ActiveSheet.Id, chart.Id, seriesIndex, formula));
                 if (!rename.Success)
                 {
@@ -576,7 +576,7 @@ public sealed partial class MainWindow
         {
             foreach (var seriesIndex in pendingRemovals)
             {
-                var removal = _session.ExecuteReviewCommand(
+                var removal = _session.ExecuteCommandPreservingSelection(
                     ChartCommandWorkflowPlanner.BuildRemoveSeriesCommand(_session.ActiveSheet.Id, chart, seriesIndex));
                 if (!removal.Success)
                 {
@@ -590,7 +590,7 @@ public sealed partial class MainWindow
         {
             foreach (var addition in additions)
             {
-                var added = _session.ExecuteReviewCommand(new AddChartSeriesReferenceCommand(
+                var added = _session.ExecuteCommandPreservingSelection(new AddChartSeriesReferenceCommand(
                     _session.ActiveSheet.Id, chart.Id, addition.Name, addition.Values));
                 if (!added.Success)
                 {
@@ -604,7 +604,7 @@ public sealed partial class MainWindow
         {
             foreach (var addition in xyAdditions)
             {
-                var added = _session.ExecuteReviewCommand(new AddChartXySeriesReferencesCommand(
+                var added = _session.ExecuteCommandPreservingSelection(new AddChartXySeriesReferencesCommand(
                     _session.ActiveSheet.Id, chart.Id, addition.Name, addition.X, addition.Y, addition.Size));
                 if (!added.Success)
                 {
@@ -616,7 +616,7 @@ public sealed partial class MainWindow
 
         if (choice.PendingCategoryReference is { Length: > 0 } categories)
         {
-            var update = _session.ExecuteReviewCommand(new SetChartCategoryReferenceCommand(_session.ActiveSheet.Id, chart.Id, categories));
+            var update = _session.ExecuteCommandPreservingSelection(new SetChartCategoryReferenceCommand(_session.ActiveSheet.Id, chart.Id, categories));
             if (!update.Success)
             {
                 RefreshShell(update.ErrorMessage ?? UiText.Get("ChartLoc_SelectDataFailed"));
@@ -628,7 +628,7 @@ public sealed partial class MainWindow
         if (choice.BlankDisplayMode != chart.BlankDisplayMode ||
             choice.ShowDataInHiddenRowsAndColumns != chart.ShowDataInHiddenRowsAndColumns)
         {
-            _session.ExecuteReviewCommand(
+            _session.ExecuteCommandPreservingSelection(
                 ChartCommandWorkflowPlanner.BuildHiddenEmptyCellsCommand(
                     _session.ActiveSheet.Id,
                     chart,
