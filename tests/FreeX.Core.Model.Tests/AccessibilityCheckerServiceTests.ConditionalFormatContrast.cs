@@ -4293,7 +4293,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     {
         AssertFormulaTextFunctionContrastLocations("ASC($C1)=$C1", FormulaTextFunctionAllLocations);
         AssertFormulaTextFunctionContrastLocations("DBCS(UNICHAR(65313))=UNICHAR(65313)", FormulaTextFunctionAllLocations);
-        AssertFormulaTextFunctionContrastLocations("JIS(UNICHAR(65313))=UNICHAR(65313)", FormulaTextFunctionAllLocations);
+        AssertFormulaTextFunctionContrastLocations("JIS(UNICHAR(65313))=UNICHAR(65313)");
         AssertFormulaTextFunctionContrastLocations("BAHTTEXT($A1)=BAHTTEXT(75)", "B1", "B3");
         AssertFormulaTextFunctionContrastLocations("VALUETOTEXT($D1,0)=\"East\"", "B1");
         AssertFormulaTextFunctionContrastLocations("ARRAYTOTEXT($C$1:$C$2,0)=\"Closed, Closed\"", FormulaTextFunctionAllLocations);
@@ -4428,7 +4428,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaTextFunctionContrastLocations("TEXTSPLIT($C1,\"e\")=\"Clos\"", "B1", "B2");
         AssertFormulaTextFunctionContrastLocations("ASC(UNICHAR(65313))=\"A\"");
         AssertFormulaTextFunctionContrastLocations("DBCS($C1)=$C1", "B1", "B2", "B3", "B4");
-        AssertFormulaTextFunctionContrastLocations("JIS($C1)=$C1", "B1", "B2", "B3", "B4");
+        AssertFormulaTextFunctionContrastLocations("JIS($C1)=$C1");
         AssertFormulaTextFunctionContrastLocations("REGEXEXTRACT($C1,\"[a-z]\",1)=\"l\"", "B1", "B2");
         AssertFormulaTextFunctionContrastLocations("FILTERXML(\"<root><item>A</item><item>B</item></root>\",\"/root/item\")=\"A\"", "B1", "B2", "B3", "B4");
     }
@@ -5216,7 +5216,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaLookupReferenceFunctionContrastLocations("XLOOKUP($C1,$F$1:$F$4,$F$1:$G$4)=20");
         AssertFormulaLookupReferenceFunctionContrastLocations("XLOOKUP($C1,$F$1:$F$4,$G$1:$G$4,\"Missing\",2)=20", "B2", "B4");
         AssertFormulaLookupReferenceFunctionContrastLocations("XLOOKUP($C1,$F$1:$F$4,$G$1:$G$4,\"Missing\",0,2)=20", "B2", "B4");
-        AssertFormulaLookupReferenceFunctionContrastLocations("LOOKUP($C1,$F$1:$G$4,$G$1:$G$4)=20");
+        AssertFormulaLookupReferenceFunctionContrastLocations("LOOKUP($C1,$F$1:$G$4,$G$1:$G$4)=20", "B2", "B4");
         // $U$1:$U$4 = {10,30,20,40} is unsorted: Excel's LOOKUP binary-searches (verified against real
         // Excel: LOOKUP(25,...)=Band1, LOOKUP(35,...)=Band3), so only D4=35 resolves to Band3.
         AssertFormulaLookupReferenceFunctionContrastLocations("LOOKUP($D1,$U$1:$U$4,$N$1:$N$4)=\"Band3\"", "B4");

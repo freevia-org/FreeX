@@ -929,16 +929,17 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void Jis_MatchesDbcsAsExcelCompatibilityName()
+    public void Jis_IsNotAFunctionInExcel()
     {
+        // JIS is only the Japanese UI name of DBCS: English Excel gives #NAME? for a typed JIS,
+        // and keeps #NAME? after saving and reopening it as .xlsx, .xlsb or .xls.
         var sheet = MakeSheet();
 
-        _eval.Evaluate("=JIS(\"ABC123!\")", sheet)
-            .Should().Be(_eval.Evaluate("=DBCS(\"ABC123!\")", sheet));
+        _eval.Evaluate("=JIS(\"ABC123!\")", sheet).Should().Be(ErrorValue.Name);
     }
 
     [Fact]
-    public void AscDbcsAndJis_RangeArgument_SpillsElementwise()
+    public void AscAndDbcs_RangeArgument_SpillsElementwise()
     {
         var sheet = MakeSheet(
             (1, 1, new TextValue("ＡＢＣ")),
@@ -958,18 +959,12 @@ public partial class FunctionLibraryTests
         dbcsRange.At(1, 1).Should().Be(_eval.Evaluate("=DBCS(A1)", sheet));
         dbcsRange.At(2, 1).Should().Be(_eval.Evaluate("=DBCS(A2)", sheet));
 
-        var jis = _eval.Evaluate("=JIS(A1:A2)", sheet);
-        var jisRange = jis.Should().BeOfType<RangeValue>().Subject;
-        jisRange.RowCount.Should().Be(2);
-        jisRange.ColCount.Should().Be(1);
-        jisRange.At(1, 1).Should().Be(_eval.Evaluate("=DBCS(A1)", sheet));
-        jisRange.At(2, 1).Should().Be(_eval.Evaluate("=DBCS(A2)", sheet));
+        _eval.Evaluate("=JIS(A1:A2)", sheet).Should().Be(ErrorValue.Name);
     }
 
     [Theory]
     [InlineData("ASC")]
     [InlineData("DBCS")]
-    [InlineData("JIS")]
     [InlineData("BAHTTEXT")]
     public void TextAdvanced_RangeArgument_PreservesElementErrors(string function)
     {
