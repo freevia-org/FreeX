@@ -15,12 +15,16 @@ public static partial class BuiltInFunctions
         _ => throw new FormulaEvalException("#VALUE!", $"Cannot convert {v} to number")
     };
 
+    // A logical argument also takes the text TRUE or FALSE in any case, typed or from a cell, as
+    // in Excel: =NORM.DIST(1,0,1,"TRUE") is 0.841 there. Other text is #VALUE!.
     internal static bool ToBool(ScalarValue v) => v switch
     {
         BoolValue b => b.Value,
         NumberValue n => n.Value != 0.0,
         DateTimeValue d => d.Value != 0.0,
         BlankValue => false,
+        DirectTextLiteralValue t when TryLogicalText(t.Value, out var fromText) => fromText,
+        TextValue t when TryLogicalText(t.Value, out var fromText) => fromText,
         _ => throw new FormulaEvalException("#VALUE!", $"Cannot convert {v} to boolean")
     };
 

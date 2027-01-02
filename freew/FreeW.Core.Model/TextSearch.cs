@@ -163,7 +163,24 @@ public static class TextSearch
         }
     }
 
-    public static string WildcardToRegex(string pattern) => WildcardToRegex(pattern, captureGroups: false);
+    public static string WildcardToRegex(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        return WildcardToRegex(pattern, captureGroups: HasWildcardBackreference(pattern));
+    }
+
+    private static bool HasWildcardBackreference(string pattern)
+    {
+        for (var i = 0; i + 1 < pattern.Length; i++)
+        {
+            if (pattern[i] != '\\')
+                continue;
+            var escaped = pattern[++i];
+            if (escaped is >= '1' and <= '9')
+                return true;
+        }
+        return false;
+    }
 
     private static string WildcardToRegex(string pattern, bool captureGroups)
     {
@@ -171,7 +188,8 @@ public static class TextSearch
 
         var sb = new System.Text.StringBuilder();
         var i = 0;
-        var groups = 0;
+        var groups = new Stack<int>();
+        var groupCount = 0;
         var canRepeat = false;
         while (i < pattern.Length)
         {
@@ -193,20 +211,28 @@ public static class TextSearch
                 case '\\':
                     if (++i == pattern.Length)
                         throw new ArgumentException("Incomplete wildcard escape.", nameof(pattern));
+                    var reference = pattern[i] - '0';
+                    if (reference is >= 1 and <= 9 && reference <= groupCount && !groups.Contains(reference))
+                    {
+                        sb.Append(@"\k<").Append(reference).Append('>');
+                        i++;
+                        canRepeat = true;
+                        break;
+                    }
                     sb.Append(Regex.Escape(pattern[i++].ToString()));
                     canRepeat = true;
                     break;
                 case '(':
                     sb.Append(captureGroups ? "(" : "(?:");
-                    groups++;
+                    groups.Push(++groupCount);
                     canRepeat = false;
                     i++;
                     break;
                 case ')':
-                    if (groups == 0)
+                    if (groups.Count == 0)
                         throw new ArgumentException("Unmatched wildcard group.", nameof(pattern));
                     sb.Append(')');
-                    groups--;
+                    groups.Pop();
                     canRepeat = true;
                     i++;
                     break;
@@ -275,7 +301,7 @@ public static class TextSearch
                     break;
             }
         }
-        if (groups != 0)
+        if (groups.Count != 0)
             throw new ArgumentException("Unclosed wildcard group.", nameof(pattern));
         return sb.ToString();
     }

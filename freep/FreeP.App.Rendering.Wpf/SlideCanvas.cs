@@ -29,18 +29,20 @@ namespace FreeP.App.Rendering.Wpf;
 /// </summary>
 public sealed partial class SlideCanvas : FrameworkElement
 {
-    private static TextDecorationCollection? RunDecorations(ResolvedRun run)
+    internal static TextDecorationCollection? RunDecorations(ResolvedRun run)
     {
-        if (!run.Underline && !run.Strikethrough) return null;
+        var plan = TextRunDecorationPlanner.Plan(run);
+        if (plan.Count == 0) return null;
         var decorations = new TextDecorationCollection();
-        if (run.Underline)
-            foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
-        if (run.Strikethrough)
+        foreach (var item in plan)
         {
-            foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
-            if (run.DoubleStrikethrough)
+            if (item.OffsetEm is double offset)
                 decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough,
-                    PenOffset = 0.12, PenOffsetUnit = TextDecorationUnit.FontRenderingEmSize });
+                    PenOffset = offset, PenOffsetUnit = TextDecorationUnit.FontRenderingEmSize });
+            else
+                foreach (var decoration in item.Kind == TextRunDecorationKind.Underline
+                    ? TextDecorations.Underline : TextDecorations.Strikethrough)
+                    decorations.Add(decoration);
         }
         return decorations;
     }

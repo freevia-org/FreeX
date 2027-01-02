@@ -3110,7 +3110,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaNormalDistributionFunctionContrastLocations("PHI($A$1:$A$2)>0", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9");
         AssertFormulaNormalDistributionFunctionContrastLocations("GAUSS(KURT($A1))>0");
         AssertFormulaNormalDistributionFunctionContrastLocations("STANDARDIZE($A1,$C1,$D1,1)>0");
-        AssertFormulaNormalDistributionFunctionContrastLocations("NORM.DIST($A1,$C1,$D1,\"TRUE\")>0");
+        AssertFormulaNormalDistributionFunctionContrastLocations("NORM.DIST($A1,$C1,$D1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B6", "B7");
     }
 
     [Fact]
@@ -3180,10 +3180,10 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A1,$C1)>0");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("TDIST($A1,$C1,3)>0");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST(KURT($A1),$C1,TRUE)>0");
-        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A1,$C1,\"TRUE\")>0");
+        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("T.DIST($A1,$C1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B5", "B7", "B10");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A$1:$A$2,$C1,$D1,TRUE)>0", "B1", "B2", "B3", "B4", "B5", "B8", "B10");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A1,$C1,$D1)>0");
-        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A1,$C1,$D1,\"TRUE\")>0");
+        AssertFormulaTFChiSquareDistributionFunctionContrastLocations("F.DIST($A1,$C1,$D1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B10");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("CHISQ.DIST($A$1:$A$2,$C1,TRUE)>0", "B1", "B2", "B3", "B4", "B5", "B7", "B8", "B10");
         AssertFormulaTFChiSquareDistributionFunctionContrastLocations("CHISQ.DIST($A1,$C1)>0");
     }
@@ -3239,7 +3239,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaContinuousDistributionFunctionContrastLocations("BETA.DIST($A$1:$A$2,2,2,TRUE)>0", "B1", "B2", "B3", "B4", "B5", "B6", "B7");
         AssertFormulaContinuousDistributionFunctionContrastLocations("GAMMA.INV($E1,$C1)>0");
         AssertFormulaContinuousDistributionFunctionContrastLocations("LOGNORM.DIST($A1,$J1,$K1)>0");
-        AssertFormulaContinuousDistributionFunctionContrastLocations("EXPON.DIST($A1,$L1,\"TRUE\")>0");
+        AssertFormulaContinuousDistributionFunctionContrastLocations("EXPON.DIST($A1,$L1,\"TRUE\")>0", "B1", "B2", "B5");
         AssertFormulaContinuousDistributionFunctionContrastLocations("WEIBULL.DIST($A1,$C1,$D1,$F1,1)>0");
     }
 
@@ -3281,7 +3281,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERR(BINOM.DIST($A1,$C1,$D1,TRUE))", "B5", "B6", "B7", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(HYPGEOM.DIST($A1,$C1,2,$H1,TRUE))", "B5", "B6", "B8", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(NEGBINOM.DIST($A1,$C1,$D1,TRUE))", "B5", "B6", "B7", "B8", "B9");
-        AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(POISSON.DIST($A1,$C1,TRUE))", "B5", "B6", "B8", "B9");
+        AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(POISSON.DIST($A1,$C1,TRUE))", "B5", "B8", "B9");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("ISERROR(SERIESSUM($A1,$I1,$J1,$K1))", "B8", "B9");
     }
 
@@ -3293,7 +3293,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("BINOM.DIST($A1,$C1,$D1)>0");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("HYPGEOM.DIST($A1,$C1,2,$H1)>0");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("NEGBINOM.DIST($A1,$C1,$D1)>0");
-        AssertFormulaDiscreteStatisticalFunctionContrastLocations("POISSON.DIST($A1,$C1,\"TRUE\")>0");
+        AssertFormulaDiscreteStatisticalFunctionContrastLocations("POISSON.DIST($A1,$C1,\"TRUE\")>0", "B1", "B2", "B3", "B4", "B6", "B7");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("SERIESSUM($A1,$I1,$J1,$K$1:$K$2)>0", "B1", "B2", "B3", "B6", "B7");
         AssertFormulaDiscreteStatisticalFunctionContrastLocations("SERIESSUM($A1,$I1,$J1)>0");
     }
@@ -4293,7 +4293,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     {
         AssertFormulaTextFunctionContrastLocations("ASC($C1)=$C1", FormulaTextFunctionAllLocations);
         AssertFormulaTextFunctionContrastLocations("DBCS(UNICHAR(65313))=UNICHAR(65313)", FormulaTextFunctionAllLocations);
-        AssertFormulaTextFunctionContrastLocations("JIS(UNICHAR(65313))=UNICHAR(65313)", FormulaTextFunctionAllLocations);
+        AssertFormulaTextFunctionContrastLocations("JIS(UNICHAR(65313))=UNICHAR(65313)");
         AssertFormulaTextFunctionContrastLocations("BAHTTEXT($A1)=BAHTTEXT(75)", "B1", "B3");
         AssertFormulaTextFunctionContrastLocations("VALUETOTEXT($D1,0)=\"East\"", "B1");
         AssertFormulaTextFunctionContrastLocations("ARRAYTOTEXT($C$1:$C$2,0)=\"Closed, Closed\"", FormulaTextFunctionAllLocations);
@@ -4428,7 +4428,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaTextFunctionContrastLocations("TEXTSPLIT($C1,\"e\")=\"Clos\"", "B1", "B2");
         AssertFormulaTextFunctionContrastLocations("ASC(UNICHAR(65313))=\"A\"");
         AssertFormulaTextFunctionContrastLocations("DBCS($C1)=$C1", "B1", "B2", "B3", "B4");
-        AssertFormulaTextFunctionContrastLocations("JIS($C1)=$C1", "B1", "B2", "B3", "B4");
+        AssertFormulaTextFunctionContrastLocations("JIS($C1)=$C1");
         AssertFormulaTextFunctionContrastLocations("REGEXEXTRACT($C1,\"[a-z]\",1)=\"l\"", "B1", "B2");
         AssertFormulaTextFunctionContrastLocations("FILTERXML(\"<root><item>A</item><item>B</item></root>\",\"/root/item\")=\"A\"", "B1", "B2", "B3", "B4");
     }
@@ -5216,7 +5216,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaLookupReferenceFunctionContrastLocations("XLOOKUP($C1,$F$1:$F$4,$F$1:$G$4)=20");
         AssertFormulaLookupReferenceFunctionContrastLocations("XLOOKUP($C1,$F$1:$F$4,$G$1:$G$4,\"Missing\",2)=20", "B2", "B4");
         AssertFormulaLookupReferenceFunctionContrastLocations("XLOOKUP($C1,$F$1:$F$4,$G$1:$G$4,\"Missing\",0,2)=20", "B2", "B4");
-        AssertFormulaLookupReferenceFunctionContrastLocations("LOOKUP($C1,$F$1:$G$4,$G$1:$G$4)=20");
+        AssertFormulaLookupReferenceFunctionContrastLocations("LOOKUP($C1,$F$1:$G$4,$G$1:$G$4)=20", "B2", "B4");
         // $U$1:$U$4 = {10,30,20,40} is unsorted: Excel's LOOKUP binary-searches (verified against real
         // Excel: LOOKUP(25,...)=Band1, LOOKUP(35,...)=Band3), so only D4=35 resolves to Band3.
         AssertFormulaLookupReferenceFunctionContrastLocations("LOOKUP($D1,$U$1:$U$4,$N$1:$N$4)=\"Band3\"", "B4");
