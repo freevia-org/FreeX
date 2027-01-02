@@ -376,8 +376,14 @@ public sealed class RibbonWpfSplitButtonTests
                 window.Dispatcher.Invoke(
                     static () => { },
                     System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                // WPF keeps a menu item's submenu closed until the item is loaded (it opens it on
+                // Loaded instead), and the popup's items load asynchronously, later on a busy
+                // machine: wait for that before opening the submenu.
+                PumpUntil(window, () => parent.IsLoaded);
+                parent.IsLoaded.Should().BeTrue();
                 parent.Focus();
                 RaiseKey(parent, Key.Right, PresentationSource.FromVisual(window));
+                PumpUntil(window, () => parent.IsSubmenuOpen);
                 parent.IsSubmenuOpen.Should().BeTrue();
                 parent.ApplyTemplate();
                 var submenuPopup = FindPopup(parent);
@@ -762,6 +768,19 @@ public sealed class RibbonWpfSplitButtonTests
         root.Measure(new Size(width, height));
         root.Arrange(new Rect(0, 0, width, height));
         root.UpdateLayout();
+    }
+
+    // Pumps the dispatcher at idle priority until the condition holds, for at most five seconds.
+    private static void PumpUntil(Window window, Func<bool> condition)
+    {
+        var deadline = Environment.TickCount64 + 5000;
+        while (!condition() && Environment.TickCount64 < deadline)
+        {
+            window.Dispatcher.Invoke(
+                static () => { },
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            System.Threading.Thread.Sleep(10);
+        }
     }
 
     private static void AssertFocusSettlesOn(Window window, DependencyObject scope, IInputElement expected)
