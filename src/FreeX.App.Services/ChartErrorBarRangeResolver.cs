@@ -19,14 +19,17 @@ public static class ChartErrorBarRangeResolver
         string? Resolve(string? formula, string? cache)
         {
             GridRange? range = null;
-            if (!string.IsNullOrWhiteSpace(formula) && !formula.Contains(',') &&
-                WorkbookReferenceNavigator.TryParseReferenceRange(formula.TrimStart('='),
+            if (!string.IsNullOrWhiteSpace(formula) &&
+                WorkbookReferenceNavigator.TryParseReferenceRanges(formula.TrimStart('='),
                     hostSheetId ?? chart.DataRange.Start.Sheet, name => workbook.GetSheet(name)?.Id, workbook.NamedRanges,
                     (name, sheet) => workbook.TryGetNamedRange(name, sheet, out var named) ? named : null,
-                    out var reference) &&
-                (reference.Start.Row == reference.End.Row || reference.Start.Col == reference.End.Col) &&
-                workbook.GetSheet(reference.Start.Sheet) is not null)
-                range = reference;
+                out var references) && references.Count == 1)
+            {
+                var reference = references[0];
+                if ((reference.Start.Row == reference.End.Row || reference.Start.Col == reference.End.Col) &&
+                    workbook.GetSheet(reference.Start.Sheet) is not null)
+                    range = reference;
+            }
 
             if (range is null && request.SourcePointIndexes is null)
                 return cache;
