@@ -1181,7 +1181,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
             _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
-            WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            WriteLegacyAnnotations(modelSheet, target, annotations, Warnings, CommentString);
             WriteDrawingObjects(modelSheet, target, drawingKept);
             // The controls of an .xls are kept as the file has them; others are written here.
             if (_source is null)
@@ -2995,6 +2995,42 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             run.Bold is not null || run.Italic is not null || run.Underline is not null || run.Strikethrough is not null ||
             run.FontName is not null || run.FontSize is not null || run.FontColor is not null ||
             run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null || run.AccountingUnderline is not null;
+
+        // A note's text with its formatting runs (see Sheet.CommentRuns); runs fill in from Excel's
+        // note font, Tahoma 9.
+        private HSSFRichTextString CommentString(Sheet modelSheet, CellAddress address, string text)
+        {
+            var rich = new HSSFRichTextString(text);
+            if (modelSheet.GetCommentRuns(address) is not { } runs)
+                return rich;
+
+            var theme = _workbook.Theme;
+            var baseStyle = _workbook.GetStyle(StyleId.Default).Clone();
+            baseStyle.FontName = "Tahoma";
+            baseStyle.FontScheme = CellFontScheme.None;
+            baseStyle.FontSize = 9;
+            baseStyle.FontThemeColor = null;
+            baseStyle.FontColor = new CellColor(0, 0, 0);
+            var start = 0;
+            foreach (var run in runs)
+            {
+                var end = start + run.Text.Length;
+                if (end > start && HasFontProperties(run))
+                {
+                    var runStyle = RunStyle(baseStyle, run, theme);
+                    if (FindFont(runStyle, theme) is { } font)
+                        rich.ApplyFont(start, end, font);
+                    else if (_hssf.NumberOfFonts < MaxRunFonts)
+                        rich.ApplyFont(start, end, ResolveFont(runStyle, theme));
+                    else
+                        _runFontsOverLimit++;
+                }
+
+                start = end;
+            }
+
+            return rich;
+        }
 
         private ModelCellStyle RunStyle(ModelCellStyle baseStyle, CellTextRun run, WorkbookTheme theme)
         {
