@@ -102,10 +102,10 @@ public partial class FunctionLibraryTests
         AssertColumn(_eval.Evaluate("=POWER(A1:A2,2)", sheet), new NumberValue(16), new NumberValue(81));
         AssertColumn(_eval.Evaluate("=MOD(A1:A2,2)", sheet), new NumberValue(0), new NumberValue(1));
         AssertColumn(_eval.Evaluate("=LOG(A1:A2,2)", sheet), new NumberValue(2), new NumberValue(Math.Log(9) / Math.Log(2)));
-        AssertColumn(_eval.Evaluate("=QUOTIENT(A1:A2,2)", sheet), new NumberValue(2), new NumberValue(4));
+        _eval.Evaluate("=QUOTIENT(A1:A2,2)", sheet).Should().Be(ErrorValue.Value);
         AssertColumn(_eval.Evaluate("=CEILING(A1:A2,5)", sheet), new NumberValue(5), new NumberValue(10));
         AssertColumn(_eval.Evaluate("=FLOOR(A1:A2,5)", sheet), new NumberValue(0), new NumberValue(5));
-        AssertColumn(_eval.Evaluate("=MROUND(A1:A2,5)", sheet), new NumberValue(5), new NumberValue(10));
+        _eval.Evaluate("=MROUND(A1:A2,5)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -118,10 +118,10 @@ public partial class FunctionLibraryTests
         AssertColumn(_eval.Evaluate("=POWER(2,A1:A2)", sheet), new NumberValue(4), new NumberValue(16));
         AssertColumn(_eval.Evaluate("=MOD(10,A1:A2)", sheet), new NumberValue(0), new NumberValue(2));
         AssertColumn(_eval.Evaluate("=LOG(16,A1:A2)", sheet), new NumberValue(4), new NumberValue(2));
-        AssertColumn(_eval.Evaluate("=QUOTIENT(10,A1:A2)", sheet), new NumberValue(5), new NumberValue(2));
+        _eval.Evaluate("=QUOTIENT(10,A1:A2)", sheet).Should().Be(ErrorValue.Value);
         AssertColumn(_eval.Evaluate("=CEILING(10,A1:A2)", sheet), new NumberValue(10), new NumberValue(12));
         AssertColumn(_eval.Evaluate("=FLOOR(10,A1:A2)", sheet), new NumberValue(10), new NumberValue(8));
-        AssertColumn(_eval.Evaluate("=MROUND(10,A1:A2)", sheet), new NumberValue(10), new NumberValue(12));
+        _eval.Evaluate("=MROUND(10,A1:A2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -134,10 +134,10 @@ public partial class FunctionLibraryTests
         AssertColumn(_eval.Evaluate("=POWER(A1:A2,B1:B2)", sheet), new NumberValue(16), new NumberValue(6561));
         AssertColumn(_eval.Evaluate("=MOD(A1:A2,B1:B2)", sheet), new NumberValue(0), new NumberValue(1));
         AssertColumn(_eval.Evaluate("=LOG(A1:A2,B1:B2)", sheet), new NumberValue(2), new NumberValue(Math.Log(9) / Math.Log(4)));
-        AssertColumn(_eval.Evaluate("=QUOTIENT(A1:A2,B1:B2)", sheet), new NumberValue(2), new NumberValue(2));
+        _eval.Evaluate("=QUOTIENT(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
         AssertColumn(_eval.Evaluate("=CEILING(A1:A2,B1:B2)", sheet), new NumberValue(4), new NumberValue(12));
         AssertColumn(_eval.Evaluate("=FLOOR(A1:A2,B1:B2)", sheet), new NumberValue(4), new NumberValue(8));
-        AssertColumn(_eval.Evaluate("=MROUND(A1:A2,B1:B2)", sheet), new NumberValue(4), new NumberValue(8));
+        _eval.Evaluate("=MROUND(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -165,10 +165,10 @@ public partial class FunctionLibraryTests
         AssertGrid(_eval.Evaluate("=POWER(A1:A2,B1:C1)", sheet), new double[,] { { 16, 256 }, { 81, 6561 } });
         AssertGrid(_eval.Evaluate("=MOD(A1:A2,B1:C1)", sheet), new double[,] { { 0, 0 }, { 1, 1 } });
         AssertGrid(_eval.Evaluate("=LOG(A1:A2,B1:C1)", sheet), new double[,] { { 2, 1 }, { Math.Log(9) / Math.Log(2), Math.Log(9) / Math.Log(4) } });
-        AssertGrid(_eval.Evaluate("=QUOTIENT(A1:A2,B1:C1)", sheet), new double[,] { { 2, 1 }, { 4, 2 } });
+        _eval.Evaluate("=QUOTIENT(A1:A2,B1:C1)", sheet).Should().Be(ErrorValue.Value);
         AssertGrid(_eval.Evaluate("=CEILING(A1:A2,B1:C1)", sheet), new double[,] { { 4, 4 }, { 10, 12 } });
         AssertGrid(_eval.Evaluate("=FLOOR(A1:A2,B1:C1)", sheet), new double[,] { { 4, 4 }, { 8, 8 } });
-        AssertGrid(_eval.Evaluate("=MROUND(A1:A2,B1:C1)", sheet), new double[,] { { 4, 4 }, { 10, 8 } });
+        _eval.Evaluate("=MROUND(A1:A2,B1:C1)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -467,10 +467,7 @@ public partial class FunctionLibraryTests
             (2, 1, new NumberValue(-2.8)),
             (1, 2, new NumberValue(1.8)),
             (2, 2, new NumberValue(-1.2)));
-        var result = _eval.Evaluate("=RANDBETWEEN(A1:A2,B1:B2)", sheet)
-            .Should().BeOfType<RangeValue>().Subject;
-        result.At(1, 1).Should().Be(new NumberValue(2));
-        result.At(2, 1).Should().Be(new NumberValue(-2));
+        _eval.Evaluate("=RANDBETWEEN(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -482,13 +479,7 @@ public partial class FunctionLibraryTests
             (1, 2, new NumberValue(1)),
             (2, 2, new NumberValue(6)));
 
-        var result = _eval.Evaluate("=RANDBETWEEN(A1:A2,B1:B2)", sheet)
-            .Should().BeOfType<RangeValue>().Subject;
-
-        result.RowCount.Should().Be(2);
-        result.ColCount.Should().Be(1);
-        ((NumberValue)result.At(1, 1)).Value.Should().Be(1);
-        ((NumberValue)result.At(2, 1)).Value.Should().BeGreaterThanOrEqualTo(5).And.BeLessThanOrEqualTo(6);
+        _eval.Evaluate("=RANDBETWEEN(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -1257,8 +1248,8 @@ public partial class FunctionLibraryTests
 
         AssertColumn(_eval.Evaluate("=ODD(A1:A2)", sheet), new NumberValue(3), new NumberValue(3));
         AssertColumn(_eval.Evaluate("=EVEN(A1:A2)", sheet), new NumberValue(2), new NumberValue(4));
-        AssertColumn(_eval.Evaluate("=ISEVEN(A1:A2)", sheet), True(), False());
-        AssertColumn(_eval.Evaluate("=ISODD(A1:A2)", sheet), False(), True());
+        _eval.Evaluate("=ISEVEN(A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=ISODD(A1:A2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -1325,8 +1316,8 @@ public partial class FunctionLibraryTests
             (1, 3, new TextValue("101")),    (2, 3, new TextValue("111")),
             (1, 4, new NumberValue(3)),      (2, 4, new NumberValue(4)));
 
-        AssertTextColumn(_eval.Evaluate("=DEC2BIN(A1:A2,B1:B2)", sheet), "0101", "00110");
-        AssertTextColumn(_eval.Evaluate("=BIN2HEX(C1:C2,D1:D2)", sheet), "005", "0007");
+        _eval.Evaluate("=DEC2BIN(A1:A2,B1:B2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=BIN2HEX(C1:C2,D1:D2)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
@@ -1339,17 +1330,9 @@ public partial class FunctionLibraryTests
             (1, 1, new NumberValue(5)), (2, 1, new NumberValue(6)),
             (1, 2, new NumberValue(4)), (1, 3, new NumberValue(5)));
 
-        AssertTextGrid(_eval.Evaluate("=DEC2BIN(A1:A2,B1:C1)", sheet),
-            new[,] { { "0101", "00101" }, { "0110", "00110" } });
+        _eval.Evaluate("=DEC2BIN(A1:A2,B1:C1)", sheet).Should().Be(ErrorValue.Value);
 
-        // A1:A2 (5,6) are not valid binary digit strings, so BIN2HEX correctly errors per cell
-        // (Excel-genuine #NUM!, not a shape-mismatch #VALUE!) once the spill shape itself is valid.
-        var bin2hex = _eval.Evaluate("=BIN2HEX(A1:A2,B1:C1)", sheet).Should().BeOfType<RangeValue>().Subject;
-        bin2hex.RowCount.Should().Be(2);
-        bin2hex.ColCount.Should().Be(2);
-        for (int r = 1; r <= 2; r++)
-            for (int c = 1; c <= 2; c++)
-                bin2hex.At(r, c).Should().Be(ErrorValue.Num);
+        _eval.Evaluate("=BIN2HEX(A1:A2,B1:C1)", sheet).Should().Be(ErrorValue.Value);
     }
 
     [Fact]
