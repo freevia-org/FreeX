@@ -1,4 +1,5 @@
 import runpy
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -9,6 +10,16 @@ compare = runpy.run_path(str(Path(__file__).with_name("compare-visual-pages.py")
 
 
 class VisualBandTests(unittest.TestCase):
+    def test_pagination_requires_positive_integer_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pagination.json"
+            path.write_text('{"actualPageCount": 3}', encoding="utf-8")
+            self.assertEqual(compare["read_page_count"](path), 3)
+            for value in ("0", "true", '"3"'):
+                path.write_text('{"actualPageCount": ' + value + '}', encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    compare["read_page_count"](path)
+
     def test_bands_join_glyph_gaps_but_not_lines(self):
         image = Image.new("RGB", (100, 100), "white")
         draw = ImageDraw.Draw(image)

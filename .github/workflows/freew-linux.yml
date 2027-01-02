@@ -362,7 +362,7 @@ jobs:
             $pages = if ($parts.Length -gt 1) { [int]$parts[1] } else { 1 }
             $stem = [IO.Path]::GetFileNameWithoutExtension($fixture)
             $dest = "artifacts/visual-reference/$stem"
-            dotnet run --project $project -c Release --no-build -- $fixture $dest $pages --composite
+            dotnet run --project $project -c Release --no-build -- $fixture $dest $pages --composite --pagination-report
             if ($LASTEXITCODE -ne 0) { throw "WPF render failed: $stem" }
             foreach ($page in 1..$pages) {
               if (-not (Test-Path "$dest/${stem}_p$page.png")) { throw "Missing WPF page: $stem p$page" }
@@ -371,7 +371,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: freew-visual-wpf-reference
-          path: artifacts/visual-reference/**/*.png
+          path: |
+            artifacts/visual-reference/**/*.png
+            artifacts/visual-reference/**/*.pagination.json
           retention-days: 1
           if-no-files-found: error
 
@@ -408,7 +410,7 @@ jobs:
             pages=${pages:-1}
             stem=$(basename "$fixture" .docx)
             xvfb-run -a dotnet run --project "$project" -c Release --no-build -- \
-              "$root/$stem" --input-docx "$fixture" --input-page-count "$pages"
+              "$root/$stem" --input-docx "$fixture" --input-page-count "$pages" --input-pagination-report
           done < freew/tests/visual-parity-fixtures.txt
           /usr/bin/python3 freew/tests/compare-visual-pages.py \
             "$RUNNER_TEMP/visual-reference" "$root" | tee -a "$GITHUB_STEP_SUMMARY"
