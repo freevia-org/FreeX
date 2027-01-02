@@ -13,12 +13,27 @@ public sealed partial class LegacyXlsFileAdapter
 {
     internal sealed record PendingChart(int SheetIndex, HSSFSimpleShape Placeholder, List<(ushort Sid, byte[] Data)> Records);
 
+    // A chart sheet the file does not have as one yet (one from an .xlsx, or a copy made in FreeX):
+    // NPOI writes it as an empty worksheet, whose substream its chart's substream then replaces.
+    internal sealed record PendingChartSheet(int SheetIndex, List<(ushort Sid, byte[] Data)> Records);
+
     private sealed partial class BiffWorkbookWriter
     {
         public List<PendingChart> PendingCharts { get; } = [];
 
+        public List<PendingChartSheet> PendingChartSheets { get; } = [];
+
+        /// <summary>Chart sheets whose chart could not be written; named by the save of an .xls.</summary>
+        public List<string> ChartSheetsNotWritten { get; } = [];
+
         private void WriteCharts(Sheet modelSheet, HSSFSheet target)
         {
+            if (modelSheet.IsChartsheet)
+            {
+                WriteChartSheet(modelSheet, target);
+                return;
+            }
+
             if (_source is not null || modelSheet.Charts.Count == 0)
                 return;
             var sheetIndex = _hssf.GetSheetIndex(target);
@@ -48,9 +63,45 @@ public sealed partial class LegacyXlsFileAdapter
             }
         }
 
+        // The chart of a chart sheet written as a worksheet (see PendingChartSheet). A chart sheet
+        // read from an .xls is written back as the file has it and never comes here.
+        private void WriteChartSheet(Sheet modelSheet, HSSFSheet target)
+        {
+            if (modelSheet.ChartsheetChart is not { } chart)
+                return;
+            if (!XlsxChartXmlWriter.IsSupportedXlsxChart(chart))
+            {
+                ChartSheetsNotWritten.Add(modelSheet.Name);
+                return;
+            }
+            System.Xml.Linq.XDocument xml;
+            try
+            {
+                xml = XlsxChartXmlWriter.ToChartXml(chart, _workbook, modelSheet);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or FormatException)
+            {
+                // Not written: the sheet stays an empty worksheet, and the save names it.
+                ChartSheetsNotWritten.Add(modelSheet.Name);
+                return;
+            }
+
+            var sheetIndex = _hssf.GetSheetIndex(target);
+            if (LegacyXlsChartWriter.TryBuild(xml, _hssf, sheetIndex, chart.Width, chart.Height, ToBiffFormula) is { } records)
+            {
+                // A chart sheet's substream ends with the sheet's window (WINDOW2) before its EOF,
+                // as Excel writes it; readers such as NPOI refuse a sheet without one.
+                records.Insert(records.Count - 1, (WindowTwoSid, new byte[18]));
+                PendingChartSheets.Add(new PendingChartSheet(sheetIndex, records));
+            }
+            else
+                ChartSheetsNotWritten.Add(modelSheet.Name);
+        }
+
         /// <summary>Drops the charts again, for a file NPOI encrypts: the substreams are put in after it writes.</summary>
         public void RemovePendingCharts()
         {
+            PendingChartSheets.Clear();
             foreach (var chart in PendingCharts)
                 ((HSSFPatriarch)chart.Placeholder.Patriarch).RemoveShape(chart.Placeholder);
             PendingCharts.Clear();
@@ -98,6 +149,8 @@ public sealed partial class LegacyXlsFileAdapter
             size <= 0 ? 0 : (int)Math.Clamp(Math.Round(offset / size * (max + 1)), 0, max);
     }
 
+    private const ushort WindowTwoSid = 0x023E;
+
     private const ushort ObjSid = 0x005D, MsoDrawingSid = 0x00EC, BoundSheetSid = 0x0085, IndexSid = 0x020B;
 
     /// <summary>
@@ -105,9 +158,11 @@ public sealed partial class LegacyXlsFileAdapter
     /// a chart. The positions the file keeps of its sheets (BOUNDSHEET) and of their row blocks
     /// (INDEX) move with the bytes put in before them.
     /// </summary>
-    internal static byte[] InsertChartSubstreams(byte[] file, IReadOnlyList<PendingChart> charts)
+    internal static byte[] InsertChartSubstreams(byte[] file, IReadOnlyList<PendingChart> charts,
+        IReadOnlyList<PendingChartSheet>? chartSheets = null)
     {
-        if (charts.Count == 0)
+        chartSheets ??= [];
+        if (charts.Count == 0 && chartSheets.Count == 0)
             return file;
         var fileSystem = new POIFSFileSystem(new MemoryStream(file, writable: false));
         byte[] stream;
@@ -122,6 +177,9 @@ public sealed partial class LegacyXlsFileAdapter
         // boxes and pictures are Office Art shapes with OBJ records of the same type.
         var pendingByObject = charts.ToDictionary(chart => (chart.SheetIndex, ObjectId: chart.Placeholder.ShapeId % 1024));
         var insertions = new List<(int Position, int Removed, byte[] Bytes)>();
+        var chartSheetsByIndex = chartSheets.ToDictionary(chartSheet => chartSheet.SheetIndex);
+        var replacedSubstreams = new List<(int Position, int Removed, byte[] Bytes)>();
+        var substreamStart = -1;
         var depth = 0;
         var sheetIndex = -2;
         var lastDrawing = -1;
@@ -139,12 +197,15 @@ public sealed partial class LegacyXlsFileAdapter
                 {
                     sheetIndex++;
                     firstDrawing = -1;
+                    substreamStart = position;
                 }
                 depth++;
             }
             else if (sid == NPOI.HSSF.Record.EOFRecord.sid)
             {
                 depth = Math.Max(0, depth - 1);
+                if (depth == 0 && chartSheetsByIndex.Remove(sheetIndex, out var chartSheet))
+                    replacedSubstreams.Add((substreamStart, next - substreamStart, Serialize(chartSheet.Records)));
             }
             else if (depth == 1 && sid == MsoDrawingSid)
             {
@@ -171,18 +232,26 @@ public sealed partial class LegacyXlsFileAdapter
             position = next;
         }
 
-        if (insertions.Count != charts.Count)
+        if (insertions.Count != charts.Count || chartSheetsByIndex.Count > 0)
             throw new InvalidOperationException("A chart's place was not found in the written file.");
 
-        int Moved(long offset) => (int)(offset + insertions.Where(insertion => insertion.Position <= offset)
-            .Sum(insertion => insertion.Bytes.Length - insertion.Removed));
+        // A replaced substream starts where its sheet's offset points, which stays where it is.
+        int Moved(long offset) => (int)(offset +
+            insertions.Where(insertion => insertion.Position <= offset).Sum(insertion => insertion.Bytes.Length - insertion.Removed) +
+            replacedSubstreams.Where(replaced => replaced.Position < offset).Sum(replaced => replaced.Bytes.Length - replaced.Removed));
+        var replacedStarts = replacedSubstreams.Select(replaced => replaced.Position).ToHashSet();
         for (var position = 0; position + 4 <= stream.Length;)
         {
             int sid = BitConverter.ToUInt16(stream, position);
             int length = BitConverter.ToUInt16(stream, position + 2);
-            if (sid == BoundSheetSid && length >= 4)
+            if (sid == BoundSheetSid && length >= 6)
             {
-                BitConverter.TryWriteBytes(stream.AsSpan(position + 4, 4), Moved(BitConverter.ToUInt32(stream, position + 4)));
+                var offset = BitConverter.ToUInt32(stream, position + 4);
+                // The sheet's type (BOUNDSHEET dt) is a chart sheet's for a replaced substream.
+                if (replacedStarts.Contains((int)offset))
+                    stream[position + 9] = 0x02;
+                BitConverter.TryWriteBytes(stream.AsSpan(position + 4, 4), Moved(offset));
+
             }
             else if (sid == IndexSid && length >= 16)
             {
@@ -198,7 +267,7 @@ public sealed partial class LegacyXlsFileAdapter
 
         using var patched = new MemoryStream();
         var start = 0;
-        foreach (var (position, removed, bytes) in insertions.OrderBy(insertion => insertion.Position))
+        foreach (var (position, removed, bytes) in insertions.Concat(replacedSubstreams).OrderBy(insertion => insertion.Position))
         {
             patched.Write(stream, start, position - start);
             patched.Write(bytes);

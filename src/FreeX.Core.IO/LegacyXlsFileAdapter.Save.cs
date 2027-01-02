@@ -167,7 +167,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // even when the save writes the file back as it was.
         var changedKinds = source is null
             ? []
-            : ChangedUnmodeledFeatures(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook));
+            : ChangedUnmodeledFeatures(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook),
+                NewChartSheets(workbook, source.UnmodeledFeatureFingerprint));
         // Pictures, shapes and text boxes are written (LegacyXlsFileAdapter.DrawingObjects), and
         // the writer names any it could not write.
         var changedObjects = changedKinds.Except(WrittenObjectKinds).ToList();
@@ -214,7 +215,12 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         if (changedObjects.Count > 0)
             warnings.Add(UnmodeledFeatureEditsWarning(changedObjects));
-        else if (source is null && UnwrittenObjectsWarning(workbook, writer.PendingCharts.Count, writer.FormControlsWritten) is { } unwritten)
+        if (source is not null && writer.ChartSheetsNotWritten.Count > 0)
+        {
+            warnings.Add("[xls-save]: The chart on " + JoinKinds(writer.ChartSheetsNotWritten.Select(name => $"chart sheet '{name}'").ToList()) +
+                         " could not be written in the Excel 97-2003 format, so the sheet is saved empty. Save as .xlsx or .xlsm to keep it.");
+        }
+        else if (source is null && UnwrittenObjectsWarning(workbook, writer.PendingCharts.Count + writer.PendingChartSheets.Count, writer.FormControlsWritten) is { } unwritten)
         {
             warnings.Add(unwritten);
         }
@@ -272,7 +278,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             try
             {
                 hssf.Write(buffer, leaveOpen: true);
-                written = InsertChartSubstreams(buffer.ToArray(), writer.PendingCharts);
+                written = InsertChartSubstreams(buffer.ToArray(), writer.PendingCharts, writer.PendingChartSheets);
 
                 // The file a later save starts from keeps the linked workbooks' paths as the opened
                 // file has them (see RestoreExternalBookPaths).
@@ -395,9 +401,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
     // Compared sheet by sheet: a deleted sheet takes its conditional formats, charts and pictures
     // with it, as in Excel, so only a sheet that is still there (or a new sheet that has any) can
     // have changes the file does not hold. Returns the kinds that changed, in a fixed order.
+    // A chart sheet added in FreeX (a copy of one) is written with its chart (PendingChartSheet),
+    // so its chart is not a change the file cannot hold.
+    private static HashSet<SheetId> NewChartSheets(Workbook workbook, IReadOnlyDictionary<SheetId, string> loaded) =>
+        workbook.Sheets.Where(sheet => sheet.IsChartsheet && !loaded.ContainsKey(sheet.Id)).Select(sheet => sheet.Id).ToHashSet();
+
     private static List<string> ChangedUnmodeledFeatures(
         IReadOnlyDictionary<SheetId, string> loaded,
-        IReadOnlyDictionary<SheetId, string> current)
+        IReadOnlyDictionary<SheetId, string> current,
+        IReadOnlySet<SheetId>? writtenChartSheets = null)
     {
         var empty = KindHashes(NativeJsonAdapter.EmptyLegacyUnmodeledFeatureFingerprint);
         var changed = new List<string>();
@@ -406,6 +418,8 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             var before = loaded.TryGetValue(sheetId, out var loadedFingerprint) ? KindHashes(loadedFingerprint) : empty;
             foreach (var (kind, hash) in KindHashes(fingerprint))
             {
+                if (kind == "charts" && writtenChartSheets?.Contains(sheetId) == true)
+                    continue;
                 if (!changed.Contains(kind) && (!before.TryGetValue(kind, out var previous) || previous != hash))
                     changed.Add(kind);
             }
