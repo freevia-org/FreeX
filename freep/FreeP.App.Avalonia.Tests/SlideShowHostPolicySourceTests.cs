@@ -493,9 +493,8 @@ public sealed class SlideShowHostPolicySourceTests
 
         source.Should().Contain("_runtime.AnimationRendererSession.PlanEffectTracks(playback)");
         source.Should().Contain("_runtime.AnimationRendererSession.PlanFrame(");
-        effectTrackSource.Should().Contain("SlideShowPlaybackPlanner.ApplyTimingEasing(");
-        effectTrackSource.Should().Contain("plan.Acceleration");
-        effectTrackSource.Should().Contain("plan.Deceleration");
+        effectTrackSource.Should().Contain("Sample(plan, progress)");
+        effectTrackSource.Should().NotContain("SlideShowPlaybackPlanner.ApplyTimingEasing(");
         framePlannerSource.Should().Contain("SlideShowPlaybackPlanner.ApplyTimingEasing(");
         framePlannerSource.Should().Contain("plan.Acceleration");
         framePlannerSource.Should().Contain("plan.Deceleration");
