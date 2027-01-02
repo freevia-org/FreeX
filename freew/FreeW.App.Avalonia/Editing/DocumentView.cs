@@ -15932,8 +15932,7 @@ public sealed partial class DocumentView : Control
                 ColumnLeftFor(floatingAnchorContentY),
                 textWidth)
             : null;
-        if (floatingPlacement is not null && tableLayoutPlan.FloatingPosition is { } collisionPosition
-            && _colCount == 1)
+        if (floatingPlacement is not null && tableLayoutPlan.FloatingPosition is { } collisionPosition)
         {
             floatingPlacement = _floatingTablePlacements.Place(
                 _surfacePlan, floatingPlacement, running, rowHeights.Sum(), collisionPosition);

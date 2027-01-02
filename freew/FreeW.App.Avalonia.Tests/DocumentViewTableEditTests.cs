@@ -90,15 +90,18 @@ public sealed class DocumentViewTableEditTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Page_anchored_floating_tables_respect_overlap_setting(bool allowsOverlap)
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    [InlineData(false, 2)]
+    public async Task Page_anchored_floating_tables_respect_overlap_setting(bool allowsOverlap, int columns)
     {
         Rect[] cells = [];
         var ran = await OnUiThread(() =>
         {
             var document = TextDocument.CreateEmpty();
             document.Blocks.Clear();
+            document.Page.ColumnCount = columns;
             for (var index = 0; index < 2; index++)
             {
                 var table = Table.Create(1, 1);

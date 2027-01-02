@@ -61,7 +61,7 @@ public static class FloatingTableCollisionPlanner
         && double.IsFinite(rect.XDip + rect.WidthDip) && rect.XDip + rect.WidthDip > rect.XDip
         && double.IsFinite(rect.YDip + rect.HeightDip) && rect.YDip + rect.HeightDip > rect.YDip;
 
-    private static bool Intersects(DocumentFloatRect a, DocumentFloatRect b) =>
+    internal static bool Intersects(DocumentFloatRect a, DocumentFloatRect b) =>
         a.XDip < b.XDip + b.WidthDip && b.XDip < a.XDip + a.WidthDip
         && a.YDip < b.YDip + b.HeightDip && b.YDip < a.YDip + a.HeightDip;
 }
@@ -92,9 +92,36 @@ public sealed class FloatingTablePlacementSession
 
         var item = new FloatingTableCollisionItem(placement.AnchorPageIndex, rect, position.AllowsOverlap);
         var resolved = FloatingTableCollisionPlanner.ResolveNext(item, _placed);
-        // Do not move a table onto another page without repaginating its anchor.
+        // Prefer a free slot above the anchor if moving down would cross the page boundary.
         if (resolved.Rect.BottomDip > pageBottom)
-            resolved = item;
+        {
+            var candidate = rect;
+            while (true)
+            {
+                var nextY = candidate.YDip;
+                foreach (var prior in _placed)
+                {
+                    if (prior.PageIndex != item.PageIndex
+                        || (prior.AllowsOverlap != false && item.AllowsOverlap != false)
+                        || !FloatingTableCollisionPlanner.Intersects(candidate, prior.Rect))
+                        continue;
+                    nextY = Math.Min(nextY, prior.Rect.TopDip - candidate.HeightDip);
+                }
+
+                if (nextY == candidate.YDip)
+                {
+                    resolved = item with { Rect = candidate };
+                    break;
+                }
+                if (nextY < pageTop || !double.IsFinite(nextY))
+                {
+                    // No same-page slot exists; retain the authored placement.
+                    resolved = item;
+                    break;
+                }
+                candidate = candidate with { YDip = nextY };
+            }
+        }
         _placed.Add(resolved);
         return placement with { YDip = resolved.Rect.YDip };
     }

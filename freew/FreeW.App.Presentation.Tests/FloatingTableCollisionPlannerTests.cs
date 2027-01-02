@@ -27,6 +27,23 @@ public sealed class FloatingTableCollisionPlannerTests
     }
 
     [Fact]
+    public void PlacementSessionUsesSpaceAboveWhenDownwardMoveWouldCrossPageBottom()
+    {
+        var surface = DocumentViewLayoutPlanner.BuildSurfacePlan(
+            new PageSettings(), DocumentViewLayoutKind.PrintLayout, availableWidthDip: 816);
+        var position = new DocumentTableFloatingPositionPlan(
+            TableHorizontalAnchor.Page, TableVerticalAnchor.Page, 0, 0, null, null,
+            null, null, null, null, false);
+        var session = new FloatingTablePlacementSession();
+        var nominal = new DocumentFloatingObjectPlacementPlan(
+            20, surface.PageTopDip(0) + surface.PageHeightDip - 30, 0);
+
+        session.Place(surface, nominal, 50, 25, position).Should().Be(nominal);
+        session.Place(surface, nominal, 50, 25, position).YDip.Should().Be(nominal.YDip - 25);
+        session.Place(surface, nominal, 50, 25, position).YDip.Should().Be(nominal.YDip - 50);
+    }
+
+    [Fact]
     public void AllowsOverlapWhenBothSettingsPermitIt()
     {
         FloatingTableCollisionItem[] tables =
