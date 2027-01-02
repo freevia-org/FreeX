@@ -494,6 +494,71 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false, 0.75)]
+    [InlineData(true, 0.75)]
+    [InlineData(true, 1.5)]
+    public async Task ScreenPictureAnchors_MatchWorksheetGeometryWithFormulaColumns(bool showFormulas, double zoom)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var resources = new List<IDisposable>();
+            try
+            {
+                var workbook = window.Session.Workbook;
+                var sheet = window.Session.ActiveSheet;
+                var range = new GridRange(new CellAddress(sheet.Id, 5, 3), new CellAddress(sheet.Id, 12, 8));
+                window.Session.SelectRange(range);
+                window.Session.SetShowFormulas(showFormulas).Success.Should().BeTrue();
+                var anchor = new DrawingAnchorRange(
+                    new DrawingAnchorPoint(4, 5 * 9525, 5, 3 * 9525),
+                    new DrawingAnchorPoint(6, 12 * 9525, 7, 8 * 9525));
+                workbook.Slicers.Add(new SlicerModel { Name = "Anchored", SourceSheetName = sheet.Name, DrawingAnchor = anchor });
+                workbook.Timelines.Add(new TimelineModel { Name = "Anchored", SourceSheetName = sheet.Name, DrawingAnchor = anchor });
+                sheet.OleObjects.Add(new OleObjectModel { Anchor = anchor });
+                sheet.FormControls.Add(new FormControlModel
+                {
+                    Kind = FormControlKind.CheckBox,
+                    Anchor = new GridRange(new CellAddress(sheet.Id, 6, 5), new CellAddress(sheet.Id, 7, 6))
+                });
+                sheet.FormControls.Add(new FormControlModel { Kind = FormControlKind.CheckBox, AnchorOffsets = anchor });
+
+                ScreenPictureViewportPlanner.TryPlan(window.Session.ComputeRangeMetrics, range, zoom, 0, 0, out var plan).Should().BeTrue();
+                var viewport = window.Session.BuildScreenPictureViewport(plan);
+                var overlay = (Canvas)InvokePrivate(window, "CreateScreenPictureObjectOverlay", viewport, plan, zoom, resources)!;
+                var scale = showFormulas ? 2 : 1;
+                var colWidth = ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.DefaultColumnWidth);
+                var rowHeight = sheet.DefaultRowHeight;
+                var left = 2 * colWidth * scale;
+                var top = rowHeight;
+                var anchored = overlay.Children.Where(child =>
+                    (AutomationProperties.GetAutomationId(child) ?? string.Empty) is "SlicerAnchored" or "TimelineAnchored" ||
+                    child.GetType().Name == "OleObjectPreviewVisual").ToArray();
+                anchored.Should().HaveCount(3);
+                foreach (var visual in anchored)
+                {
+                    Canvas.GetLeft(visual).Should().BeApproximately((left + 5) * zoom, 0.01);
+                    Canvas.GetTop(visual).Should().BeApproximately((top + 3) * zoom, 0.01);
+                    visual.Width.Should().BeApproximately((2 * colWidth * scale + 7) * zoom, 0.01);
+                    visual.Height.Should().BeApproximately((2 * rowHeight + 5) * zoom, 0.01);
+                }
+                var controls = overlay.Children.OfType<FormControlVisual>().ToArray();
+                controls.Should().HaveCount(2);
+                Canvas.GetLeft(controls[0]).Should().BeApproximately(left * zoom, 0.01);
+                controls[0].Width.Should().BeApproximately(2 * colWidth * scale * zoom, 0.01);
+                Canvas.GetLeft(controls[1]).Should().BeApproximately((left + 5) * zoom, 0.01);
+            }
+            finally
+            {
+                foreach (var resource in resources)
+                    resource.Dispose();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     private static object? InvokePrivate(object target, string name, params object?[] args) =>
         target.GetType()
             .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
