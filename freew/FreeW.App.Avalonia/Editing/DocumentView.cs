@@ -11873,7 +11873,7 @@ public sealed partial class DocumentView : Control
                 continue;
             var format = ResolveRunFmt(run, paragraph);
             format = LinuxSymbolDisplay.Formatting(format, OperatingSystem.IsLinux());
-            if (format.SymbolFont == "Symbol")
+            if (format.SymbolFont is not null)
                 text = new string(text.Select(ch => LinuxSymbolDisplay.Glyph(ch, format, OperatingSystem.IsLinux())).ToArray());
             if (!DocumentRunFormattingResolver.HasAuthoredFontSize(_doc, paragraph, run)
                 && format.FontSizePt == _doc.DefaultRun.FontSizePt)
