@@ -1,5 +1,6 @@
 """Report Linux/WPF page differences; fail for missing or blank captures, not visual parity."""
 
+import json
 import sys
 from math import ceil
 from pathlib import Path
@@ -14,6 +15,13 @@ def load_page(path):
     background = Image.new("RGBA", rgba.size, "white")
     background.alpha_composite(rgba)
     return background.convert("RGB")
+
+
+def read_page_count(path):
+    count = json.loads(path.read_text(encoding="utf-8-sig"))["actualPageCount"]
+    if type(count) is not int or count < 1:
+        raise ValueError(f"{path}: invalid actual page count {count!r}")
+    return count
 
 
 def ink_bounds(image):
@@ -88,14 +96,16 @@ def main():
     fixtures = Path(__file__).with_name("visual-parity-fixtures.txt").read_text().splitlines()
     print("### FreeW Linux vs WPF page captures\n")
     print("Requested pages are compared individually. WPF is resized to the Linux raster for pixel metrics; differences are diagnostic, not a parity pass.\n")
-    print("| Fixture | WPF size | Linux size | Mean channel delta | Ink bounds WPF / Linux | Band shift median / max (px) | Unmatched WPF / Linux |")
-    print("| --- | --- | --- | ---: | --- | ---: | ---: |")
+    print("| Fixture | Actual pages WPF / Linux | WPF size | Linux size | Mean channel delta | Ink bounds WPF / Linux | Band shift median / max (px) | Unmatched WPF / Linux |")
+    print("| --- | ---: | --- | --- | ---: | --- | ---: | ---: |")
     for entry in fixtures:
         fixture, _, count = entry.partition("|")
         pages = int(count) if count else 1
         if pages < 1:
             raise ValueError(f"{fixture}: invalid page count")
         stem = Path(fixture).stem
+        wpf_count = read_page_count(reference / stem / f"{stem}.pagination.json")
+        linux_count = read_page_count(linux / stem / "pagination.json")
         captures = list((linux / stem).glob("*.png"))
         if len(captures) != pages:
             raise ValueError(f"{stem}: expected {pages} Linux pages, found {len(captures)}")
@@ -111,7 +121,7 @@ def main():
             delta = ImageStat.Stat(ImageChops.difference(resized, actual)).mean
             shifts, missing_ref, missing_actual = band_displacements(ink_bands(resized), ink_bands(actual))
             shift = f"{median(shifts):+.1f} / {max(map(abs, shifts)):.1f}" if shifts else "n/a"
-            print(f"| {stem} p{page} | {wpf.size} | {actual.size} | {sum(delta) / 3:.2f} | {wpf_bounds} / {linux_bounds} | {shift} | {missing_ref} / {missing_actual} |")
+            print(f"| {stem} p{page} | {wpf_count} / {linux_count} | {wpf.size} | {actual.size} | {sum(delta) / 3:.2f} | {wpf_bounds} / {linux_bounds} | {shift} | {missing_ref} / {missing_actual} |")
 
 
 if __name__ == "__main__":

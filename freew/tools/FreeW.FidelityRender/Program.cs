@@ -42,6 +42,7 @@ var autoSoftwareFallback = false;
 var reviewMarkup = false;
 var generateFixtures = false;
 var generateF2Corpus = false;
+var paginationReport = false;
 var filteredArgs = new List<string>();
 foreach (var a in args)
 {
@@ -52,6 +53,7 @@ foreach (var a in args)
     else if (a == "--review-markup") reviewMarkup = true;
     else if (a == "--generate-fixtures") generateFixtures = true;
     else if (a == "--generate-f2-corpus") generateF2Corpus = true;
+    else if (a == "--pagination-report") paginationReport = true;
     else filteredArgs.Add(a);
 }
 args = filteredArgs.ToArray();
@@ -91,7 +93,7 @@ int maxPages = args.Length > 2 && int.TryParse(args[2], out var mp) ? Math.Max(1
 
 int exit = 0;
 var sta = new Thread(() => exit = composite
-    ? RunComposite(input, outDir, maxPages, softwareFallback, autoSoftwareFallback, reviewMarkup)
+    ? RunComposite(input, outDir, maxPages, softwareFallback, autoSoftwareFallback, reviewMarkup, paginationReport)
     : RunBare(input, outDir, maxPages));
 sta.SetApartmentState(ApartmentState.STA);
 sta.Start();
@@ -102,7 +104,7 @@ return exit;
 // COMPOSITE render path — composites all layers the live app shows
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════
 
-static int RunComposite(string input, string outDir, int maxPages, bool softwareFallback, bool autoSoftwareFallback, bool reviewMarkup)
+static int RunComposite(string input, string outDir, int maxPages, bool softwareFallback, bool autoSoftwareFallback, bool reviewMarkup, bool paginationReport)
 {
     Directory.CreateDirectory(outDir);
 
@@ -144,7 +146,7 @@ static int RunComposite(string input, string outDir, int maxPages, bool software
         try
         {
             var doc = DocxReader.Read(file);
-            RenderDocumentComposite(doc, name, outDir, maxPages, evidence, wpfRenderTargetFailure, reviewMarkup);
+            RenderDocumentComposite(doc, name, outDir, maxPages, evidence, wpfRenderTargetFailure, reviewMarkup, paginationReport);
         }
         catch (Exception ex)
         {
@@ -181,7 +183,8 @@ static void RenderDocumentComposite(
     int maxPages,
     List<FreeWVisualEvidenceRow> evidence,
     string? wpfRenderTargetFailure,
-    bool reviewMarkup)
+    bool reviewMarkup,
+    bool paginationReport)
 {
     const double DedicatedEndnoteOverflowTopAdjustmentDip = 8.0;
     // Calibrated against the cached Word page: the WPF note bitmap's measured height differs
@@ -486,6 +489,9 @@ static void RenderDocumentComposite(
     }
 
     var actualPageCountWithEndnotes = actualPageCount + (requiresDedicatedEndnotePage ? 1 : 0);
+    if (paginationReport)
+        File.WriteAllText(Path.Combine(outDir, name + ".pagination.json"),
+            System.Text.Json.JsonSerializer.Serialize(new { actualPageCount = actualPageCountWithEndnotes }));
     int bodyPageCount = Math.Min(actualPageCount, maxPages);
     int pageCount = Math.Min(actualPageCountWithEndnotes, maxPages);
     var footnoteIdsByPaginatorPage = doc.Footnotes.Count > 0

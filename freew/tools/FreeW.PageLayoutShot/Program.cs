@@ -34,6 +34,7 @@ var positionalArgs = new List<string>();
 string? inputDocxPath = null;
 var inputPageCount = 1;
 string? inputOutputStem = null;
+var inputPaginationReport = false;
 for (var i = 0; i < args.Length; i++)
 {
     if (string.Equals(args[i], "--scenario", StringComparison.OrdinalIgnoreCase))
@@ -83,6 +84,12 @@ for (var i = 0; i < args.Length; i++)
         continue;
     }
 
+    if (string.Equals(args[i], "--input-pagination-report", StringComparison.OrdinalIgnoreCase))
+    {
+        inputPaginationReport = true;
+        continue;
+    }
+
     positionalArgs.Add(args[i]);
 }
 
@@ -107,7 +114,7 @@ Dispatcher.UIThread.Post(() =>
 {
     try
     {
-        exitCode = RenderAll(outDir, inputDocxCapture);
+        exitCode = RenderAll(outDir, inputDocxCapture, inputPaginationReport);
     }
     catch (Exception ex)
     {
@@ -124,11 +131,11 @@ Dispatcher.UIThread.RunJobs();
 done.Wait();
 return exitCode;
 
-static int RenderAll(string outDir, InputDocxCaptureOptions? inputDocxCapture)
+static int RenderAll(string outDir, InputDocxCaptureOptions? inputDocxCapture, bool inputPaginationReport)
 {
     Directory.CreateDirectory(outDir);
     if (inputDocxCapture is not null)
-        return RenderInputDocx(outDir, inputDocxCapture);
+        return RenderInputDocx(outDir, inputDocxCapture, inputPaginationReport);
 
     var printPath = Path.GetFullPath(Path.Combine(outDir, "freew_print_layout.png"));
     var webPath   = Path.GetFullPath(Path.Combine(outDir, "freew_web_layout.png"));
@@ -666,10 +673,23 @@ static int RenderAll(string outDir, InputDocxCaptureOptions? inputDocxCapture)
     return 0;
 }
 
-static int RenderInputDocx(string outDir, InputDocxCaptureOptions input)
+static int RenderInputDocx(string outDir, InputDocxCaptureOptions input, bool paginationReport)
 {
     var evidence = new List<FreeWVisualEvidenceRow>();
     var sourceDocument = DocxReader.Read(input.FullPath);
+    if (paginationReport)
+    {
+        // Measure the full document, not the isolated section surfaces used for capture.
+        var fullView = new DocumentView();
+        fullView.LoadDocument(sourceDocument);
+        fullView.ViewMode = DocumentViewMode.PrintLayout;
+        fullView.Measure(new Size(960, 1200));
+        fullView.Arrange(new Rect(0, 0, 960, 1200));
+        fullView.UpdateLayout();
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+        File.WriteAllText(Path.Combine(outDir, "pagination.json"),
+            System.Text.Json.JsonSerializer.Serialize(new { actualPageCount = fullView.PageCount }));
+    }
     for (var pageNumber = 1; pageNumber <= input.PageCount; pageNumber++)
     {
         var outputPath = VisualEvidenceOutputPath(outDir, input.ScenarioId, pageNumber);
