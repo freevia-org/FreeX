@@ -11,6 +11,41 @@ namespace FreeX.App.Services.Tests;
 public sealed class ChartErrorBarRangeResolverTests
 {
     [Fact]
+    public void QuotedSheetNamesWithCommasResolveLiveWithoutTreatingUnionsAsSingleRanges()
+    {
+        var workbook = new Workbook("Quoted references");
+        var host = workbook.AddSheet("Data");
+        var errors = workbook.AddSheet("Q1, O'Brien");
+        errors.SetCell(new CellAddress(errors.Id, 1, 1), new NumberValue(2));
+        errors.SetCell(new CellAddress(errors.Id, 2, 1), new NumberValue(5));
+        const string cache = "<numCache><pt idx=\"0\"><v>99</v></pt></numCache>";
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line, DataRange = GridRange.Parse("A1:B2", host.Id), ShowErrorBars = true,
+            SeriesErrorBars = [new ChartSeriesErrorBars
+            {
+                SeriesIndex = 0, Kind = ChartErrorBarKind.Custom,
+                PlusRangeFormula = "'Q1, O''Brien'!$A$1:$A$2", PlusRangeCacheXml = cache,
+                MinusRangeFormula = "Data!$A$1,Data!$A$2", MinusRangeCacheXml = cache
+            }]
+        };
+        var request = new ChartLayoutRequest
+        {
+            Chart = chart, Categories = ["A", "B"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] }],
+            PlotArea = new PlotRect(0, 0, 400, 300), TextMeasurer = new Measurer()
+        };
+
+        var resolved = ChartErrorBarRangeResolver.Apply(workbook, request).Chart.SeriesErrorBars.Single();
+        Assert.Equal(new double[] { 2, 5 }, ChartRenderPolicyPlanner.ParseErrorBarRangeCache(resolved.PlusRangeCacheXml));
+        Assert.Equal(cache, resolved.MinusRangeCacheXml);
+        errors.SetCell(new CellAddress(errors.Id, 2, 1), new NumberValue(8));
+        var updated = ChartErrorBarRangeResolver.Apply(workbook, request).Chart.SeriesErrorBars.Single();
+        Assert.Equal(new double[] { 2, 8 }, ChartRenderPolicyPlanner.ParseErrorBarRangeCache(updated.PlusRangeCacheXml));
+        Assert.Equal(cache, chart.SeriesErrorBars.Single().PlusRangeCacheXml);
+    }
+
+    [Fact]
     public void CustomRangesTrackWorkbookEditsAndKeepSourcePointIndexes()
     {
         var workbook = new Workbook("Error bars");
