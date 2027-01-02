@@ -22,8 +22,8 @@ if ($HiddenWord) { $command += ' -HiddenWord' }
 if ($TracePath) { $command += ' -TracePath ' + (Quote-CommandLiteral $TracePath) }
 $command += '; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }; exit 0'
 
-$exe = Join-Path $PSHOME 'powershell.exe'
-if (-not (Test-Path -LiteralPath $exe)) { $exe = Join-Path $PSHOME 'pwsh.exe' }
+$shell = if ($PSVersionTable.PSEdition -eq 'Desktop') { 'powershell' } else { 'pwsh' }
+$exe = (Get-Command $shell -CommandType Application | Select-Object -First 1).Source
 $start = New-Object System.Diagnostics.ProcessStartInfo
 $start.FileName = $exe
 $start.UseShellExecute = $false
