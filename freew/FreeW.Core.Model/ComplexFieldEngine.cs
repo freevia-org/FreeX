@@ -622,13 +622,10 @@ public static class ComplexFieldEngine
         return value is null ? cached : ApplyTextGeneralFormats(value, field.Instruction);
     }
 
-    private static string? ResolveRelativeRefNumber(TextDocument document, string name, int sourceBlock)
+    private static string? ResolveRelativeRefNumber(TextDocument document, string name, Paragraph source)
     {
         if (BookmarkPageResolution.Find(document, name) is not { StoryKind: DocumentFieldStoryKind.MainDocument } target
-            || target.BlockIndex < 0 || target.BlockIndex >= document.Blocks.Count
-            || !ReferenceEquals(document.Blocks[target.BlockIndex], target.Paragraph)
-            || sourceBlock < 0 || sourceBlock >= document.Blocks.Count
-            || document.Blocks[sourceBlock] is not Paragraph source)
+            || DocumentBodyParagraphs.AddressOf(document, source) is null)
             return null;
 
         var targetFormat = target.Paragraph.Formatting;
@@ -648,13 +645,13 @@ public static class ComplexFieldEngine
                 || (pattern is not null && pattern != dotted && pattern != dotted + "."))
                 return null;
         }
-        var targetNumber = CrossReferences.AuthoredHeadingNumber(document, target.BlockIndex, false);
+        var targetNumber = CrossReferences.ParagraphNumberAt(document, target.Paragraph, fullNumber: true);
         if (string.IsNullOrEmpty(targetNumber))
             return null;
         if (sourceFormat.ListKind != ListKind.MultiLevel
             || !ReferenceEquals(sourceFormat.ImportedMultiLevelList, definition))
             return targetNumber;
-        var sourceNumber = CrossReferences.AuthoredHeadingNumber(document, sourceBlock, false);
+        var sourceNumber = CrossReferences.ParagraphNumberAt(document, source, fullNumber: true);
         if (string.IsNullOrEmpty(sourceNumber))
             return targetNumber;
         var sourceParts = sourceNumber.Split('.');
@@ -1179,10 +1176,9 @@ public static class ComplexFieldEngine
         if (HasSwitch(field.Instruction, 'r') && !HasSwitch(field.Instruction, 'w'))
         {
             var (paragraph, index) = FindOwningParagraphAndRunIndex(document, blockIndex, run, sourcePosition);
-            if (blockIndex < 0 || blockIndex >= document.Blocks.Count
-                || !ReferenceEquals(document.Blocks[blockIndex], paragraph))
+            if (paragraph is null)
                 return cached;
-            var relative = ResolveRelativeRefNumber(document, name, blockIndex);
+            var relative = ResolveRelativeRefNumber(document, name, paragraph);
             if (relative is null)
                 return cached;
             if (!HasSwitch(field.Instruction, 'p'))
