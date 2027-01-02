@@ -112,6 +112,32 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
                     Canvas.GetLeft(viewbox).Should().BeApproximately(17 * zoom, 0.001);
                     Canvas.GetTop(viewbox).Should().BeApproximately(23 * zoom, 0.001);
                 }
+                var originalLeft = chart.Left;
+                var displayOptions = GetLiveOptions(window);
+                var originalObjectDisplay = displayOptions.ObjectsDisplay;
+                try
+                {
+                    window.Session.SetShowFormulas(true).Success.Should().BeTrue();
+                    chart.Left = originLeft * 2 + 17;
+                    var formulaViewport = window.Session.BuildScreenPictureViewport(plan);
+                    foreach (var display in new[] { AppOptionsObjectDisplay.All, AppOptionsObjectDisplay.Placeholders })
+                    {
+                        displayOptions.ObjectsDisplay = display;
+                        var formulaOverlay = (Canvas)InvokePrivate(window, "CreateScreenPictureObjectOverlay",
+                            formulaViewport, plan, 1d, ownedResources)!;
+                        var formulaChart = formulaOverlay.Children.Single(child =>
+                            (AutomationProperties.GetAutomationId(child) ?? string.Empty).StartsWith(
+                                display == AppOptionsObjectDisplay.All ? "ScreenPictureChart" : "ScreenPicturePlaceholderChart",
+                                StringComparison.Ordinal));
+                        Canvas.GetLeft(formulaChart).Should().BeApproximately(17, 0.001);
+                    }
+                }
+                finally
+                {
+                    displayOptions.ObjectsDisplay = originalObjectDisplay;
+                    chart.Left = originalLeft;
+                    window.Session.SetShowFormulas(false);
+                }
                 var shapeVisual = overlay.Children.Single(child =>
                     (AutomationProperties.GetAutomationId(child) ?? string.Empty)
                     .StartsWith("ScreenPictureDrawingObjectShape", StringComparison.Ordinal));

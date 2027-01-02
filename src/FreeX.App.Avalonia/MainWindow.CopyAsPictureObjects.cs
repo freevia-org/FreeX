@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         double zoomFactor)
     {
         var sheet = _session.ActiveSheet;
-        var chartOriginLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, plan.Range.Start.Col - 1);
+        var chartOriginLeft = ScreenPictureChartOriginLeft(sheet, plan.Range);
         var chartOriginTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, plan.Range.Start.Row - 1);
 
         var index = 1;
@@ -354,7 +354,7 @@ public sealed partial class MainWindow
 
         // Chart Left/Top are stored in sheet coordinates. The offscreen surface begins at the
         // selected range's top-left, so translate charts into that local frame before clipping.
-        var originLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, plan.Range.Start.Col - 1);
+        var originLeft = ScreenPictureChartOriginLeft(sheet, plan.Range);
         var originTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, plan.Range.Start.Row - 1);
         var accessors = new Dictionary<(SheetId SheetId, bool IncludeHidden), ChartLayoutRequestBuilder.ChartCellValueAccessor>();
 
@@ -413,6 +413,9 @@ public sealed partial class MainWindow
 
         return visuals;
     }
+
+    private double ScreenPictureChartOriginLeft(Sheet sheet, GridRange range) =>
+        ChartAnchorGeometry.SumColumnPixels(sheet, 1, range.Start.Col - 1) * (_session.IsShowingFormulas ? 2 : 1);
 
     private void AddScreenPictureSlicerTimelineVisuals(Canvas overlay, ViewportModel viewport, double zoomFactor)
     {
