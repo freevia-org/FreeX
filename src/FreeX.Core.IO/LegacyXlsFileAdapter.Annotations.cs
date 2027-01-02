@@ -12,22 +12,15 @@ public sealed partial class LegacyXlsFileAdapter
     private sealed record LegacyAnnotationSnapshot(
         Dictionary<(int Row, int Col), HSSFComment> Comments,
         List<LegacyLink> Links,
-        HashSet<(int Row, int Col)> ObservedCells,
         bool DrawingKept = false);
 
     private static LegacyAnnotationSnapshot CaptureLegacyAnnotations(HSSFSheet sheet, bool drawingKept = false)
     {
         // The drawing is not read at all: reading it is what makes NPOI rewrite it.
         if (drawingKept)
-            return new([], ReadLegacyLinks(sheet), [], DrawingKept: true);
+            return new([], ReadLegacyLinks(sheet), DrawingKept: true);
 
         var comments = new Dictionary<(int, int), HSSFComment>();
-        var observed = new HashSet<(int, int)>();
-        void Observe(int row, int col)
-        {
-            if (sheet.GetRow(row)?.GetCell(col) is not null)
-                observed.Add((row, col));
-        }
 
         // Enumerate annotation records once; querying every cell scans BIFF records repeatedly.
         foreach (var comment in (sheet.DrawingPatriarch is null
@@ -35,12 +28,9 @@ public sealed partial class LegacyXlsFileAdapter
                      : sheet.GetCellComments().Values.OfType<HSSFComment>()))
         {
             if (!string.IsNullOrWhiteSpace(comment.String?.String))
-            {
                 comments[(comment.Row, comment.Column)] = comment;
-                Observe(comment.Row, comment.Column);
-            }
         }
-        return new(comments, ReadLegacyLinks(sheet), observed);
+        return new(comments, ReadLegacyLinks(sheet));
     }
 
     private static void WriteLegacyAnnotations(
@@ -74,8 +64,10 @@ public sealed partial class LegacyXlsFileAdapter
 
         foreach (var (position, comment) in source.Comments)
         {
-            if (protectedComments.Contains(position) ||
-                (!source.ObservedCells.Contains(position) && !comments.ContainsKey(position)))
+            // Every note of the file is in the model, also one on a cell the file has no record for
+            // (see LoadNotesWithoutCells), so a note the model no longer has there was deleted or
+            // moved away, as by inserting rows above it.
+            if (protectedComments.Contains(position))
                 continue;
             if (!comments.TryGetValue(position, out var desired))
             {

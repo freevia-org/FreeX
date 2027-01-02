@@ -277,6 +277,13 @@ internal static class XlsxLegacyCommentPreserver
         // custom authors survive the shift (mirrors PreserveReconciledVmlDrawing's shift-aware
         // fallback pass for the VML side).
         var unmatchedSourceEntries = new List<(XElement Element, string PlainText, CellAddress OldAddress)>();
+        // A source entry whose address now holds a note with other text: either that note was
+        // edited in place, or an insert or delete moved another note onto the address while this
+        // entry's own note moved on (a note on C5 and one on C6, then a row inserted above). It is
+        // matched by text first, like an entry whose address lost its note, and kept at its own
+        // address only when neither its note nor another source entry turned up there.
+        var changedAtAddressEntries = new List<(XElement Element, string ModelText, CellAddress Address)>();
+        var pairedSourceElements = new HashSet<XElement>();
 
         foreach (var (sourceRef, sourceElement) in sourceCommentElements)
         {
@@ -311,6 +318,15 @@ internal static class XlsxLegacyCommentPreserver
             {
                 unmatchedSourceEntries.Add((sourceElement, ReadCommentPlainText(sourceElement, workbookNs), address));
                 continue; // note was deleted (or shifted — resolved in the fallback pass below)
+            }
+
+            var sourceText = ReadCommentPlainText(sourceElement, workbookNs);
+            if (!string.Equals(sourceText, modelText, StringComparison.Ordinal))
+            {
+                sourceRefsHandled.Remove(sourceRef);
+                unmatchedSourceEntries.Add((sourceElement, sourceText, address));
+                changedAtAddressEntries.Add((sourceElement, modelText, address));
+                continue;
             }
 
             consumedAddresses.Add(address);
@@ -357,6 +373,7 @@ internal static class XlsxLegacyCommentPreserver
                     consumedAddresses.Add(candidateAddress);
                     sourceRefsHandled.Add(candidateAddress.ToA1());
 
+                    pairedSourceElements.Add(sourceGroupEntries[i].Element);
                     var shiftedEntry = new XElement(sourceGroupEntries[i].Element);
                     shiftedEntry.SetAttributeValue("ref", candidateAddress.ToA1());
                     reconciledEntries.Add(ReconcileCommentEntry(
@@ -364,6 +381,19 @@ internal static class XlsxLegacyCommentPreserver
                     matchedCount++;
                 }
             }
+        }
+
+        // A note edited in place keeps its entry (author, and the formatting of unchanged text is
+        // rewritten as plain text as before), unless a moved note took its address. An entry
+        // whose own note moved elsewhere leaves a new note at its address to the new-note path.
+        foreach (var (element, modelText, address) in changedAtAddressEntries)
+        {
+            if (pairedSourceElements.Contains(element) || !consumedAddresses.Add(address))
+                continue;
+            sourceRefsHandled.Add(address.ToA1());
+            reconciledEntries.Add(ReconcileCommentEntry(
+                element, modelText, address, sheet, sourceAuthors, reconciledAuthors, workbookNs));
+            matchedCount++;
         }
 
         // Require at least one source entry to be usable.

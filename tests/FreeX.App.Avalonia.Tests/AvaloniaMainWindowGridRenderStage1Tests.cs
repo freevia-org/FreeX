@@ -79,6 +79,44 @@ public sealed class AvaloniaMainWindowGridRenderStage1Tests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task CenterAcrossSelection_ProjectsFrozenAndScrolledBandsSeparately()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("AcrossFrozen");
+                sheet.FrozenCols = 2;
+                var styleId = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    HorizontalAlignment = HorizontalAlignment.CenterAcrossSelection
+                });
+                var address = new CellAddress(sheet.Id, 1, 1);
+                sheet.SetCell(address, new TextValue("Centered title"));
+                sheet.GetCell(address)!.StyleId = styleId;
+                for (uint col = 2; col <= 8; col++)
+                    sheet.SetStyleOnly(1, col, styleId);
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.UpdateViewportSize(300, 600);
+                window.Session.SetViewportOrigin(1, 5);
+
+                var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+                var overlays = grid.Children.OfType<Border>().Where(child => child.ZIndex == 51).ToArray();
+                overlays.Should().HaveCount(2, "each visible frozen or scrolling band needs its own clipped projection");
+                foreach (var overlay in overlays)
+                    FindDescendants(overlay).OfType<TextBlock>().Single().Text.Should().Be("Centered title");
+                global::Avalonia.Controls.Grid.GetColumnSpan(overlays[0]).Should().Be(2);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(4, true)]
     [InlineData(30, false)]

@@ -615,6 +615,7 @@ public sealed partial class XlsxFileAdapter
                 }
             }
 
+            Dictionary<CellAddress, IReadOnlyList<CellTextRun>>? resolvedCommentRuns = null;
             foreach (var (address, commentText) in sheet.Comments)
             {
                 try
@@ -637,7 +638,7 @@ public sealed partial class XlsxFileAdapter
                     {
                         xlComment.Author = string.Empty;
                     }
-                    if (sheet.GetCommentRuns(address) is { } commentRuns)
+                    if ((resolvedCommentRuns ??= sheet.ResolveCommentRuns()).GetValueOrDefault(address) is { } commentRuns)
                         AddCommentRuns(xlComment, commentRuns);
                     else
                         xlComment.AddText(XmlTextSanitizer.Sanitize(commentText));

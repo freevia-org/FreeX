@@ -2,6 +2,30 @@ namespace FreeW.Core.Model.Tests;
 
 public sealed class LinkedTextBoxCommandTests
 {
+    [Fact]
+    public void Link_RejectsTextlessObjectsAndAnnotationsInTargetWithoutLosingThem()
+    {
+        var doc = new TextDocument();
+        var owner = Shape.TextBoxWith("story", 100, 40);
+        var target = Shape.TextBoxWith("", 100, 40);
+        owner.Placement = target.Placement = new() { Wrapping = ImageWrapping.Square };
+        var paragraph = new Paragraph { Runs = { Run.FromShape(owner), Run.FromShape(target) } };
+        doc.Blocks.Add(paragraph);
+        var embedded = Run.FromShape(new Shape(ShapeKind.Rectangle, 10, 10));
+        target.TextParagraphs[0].Runs.Add(embedded);
+        var context = new Context(doc);
+        var command = new LinkTextBoxesCommand(0, 0, 0, 1);
+        command.HasEffect(context).Should().BeFalse();
+        command.Apply(context);
+        target.TextParagraphs[0].Runs.Should().Contain(embedded);
+        target.LinkedTextBox.Should().BeNull();
+
+        target.TextParagraphs[0].Runs.Remove(embedded);
+        target.TextParagraphs[0].BookmarkNames.Add("anchor");
+        command.HasEffect(context).Should().BeFalse();
+        target.TextParagraphs[0].BookmarkNames.Should().ContainSingle().Which.Should().Be("anchor");
+    }
+
     private sealed class Context(TextDocument document) : IDocumentCommandContext
     {
         public TextDocument Document => document;

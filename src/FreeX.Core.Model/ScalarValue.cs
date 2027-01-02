@@ -171,6 +171,32 @@ public sealed record RangeValue(ScalarValue[,] Cells, uint StartRow = 1, uint St
     public int RowCount => Cells.GetLength(0);
     public int ColCount => Cells.GetLength(1);
 
+    private readonly int _referenceRowCount;
+    private readonly int _referenceColCount;
+
+    /// <summary>
+    /// The height of the worksheet reference the cells were read from. A reference that reaches
+    /// past the sheet's used range, such as A:A, a whole sheet, or an OFFSET or INDIRECT of one,
+    /// holds only the cells up to the used range: every cell after them is blank. ROWS, INDEX
+    /// and COUNTIF go by the reference's own size, as Excel does. Equal to <see cref="RowCount"/>
+    /// when all of the reference's cells are held.
+    /// </summary>
+    public int ReferenceRowCount
+    {
+        get => Math.Max(_referenceRowCount, RowCount);
+        init => _referenceRowCount = value;
+    }
+
+    /// <summary>The width of the worksheet reference; see <see cref="ReferenceRowCount"/>.</summary>
+    public int ReferenceColCount
+    {
+        get => Math.Max(_referenceColCount, ColCount);
+        init => _referenceColCount = value;
+    }
+
+    /// <summary>The blank cells of the reference that are not held in <see cref="Cells"/>.</summary>
+    public long OmittedBlankCellCount => (long)ReferenceRowCount * ReferenceColCount - (long)RowCount * ColCount;
+
     /// <summary>Get a value by 1-based row and column index.</summary>
     public ScalarValue At(int row1, int col1) => Cells[row1 - 1, col1 - 1];
 

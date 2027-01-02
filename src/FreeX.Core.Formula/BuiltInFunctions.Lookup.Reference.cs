@@ -47,14 +47,14 @@ public static partial class BuiltInFunctions
     private static ScalarValue Rows(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue rv) return new NumberValue(rv.RowCount);
+        if (args[0] is RangeValue rv) return new NumberValue(rv.ReferenceRowCount);
         return new NumberValue(1);
     }
 
     private static ScalarValue Columns(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue rv) return new NumberValue(rv.ColCount);
+        if (args[0] is RangeValue rv) return new NumberValue(rv.ReferenceColCount);
         return new NumberValue(1);
     }
 

@@ -973,18 +973,54 @@ public sealed partial class Sheet
     /// <summary>
     /// The formatting runs of a note's text (a bold author line, a word in color), keyed by address,
     /// as read from the file, so a save in another format keeps them. They apply only while their
-    /// text is still the note's text (see <see cref="GetCommentRuns"/>): a note edited or moved in
-    /// FreeX is written as plain text, as before.
+    /// text is still the note's text (see <see cref="ResolveCommentRuns"/>): a note edited in FreeX
+    /// is written as plain text, as before.
     /// </summary>
     public Dictionary<CellAddress, IReadOnlyList<CellTextRun>> CommentRuns { get; } = [];
 
     /// <summary>The note's formatting runs, or null when it has none or its text has changed.</summary>
     public IReadOnlyList<CellTextRun>? GetCommentRuns(CellAddress address) =>
-        CommentRuns.TryGetValue(address, out var runs) && runs.Count > 0 &&
-        Comments.TryGetValue(address, out var text) &&
-        string.Equals(string.Concat(runs.Select(run => run.Text)), text, StringComparison.Ordinal)
-            ? runs
-            : null;
+        ResolveCommentRuns().GetValueOrDefault(address);
+
+    /// <summary>
+    /// Every note's formatting runs, by the note's address. Runs stay keyed where the note was
+    /// read, while inserting, deleting, sorting or moving cells moves the note itself, as Excel
+    /// moves a note with its formatting. So a note whose own address holds no runs for its text
+    /// takes the runs left behind at an address that no longer holds their text, when exactly one
+    /// such set of runs spells the note's text.
+    /// </summary>
+    public Dictionary<CellAddress, IReadOnlyList<CellTextRun>> ResolveCommentRuns()
+    {
+        var resolved = new Dictionary<CellAddress, IReadOnlyList<CellTextRun>>();
+        if (CommentRuns.Count == 0)
+            return resolved;
+
+        // Runs whose note has moved away or changed, by their text; null where two differ.
+        var leftBehind = new Dictionary<string, IReadOnlyList<CellTextRun>?>(StringComparer.Ordinal);
+        foreach (var (address, runs) in CommentRuns)
+        {
+            if (runs.Count == 0)
+                continue;
+            var runText = string.Concat(runs.Select(run => run.Text));
+            if (Comments.TryGetValue(address, out var text) && string.Equals(text, runText, StringComparison.Ordinal))
+            {
+                resolved[address] = runs;
+                continue;
+            }
+            leftBehind[runText] = !leftBehind.TryGetValue(runText, out var other) ? runs
+                : other is not null && other.SequenceEqual(runs) ? other
+                : null;
+        }
+
+        if (leftBehind.Count == 0)
+            return resolved;
+        foreach (var (address, text) in Comments)
+        {
+            if (!resolved.ContainsKey(address) && leftBehind.TryGetValue(text, out var moved) && moved is not null)
+                resolved[address] = moved;
+        }
+        return resolved;
+    }
 
     /// <summary>Threaded cell comments keyed by address.</summary>
     public Dictionary<CellAddress, ThreadedComment> ThreadedComments { get; } = [];

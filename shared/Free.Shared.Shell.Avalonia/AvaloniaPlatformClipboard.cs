@@ -241,6 +241,25 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
                     firstError ??= ex;
                 }
 
+                if (image is null)
+                {
+                    try
+                    {
+                        // Linux clipboard owners can offer image/png without a bitmap flavor.
+                        var png = await transfer.TryGetValueAsync(PngMimeFormat);
+                        if (png is not null && HasPngSignature(png))
+                            image = new PlatformClipboardImage(png);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        firstError ??= ex;
+                    }
+                }
+
                 try
                 {
                     // A native bitmap can fail independently of the encoded application flavor.
@@ -344,6 +363,9 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
     /// </summary>
     public static readonly DataFormat<byte[]> OriginalPngFormat =
         DataFormat.CreateBytesApplicationFormat("Free.Shared.Clipboard.OriginalPng");
+
+    public static readonly DataFormat<byte[]> PngMimeFormat =
+        DataFormat.CreateBytesPlatformFormat("image/png");
 
     /// <summary>
     /// True when the bytes start with the 8-byte PNG signature.
