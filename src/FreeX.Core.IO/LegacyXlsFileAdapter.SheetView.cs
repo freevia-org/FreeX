@@ -84,8 +84,9 @@ public sealed partial class LegacyXlsFileAdapter
                 KeepOneSelection(target);
             }
 
-            if (model.FrozenRows == 0 && model.FrozenCols == 0 && model.SplitRow is null &&
-                model.SplitColumn is null && model.UnalignedSplitPane is null)
+            // WINDOW2 keeps the first cell of the window, or of its upper left pane when it is
+            // split, as the sheetView's topLeftCell does in .xlsx.
+            if (model.FrozenRows == 0 && model.FrozenCols == 0)
             {
                 if (current.ViewTopRow != model.ViewTopRow && (model.ViewTopRow ?? 1) <= BiffMaxRows)
                     target.TopRow = (short)((model.ViewTopRow ?? 1) - 1);

@@ -1532,6 +1532,22 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
             sheet.SplitRow = ToModelIndex(pane.HorizontalSplitTopRow);
         if (pane.VerticalSplitPosition > 0 && pane.VerticalSplitLeftColumn >= 0)
             sheet.SplitColumn = ToModelIndex(pane.VerticalSplitLeftColumn);
+
+        // The PANE record keeps a split in twips, as .xlsx keeps xSplit/ySplit, and the first
+        // cell of the lower right pane. Both are kept beside the split row and column the grid
+        // shows, so an .xlsx or .xlsb save places the split bars and scrolls the panes where
+        // Excel does, not at the boundaries of the rows and columns. Moving or removing the
+        // split in FreeX clears them.
+        var x = (ushort)pane.VerticalSplitPosition;
+        var y = (ushort)pane.HorizontalSplitPosition;
+        if (x > 0 || y > 0)
+        {
+            var topLeft = ToA1(sheet.Id, Math.Max(0, (int)(ushort)pane.HorizontalSplitTopRow), Math.Max(0, (int)(ushort)pane.VerticalSplitLeftColumn));
+            var active = ToPaneName((byte)pane.ActivePane);
+            sheet.UnalignedSplitPane = new WorksheetSplitPaneGeometry(
+                x > 0 ? x : null, y > 0 ? y : null, topLeft,
+                string.Equals(active, "topLeft", StringComparison.Ordinal) ? null : active);
+        }
     }
 
     private static void LoadPrintTitles(ISheet sourceSheet, Sheet sheet)
@@ -1603,10 +1619,13 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
         sheet.ShowHeadings = sourceSheet.DisplayRowColHeadings;
         sheet.ShowFormulas = sourceSheet.DisplayFormulas;
         sheet.ShowZeros = sourceSheet.DisplayZeros;
-        if (sourceSheet.TopRow > 0)
-            sheet.ViewTopRow = ToModelIndex(sourceSheet.TopRow);
-        if (sourceSheet.LeftCol > 0)
-            sheet.ViewLeftCol = ToModelIndex(sourceSheet.LeftCol);
+        // The first cell of the window is one cell: a window scrolled down only still starts in
+        // column A, which .xlsx's topLeftCell needs to name.
+        if (sourceSheet.TopRow > 0 || sourceSheet.LeftCol > 0)
+        {
+            sheet.ViewTopRow = ToModelIndex(Math.Max(0, (int)(ushort)sourceSheet.TopRow));
+            sheet.ViewLeftCol = ToModelIndex(Math.Max(0, (int)(ushort)sourceSheet.LeftCol));
+        }
         if (sourceSheet.ActiveCell is { } activeCell &&
             (activeCell.Row > 0 || activeCell.Column > 0))
         {
