@@ -1,0 +1,49 @@
+using System.Linq;
+using Avalonia;
+using Free.Shared.Pdf;
+using FreeW.App.Avalonia.Editing;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Tests;
+
+public class LinuxSymbolDisplayTests
+{
+    [Fact]
+    public void SymbolEncoding_MapsOnlyKnownPrivateUseGlyphsWhenEnabled()
+    {
+        var format = RunFormatting.Default with { SymbolFont = "Symbol" };
+        Assert.Equal('\u03b1', LinuxSymbolDisplay.Glyph('\uf061', format, true));
+        Assert.Equal('\u03b2', LinuxSymbolDisplay.Glyph('\uf062', format, true));
+        Assert.Equal('\uf061', LinuxSymbolDisplay.Glyph('\uf061', format, false));
+        Assert.Equal('\uf061', LinuxSymbolDisplay.Glyph('\uf061', RunFormatting.Default, true));
+        Assert.Equal('\uf0fe', LinuxSymbolDisplay.Glyph('\uf0fe', format, true));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task LinuxBodyAndNotes_RenderUnicodeWithoutChangingTheModel()
+    {
+        if (!System.OperatingSystem.IsLinux()) return;
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            var format = RunFormatting.Default with { SymbolFont = "Symbol" };
+            paragraph.Runs.Add(new Run("\uf061", format));
+            paragraph.Runs.Add(Run.FootnoteReference(1));
+            doc.Blocks.Add(paragraph);
+            var note = new Footnote(1);
+            note.Content.Add(new Paragraph { Runs = { new Run("\uf062", format) } });
+            doc.Footnotes[1] = note;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var text = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().Select(op => op.Text));
+            Assert.Contains("\u03b1", text);
+            Assert.Contains("\u03b2", text);
+            Assert.Equal("\uf061", paragraph.Runs[0].Text);
+            Assert.Equal("\uf062", note.Content[0].Runs[0].Text);
+        });
+        Assert.True(ran);
+    }
+}
