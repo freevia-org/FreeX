@@ -23,12 +23,46 @@ public static partial class BuiltInFunctions
         var ifEmpty = args.Count > 2 ? args[2] : ErrorValue.Calc;
 
         if (include.ColCount == 1 && include.RowCount == arr.RowCount)
-            return FilterRows(arr, include, ifEmpty);
+            return WithFilteredOmittedRows(FilterRows(arr, include, ifEmpty), arr, include);
 
         if (include.RowCount == 1 && include.ColCount == arr.ColCount)
             return FilterColumns(arr, include, ifEmpty);
 
         return ErrorValue.Value;
+    }
+
+    // A whole column filtered by a condition on a whole column, such as FILTER(A:A+1,A:A=""): both
+    // hold only the rows up to the used range (RangeValue.OmittedCellCount), and the rows past them
+    // are all kept or all left out, by the condition's value for them. Kept, they follow the
+    // filtered held rows, with the array's value for them; a blank stays blank in an aggregate.
+    private static ScalarValue WithFilteredOmittedRows(ScalarValue filtered, RangeValue arr, RangeValue include)
+    {
+        if (filtered is ErrorValue || include.OmittedCellCount == 0 ||
+            arr.ReferenceRowCount != include.ReferenceRowCount || arr.ReferenceColCount != arr.ColCount ||
+            include.ReferenceColCount != 1)
+            return filtered;
+        var omittedInclude = include.OmittedValue;
+        if (omittedInclude is ErrorValue error) return error;
+        if (!TryFilterIncluded(omittedInclude, out bool included)) return ErrorValue.Value;
+        if (!included) return filtered;
+
+        long omittedRows = include.ReferenceRowCount - include.RowCount;
+        var omittedValue = arr.OmittedCellValue;
+        if (filtered is RangeValue kept && HasAnyIncludedRow(include))
+            return kept with { ReferenceRowCount = (int)(kept.RowCount + omittedRows), OmittedCellValue = omittedValue };
+        // No held row is kept: the result is the rows past the used range alone.
+        var first = new ScalarValue[1, arr.ColCount];
+        for (int c = 0; c < arr.ColCount; c++)
+            first[0, c] = omittedValue ?? BlankValue.Instance;
+        return new RangeValue(first) { ReferenceRowCount = (int)omittedRows, OmittedCellValue = omittedValue };
+    }
+
+    private static bool HasAnyIncludedRow(RangeValue include)
+    {
+        for (int i = 0; i < include.RowCount; i++)
+            if (TryFilterIncluded(include.Cells[i, 0], out bool included) && included)
+                return true;
+        return false;
     }
 
     private static ScalarValue FilterRows(RangeValue arr, RangeValue include, ScalarValue ifEmpty)

@@ -609,7 +609,7 @@ public sealed partial class FormulaEvaluator
 
         try
         {
-            return func(expandedArgs, context);
+            return WithLiftedOmittedCells(functionName, func, expandedArgs, context, func(expandedArgs, context));
         }
         catch (FormulaEvalException ex)
         {

@@ -1038,14 +1038,38 @@ public sealed partial class FormulaEvaluator
         string functionName,
         bool preservesReferenceProvenance)
     {
+        var values = WithOmittedCells(range);
         if (!range.IsSheetReference && IsStatisticalAFunction(functionName))
         {
-            foreach (var value in range.Flatten())
+            foreach (var value in values)
                 expandedArgs.Add(value is ErrorValue or RangeMaterializationErrorValue ? value : new ArrayElementScalarValue(value));
             return;
         }
 
-        AddRangeValues(expandedArgs, range.Flatten(), preservesReferenceProvenance);
+        AddRangeValues(expandedArgs, values, preservesReferenceProvenance);
+    }
+
+    // The most cells past the held ones an aggregate gets one by one (see WithOmittedCells).
+    private const long MaxAggregatedOmittedCells = 1L << 22;
+
+    // An array computed from a reference past the used range, such as A:A="" or A:A+1, holds only
+    // the cells up to the used range; every cell past them has the same value
+    // (RangeValue.OmittedCellValue). SUM, COUNT, AVERAGE and the other aggregates get those cells
+    // too, as Excel's do, so SUM(--(A:A="")) counts every blank cell of the column. Blank cells
+    // past a plain reference add nothing to an aggregate and are left out, as before. Past
+    // MaxAggregatedOmittedCells (more than four whole columns), only the held cells are used.
+    private static IReadOnlyList<ScalarValue> WithOmittedCells(RangeValue range)
+    {
+        var held = range.Flatten();
+        var omitted = range.OmittedCellValue;
+        var count = range.OmittedCellCount;
+        if (omitted is null or BlankValue || count <= 0 || count > MaxAggregatedOmittedCells)
+            return held;
+        var values = new List<ScalarValue>(held.Count + (int)count);
+        values.AddRange(held);
+        for (long i = 0; i < count; i++)
+            values.Add(omitted);
+        return values;
     }
 
     private static bool IsStatisticalAFunction(string name) =>

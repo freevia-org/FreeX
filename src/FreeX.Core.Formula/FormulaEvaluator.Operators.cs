@@ -396,21 +396,15 @@ public sealed partial class FormulaEvaluator
             var cells = new ScalarValue[rowCount, colCount];
             for (var row = 0; row < rowCount; row++)
             {
-                // A dimension of 1 always broadcasts (index 0 for every row/col); otherwise the
-                // operand only covers this row/col if it actually extends that far.
-                var leftRowInBounds = lr.RowCount == 1 || row < lr.RowCount;
-                var rightRowInBounds = rr.RowCount == 1 || row < rr.RowCount;
-
                 for (var col = 0; col < colCount; col++)
                 {
-                    var leftColInBounds = lr.ColCount == 1 || col < lr.ColCount;
-                    var rightColInBounds = rr.ColCount == 1 || col < rr.ColCount;
-
-                    cells[row, col] = leftRowInBounds && leftColInBounds && rightRowInBounds && rightColInBounds
-                        ? scalarOp(
-                            lr.Cells[lr.RowCount == 1 ? 0 : row, lr.ColCount == 1 ? 0 : col],
-                            rr.Cells[rr.RowCount == 1 ? 0 : row, rr.ColCount == 1 ? 0 : col])
-                        : ErrorValue.NA;
+                    // A dimension of 1 always broadcasts (index 0 for every row/col); otherwise the
+                    // operand only covers this row/col if it actually extends that far.
+                    var leftValue = BroadcastOperandAt(lr, row, col);
+                    var rightValue = BroadcastOperandAt(rr, row, col);
+                    cells[row, col] = leftValue is null || rightValue is null
+                        ? ErrorValue.NA
+                        : scalarOp(leftValue, rightValue);
                 }
             }
 
@@ -421,9 +415,11 @@ public sealed partial class FormulaEvaluator
                 lr.RowCount == rr.RowCount && lr.ColCount == rr.ColCount &&
                 lr.ReferenceRowCount == rr.ReferenceRowCount && lr.ReferenceColCount == rr.ReferenceColCount)
                 return WithOmittedCells(combined, lr, scalarOp(lr.OmittedValue, rr.OmittedValue));
-            if (lr.OmittedCellCount > 0 && rr is { RowCount: 1, ColCount: 1 })
+            if (lr.OmittedCellCount > 0 && rr is { RowCount: 1, ColCount: 1, OmittedCellCount: 0 } &&
+                rowCount == lr.RowCount && colCount == lr.ColCount)
                 return WithOmittedCells(combined, lr, scalarOp(lr.OmittedValue, rr.Cells[0, 0]));
-            if (rr.OmittedCellCount > 0 && lr is { RowCount: 1, ColCount: 1 })
+            if (rr.OmittedCellCount > 0 && lr is { RowCount: 1, ColCount: 1, OmittedCellCount: 0 } &&
+                rowCount == rr.RowCount && colCount == rr.ColCount)
                 return WithOmittedCells(combined, rr, scalarOp(lr.Cells[0, 0], rr.OmittedValue));
             return combined;
         }
@@ -447,6 +443,18 @@ public sealed partial class FormulaEvaluator
         return range.OmittedCellCount > 0
             ? WithOmittedCells(mapped, range, scalarOnLeft ? scalarOp(scalar, range.OmittedValue) : scalarOp(range.OmittedValue, scalar))
             : mapped;
+    }
+
+    // The operand's value at a position of the result: a dimension of 1 broadcasts; past the held
+    // cells of a reference past the used range, such as A:A next to ROW(A:A), the value of the cells
+    // past them (RangeValue.OmittedValue); null past the operand's size, which is #N/A.
+    private static ScalarValue? BroadcastOperandAt(RangeValue range, int row, int col)
+    {
+        var r = range.ReferenceRowCount == 1 ? 0 : row;
+        var c = range.ReferenceColCount == 1 ? 0 : col;
+        if (r < range.RowCount && c < range.ColCount)
+            return range.Cells[r, c];
+        return r < range.ReferenceRowCount && c < range.ReferenceColCount ? range.OmittedValue : null;
     }
 
     // An array computed cell by cell from a reference past the used range, such as A:A="", keeps
