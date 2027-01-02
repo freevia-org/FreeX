@@ -51,6 +51,7 @@ public static class LinkedTextBoxFlowPlanner
 
         var full = DrawingObjectTextLayoutPlanner.LayoutPlan(story, width, 1_000_000_000,
             measure, lineHeight, defaultFontSizePt);
+        var leading = TrailingLeading(full, defaultFontSizePt);
         var inset = DrawingObjectTextLayoutPlanner.TextInsetDip;
         var cursor = 0;
         for (var index = 0; index < frame.HeightsDip.Count; index++)
@@ -61,7 +62,7 @@ public static class LinkedTextBoxFlowPlanner
             while (cursor < full.Lines.Count)
             {
                 var line = full.Lines[cursor];
-                if (line.Top + line.Height - top > available + 0.001) break;
+                if (line.Top + line.Height - top - leading.GetValueOrDefault(line.Index) > available + 0.001) break;
                 cursor++;
             }
             if (index != frame.FrameIndex) continue;
@@ -88,6 +89,17 @@ public static class LinkedTextBoxFlowPlanner
     }
 
     private readonly record struct SourcePosition(int Paragraph, int Run, int Offset);
+
+    private static Dictionary<int, double> TrailingLeading(DrawingObjectTextLayoutPlan layout, double defaultFontSizePt)
+    {
+        // A final line's descender must fit, but its trailing line leading need not.
+        // Bound the allowance so explicit large line spacing cannot pull a line
+        // whose ink is outside the frame into the preceding frame.
+        var emByLine = layout.Glyphs.GroupBy(g => g.LineIndex).ToDictionary(
+            group => group.Key, group => group.Max(g => (g.Formatting.FontSizePt ?? defaultFontSizePt) * 96 / 72));
+        return layout.Lines.Where(line => emByLine.ContainsKey(line.Index)).ToDictionary(line => line.Index,
+            line => Math.Min(line.Height * 0.15, Math.Max(0, line.Height - emByLine[line.Index]) / 2));
+    }
 
     private static DrawingObjectTextLayoutPlan LayoutVariableWidths(
         DrawingObjectTextPlan story, LinkedTextBoxFramePlan frame, double width, double height,
@@ -145,7 +157,9 @@ public static class LinkedTextBoxFlowPlanner
             var frameHeight = index == frame.FrameIndex ? height : frame.HeightsDip[index];
             var full = DrawingObjectTextLayoutPlanner.LayoutPlan(story with { Paragraphs = paragraphs, LinkedFrame = null },
                 frameWidth, 1_000_000_000, measure, lineHeight, defaultFontSizePt);
-            var accepted = full.Lines.TakeWhile(line => line.Top + line.Height <= frameHeight - inset + 0.001).ToArray();
+            var leading = TrailingLeading(full, defaultFontSizePt);
+            var accepted = full.Lines.TakeWhile(line =>
+                line.Top + line.Height - leading.GetValueOrDefault(line.Index) <= frameHeight - inset + 0.001).ToArray();
             var lineIds = accepted.Select(line => line.Index).ToHashSet();
             SourcePosition Map(int p, int r, int offset)
             {
