@@ -194,8 +194,22 @@ public sealed record RangeValue(ScalarValue[,] Cells, uint StartRow = 1, uint St
         init => _referenceColCount = value;
     }
 
+    /// <summary>The cells of the reference, or of an array computed from one, not held in <see cref="Cells"/>.</summary>
+    public long OmittedCellCount => (long)ReferenceRowCount * ReferenceColCount - (long)RowCount * ColCount;
+
+    /// <summary>
+    /// The value of every cell not held in <see cref="Cells"/>. Null, the default, is a blank:
+    /// the cells of a reference past the used range. An array computed cell by cell from such a
+    /// reference, such as A:A="" or A:A+1, keeps the reference's size and has the computed
+    /// value here, the same for all those cells (see <see cref="OmittedValue"/>).
+    /// </summary>
+    public ScalarValue? OmittedCellValue { get; init; }
+
+    /// <summary>The value of the cells not held in <see cref="Cells"/>: <see cref="OmittedCellValue"/> or a blank.</summary>
+    public ScalarValue OmittedValue => OmittedCellValue ?? BlankValue.Instance;
+
     /// <summary>The blank cells of the reference that are not held in <see cref="Cells"/>.</summary>
-    public long OmittedBlankCellCount => (long)ReferenceRowCount * ReferenceColCount - (long)RowCount * ColCount;
+    public long OmittedBlankCellCount => OmittedCellValue is null or BlankValue ? OmittedCellCount : 0;
 
     /// <summary>Get a value by 1-based row and column index.</summary>
     public ScalarValue At(int row1, int col1) => Cells[row1 - 1, col1 - 1];

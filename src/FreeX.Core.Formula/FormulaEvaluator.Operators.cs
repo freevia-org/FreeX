@@ -414,7 +414,18 @@ public sealed partial class FormulaEvaluator
                 }
             }
 
-            return new RangeValue(cells, lr.StartRow, lr.StartCol) { SheetName = lr.SheetName };
+            var combined = new RangeValue(cells, lr.StartRow, lr.StartCol) { SheetName = lr.SheetName };
+            // Two references past the used range, such as A:A and B:B, are held to the same cells;
+            // the cells past them are combined once (RangeValue.OmittedCellValue).
+            if (lr.OmittedCellCount > 0 && rr.OmittedCellCount > 0 &&
+                lr.RowCount == rr.RowCount && lr.ColCount == rr.ColCount &&
+                lr.ReferenceRowCount == rr.ReferenceRowCount && lr.ReferenceColCount == rr.ReferenceColCount)
+                return WithOmittedCells(combined, lr, scalarOp(lr.OmittedValue, rr.OmittedValue));
+            if (lr.OmittedCellCount > 0 && rr is { RowCount: 1, ColCount: 1 })
+                return WithOmittedCells(combined, lr, scalarOp(lr.OmittedValue, rr.Cells[0, 0]));
+            if (rr.OmittedCellCount > 0 && lr is { RowCount: 1, ColCount: 1 })
+                return WithOmittedCells(combined, rr, scalarOp(lr.Cells[0, 0], rr.OmittedValue));
+            return combined;
         }
 
         var range = leftRange ?? rightRange!;
@@ -432,8 +443,22 @@ public sealed partial class FormulaEvaluator
             }
         }
 
-        return new RangeValue(result, range.StartRow, range.StartCol) { SheetName = range.SheetName };
+        var mapped = new RangeValue(result, range.StartRow, range.StartCol) { SheetName = range.SheetName };
+        return range.OmittedCellCount > 0
+            ? WithOmittedCells(mapped, range, scalarOnLeft ? scalarOp(scalar, range.OmittedValue) : scalarOp(range.OmittedValue, scalar))
+            : mapped;
     }
+
+    // An array computed cell by cell from a reference past the used range, such as A:A="", keeps
+    // the reference's size; the cells past the held ones all have the value computed from a
+    // blank (or from the source's own value for them), kept once instead of for each cell.
+    private static RangeValue WithOmittedCells(RangeValue result, RangeValue source, ScalarValue omittedValue) =>
+        result with
+        {
+            ReferenceRowCount = source.ReferenceRowCount,
+            ReferenceColCount = source.ReferenceColCount,
+            OmittedCellValue = omittedValue is RangeValue ? ErrorValue.Value : omittedValue,
+        };
 
     private enum ArithmeticKind
     {
@@ -841,7 +866,8 @@ public sealed partial class FormulaEvaluator
             for (var col = 0; col < range.ColCount; col++)
                 cells[row, col] = scalarOp(range.Cells[row, col]);
 
-        return new RangeValue(cells, range.StartRow, range.StartCol) { SheetName = range.SheetName };
+        var mapped = new RangeValue(cells, range.StartRow, range.StartCol) { SheetName = range.SheetName };
+        return range.OmittedCellCount > 0 ? WithOmittedCells(mapped, range, scalarOp(range.OmittedValue)) : mapped;
     }
 
 

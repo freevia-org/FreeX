@@ -16,7 +16,13 @@ public static partial class BuiltInFunctions
         for (int r = 0; r < rows; r++)
             for (int c = 0; c < cols; c++)
                 result[c, r] = rv.Cells[r, c];
-        return new RangeValue(result);
+        // A whole column turns into a whole row, with the cells past the held ones as they were.
+        return new RangeValue(result)
+        {
+            ReferenceRowCount = rv.ReferenceColCount,
+            ReferenceColCount = rv.ReferenceRowCount,
+            OmittedCellValue = rv.OmittedCellValue,
+        };
     }
 
     private static ScalarValue TypeFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
