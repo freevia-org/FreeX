@@ -152,7 +152,8 @@ public sealed partial class MainWindow
                 AddObjectPlaceholder(overlay, drawingObject.Left, drawingObject.Top, width, height,
                     DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel(objectType, objectName, objectIndex),
                     zoomFactor,
-                    $"ScreenPicturePlaceholder{drawingObject.Kind}{drawingObject.Id:N}", new(drawingObject.Kind, drawingObject.Id));
+                    $"ScreenPicturePlaceholder{drawingObject.Kind}{drawingObject.Id:N}", new(drawingObject.Kind, drawingObject.Id),
+                    drawingObject.RotationDegrees);
             }
         }
 
@@ -258,7 +259,8 @@ public sealed partial class MainWindow
         string label,
         double zoomFactor,
         string automationId,
-        DrawingObjectZOrderEntry? order = null)
+        DrawingObjectZOrderEntry? order = null,
+        double rotationDegrees = 0)
     {
         width = Math.Max(24, width * zoomFactor);
         height = Math.Max(18, height * zoomFactor);
@@ -270,6 +272,11 @@ public sealed partial class MainWindow
             ClipToBounds = true,
             IsHitTestVisible = false,
         };
+        if (Math.Abs(rotationDegrees % 360) > 0.0001)
+        {
+            bounds.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+            bounds.RenderTransform = new RotateTransform(rotationDegrees);
+        }
         AutomationProperties.SetAutomationId(bounds, automationId);
         if (order is { } entry)
             bounds.Tag = entry;

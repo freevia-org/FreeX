@@ -4,6 +4,7 @@ using System.Threading;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Media;
 using FluentAssertions;
 
 using FreeX.App.Presentation.PageLayout;
@@ -61,6 +62,7 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
                     Width = 40,
                     Height = 25,
                     Kind = DrawingShapeKind.Rectangle,
+                    RotationDegrees = 30,
                     HasFill = true,
                     FillColor = new CellColor(210, 30, 40),
                     OutlineHasNoFill = true,
@@ -178,6 +180,13 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
                     placeholders.Children.Should().HaveCount(2);
                     placeholders.Children.Should().OnlyContain(child =>
                         (AutomationProperties.GetAutomationId(child) ?? string.Empty).StartsWith("ScreenPicturePlaceholder", StringComparison.Ordinal));
+                    var rotatedShape = placeholders.Children.Single(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty).StartsWith("ScreenPicturePlaceholderShape", StringComparison.Ordinal));
+                    rotatedShape.RenderTransform.Should().BeOfType<RotateTransform>().Which.Angle.Should().Be(30);
+                    rotatedShape.RenderTransformOrigin.Should().Be(new global::Avalonia.RelativePoint(0.5, 0.5, global::Avalonia.RelativeUnit.Relative));
+                    var chartPlaceholder = placeholders.Children.Single(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty).StartsWith("ScreenPicturePlaceholderChart", StringComparison.Ordinal));
+                    chartPlaceholder.RenderTransform.Should().BeNull();
 
                     options.ObjectsDisplay = AppOptionsObjectDisplay.Nothing;
                     var hidden = (Canvas)InvokePrivate(
