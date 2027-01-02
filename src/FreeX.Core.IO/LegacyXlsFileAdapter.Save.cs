@@ -1839,7 +1839,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 if (!TryWriteLinkedNameFormula(cell, formulaText))
                 {
-                    cell.SetCellFormula(ToBiffFormula(formulaText));
+                    SetFormulaAddingUndefinedNames(cell, ToBiffFormula(formulaText));
                     if (((HSSFCell)cell).CellValueRecord is NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
                     {
                         var parsed = formula.FormulaTokens;
@@ -1866,6 +1866,48 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             WriteCachedFormulaValue(cell, cachedValue);
+        }
+
+        // A formula on a name the workbook doesn't define, such as one whose name was deleted, is
+        // kept by Excel: it writes an empty NAME record for the name, and the formula shows #NAME?.
+        // NPOI refuses such a formula, so the empty names are made here and the formula written.
+        private void SetFormulaAddingUndefinedNames(ICell cell, string formula)
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    cell.SetCellFormula(formula);
+                    return;
+                }
+                catch (NPOI.SS.Formula.FormulaParseException exception) when (attempt < 32 &&
+                    UndefinedNameIn(exception.Message) is { } name && _hssf.GetName(name) is null && !IsWorkbookName(name))
+                {
+                    // The parser takes a name only with a definition; it is emptied once every
+                    // formula is written (ClearUndefinedFunctionFlags).
+                    var created = (HSSFName)_hssf.CreateName();
+                    created.NameName = name;
+                    created.RefersToFormula = $"'{_hssf.GetSheetName(0).Replace("'", "''", StringComparison.Ordinal)}'!$A$1";
+                    _undefinedReferenceNames.Add(name);
+                }
+            }
+        }
+
+        private readonly HashSet<string> _undefinedReferenceNames = new(StringComparer.OrdinalIgnoreCase);
+
+        // NPOI: "Specified named range 'Delta' does not exist in the current workbook."
+        private string? UndefinedNameIn(string message)
+        {
+            const string prefix = "Specified named range '";
+            var start = message.IndexOf(prefix, StringComparison.Ordinal);
+            if (start < 0)
+                return null;
+            start += prefix.Length;
+            var end = message.IndexOf('\'', start);
+            if (end <= start)
+                return null;
+            var name = message[start..end];
+            return _workbook.ValidateNamedRangeName(name) is null ? name : null;
         }
 
         // The name a by-name call's first token refers to, such as _xlfn.DECIMAL.
@@ -2606,6 +2648,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // Clears the function flag AddUndefinedFunctionNames set, as Excel writes these names.
         private void ClearUndefinedFunctionFlags()
         {
+            foreach (var name in _undefinedReferenceNames)
+            {
+                if (_hssf.GetName(name) is HSSFName definedName &&
+                    NameRecordField.GetValue(definedName) is NPOI.HSSF.Record.NameRecord record)
+                {
+                    record.NameDefinition = [];
+                }
+            }
+
             foreach (var name in _undefinedFunctionNames)
             {
                 if (_hssf.GetName(name) is HSSFName definedName &&
