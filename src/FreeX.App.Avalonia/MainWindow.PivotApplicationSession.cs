@@ -78,9 +78,11 @@ public sealed partial class MainWindow
 
     private bool ApplyPivotApplicationPlan(
         PivotApplicationPlan plan,
-        string? successStatus = null)
+        string? successStatus = null,
+        bool preserveSelection = false)
     {
-        var outcome = PivotApplication.Execute(plan);
+        var application = preserveSelection ? CreatePivotApplicationSession(preserveSelection: true) : PivotApplication;
+        var outcome = application.Execute(plan);
         if (!outcome.Success)
         {
             ShowPivotApplicationIssue(outcome.Message);
