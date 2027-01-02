@@ -97,7 +97,7 @@ public static class PageBreakPreviewLayoutPlanner
                 out var printBounds,
                 out _))
         {
-            return new PageBreakPreviewLayout([], [], []);
+            return new PageBreakPreviewLayout([gridBounds], [], []);
         }
 
         var effectiveRowHeights = rowHeights ?? new Dictionary<uint, double>();
@@ -237,7 +237,6 @@ public static class PageBreakPreviewLayoutPlanner
         var pages = new List<PageBreakPreviewPageLayout>();
         var automaticBreaks = new List<PageBreakPreviewBreakLine>();
         var pageNumberOffset = 0;
-        var anyAreaVisible = false;
 
         foreach (var range in areas)
         {
@@ -278,7 +277,6 @@ public static class PageBreakPreviewLayoutPlanner
                     out var printBounds,
                     out _))
             {
-                anyAreaVisible = true;
                 outsideMasks = SubtractRegion(outsideMasks, printBounds);
 
                 pages.AddRange(BuildVisiblePages(
@@ -306,9 +304,6 @@ public static class PageBreakPreviewLayoutPlanner
 
             pageNumberOffset += pagination.RowSegments.Count * pagination.ColumnSegments.Count;
         }
-
-        if (!anyAreaVisible)
-            return new PageBreakPreviewLayout([], [], []);
 
         return new PageBreakPreviewLayout(outsideMasks, pages, automaticBreaks);
     }

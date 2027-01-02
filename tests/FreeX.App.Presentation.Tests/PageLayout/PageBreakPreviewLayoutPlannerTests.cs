@@ -7,6 +7,47 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 
 public sealed class PageBreakPreviewLayoutPlannerTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Calculate_WhenAllPrintAreasAreOffscreen_MasksEntireGrid(bool multipleAreas)
+    {
+        var sheetId = SheetId.New();
+        var viewport = new ViewportModel(
+            [],
+            Enumerable.Range(20, 5).Select(row => new RowMetric((uint)row, (row - 20) * 20, 20)).ToList(),
+            Enumerable.Range(1, 5).Select(col => new ColMetric((uint)col, (col - 1) * 40, 40)).ToList(),
+            null,
+            []);
+        var firstArea = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 5, 5));
+        var secondArea = new GridRange(new CellAddress(sheetId, 10, 1), new CellAddress(sheetId, 15, 5));
+
+        var layout = PageBreakPreviewLayoutPlanner.Calculate(
+            viewport,
+            printAreas: multipleAreas ? [firstArea, secondArea] : [firstArea],
+            rowPageBreaks: null,
+            columnPageBreaks: null,
+            WorksheetPageOrder.DownThenOver,
+            WorksheetScaleToFit.Default,
+            printTitleRows: null,
+            printTitleColumns: null,
+            WorksheetPaperSize.A4,
+            WorksheetPageOrientation.Portrait,
+            WorksheetPageMargins.Narrow,
+            rowHeaderWidth: 30,
+            columnHeaderHeight: 18,
+            actualWidth: 230,
+            actualHeight: 118);
+
+        var mask = layout.OutsidePrintAreaMasks.Should().ContainSingle().Which;
+        mask.Left.Should().Be(30);
+        mask.Top.Should().Be(18);
+        mask.Right.Should().Be(230);
+        mask.Bottom.Should().Be(118);
+        layout.Pages.Should().BeEmpty();
+        layout.AutomaticBreakLines.Should().BeEmpty();
+    }
+
     [Fact]
     public void Calculate_BuildsPagesAndAutomaticBreakLinesForPreviewRange()
     {
