@@ -23,6 +23,9 @@ internal static class XlsbPackageWriter
     public const string StylesContentType = "application/vnd.ms-excel.styles";
     public const string SharedStringsContentType = "application/vnd.ms-excel.sharedStrings";
     public const string CommentsContentType = "application/vnd.ms-excel.comments";
+    public const string MacroSheetContentType = "application/vnd.ms-excel.macrosheet";
+    public const string IntlMacroSheetContentType = "application/vnd.ms-excel.intlmacrosheet";
+    internal static readonly XNamespace MacroSheetNs = "http://schemas.microsoft.com/office/excel/2006/main";
 
     internal const string OfficeDocumentRelType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
     internal const string RelTypeBase = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
@@ -48,7 +51,8 @@ internal static class XlsbPackageWriter
         var newWorkbookPath = ChangeExtension(workbookPath);
         renamed[workbookPath] = newWorkbookPath;
 
-        // Sheets: keep worksheets and chart sheets, leave out dialog and macro sheets.
+        // Sheets: keep worksheets, chart sheets and Excel 4.0 macro sheets (written with a
+        // worksheet's records, as Excel does), leave out dialog sheets.
         var sheetsElement = workbookXml.Root?.Element(M("sheets"));
         var sourceSheets = sheetsElement?.Elements(M("sheet")).ToList() ?? [];
         var sheets = new List<SheetEntry>();
@@ -59,20 +63,24 @@ internal static class XlsbPackageWriter
             var relId = element.Attribute(Rel + "id")?.Value;
             var rel = workbookRels.FirstOrDefault(r => r.Id == relId);
             var isChartsheet = rel?.Type.EndsWith("/chartsheet", StringComparison.Ordinal) == true;
-            if (rel is null || !(isChartsheet || rel.Type.EndsWith("/worksheet", StringComparison.Ordinal)))
+            var isMacroSheet = rel is not null && XlsbPackageReader.IsMacroSheetRelationship(rel.Type) && package.Exists(rel.TargetPath);
+            if (rel is null || !(isChartsheet || isMacroSheet || rel.Type.EndsWith("/worksheet", StringComparison.Ordinal)))
             {
-                warnings.Add($"[xlsb]: The sheet \"{element.Attr("name")}\" is a dialog or macro sheet, which FreeX does not write to .xlsb files yet, so it was left out.");
+                warnings.Add($"[xlsb]: The sheet \"{element.Attr("name")}\" is a dialog sheet, which FreeX does not write to .xlsb files yet, so it was left out.");
                 if (rel is not null)
                     dropped.Add(rel.TargetPath);
                 continue;
             }
             sourceToKept[i] = sheets.Count;
-            sheets.Add(new SheetEntry(element, rel, element.Attr("name") ?? $"Sheet{sheets.Count + 1}", isChartsheet));
+            sheets.Add(new SheetEntry(element, rel, element.Attr("name") ?? $"Sheet{sheets.Count + 1}", isChartsheet, isMacroSheet));
         }
-        if (sheets.All(s => s.IsChartsheet))
+        if (sheets.All(s => s.IsChartsheet || s.IsMacroSheet))
             throw new InvalidDataException("An .xlsb workbook needs at least one worksheet.");
 
         var formulas = new XlsbFormulaWorkbook(sheets.Select(s => s.Name));
+        for (var i = 0; i < sheets.Count; i++)
+            if (sheets[i].IsMacroSheet)
+                formulas.MacroSheets.Add(i);
 
         // Linked workbooks, numbered as formulas give them ([1], [2]...), each written as a BIFF12
         // externalLink part. A link that is not to a workbook (DDE, OLE) is left out with a warning.
@@ -318,7 +326,8 @@ internal static class XlsbPackageWriter
                 DynamicArrayCellMetadata = dynamicArrayCellMetadata,
                 KeepsAllMetadata = keepsAllMetadata,
             }.Write();
-            converted[newPath] = (bytes, WorksheetContentType);
+            converted[newPath] = (bytes, !sheet.IsMacroSheet ? WorksheetContentType
+                : sheet.Rel.Type.EndsWith("/xlIntlMacrosheet", StringComparison.Ordinal) ? IntlMacroSheetContentType : MacroSheetContentType);
 
             foreach (var tableRel in sheetRels.Where(r => tableParts.ContainsKey(r.TargetPath)))
             {
@@ -385,7 +394,7 @@ internal static class XlsbPackageWriter
         return warnings.Items;
     }
 
-    internal sealed record SheetEntry(XElement Element, OpcRelationship Rel, string Name, bool IsChartsheet = false);
+    internal sealed record SheetEntry(XElement Element, OpcRelationship Rel, string Name, bool IsChartsheet = false, bool IsMacroSheet = false);
 
     private static bool IsRichDataPart(string? contentType) =>
         contentType is not null &&
@@ -419,8 +428,7 @@ internal static class XlsbPackageWriter
                 return true;
             case var t when t.Contains(".sheetmetadata+xml", StringComparison.Ordinal):
                 return true; // dynamic-array metadata; arrays are written as array formulas
-            case var t when t.Contains(".dialogsheet+xml", StringComparison.Ordinal) ||
-                            t.Contains("macrosheet", StringComparison.Ordinal):
+            case var t when t.Contains(".dialogsheet+xml", StringComparison.Ordinal):
                 return true;
             case var t when t.Contains(".volatiledependencies+xml", StringComparison.Ordinal) ||
                             t.Contains(".tablesinglecells+xml", StringComparison.Ordinal) ||

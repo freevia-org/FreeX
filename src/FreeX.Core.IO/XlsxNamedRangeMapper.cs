@@ -73,6 +73,10 @@ internal static class XlsxNamedRangeMapper
 
             var workbookXml = XlsxPackageXmlEditor.LoadXml(workbookEntry);
             XNamespace workbookNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            // localSheetId counts every sheet of the file, Excel 4.0 macro and dialog sheets too,
+            // which FreeX doesn't load: find the sheet by its name.
+            var packageSheetNames = workbookXml.Root?.Element(workbookNs + "sheets")?.Elements(workbookNs + "sheet")
+                .Select(sheet => sheet.Attribute("name")?.Value).ToList() ?? [];
             foreach (var definedName in workbookXml.Root?
                          .Element(workbookNs + "definedNames")?
                          .Elements(workbookNs + "definedName")
@@ -98,10 +102,14 @@ internal static class XlsxNamedRangeMapper
                 var localSheetIdText = definedName.Attribute("localSheetId")?.Value;
                 if (int.TryParse(localSheetIdText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var localSheetId))
                 {
-                    if (localSheetId < 0 || localSheetId >= workbook.Sheets.Count)
+                    var scopeSheet = localSheetId >= 0 && localSheetId < packageSheetNames.Count &&
+                                     packageSheetNames[localSheetId] is { } scopeName
+                        ? workbook.Sheets.FirstOrDefault(sheet => string.Equals(sheet.Name, scopeName, StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    if (scopeSheet is null)
                         continue;
 
-                    var sheetId = workbook.Sheets[localSheetId].Id;
+                    var sheetId = scopeSheet.Id;
                     if (!workbook.ScopedNamedFormulas.ContainsKey((name!, sheetId)))
                         workbook.DefineNamedFormula(name!, refersToBody, sheetId);
                 }

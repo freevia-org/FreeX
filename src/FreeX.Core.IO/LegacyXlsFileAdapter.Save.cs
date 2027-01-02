@@ -160,6 +160,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         var warnings = new List<string>();
         Sources.TryGetValue(workbook, out var source);
+        // An .xlsm or .xlsb's Excel 4.0 macro sheets are kept as parts of the file it came from, not
+        // as sheets, so this format leaves them out.
+        foreach (var (name, _) in XlsxFileAdapter.GetSourceMacroSheets(workbook))
+            warnings.Add($"[macro-sheet]: The Excel 4.0 macro sheet '{name}' was left out: FreeX does not write it to the " +
+                "Excel 97-2003 format yet. Save as .xlsm or .xlsb to keep it.");
 
         // Nothing changed since the file was opened (or last saved): write it back byte-for-byte,
         // like the .xlsx adapter does, so an open-and-save leaves the file untouched.

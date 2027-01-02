@@ -236,9 +236,12 @@ internal static class XlsbPackageReader
                 converted[chartsheetPath] = (Serialize(XlsbChartsheetPart.Read(package.ReadBytes(rel.TargetPath), warnings, name)), XlsbChartsheetPart.XmlContentType);
                 continue;
             }
-            if (rel is null || !rel.Type.EndsWith("/worksheet", StringComparison.Ordinal) || !package.Exists(rel.TargetPath))
+            // An Excel 4.0 macro sheet has a worksheet's records; it becomes the macro sheet part an
+            // .xlsm file has, which FreeX keeps as .xlsx saves do (XlsxUnsupportedSheetReferencePreserver).
+            var isMacroSheet = rel is not null && IsMacroSheetRelationship(rel.Type);
+            if (rel is null || !(isMacroSheet || rel.Type.EndsWith("/worksheet", StringComparison.Ordinal)) || !package.Exists(rel.TargetPath))
             {
-                warnings.Add($"[xlsb]: The sheet \"{name}\" is a dialog or macro sheet, which FreeX does not read from .xlsb files yet, so it was left out.");
+                warnings.Add($"[xlsb]: The sheet \"{name}\" is a dialog sheet, which FreeX does not read from .xlsb files yet, so it was left out.");
                 if (rel is not null)
                     dropped.Add(rel.TargetPath);
                 continue;
@@ -257,6 +260,14 @@ internal static class XlsbPackageReader
 
             var newPath = XlsbPackageWriter.ChangeExtension(rel.TargetPath, ".xml");
             renamed[rel.TargetPath] = newPath;
+            if (isMacroSheet && sheetXml.Root is { } macroRoot)
+            {
+                macroRoot.Name = XlsbPackageWriter.MacroSheetNs + "macrosheet";
+                macroRoot.SetAttributeValue(XNamespace.Xmlns + "xm", XlsbPackageWriter.MacroSheetNs.NamespaceName);
+                var intl = package.GetContentType(rel.TargetPath)?.Contains("intlmacrosheet", StringComparison.OrdinalIgnoreCase) == true;
+                converted[newPath] = (Serialize(sheetXml), (intl ? XlsbPackageWriter.IntlMacroSheetContentType : XlsbPackageWriter.MacroSheetContentType) + "+xml");
+                continue;
+            }
             converted[newPath] = (Serialize(sheetXml), WorksheetContentType);
 
             foreach (var tableRel in sheetRels.Where(r => tableParts.ContainsKey(r.TargetPath)))
@@ -284,6 +295,9 @@ internal static class XlsbPackageReader
         return warnings.Items;
     }
 
+    internal static bool IsMacroSheetRelationship(string type) =>
+        type.EndsWith("/xlMacrosheet", StringComparison.Ordinal) || type.EndsWith("/xlIntlMacrosheet", StringComparison.Ordinal);
+
     private static bool IsUndecodedPart(string? contentType, out string? description)
     {
         description = null;
@@ -298,7 +312,8 @@ internal static class XlsbPackageReader
         if (!type.StartsWith("application/vnd.ms-excel.", StringComparison.Ordinal) || type.EndsWith("+xml", StringComparison.Ordinal))
             return false;
         // Decoded parts (sheets are handled one by one, as their relationship type decides).
-        if (type is "application/vnd.ms-excel.worksheet" or XlsbChartsheetPart.ContentType or "application/vnd.ms-excel.comments" or XlsbTablePart.ContentType
+        if (type is "application/vnd.ms-excel.worksheet" or XlsbPackageWriter.MacroSheetContentType or XlsbPackageWriter.IntlMacroSheetContentType
+            or XlsbChartsheetPart.ContentType or "application/vnd.ms-excel.comments" or XlsbTablePart.ContentType
             or "application/vnd.ms-excel.sharedstrings" or "application/vnd.ms-excel.styles")
             return false;
         description = type switch
@@ -308,7 +323,7 @@ internal static class XlsbPackageReader
             var t when t.Contains("volatiledependencies", StringComparison.Ordinal) => null,
             var t when t.Contains("sheetmetadata", StringComparison.Ordinal) || t.Contains("binindex", StringComparison.Ordinal) => null,
             var t when t.EndsWith(".chartsheet", StringComparison.Ordinal) ||
-                       t.Contains("macrosheet", StringComparison.Ordinal) || t.EndsWith(".dialogsheet", StringComparison.Ordinal) => null,
+                       t.EndsWith(".dialogsheet", StringComparison.Ordinal) => null,
             var t when t.Contains("pivot", StringComparison.Ordinal) => "PivotTables",
             var t when t.Contains("externallink", StringComparison.Ordinal) => "Links to other workbooks",
             var t when t.Contains("connections", StringComparison.Ordinal) || t.Contains("querytable", StringComparison.Ordinal) => "Data connections and query tables",

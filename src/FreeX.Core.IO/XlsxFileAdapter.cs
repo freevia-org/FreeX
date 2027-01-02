@@ -124,6 +124,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
             }
         }
 
+        AddMacroSheetLoadWarning(workbook, warnings);
         return new XlsxLoadResult(workbook, warnings.AsReadOnly(), featureReport);
     }
 
@@ -2514,6 +2515,10 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
             if (IsClosedXmlCommentsLoadFailure(ex))
                 return OpenWithMalformedVmlRepaired();
 
+            // Must precede the shared-formula check, which matches any ArgumentException from ClosedXML.
+            if (IsClosedXmlNonWorksheetScopedNameFailure(ex))
+                return OpenWithNonWorksheetScopedNamesStripped();
+
             if (IsClosedXmlSharedFormulaReconstructionFailure(ex))
                 return OpenOrphanedSharedFormulaSlavesStripped();
 
@@ -2607,6 +2612,33 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
             {
                 if (!ReferenceEquals(orphanStrippedPackageStream, packageStream))
                     orphanStrippedPackageStream.Dispose();
+                throw;
+            }
+        }
+
+        ClosedXmlLoadResult OpenWithNonWorksheetScopedNamesStripped()
+        {
+            packageStream.Position = 0;
+            var strippedPackageStream = MeasurePackagePreparation(() =>
+            {
+                var basePackageStream = CreateClosedXmlParsePackage(
+                    packageStream,
+                    styleOnlyWorksheetPathsToStrip,
+                    sanitizationHints,
+                    removeUnsupportedConditionalFormatting: false);
+                var stripped = StripNonWorksheetScopedDefinedNames(basePackageStream);
+                if (!ReferenceEquals(basePackageStream, packageStream) && !ReferenceEquals(basePackageStream, stripped))
+                    basePackageStream.Dispose();
+                return stripped;
+            });
+            try
+            {
+                return Complete(strippedPackageStream, MeasureWorkbookOpen(() => new XLWorkbook(strippedPackageStream)));
+            }
+            catch
+            {
+                if (!ReferenceEquals(strippedPackageStream, packageStream))
+                    strippedPackageStream.Dispose();
                 throw;
             }
         }
@@ -2878,6 +2910,70 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
     // the one exception type it exposes for "could not tokenize this formula text" -- so the
     // caller can retry with just the unparseable defined name(s) removed from this ClosedXML-only
     // parse copy instead of failing the whole load.
+    // A name scoped to an Excel 4.0 macro sheet or a dialog sheet, such as the one ARGUMENT
+    // defines for its argument: ClosedXML doesn't load those sheets, and its defined-name load
+    // then asks for a worksheet at that sheet's position, which throws.
+    private static bool IsClosedXmlNonWorksheetScopedNameFailure(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is ArgumentException { StackTrace: { } trace } &&
+                trace.Contains("LoadDefinedNames", StringComparison.Ordinal) &&
+                trace.Contains("XLWorksheets.Worksheet", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    // Removes, from a ClosedXML-only parse copy, the defined names whose localSheetId is a sheet
+    // that is not a worksheet or chart sheet. FreeX doesn't load such sheets, and the names stay in
+    // the source package, which the save writes back with the sheets (XlsxUnsupportedSheet-
+    // ReferencePreserver, XlsxWorkbookMetadataPreserver.MergeDefinedNames).
+    internal static MemoryStream StripNonWorksheetScopedDefinedNames(MemoryStream packageStream)
+    {
+        packageStream.Position = 0;
+        var workingStream = new MemoryStream();
+        packageStream.CopyTo(workingStream);
+        packageStream.Position = 0;
+        workingStream.Position = 0;
+
+        using (var archive = new ZipArchive(workingStream, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var workbookEntry = archive.GetEntry("xl/workbook.xml");
+            var relsEntry = archive.GetEntry("xl/_rels/workbook.xml.rels");
+            if (workbookEntry is not null && relsEntry is not null)
+            {
+                XNamespace workbookNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+                XNamespace relNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+                XNamespace packageRelNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+                var workbookXml = XlsxPackageXmlEditor.LoadXml(workbookEntry);
+                var relTypes = XlsxPackageXmlEditor.LoadXml(relsEntry).Root?
+                    .Elements(packageRelNs + "Relationship")
+                    .Where(rel => rel.Attribute("Id") is not null)
+                    .ToDictionary(rel => rel.Attribute("Id")!.Value, rel => rel.Attribute("Type")?.Value ?? "", StringComparer.Ordinal)
+                    ?? [];
+                var sheetIsLoaded = workbookXml.Root?.Element(workbookNs + "sheets")?.Elements(workbookNs + "sheet")
+                    .Select(sheet => relTypes.TryGetValue(sheet.Attribute(relNs + "id")?.Value ?? "", out var type) &&
+                        (type.EndsWith("/worksheet", StringComparison.Ordinal) || type.EndsWith("/chartsheet", StringComparison.Ordinal)))
+                    .ToList() ?? [];
+                var scopedToOthers = workbookXml.Root?.Element(workbookNs + "definedNames")?
+                    .Elements(workbookNs + "definedName")
+                    .Where(name => int.TryParse(name.Attribute("localSheetId")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
+                        index >= 0 && index < sheetIsLoaded.Count && !sheetIsLoaded[index])
+                    .ToList();
+                if (scopedToOthers is { Count: > 0 })
+                {
+                    scopedToOthers.Remove();
+                    XlsxPackageXmlEditor.ReplaceXml(archive, "xl/workbook.xml", workbookXml);
+                }
+            }
+        }
+
+        workingStream.Position = 0;
+        return workingStream;
+    }
+
     private static bool IsClosedXmlDefinedNameParsingFailure(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException)
