@@ -5,6 +5,17 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class LinuxPackagingMetadataTests
 {
+    [Fact]
+    public void DesktopEntry_OffersNewWorkbookWithoutDocumentArguments()
+    {
+        var path = PackagingFile($"{AppId}.desktop");
+        ParseDesktopEntry(path)["Actions"].Should().Be("NewWorkbook;");
+        var action = File.ReadAllText(path).Split("[Desktop Action NewWorkbook]", StringSplitOptions.None);
+        action.Should().HaveCount(2);
+        var lines = action[1].Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        lines.Should().Contain("Name=New Workbook").And.Contain("Name[fr]=Nouveau classeur").And.Contain("Exec=freex");
+    }
+
     private const string AppId = "io.github.tony-xmelon.freex";
     private const string NativeWorkbookMimeType = "application/vnd.freex.workbook+json";
     private const string CanonicalIconRelativePath = "shared/Free.Shared.Shell/Resources/FreeX.svg";

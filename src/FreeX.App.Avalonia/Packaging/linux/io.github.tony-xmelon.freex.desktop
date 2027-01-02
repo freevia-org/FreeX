@@ -14,5 +14,11 @@ Categories=Office;Spreadsheet;
 MimeType=application/vnd.freex.workbook+json;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.openxmlformats-officedocument.spreadsheetml.template;application/vnd.ms-excel.template.macroEnabled.12;application/vnd.ms-excel;application/vnd.ms-excel.sheet.binary.macroEnabled.12;application/vnd.oasis.opendocument.spreadsheet;text/csv;text/tab-separated-values;
 StartupNotify=true
 StartupWMClass=FreeX
+Actions=NewWorkbook;
 Keywords=spreadsheet;workbook;xlsx;xls;csv;excel;
 Keywords[fr]=tableur;classeur;feuille de calcul;xlsx;xls;csv;excel;
+
+[Desktop Action NewWorkbook]
+Name=New Workbook
+Name[fr]=Nouveau classeur
+Exec=freex
