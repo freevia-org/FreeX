@@ -73,12 +73,9 @@ public static class SlideShowAnimationEffectTrackPlanner
                 progressPoints
                     .Select(progress =>
                     {
-                        var easedProgress = SlideShowPlaybackPlanner.ApplyTimingEasing(
-                            progress,
-                            plan.Acceleration,
-                            plan.Deceleration);
+                        // Key times are retimed by the host; values stay in effect progress.
                         return new SlideShowAnimationScalarKeyFrame(
-                            ResolveValue(Sample(plan, easedProgress), property),
+                            ResolveValue(Sample(plan, progress), property),
                             progress,
                             interpolation);
                     })

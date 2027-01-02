@@ -5,6 +5,22 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class SlideShowAnimationEffectTrackPlannerTests
 {
     [Theory]
+    [InlineData(AnimationPreset.Blink)]
+    [InlineData(AnimationPreset.Pulse)]
+    public void Build_KeepsKeyValuesInEffectProgressWhenTimingIsAuthored(AnimationPreset preset)
+    {
+        var playback = Playback(preset) with { Acceleration = 25000, Deceleration = 35000 };
+        var tracks = SlideShowAnimationEffectTrackPlanner.Build(playback)!;
+        foreach (var track in tracks.Tracks)
+        {
+            var baseline = SlideShowAnimationEffectTrackPlanner.Build(
+                playback with { Acceleration = null, Deceleration = null })!.FindTrack(track.PropertyKind)!;
+            track.KeyFrames.Should().Equal(baseline.KeyFrames,
+                "the host retimes key times, not sampled values");
+        }
+    }
+
+    [Theory]
     [InlineData(AnimationPreset.Pulse, 2)]
     [InlineData(AnimationPreset.Grow, 2)]
     [InlineData(AnimationPreset.Spin, 1)]
