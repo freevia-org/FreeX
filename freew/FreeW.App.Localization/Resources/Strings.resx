@@ -379,6 +379,9 @@
   <data name="File_XpsExportedStatusFormat" xml:space="preserve">
     <value>Exported XPS: {0}</value>
   </data>
+  <data name="File_XpsExportedWarningSuffixFormat" xml:space="preserve">
+    <value> ({0} warning(s): some content may be omitted or not searchable)</value>
+  </data>
   <data name="File_PdfExportedStatusFormat" xml:space="preserve">
     <value>Exported PDF ({0} {1}, {2}): {3}</value>
   </data>

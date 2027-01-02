@@ -29,7 +29,8 @@ public sealed record FreeWExportRequestPlan(
 public sealed record FreeWExportArtifact(
     int? PageCount = null,
     string? Backend = null,
-    int ImageWarningCount = 0);
+    int ImageWarningCount = 0,
+    int WarningCount = 0);
 
 public enum FreeWExportExecutionOutcome
 {
@@ -151,7 +152,7 @@ public static class FreeWExportWorkflow
         }
 
         return plan.Format == FreeWExportFormat.Xps
-            ? FreeWFileTextResources.FormatXpsExported(path)
+            ? FreeWFileTextResources.FormatXpsExported(path, artifact.WarningCount)
             : $"Exported to PDF: {path}";
     }
 }

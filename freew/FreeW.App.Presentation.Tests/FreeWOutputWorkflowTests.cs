@@ -55,6 +55,19 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task ExportExecution_ReportsXpsRendererWarnings()
+    {
+        var target = Path.Combine(TempDirectory, "Document.xps");
+        var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Xps, "Document");
+
+        var result = await FreeWExportWorkflow.ExecuteAsync(plan, target,
+            (_, _) => ValueTask.FromResult(new FreeWExportArtifact(WarningCount: 2)));
+
+        result.Succeeded.Should().BeTrue();
+        result.Message.Should().Contain("Document.xps").And.Contain("2 warning(s)").And.Contain("not searchable");
+    }
+
+    [Fact]
     public async Task ExportExecution_FailurePreservesExistingTargetAndCleansTemporaryFile()
     {
         var target = Path.Combine(TempDirectory, "Document.xps");

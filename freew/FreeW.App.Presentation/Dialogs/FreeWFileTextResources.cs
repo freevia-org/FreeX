@@ -48,6 +48,9 @@ public static class FreeWFileTextResources
             : status + Loc.Format("File_PdfExportedImageWarningSuffixFormat", imageDiagnosticsCount);
     }
 
-    public static string FormatXpsExported(string path) =>
-        Loc.Format("File_XpsExportedStatusFormat", path);
+    public static string FormatXpsExported(string path, int warningCount = 0)
+    {
+        var status = Loc.Format("File_XpsExportedStatusFormat", path);
+        return warningCount == 0 ? status : status + Loc.Format("File_XpsExportedWarningSuffixFormat", warningCount);
+    }
 }
