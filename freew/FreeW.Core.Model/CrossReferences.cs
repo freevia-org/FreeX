@@ -638,7 +638,7 @@ public static class CrossReferences
         return string.Empty;
     }
 
-    private static string? AuthoredHeadingNumber(TextDocument doc, int target, bool currentLevelOnly)
+    internal static string? AuthoredHeadingNumber(TextDocument doc, int target, bool currentLevelOnly)
     {
         var multi = new MultiLevelListMarkerState(doc.MultiLevelList.NumberFormats, doc.MultiLevelList.LevelTexts);
         var imported = new Dictionary<ImportedMultiLevelList, MultiLevelListMarkerState>();
