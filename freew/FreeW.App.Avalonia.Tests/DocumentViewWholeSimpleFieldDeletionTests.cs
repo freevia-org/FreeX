@@ -105,7 +105,7 @@ public sealed class DocumentViewWholeSimpleFieldDeletionTests
             var (_, view, paragraph, field) = Create();
             if (mode == 1) field.FieldLocked = true;
             if (mode == 2) field.FieldCodeVisible = true;
-            view.SetBodySelectionForTest(0, mode == 0 ? 3 : 2, 0, mode == 0 ? 5 : 7);
+            view.SetBodySelectionForTest(0, mode != 2 ? 3 : 2, 0, mode != 2 ? 5 : 7);
             view.DeleteForwardForTest();
             Assert.Same(field, Assert.Single(paragraph.Runs, run => run.FieldKind == RunFieldKind.Title));
             Assert.Equal("abcached-sourcecd", paragraph.PlainText);
@@ -122,6 +122,77 @@ public sealed class DocumentViewWholeSimpleFieldDeletionTests
             view.SetProtection(ProtectionMode.ReadOnly);
             view.MoveCaretToBlock(0, 2);
             view.DeleteForwardForTest();
+            Assert.Same(field, Assert.Single(paragraph.Runs, run => run.FieldKind == RunFieldKind.Title));
+            Assert.False(view.CanUndo);
+        }));
+    }
+
+    [Fact]
+    public async Task Update_locked_field_can_be_deleted_and_restored()
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (_, view, paragraph, field) = Create();
+            field.FieldLocked = true;
+            view.MoveCaretToBlock(0, 2);
+            view.DeleteForwardForTest();
+            Assert.DoesNotContain(paragraph.Runs, run => run.FieldKind == RunFieldKind.Title);
+            view.Undo();
+            Assert.Same(field, Assert.Single(paragraph.Runs, run => run.FieldKind == RunFieldKind.Title));
+            Assert.True(field.FieldLocked);
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Literal_selection_preserves_field_cache_and_history(bool after, bool tracked)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (document, view, paragraph, field) = Create();
+            if (tracked) view.ToggleTrackChanges();
+            view.SetBodySelectionForTest(0, after ? 7 : 0, 0, after ? 9 : 2);
+            view.DeleteForwardForTest();
+            Assert.Same(field, Assert.Single(paragraph.Runs, run => run.FieldKind == RunFieldKind.Title));
+            Assert.Equal("cached-source", field.Text);
+            if (tracked)
+                Assert.Equal(after ? "cd" : "ab", Assert.Single(paragraph.Runs, run => run.Revision == RevisionKind.Deleted).Text);
+            else
+                Assert.Equal(after ? "abcached-source" : "cached-sourcecd", paragraph.PlainText);
+            using var stream = new System.IO.MemoryStream();
+            DocxWriter.Write(document, stream);
+            stream.Position = 0;
+            Assert.Single(Assert.IsType<Paragraph>(DocxReader.Read(stream).Blocks[0]).Runs,
+                run => run.FieldKind == RunFieldKind.Title);
+            view.Undo();
+            Assert.Equal("abcached-sourcecd", paragraph.PlainText);
+            view.Redo();
+            Assert.Same(field, Assert.Single(paragraph.Runs, run => run.FieldKind == RunFieldKind.Title));
+        }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Other_authors_pending_insertion_is_preserved_when_nested_review_is_unsupported(bool selectLiteral)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (_, view, paragraph, field) = Create();
+            view.ToggleTrackChanges();
+            var target = selectLiteral ? paragraph.Runs[0] : field;
+            target.Revision = RevisionKind.Inserted;
+            target.RevisionAuthor = "Other reviewer";
+            if (selectLiteral)
+                view.SetBodySelectionForTest(0, 0, 0, 2);
+            else
+                view.MoveCaretToBlock(0, 2);
+            view.DeleteForwardForTest();
+            Assert.Equal(RevisionKind.Inserted, target.Revision);
+            Assert.Equal("Other reviewer", target.RevisionAuthor);
             Assert.Same(field, Assert.Single(paragraph.Runs, run => run.FieldKind == RunFieldKind.Title));
             Assert.False(view.CanUndo);
         }));

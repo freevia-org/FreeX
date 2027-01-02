@@ -28507,6 +28507,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is not null && (TryDeleteWholeSimpleField(backward: true)
+            || TryDeleteLiteralSelectionInSimpleFieldParagraph(pruneAnchors: true)))
+            return;
         if (NormalizedSelection() is null && TryDeleteWholeSimpleField(backward: true))
             return;
         if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: true))
@@ -28707,6 +28710,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is not null && (TryDeleteWholeSimpleField(backward: false)
+            || TryDeleteLiteralSelectionInSimpleFieldParagraph(pruneAnchors: true)))
+            return;
         if (NormalizedSelection() is null && TryDeleteWholeSimpleField(backward: false))
             return;
         if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: false))
@@ -29548,6 +29554,8 @@ public sealed partial class DocumentView : Control
             return;
 
         if (TryDeleteWholeSimpleField(backward: true, pruneAnchors))
+            return;
+        if (TryDeleteLiteralSelectionInSimpleFieldParagraph(pruneAnchors))
             return;
 
         var bodyRange = new DocumentTextRange(

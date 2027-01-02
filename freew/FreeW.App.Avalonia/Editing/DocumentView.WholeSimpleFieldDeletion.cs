@@ -50,7 +50,7 @@ public sealed partial class DocumentView
                 || !AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit)
                 || HasLockedContentControl(paragraph)
                 || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
-                || run.FieldKind == RunFieldKind.None || run.FieldLocked || run.FieldCodeVisible
+                || run.FieldKind == RunFieldKind.None || run.FieldCodeVisible
                 || run.ComplexField is not null || run.CrossReference is not null || run.TableFormula is not null
                 || run.Control is not null || run.Citation is not null || run.MoveRevisionId is not null
                 || run.Image is not null || run.Equation is not null || run.Shape is not null
@@ -59,6 +59,8 @@ public sealed partial class DocumentView
                 || run.Ruby is not null || run.PreservedDrawing is not null || run.SubDocument is not null
                 || run.IsPageBreak || run.IsColumnBreak || run.NestedRevision is not null
                 || run.FootnoteId is not null || run.EndnoteId is not null || run.IsCommentReference
+                || TrackChangesEnabled && run.Revision == RevisionKind.Inserted
+                    && !string.Equals(run.RevisionAuthor, RevisionAuthor, StringComparison.Ordinal)
                 || run.Revision == RevisionKind.Deleted)
                 return true;
 
@@ -102,5 +104,66 @@ public sealed partial class DocumentView
             return true;
         }
         return false;
+    }
+
+    // A literal selection in a field-bearing paragraph cannot use the per-character
+    // fallback, which loses the field marker. Map only literal display ranges.
+    private bool TryDeleteLiteralSelectionInSimpleFieldParagraph(bool pruneAnchors)
+    {
+        if (_hfCaret is not null || _cellCaret is not null || _nestedCaret is not null
+            || _shapeCaret is not null || NormalizedSelection() is not { } selection
+            || selection.Start.Block != selection.End.Block || CurrentParagraph() is not { } paragraph
+            || !paragraph.Runs.Any(run => run.FieldKind != RunFieldKind.None))
+            return false;
+
+        if (IsEditingLocked || !AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit)
+            || HasLockedContentControl(paragraph)
+            || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
+            return true;
+
+        var display = 0;
+        var model = 0;
+        var start = -1;
+        var end = -1;
+        foreach (var run in paragraph.Runs)
+        {
+            var field = run.FieldKind != RunFieldKind.None;
+            if (run.ComplexField is not null || run.CrossReference is not null || run.TableFormula is not null
+                || run.FieldCodeVisible || (!field && (RevisionEditPlanner.RunCarriesNonTextContent(run)
+                    || run.FootnoteId is not null || run.EndnoteId is not null || run.IsCommentReference
+                    || run.IsPageBreak || run.IsColumnBreak || run.PositionalTab is not null)))
+                return true;
+            var length = field ? ResolveSimpleFieldDisplayText(run).Length : run.Text.Length;
+            var next = display + length;
+            var lo = Math.Max(selection.Start.Offset, display);
+            var hi = Math.Min(selection.End.Offset, next);
+            if (hi > lo)
+            {
+                if (field || run.Revision == RevisionKind.Deleted || run.MoveRevisionId is not null
+                    || run.NestedRevision is not null
+                    || TrackChangesEnabled && run.Revision == RevisionKind.Inserted
+                        && !string.Equals(run.RevisionAuthor, RevisionAuthor, StringComparison.Ordinal))
+                    return true;
+                if (start < 0)
+                    start = model + lo - display;
+                end = model + hi - display;
+            }
+            display = next;
+            model += run.Text.Length;
+        }
+        if (start < 0 || end <= start || !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, start, end - start))
+            return true;
+
+        var block = selection.Start.Block;
+        var edit = new ReplaceParagraphRunsCommand(block, p =>
+            RevisionEditPlanner.DeleteLiteralRangePreservingBoundaries(p, start, end, TrackChangesEnabled,
+                RevisionAuthor, _editingSession.RevisionDateXmlForEdit()));
+        if (pruneAnchors && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
+            MutationBus.Execute(new CompositeDocumentCommand("Delete", [edit, new PruneOrphanedNoteAndCommentAnchorsCommand()]));
+        else
+            MutationBus.Execute(edit);
+        _caret = new DocPosition(block, selection.Start.Offset);
+        _selectionAnchor = _caret;
+        return true;
     }
 }
