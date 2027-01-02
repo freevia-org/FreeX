@@ -950,7 +950,7 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenPageColorDialogAsync()
     {
-        var dialog = new PageColorDialog(_editor.Document.Page.BackgroundColorHex);
+        var dialog = new PageColorDialog(_editor.CurrentSectionPageSettings().BackgroundColorHex);
         await dialog.ShowDialog(this);
         if (dialog.Accepted)
             _editor.SetPageColor(dialog.Result);
@@ -1096,7 +1096,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenPageBordersDialogAsync()
     {
-        var dialog = new PageBordersDialog(_editor.Document.Page.PageBorder);
+        var dialog = new PageBordersDialog(_editor.CurrentSectionPageSettings().PageBorder);
         await dialog.ShowDialog(this);
         if (dialog.RemoveRequested)
             _editor.SetPageBorder(null);
@@ -1111,7 +1111,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenWatermarkDialogAsync()
     {
-        var dialog = new WatermarkDialog(_editor.Document.Page.EffectiveWatermark);
+        var dialog = new WatermarkDialog(_editor.CurrentSectionPageSettings().EffectiveWatermark);
         await dialog.ShowDialog(this);
         if (dialog.RemoveRequested)
             _editor.SetWatermark(null);
