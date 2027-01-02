@@ -91,16 +91,22 @@ public sealed partial class FormulaEvaluator
             }
 
         var result = new RangeValue(cells, conditionRange.StartRow, conditionRange.StartCol) { SheetName = conditionRange.SheetName };
-        return conditionRange.OmittedCellCount > 0 && rowCount == conditionRange.RowCount && colCount == conditionRange.ColCount
+        return conditionRange.OmittedCellCount > 0
             ? WithIfOmittedCells(result, conditionRange, trueBranch, falseBranch)
             : result;
     }
 
     // A condition computed from a reference past the used range, such as A:A="", keeps the
     // reference's size (RangeValue.OmittedCellValue): the result does too, with the branch its
-    // cells past the used range pick. Branches are values, or arrays of the condition's size.
+    // cells past the result's held ones pick. A branch is a value, an array of the condition's
+    // size, or a bounded array that ends before those cells, where it is #N/A, as in Excel.
+    // The condition must reach past the result along one axis only (a whole column or row).
     private static RangeValue WithIfOmittedCells(RangeValue result, RangeValue condition, ScalarValue trueBranch, ScalarValue falseBranch)
     {
+        var alongRows = condition.ReferenceColCount == result.ColCount && condition.ReferenceRowCount > result.RowCount;
+        var alongCols = condition.ReferenceRowCount == result.RowCount && condition.ReferenceColCount > result.ColCount;
+        if (!alongRows && !alongCols)
+            return result;
         if (!TryOmittedBranch(trueBranch, out var whenTrue) || !TryOmittedBranch(falseBranch, out var whenFalse))
             return result;
         var omittedCondition = condition.OmittedValue;
@@ -126,10 +132,19 @@ public sealed partial class FormulaEvaluator
                 value = branch;
                 return true;
             }
-            value = range.OmittedValue;
-            return range.OmittedCellCount > 0 &&
-                range.RowCount == condition.RowCount && range.ColCount == condition.ColCount &&
-                range.ReferenceRowCount == condition.ReferenceRowCount && range.ReferenceColCount == condition.ReferenceColCount;
+            if (range.OmittedCellCount > 0)
+            {
+                value = range.OmittedValue;
+                return range.ReferenceRowCount == condition.ReferenceRowCount && range.ReferenceColCount == condition.ReferenceColCount;
+            }
+            if (range is { RowCount: 1, ColCount: 1 })
+            {
+                value = range.Cells[0, 0];
+                return true;
+            }
+            // A bounded array: #N/A past its end, unless it spreads along the condition's axis.
+            value = ErrorValue.NA;
+            return alongRows ? range.RowCount > 1 : range.ColCount > 1;
         }
     }
 

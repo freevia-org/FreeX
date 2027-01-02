@@ -51,6 +51,21 @@ public sealed class WholeColumnAggregateTests
     [InlineData("=SUM(IF(A:A,1,2))", 2097150)]
     [InlineData("=COUNTBLANK(A:A)", 1048574)]
     [InlineData("=SUM(A:A)", 6)]
+    [InlineData("=COUNT(A:A+A1:A10)", 10)]
+    [InlineData("=ROWS(A:A+A1:A10)", 1048576)]
+    [InlineData("=ROWS(A:A+B1:B5)", 1048576)]
+    [InlineData("=SUM(IF(A:A=\"\",1,A1:A10))", 1048580)]
+    [InlineData("=ROWS(FILTER(C:C+1,C:C=\"\"))", 1048573)]
+    [InlineData("=SUM(FILTER(C:C+1,C:C=\"\"))", 1048573)]
+    [InlineData("=SUM(A:A+{1})", 1048582)]
+    [InlineData("=MAX(A:A*1)", 4)]
+    [InlineData("=PRODUCT(A:A*0+1)", 1)]
+    [InlineData("=SUMSQ(A:A+1)", 1048608)]
+    [InlineData("=MEDIAN(A:A*1)", 0)]
+    [InlineData("=MEDIAN(A:A+5)", 5)]
+    [InlineData("=MODE(A:A+1)", 1)]
+    [InlineData("=GCD(A:A+6)", 2)]
+    [InlineData("=LCM(A:A+1)", 15)]
     [InlineData("=SUM(N(+A:A))", 6)]
     [InlineData("=SUMPRODUCT(--(N(+A:A)=0))", 1048574)]
     [InlineData("=SUMPRODUCT(N(A:A))", 2)]
@@ -85,6 +100,47 @@ public sealed class WholeColumnAggregateTests
         var (workbook, sheet) = Data();
         var value = Evaluator.Evaluate(formula, sheet, workbook).Should().BeOfType<NumberValue>().Subject;
         value.Value.Should().BeApproximately(expected, 1e-12, formula);
+    }
+
+    [Theory]
+    [InlineData("=STDEV(A:A*1)", 0.0043673186025519)]
+    [InlineData("=STDEV.P(A:A+1)", 0.00436731652005162)]
+    [InlineData("=VAR(A:A*1)", 1.90734717761959E-05)]
+    [InlineData("=VAR.P(A:A+C:C)", 3.33785274051479E-05)]
+    public void Variances_CountEveryCellOfTheColumn(string formula, double expected)
+    {
+        var (workbook, sheet) = Data();
+        var value = Evaluator.Evaluate(formula, sheet, workbook).Should().BeOfType<NumberValue>().Subject;
+        value.Value.Should().BeApproximately(expected, Math.Abs(expected) * 1e-9, formula);
+    }
+
+    [Theory]
+    [InlineData("=SUM(A:A+A1:A10)")]
+    [InlineData("=SUM(A:A+A1:A2)")]
+    [InlineData("=SUM(IF(A:A=\"\",A1:A10))")]
+    public void ABoundedArrayEndingBeforeTheColumnEnds_IsNaPastItsEnd(string formula)
+    {
+        var (workbook, sheet) = Data();
+        Evaluator.Evaluate(formula, sheet, workbook).Should().Be(ErrorValue.NA, formula);
+    }
+
+    [Theory]
+    [InlineData("=SUM(A:A*1)")]
+    [InlineData("=SUM(IF(A:A>2,1,0))")]
+    [InlineData("=AVERAGE(A:A*1)")]
+    [InlineData("=COUNTA(A:A*1)")]
+    [InlineData("=STDEV(A:A*1)")]
+    [InlineData("=MEDIAN(A:A*1)")]
+    [InlineData("=PRODUCT(A:A*0+1)")]
+    public void TheCellsPastTheUsedRange_AreNotListedOneByOne(string formula)
+    {
+        // About a million cells past A3: an aggregate takes them as one run of a value. Listing
+        // them took about 40 MB a call.
+        var (workbook, sheet) = Data();
+        Evaluator.Evaluate(formula, sheet, workbook);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Evaluator.Evaluate(formula, sheet, workbook);
+        (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(1_000_000, formula);
     }
 
     [Fact]

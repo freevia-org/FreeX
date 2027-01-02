@@ -135,6 +135,17 @@ public static partial class BuiltInFunctions
                     total += number * number;
                     if (!double.IsFinite(total)) return ErrorValue.Num;
                 }
+                // The cells past the used range of an array such as A:A+1 all have one value
+                // (RangeValue.OmittedCellValue): SUMSQ(A:A+1) adds 1 for each of them, as in Excel.
+                if (range.OmittedCellCount > 0 && range.OmittedCellValue is { } omitted)
+                {
+                    if (omitted is ErrorValue omittedError) return omittedError;
+                    if (TryCellNumber(omitted, out var omittedNumber))
+                    {
+                        total += omittedNumber * omittedNumber * range.OmittedCellCount;
+                        if (!double.IsFinite(total)) return ErrorValue.Num;
+                    }
+                }
 
                 continue;
             }

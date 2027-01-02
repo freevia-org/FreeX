@@ -409,19 +409,7 @@ public sealed partial class FormulaEvaluator
             }
 
             var combined = new RangeValue(cells, lr.StartRow, lr.StartCol) { SheetName = lr.SheetName };
-            // Two references past the used range, such as A:A and B:B, are held to the same cells;
-            // the cells past them are combined once (RangeValue.OmittedCellValue).
-            if (lr.OmittedCellCount > 0 && rr.OmittedCellCount > 0 &&
-                lr.RowCount == rr.RowCount && lr.ColCount == rr.ColCount &&
-                lr.ReferenceRowCount == rr.ReferenceRowCount && lr.ReferenceColCount == rr.ReferenceColCount)
-                return WithOmittedCells(combined, lr, scalarOp(lr.OmittedValue, rr.OmittedValue));
-            if (lr.OmittedCellCount > 0 && rr is { RowCount: 1, ColCount: 1, OmittedCellCount: 0 } &&
-                rowCount == lr.RowCount && colCount == lr.ColCount)
-                return WithOmittedCells(combined, lr, scalarOp(lr.OmittedValue, rr.Cells[0, 0]));
-            if (rr.OmittedCellCount > 0 && lr is { RowCount: 1, ColCount: 1, OmittedCellCount: 0 } &&
-                rowCount == rr.RowCount && colCount == rr.ColCount)
-                return WithOmittedCells(combined, rr, scalarOp(lr.Cells[0, 0], rr.OmittedValue));
-            return combined;
+            return CombineOmittedCells(combined, lr, rr, scalarOp);
         }
 
         var range = leftRange ?? rightRange!;
@@ -443,6 +431,72 @@ public sealed partial class FormulaEvaluator
         return range.OmittedCellCount > 0
             ? WithOmittedCells(mapped, range, scalarOnLeft ? scalarOp(scalar, range.OmittedValue) : scalarOp(range.OmittedValue, scalar))
             : mapped;
+    }
+
+    // The cells past the used range of operands such as A:A or A:A="" (RangeValue.OmittedCellValue),
+    // combined once for the whole region past the result's held cells, when that region has one
+    // value: two such operands of the same size, such as A:A and B:B (even used to different rows),
+    // or one of them with a single value, or with a bounded array, such as A1:A10, that ends before
+    // the region, where every cell is #N/A, as in Excel. Otherwise only the held cells are kept.
+    private static RangeValue CombineOmittedCells(
+        RangeValue combined,
+        RangeValue left,
+        RangeValue right,
+        Func<ScalarValue, ScalarValue, ScalarValue> scalarOp)
+    {
+        var leftOmitted = left.OmittedCellCount > 0;
+        var rightOmitted = right.OmittedCellCount > 0;
+        if (!leftOmitted && !rightOmitted)
+            return combined;
+
+        if (leftOmitted && rightOmitted)
+        {
+            if (left.ReferenceRowCount != right.ReferenceRowCount || left.ReferenceColCount != right.ReferenceColCount ||
+                !TryOmittedRegion(left, combined, out var rows, out var cols) ||
+                !TryOmittedRegion(right, combined, out _, out _))
+                return combined;
+            return combined with { ReferenceRowCount = rows, ReferenceColCount = cols, OmittedCellValue = Single(scalarOp(left.OmittedValue, right.OmittedValue)) };
+        }
+
+        var omittedSide = leftOmitted ? left : right;
+        var boundedSide = leftOmitted ? right : left;
+        if (!TryOmittedRegion(omittedSide, combined, out var regionRows, out var regionCols))
+            return combined;
+        var alongRows = regionRows > combined.RowCount;
+        var broadcasts = alongRows ? boundedSide.RowCount == 1 : boundedSide.ColCount == 1;
+        ScalarValue omittedValue;
+        if (!broadcasts)
+            // The bounded array ends before the region: every cell there is #N/A.
+            omittedValue = ErrorValue.NA;
+        else if (boundedSide is { RowCount: 1, ColCount: 1 })
+            omittedValue = leftOmitted
+                ? scalarOp(omittedSide.OmittedValue, boundedSide.Cells[0, 0])
+                : scalarOp(boundedSide.Cells[0, 0], omittedSide.OmittedValue);
+        else
+            return combined;
+        return combined with { ReferenceRowCount = regionRows, ReferenceColCount = regionCols, OmittedCellValue = Single(omittedValue) };
+
+        static ScalarValue Single(ScalarValue value) => value is RangeValue ? ErrorValue.Value : value;
+    }
+
+    // The size of the region past the result's held cells, when an operand past the used range
+    // reaches past them along one axis only (a whole column, or a whole row).
+    private static bool TryOmittedRegion(RangeValue operand, RangeValue combined, out int rows, out int cols)
+    {
+        rows = cols = 0;
+        if (operand.ReferenceColCount == combined.ColCount && operand.ReferenceRowCount > combined.RowCount)
+        {
+            rows = operand.ReferenceRowCount;
+            cols = combined.ColCount;
+            return true;
+        }
+        if (operand.ReferenceRowCount == combined.RowCount && operand.ReferenceColCount > combined.ColCount)
+        {
+            rows = combined.RowCount;
+            cols = operand.ReferenceColCount;
+            return true;
+        }
+        return false;
     }
 
     // The operand's value at a position of the result: a dimension of 1 broadcasts; past the held

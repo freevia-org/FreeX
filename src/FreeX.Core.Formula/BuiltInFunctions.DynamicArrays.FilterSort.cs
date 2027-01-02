@@ -37,9 +37,14 @@ public static partial class BuiltInFunctions
     // filtered held rows, with the array's value for them; a blank stays blank in an aggregate.
     private static ScalarValue WithFilteredOmittedRows(ScalarValue filtered, RangeValue arr, RangeValue include)
     {
-        if (filtered is ErrorValue || include.OmittedCellCount == 0 ||
+        if (include.OmittedCellCount == 0 ||
             arr.ReferenceRowCount != include.ReferenceRowCount || arr.ReferenceColCount != arr.ColCount ||
             include.ReferenceColCount != 1)
+            return filtered;
+        // An error from the held rows stands; so does if_empty's result, or #CALC!, unless it only
+        // says that no held row is kept.
+        var keptHeldRow = HasAnyIncludedRow(include);
+        if (filtered is ErrorValue && (keptHeldRow || !HeldRowsAreValidConditions(include)))
             return filtered;
         var omittedInclude = include.OmittedValue;
         if (omittedInclude is ErrorValue error) return error;
@@ -48,13 +53,21 @@ public static partial class BuiltInFunctions
 
         long omittedRows = include.ReferenceRowCount - include.RowCount;
         var omittedValue = arr.OmittedCellValue;
-        if (filtered is RangeValue kept && HasAnyIncludedRow(include))
+        if (filtered is RangeValue kept && keptHeldRow)
             return kept with { ReferenceRowCount = (int)(kept.RowCount + omittedRows), OmittedCellValue = omittedValue };
         // No held row is kept: the result is the rows past the used range alone.
         var first = new ScalarValue[1, arr.ColCount];
         for (int c = 0; c < arr.ColCount; c++)
             first[0, c] = omittedValue ?? BlankValue.Instance;
         return new RangeValue(first) { ReferenceRowCount = (int)omittedRows, OmittedCellValue = omittedValue };
+    }
+
+    private static bool HeldRowsAreValidConditions(RangeValue include)
+    {
+        for (int i = 0; i < include.RowCount; i++)
+            if (include.Cells[i, 0] is ErrorValue || !TryFilterIncluded(include.Cells[i, 0], out _))
+                return false;
+        return true;
     }
 
     private static bool HasAnyIncludedRow(RangeValue include)

@@ -1038,38 +1038,57 @@ public sealed partial class FormulaEvaluator
         string functionName,
         bool preservesReferenceProvenance)
     {
-        var values = WithOmittedCells(range);
-        if (!range.IsSheetReference && IsStatisticalAFunction(functionName))
+        var arrayElements = !range.IsSheetReference && IsStatisticalAFunction(functionName);
+        if (arrayElements)
         {
-            foreach (var value in values)
+            foreach (var value in range.Flatten())
                 expandedArgs.Add(value is ErrorValue or RangeMaterializationErrorValue ? value : new ArrayElementScalarValue(value));
-            return;
+        }
+        else
+        {
+            AddRangeValues(expandedArgs, range.Flatten(), preservesReferenceProvenance);
         }
 
-        AddRangeValues(expandedArgs, values, preservesReferenceProvenance);
+        AddOmittedCells(expandedArgs, range, functionName, arrayElements, preservesReferenceProvenance);
     }
 
-    // The most cells past the held ones an aggregate gets one by one (see WithOmittedCells).
-    private const long MaxAggregatedOmittedCells = 1L << 22;
+    // The most cells past the held ones an aggregate without a run path (OmittedCellRunValue)
+    // gets one by one: more than four whole columns use only the held cells, as before.
+    private const long MaxListedOmittedCells = 1L << 22;
 
     // An array computed from a reference past the used range, such as A:A="" or A:A+1, holds only
     // the cells up to the used range; every cell past them has the same value
     // (RangeValue.OmittedCellValue). SUM, COUNT, AVERAGE and the other aggregates get those cells
-    // too, as Excel's do, so SUM(--(A:A="")) counts every blank cell of the column. Blank cells
-    // past a plain reference add nothing to an aggregate and are left out, as before. Past
-    // MaxAggregatedOmittedCells (more than four whole columns), only the held cells are used.
-    private static IReadOnlyList<ScalarValue> WithOmittedCells(RangeValue range)
+    // too, as Excel's do, so SUM(--(A:A="")) counts every blank cell of the column: as one run of
+    // n copies of the value (OmittedCellRunValue, worked out in EvaluateWithOmittedCellRuns), or,
+    // for the aggregates without a run path, listed one by one. Blank cells past a plain
+    // reference add nothing to an aggregate and are left out, as before.
+    private static void AddOmittedCells(
+        List<ScalarValue> expandedArgs,
+        RangeValue range,
+        string functionName,
+        bool arrayElements,
+        bool preservesReferenceProvenance)
     {
-        var held = range.Flatten();
         var omitted = range.OmittedCellValue;
         var count = range.OmittedCellCount;
-        if (omitted is null or BlankValue || count <= 0 || count > MaxAggregatedOmittedCells)
-            return held;
-        var values = new List<ScalarValue>(held.Count + (int)count);
-        values.AddRange(held);
+        if (omitted is null or BlankValue || count <= 0 || !IsAggregateFunction(functionName))
+            return;
+
+        ScalarValue value = arrayElements && omitted is not ErrorValue ? new ArrayElementScalarValue(omitted)
+            : preservesReferenceProvenance ? new ReferencedScalarValue(omitted)
+            : omitted;
+        if (HasOmittedCellRunPath(functionName))
+        {
+            expandedArgs.Add(new OmittedCellRunValue(value, count));
+            return;
+        }
+
+        if (count > MaxListedOmittedCells)
+            return;
+        expandedArgs.EnsureCapacity(expandedArgs.Count + (int)count);
         for (long i = 0; i < count; i++)
-            values.Add(omitted);
-        return values;
+            expandedArgs.Add(value);
     }
 
     private static bool IsStatisticalAFunction(string name) =>
