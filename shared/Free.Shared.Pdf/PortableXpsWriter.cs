@@ -110,6 +110,8 @@ public static class PortableXpsWriter
         if (!report.IsExportable)
             throw new XpsUnsupportedContentException(report);
 
+        var navigation = BuildNavigation(document.Pages);
+        var targetsByPage = navigation.Values.ToLookup(target => target.PageIndex);
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -119,7 +121,7 @@ public static class PortableXpsWriter
                 WriteEntry(archive, CorePropertiesPath, properties);
 
             WriteEntry(archive, "FixedDocSeq.fdseq", BuildFixedDocumentSequence());
-            WriteEntry(archive, "Documents/1/FixedDocument.fdoc", BuildFixedDocument(document.Pages.Count));
+            WriteEntry(archive, "Documents/1/FixedDocument.fdoc", BuildFixedDocument(document.Pages.Count, targetsByPage));
             var fonts = new Dictionary<string, XpsFontResource>(StringComparer.OrdinalIgnoreCase);
             if (options.TextFont is { } font)
                 fonts.Add(font.PartUri, font);
@@ -133,6 +135,7 @@ public static class PortableXpsWriter
                 var page = document.Pages[pageIndex];
                 var resources = new PageResources(fonts, imageIndex);
                 var fixedPage = BuildFixedPage(page, language, options, resources);
+                AddNavigation(fixedPage, page, targetsByPage[pageIndex], navigation);
                 var pageNumber = pageIndex + 1;
                 WriteEntry(archive, $"Documents/1/Pages/{pageNumber}.fpage", fixedPage);
                 var targets = resources.FontPartUris.Concat(resources.Images.Select(image => "/" + image.Path));
@@ -963,10 +966,65 @@ public static class PortableXpsWriter
         Xps + "FixedDocumentSequence",
         new XElement(Xps + "DocumentReference", new XAttribute("Source", "/Documents/1/FixedDocument.fdoc")));
 
-    private static XElement BuildFixedDocument(int pageCount) => new(
+    private sealed record NavigationTarget(string Name, int PageIndex, PdfNamedDestination Destination);
+
+    private static Dictionary<string, NavigationTarget> BuildNavigation(IReadOnlyList<PdfContentPage> pages)
+    {
+        var targets = new Dictionary<string, NavigationTarget>(StringComparer.Ordinal);
+        for (var index = 0; index < pages.Count; index++)
+        {
+            foreach (var destination in PdfAnnotationPlanner.BuildNamedDestinations(pages[index]))
+            {
+                targets.TryAdd(destination.Name, new NavigationTarget(
+                    "Target_" + (targets.Count + 1).ToString(CultureInfo.InvariantCulture), index, destination));
+            }
+        }
+        return targets;
+    }
+
+    private static void AddNavigation(XElement fixedPage, PdfContentPage page, IEnumerable<NavigationTarget> pageTargets,
+        IReadOnlyDictionary<string, NavigationTarget> targets)
+    {
+        var canvas = new XElement(Xps + "Canvas",
+            new XAttribute("RenderTransform", $"{TransformNumber(XpsUnitsPerPoint)},0,0,{TransformNumber(XpsUnitsPerPoint)},0,0"));
+        foreach (var target in pageTargets)
+        {
+            var d = target.Destination;
+            canvas.Add(new XElement(Xps + "Path", new XAttribute("Name", target.Name),
+                new XAttribute("Data", RectPath(d.X, page.HeightPoints - d.Y - 0.01, 0.01, 0.01, page.HeightPoints)),
+                new XAttribute("Fill", "#00000000")));
+        }
+
+        foreach (var link in PdfAnnotationPlanner.BuildLinkAnnotations(page))
+        {
+            string? uri = null;
+            if (link.DestinationName is { } name && targets.TryGetValue(name, out var target))
+                uri = "../FixedDocument.fdoc#" + target.Name;
+            else if (Uri.TryCreate(link.Uri, UriKind.Absolute, out var external))
+                uri = external.AbsoluteUri;
+            if (uri is null)
+                continue;
+
+            canvas.Add(new XElement(Xps + "Path",
+                new XAttribute("Data", RectPath(link.Left, page.HeightPoints - link.Bottom,
+                    link.Right - link.Left, link.Bottom - link.Top, page.HeightPoints)),
+                new XAttribute("Fill", "#00000000"), new XAttribute("FixedPage.NavigateUri", uri)));
+        }
+        if (canvas.HasElements)
+            fixedPage.Add(canvas);
+    }
+
+    private static XElement BuildFixedDocument(int pageCount, ILookup<int, NavigationTarget> targets) => new(
         Xps + "FixedDocument",
         Enumerable.Range(1, pageCount).Select(i =>
-            new XElement(Xps + "PageContent", new XAttribute("Source", $"/Documents/1/Pages/{i}.fpage"))));
+        {
+            var page = new XElement(Xps + "PageContent", new XAttribute("Source", $"/Documents/1/Pages/{i}.fpage"));
+            var names = targets[i - 1].ToArray();
+            if (names.Length > 0)
+                page.Add(new XElement(Xps + "PageContent.LinkTargets", names.Select(t =>
+                    new XElement(Xps + "LinkTarget", new XAttribute("Name", t.Name)))));
+            return page;
+        }));
 
     private static void WriteEntry(ZipArchive archive, string path, XElement content) =>
         WriteEntry(archive, path, Encoding.UTF8.GetBytes(content.ToString(SaveOptions.DisableFormatting)));

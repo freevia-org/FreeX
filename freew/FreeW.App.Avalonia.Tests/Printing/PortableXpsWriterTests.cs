@@ -20,6 +20,29 @@ public sealed class PortableXpsWriterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public void WriteToBytes_PreservesExternalAndCrossPageNavigation()
+    {
+        var document = new PdfContentDocument([
+            new PdfContentPage(100, 200, [], [
+                new PdfLinkOverlay(10, 20, 30, 12, "https://example.com/a?b=1&c=2"),
+                new PdfLinkOverlay(15, 40, 20, 10, null, DestinationName: "chapter 1"),
+                new PdfLinkOverlay(0, 0, 5, 5, null, DestinationName: "missing")]),
+            new PdfContentPage(100, 200, [], NamedDestinations: [new PdfNamedDestination("chapter 1", 12, 34)])]);
+
+        using var archive = new ZipArchive(new MemoryStream(PortableXpsWriter.WriteToBytes(document)), ZipArchiveMode.Read);
+        var first = ReadPart(archive, "Documents/1/Pages/1.fpage");
+        var links = first.Descendants(Xps + "Path").Attributes("FixedPage.NavigateUri").Select(a => a.Value).ToArray();
+        links.Should().Equal("https://example.com/a?b=1&c=2", "../FixedDocument.fdoc#Target_1");
+        var second = ReadPart(archive, "Documents/1/Pages/2.fpage");
+        second.Descendants(Xps + "Path").Attributes("Name").Select(a => a.Value).Should().Equal("Target_1");
+        var fixedDocument = ReadPart(archive, "Documents/1/FixedDocument.fdoc");
+        var pages = fixedDocument.Elements(Xps + "PageContent").ToArray();
+        pages[0].Element(Xps + "PageContent.LinkTargets").Should().BeNull();
+        pages[1].Element(Xps + "PageContent.LinkTargets")!.Elements(Xps + "LinkTarget")
+            .Attributes("Name").Select(a => a.Value).Should().Equal("Target_1");
+    }
+
+    [Fact]
     public void WriteToBytes_VectorDocumentProducesRealXpsPackage()
     {
         var document = new PdfContentDocument([
