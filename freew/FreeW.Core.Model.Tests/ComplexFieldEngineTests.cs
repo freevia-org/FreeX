@@ -7,6 +7,29 @@ namespace FreeW.Core.Model.Tests;
 /// </summary>
 public class ComplexFieldEngineTests
 {
+    [Fact]
+    public void RefRelativeNumber_UsesSharedOutlineContextAndPreservesUnsupportedResults()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        Paragraph Item(int level) => new("item")
+        {
+            Formatting = ParagraphFormatting.Default with { ListKind = ListKind.MultiLevel, ListLevel = level }
+        };
+        doc.Blocks.Add(Item(0));
+        var source = Item(1);
+        source.Runs.Add(Run.ComplexFieldRun("REF target \\r \\p", "cached"));
+        doc.Blocks.Add(source);
+        var target = Item(1);
+        target.BookmarkNames.Add("target");
+        doc.Blocks.Add(target);
+        ComplexFieldEngine.Recompute(doc, 1, source.Runs.Count - 1).Should().Be("2 below");
+
+        doc.MultiLevelList.SetNumberFormat(0, ListNumberFormat.UpperRoman);
+        source.Runs[^1].Text = "cached";
+        ComplexFieldEngine.Recompute(doc, 1, source.Runs.Count - 1).Should().Be("cached");
+    }
+
     [Theory]
     [InlineData(1, "Ordinal", "1st")]
     [InlineData(12, "Ordinal", "12th")]

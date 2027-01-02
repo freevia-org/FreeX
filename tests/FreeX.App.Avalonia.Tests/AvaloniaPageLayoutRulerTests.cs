@@ -10,6 +10,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
+using FreeX.App.Presentation.PageLayout;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -47,6 +48,41 @@ public sealed class AvaloniaPageLayoutRulerTests
                 Invoke(window, "TogglePageBreakPreview");
                 Find<Canvas>(window, "PageBreakPreviewOverlay").Should().NotBeNull();
                 Find<Canvas>(window, "PageLayoutMarginRuler").Should().BeNull();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SplitPanes_RenderPageSurfacesAndRulersInSeparateClippedCanvases()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateWindow();
+            try
+            {
+                window.Session.SetSplitPanes(3, 3).Success.Should().BeTrue();
+                window.Session.SetViewportOrigin(8, 5);
+                Invoke(window, "SetPageLayoutView");
+                window.UpdateLayout();
+
+                var overlay = Find<Canvas>(window, "PageLayoutOverlay");
+                overlay.Should().NotBeNull();
+                var panes = overlay!.Children.OfType<Canvas>().ToArray();
+                panes.Should().HaveCount(4);
+                panes.Should().OnlyContain(pane => pane.ClipToBounds);
+                panes.SelectMany(pane => pane.Children.OfType<Canvas>())
+                    .Should().NotBeEmpty("each visible printed page has its own margin ruler");
+                var clippedRuler = panes[0].Children.OfType<Canvas>().First();
+                var guide = (PageMarginGuideLayout)clippedRuler.GetType().GetProperty("Guide")!.GetValue(clippedRuler)!;
+                guide.MarginRight.Should().BeGreaterThan(clippedRuler.Width);
+                var hitTest = clippedRuler.GetType().GetMethod("HitTestMargin")!;
+                hitTest.Invoke(clippedRuler, [new Point(guide.MarginRight, (guide.Top + guide.Bottom) / 2)])
+                    .Should().BeNull("a margin line clipped outside this pane cannot capture a pointer in another pane");
             }
             finally
             {

@@ -2699,7 +2699,8 @@ internal static class PptxChartWriter
             bars.ValueType == ChartErrorValueType.Custom && (bars.MinusValues.Count > 0 || bars.MinusFormula is not null)
                 ? BuildNumericDataSourceEl("minus", bars.MinusFormula, bars.MinusValues) : null,
             bars.ValueType is ChartErrorValueType.StandardError or ChartErrorValueType.Custom ? null :
-                new XElement(C + "val", new XAttribute("val", bars.Value.ToString("G", CultureInfo.InvariantCulture))));
+                new XElement(C + "val", new XAttribute("val", bars.Value.ToString("G", CultureInfo.InvariantCulture))),
+            BuildLineStyleEl(bars.LineStyle) is { } line ? new XElement(C + "spPr", line) : null);
     }
 
     private static XElement? BuildTrendlineEl(ChartTrendline? trendline)

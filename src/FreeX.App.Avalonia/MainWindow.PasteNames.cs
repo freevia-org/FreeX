@@ -43,7 +43,7 @@ public sealed partial class MainWindow
         var inlineCaret = inlineEditor?.CaretIndex ?? 0;
         var inlineSelectionStart = inlineEditor?.SelectionStart ?? 0;
         var inlineSelectionEnd = inlineEditor?.SelectionEnd ?? 0;
-        var destination = _session.SelectedRange.Start;
+        var destination = _session.ActiveCell;
         PasteNamesItem? acceptedName = null;
         IReadOnlyList<(CellAddress Address, Cell NewCell)>? acceptedListEdits = null;
 

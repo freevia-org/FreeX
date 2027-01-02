@@ -129,6 +129,7 @@ public sealed class ChartTrendline
 /// <summary>Authored series error-bar settings from c:errBars.</summary>
 public sealed class ChartErrorBars
 {
+    public ChartLineStyle? LineStyle { get; set; }
     public ChartErrorDirection Direction { get; set; } = ChartErrorDirection.Y;
     public ChartErrorBarType BarType { get; set; } = ChartErrorBarType.Both;
     public ChartErrorValueType ValueType { get; set; } = ChartErrorValueType.Fixed;
@@ -141,7 +142,7 @@ public sealed class ChartErrorBars
 
     public ChartErrorBars Clone() => new()
     {
-        Direction = Direction, BarType = BarType, ValueType = ValueType, Value = Value,
+        LineStyle = LineStyle?.Clone(), Direction = Direction, BarType = BarType, ValueType = ValueType, Value = Value,
         NoEndCap = NoEndCap, PlusValues = PlusValues.ToArray(), MinusValues = MinusValues.ToArray(),
         PlusFormula = PlusFormula, MinusFormula = MinusFormula,
     };

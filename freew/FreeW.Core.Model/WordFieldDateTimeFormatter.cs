@@ -24,8 +24,16 @@ public static class WordFieldDateTimeFormatter
             return false;
         }
 
-        formatted = value.ToString(netPicture, culture);
-        return true;
+        try
+        {
+            formatted = value.ToString(netPicture, culture);
+            return true;
+        }
+        catch (FormatException)
+        {
+            formatted = string.Empty;
+            return false;
+        }
     }
 
     public static bool TryParseAndFormat(
@@ -100,9 +108,8 @@ public static class WordFieldDateTimeFormatter
 
             if (!char.IsLetter(ch))
             {
-                if (ch is '/' or ':')
-                    builder.Append('\\');
-                builder.Append(ch);
+                // Word picture punctuation is literal, including .NET's format metacharacters.
+                builder.Append('\\').Append(ch);
                 i++;
                 continue;
             }
