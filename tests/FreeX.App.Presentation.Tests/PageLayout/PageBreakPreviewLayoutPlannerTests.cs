@@ -7,6 +7,54 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 
 public sealed class PageBreakPreviewLayoutPlannerTests
 {
+    [Fact]
+    public void Calculate_HiddenPrintAreaBoundaries_SnapToDisplayedCells()
+    {
+        var sheetId = SheetId.New();
+        var viewport = CreateHiddenDimensionsViewport();
+        var area = new GridRange(new CellAddress(sheetId, 2, 2), new CellAddress(sheetId, 7, 7));
+
+        var layout = CalculateHiddenDimensions(viewport, area);
+        var page = layout.Pages.Should().ContainSingle().Which;
+        page.Bounds.Left.Should().Be(70);
+        page.Bounds.Top.Should().Be(38);
+        page.Bounds.Right.Should().Be(150);
+        page.Bounds.Bottom.Should().Be(78);
+        page.VisibleEdges.Should().Be(new PageBreakPreviewPageEdges(true, true, true, true));
+    }
+
+    [Theory]
+    [InlineData(2, 3, 4, 5)]
+    [InlineData(4, 5, 6, 7)]
+    public void Calculate_FullyHiddenPrintArea_MasksGrid(int firstRow, int lastRow, int firstColumn, int lastColumn)
+    {
+        var sheetId = SheetId.New();
+        var area = new GridRange(
+            new CellAddress(sheetId, (uint)firstRow, (uint)firstColumn),
+            new CellAddress(sheetId, (uint)lastRow, (uint)lastColumn));
+
+        var layout = CalculateHiddenDimensions(CreateHiddenDimensionsViewport(), area);
+        var mask = layout.OutsidePrintAreaMasks.Should().ContainSingle().Which;
+        mask.Left.Should().Be(30);
+        mask.Top.Should().Be(18);
+        mask.Right.Should().Be(190);
+        mask.Bottom.Should().Be(98);
+        layout.Pages.Should().BeEmpty();
+    }
+
+    private static ViewportModel CreateHiddenDimensionsViewport() => new(
+        [],
+        [new RowMetric(1, 20, 0), new RowMetric(4, 20, 20), new RowMetric(5, 20, 40), new RowMetric(8, 20, 60)],
+        [new ColMetric(1, 40, 0), new ColMetric(4, 40, 40), new ColMetric(5, 40, 80), new ColMetric(8, 40, 120)],
+        null,
+        []);
+
+    private static PageBreakPreviewLayout CalculateHiddenDimensions(ViewportModel viewport, GridRange area) =>
+        PageBreakPreviewLayoutPlanner.Calculate(
+            viewport, area, null, null, WorksheetPageOrder.DownThenOver, WorksheetScaleToFit.Default,
+            null, null, WorksheetPaperSize.A4, WorksheetPageOrientation.Portrait, WorksheetPageMargins.Narrow,
+            30, 18, 190, 98);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
