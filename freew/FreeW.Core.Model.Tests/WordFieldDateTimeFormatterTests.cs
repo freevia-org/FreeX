@@ -10,6 +10,9 @@ public sealed class WordFieldDateTimeFormatterTests
     [InlineData(" DATE \\@ \"MMMM d, yyyy\" ", "August 6, 2026")]
     [InlineData(" TIME \\@ \"h:mm AM/PM\" ", "2:05 PM")]
     [InlineData(" TIME \\@ \"m\" ", "5")]
+    [InlineData(" DATE \\@ \"%\" ", "%")]
+    [InlineData(" DATE \\@ \"yyyy%\" ", "2026%")]
+    [InlineData(" DATE \\@ \"yyyy/MM/dd\" ", "2026/08/06")]
     public void TryFormat_AppliesCalibratedWordPicture(string instruction, string expected)
     {
         WordFieldDateTimeFormatter.TryFormat(
