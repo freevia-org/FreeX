@@ -93,6 +93,18 @@ public partial class DocumentView
         var formatting = _pendingRunFmt ?? ActiveFormatting(paragraph, modelOffset);
         _pendingRunFmt = null;
         var link = ActiveLink(paragraph, modelOffset);
+        // At a literal-run seam, character style follows the left caret affinity.
+        // A comment extends across the seam only if both sides belong to it.
+        Run? left = literalSource;
+        Run? right = literalSource;
+        if (literalInterior && literalSource is null)
+        {
+            left = modelOffset > 0 ? RevisionEditPlanner.RunAtOffset(paragraph, modelOffset) : null;
+            right = modelOffset < paragraph.PlainText.Length
+                ? RevisionEditPlanner.RunAtOffset(paragraph, modelOffset + 1) : null;
+            if (left?.FieldKind != RunFieldKind.None) left = null;
+            if (right?.FieldKind != RunFieldKind.None) right = null;
+        }
         var inserted = new Run(text, formatting)
         {
             Revision = TrackChangesEnabled ? RevisionKind.Inserted : RevisionKind.None,
@@ -101,8 +113,9 @@ public partial class DocumentView
             HyperlinkUrl = link?.Url,
             HyperlinkAnchor = link?.Anchor,
             HyperlinkTooltip = link?.Tooltip,
-            StyleId = literalSource?.StyleId,
-            CommentId = literalSource?.CommentId,
+            StyleId = (left ?? right)?.StyleId,
+            CommentId = left?.CommentId is { } commentId && right?.CommentId == commentId
+                ? commentId : null,
         };
         // Use the same interior-scope policy as ordinary body typing. Model offsets
         // are essential here because a field's displayed and cached lengths differ.

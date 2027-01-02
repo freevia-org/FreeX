@@ -11,6 +11,64 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewSimpleFieldLiteralTypingTests
 {
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task TypingAtLiteralSeamUsesLeftStyleAndOnlyContinuesSharedComment(
+        bool afterField, bool sameStyle, bool sameComment)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, paragraph, _) = Create();
+            paragraph.BookmarkBoundaries.Clear();
+            paragraph.PermissionBoundaries.Clear();
+            var field = paragraph.Runs[1];
+            var left = new Run("ab") { StyleId = "Emphasis", CommentId = 7 };
+            var right = new Run("cd") { StyleId = sameStyle ? "Emphasis" : "Strong", CommentId = sameComment ? 7 : 8 };
+            paragraph.Runs.Clear();
+            if (afterField) paragraph.Runs.Add(field);
+            paragraph.Runs.Add(left);
+            paragraph.Runs.Add(right);
+            if (!afterField) paragraph.Runs.Add(field);
+            view.Document.Comments[7] = new Comment(7, "First", "Reviewer");
+            view.Document.Comments[8] = new Comment(8, "Second", "Reviewer");
+            view.MoveCaretToBlock(0, afterField ? 3 : 2);
+            view.InsertText("X");
+            void CheckInserted()
+            {
+                var typed = Assert.Single(paragraph.Runs, run => run.Text == "X");
+                Assert.Equal("Emphasis", typed.StyleId);
+                Assert.Equal(sameComment ? 7 : null, typed.CommentId);
+                using var output = new MemoryStream();
+                DocxWriter.Write(view.Document, output);
+                output.Position = 0;
+                using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+                using var stream = zip.GetEntry("word/document.xml")!.Open();
+                var xml = XDocument.Load(stream);
+                XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                var elements = xml.Descendants().ToList();
+                var x = elements.FindIndex(e => e.Name == w + "t" && e.Value == "X");
+                Assert.True(x >= 0);
+                var run = elements[x].Parent!;
+                Assert.Equal("Emphasis", (string?)run.Element(w + "rPr")?.Element(w + "rStyle")?.Attribute(w + "val"));
+                var start = elements.FindIndex(e => e.Name == w + "commentRangeStart" && (string?)e.Attribute(w + "id") == "7");
+                var end = elements.FindIndex(e => e.Name == w + "commentRangeEnd" && (string?)e.Attribute(w + "id") == "7");
+                Assert.Equal(sameComment, start >= 0 && start < x && x < end);
+            }
+            CheckInserted();
+            view.Undo();
+            Assert.DoesNotContain(paragraph.Runs, run => run.Text == "X");
+            view.Redo();
+            CheckInserted();
+        }));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TypingInsideStyledCommentedLiteralPreservesOwnershipOnSaveAndHistory(bool after)
