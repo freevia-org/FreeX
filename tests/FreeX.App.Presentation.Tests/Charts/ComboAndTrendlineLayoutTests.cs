@@ -655,6 +655,37 @@ public sealed class ComboAndTrendlineLayoutTests
         layout.Series[1].Points.Should().HaveCount(2);
     }
 
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Area)]
+    public void Combo_scatter_series_of_a_line_or_area_chart_lays_out_as_scatter_points(ChartType type)
+    {
+        // Excel's line + XY and area + XY combos: the XY series are markers at their category.
+        var chart = Chart(type, c => c.ComboScatterSeriesIndexes = [1]);
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Base", 10, 20), Series(1, "Scatter", 5, 8)]));
+
+        layout.Series[0].Kind.Should().NotBe(SeriesGeometryKind.ScatterPoints);
+        layout.Series[1].Kind.Should().Be(SeriesGeometryKind.ScatterPoints);
+        layout.Series[1].ConnectPoints.Should().BeFalse();
+        layout.Series[1].Points.Select(point => point.DataY).Should().Equal(5, 8);
+    }
+
+    [Fact]
+    public void Combo_scatter_series_index_is_ignored_by_a_stacked_line_chart()
+    {
+        // Excel has no stacked line + XY combo; such an index keeps the series in the stack.
+        var chart = Chart(ChartType.Line, c =>
+        {
+            c.LineGrouping = ChartLineGrouping.Stacked;
+            c.ComboScatterSeriesIndexes = [1];
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Base", 10, 20), Series(1, "Scatter", 5, 8)]));
+
+        layout.Series[1].Kind.Should().NotBe(SeriesGeometryKind.ScatterPoints);
+    }
+
     [Fact]
     public void No_combo_line_series_by_default_all_series_render_as_columns()
     {

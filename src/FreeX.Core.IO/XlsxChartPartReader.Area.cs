@@ -173,7 +173,8 @@ public static partial class XlsxChartPartReader
         SheetId sheetId,
         ChartType chartType,
         IReadOnlyDictionary<string, SheetId>? sheetNameResolver,
-        out ChartModel chart)
+        out ChartModel chart,
+        IReadOnlyList<XElement>? scatterCharts = null)
     {
         var ranges = new List<GridRange>();
         var hasTitleRange = false;
@@ -183,6 +184,8 @@ public static partial class XlsxChartPartReader
             Type = chartType,
             Title = XlsxChartLevelReader.ReadTitle(chartXml)
         };
+        scatterCharts ??= [];
+        var hasScatter = scatterCharts.Count > 0;
 
         foreach (var areaChart in areaCharts)
         {
@@ -200,6 +203,8 @@ public static partial class XlsxChartPartReader
                 // see the combo reader above and XlsxChartPartReader.Bar.cs.
                 if (usesSecondaryAxis)
                     result.SecondaryAxisSeriesIndexes.Add(seriesIndex);
+                if (hasScatter)
+                    AddComboBaseSeries(series, seriesIndex, sheetId, sheetNameResolver, result);
 
                 if (XlsxChartSeriesFormatReader.TryReadSeriesFill(series, seriesIndex, out var format))
                     result.SeriesFormats.Add(format);
@@ -212,9 +217,11 @@ public static partial class XlsxChartPartReader
             }
         }
 
+        ReadComboScatterGroups(plotArea, scatterCharts, sheetId, sheetNameResolver, result, ranges, ref hasTitleRange);
+
         // R110-io-chart-series-embedded-area: mirrors XlsxChartPartReader.Bar.cs's
         // TryReadBarChart fallback — see the identical block/comment in TryReadAreaLineComboChart above.
-        var allAreaSeriesElements = areaCharts.SelectMany(c => c.Elements(ChartNs + "ser")).ToList();
+        var allAreaSeriesElements = areaCharts.Concat(scatterCharts).SelectMany(c => c.Elements(ChartNs + "ser")).ToList();
         var areaEmbeddedData = XlsxChartSeriesRangeReader.TryReadEmbeddedSeriesData(allAreaSeriesElements, sheetId)
                                ?? XlsxChartSeriesRangeReader.TryReadCrossSheetEmbeddedData(allAreaSeriesElements, sheetId, sheetNameResolver);
         if (areaEmbeddedData is not null)
@@ -263,7 +270,7 @@ public static partial class XlsxChartPartReader
             sheetId,
             sheetNameResolver);
         ApplyVerbatimSeriesFormulasIfNeeded(
-            areaCharts.SelectMany(c => c.Elements(ChartNs + "ser")),
+            areaCharts.Concat(scatterCharts).SelectMany(c => c.Elements(ChartNs + "ser")),
             sheetId,
             sheetNameResolver,
             result);

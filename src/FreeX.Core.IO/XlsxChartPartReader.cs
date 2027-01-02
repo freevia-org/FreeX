@@ -63,12 +63,16 @@ public static partial class XlsxChartPartReader
         else if (areaChart is not null && lineChart is not null)
             read = TryReadAreaLineComboChart(chartXml, plotArea, areaCharts, lineCharts, sheetId, sheetNameResolver, out chart);
         else if (areaCharts.Count > 0)
-            read = TryReadAreaChart(chartXml, plotArea, areaCharts, sheetId, ReadAreaChartType(areaChart), sheetNameResolver, out chart);
+            // An area chart, or an area chart with XY series (ChartModel.ComboScatterSeriesIndexes).
+            read = TryReadAreaChart(chartXml, plotArea, areaCharts, sheetId, ReadAreaChartType(areaChart), sheetNameResolver, out chart, scatterCharts);
         else if (threeDAreaChart is not null)
             read = TryReadAreaChart(chartXml, plotArea, threeDAreaCharts, sheetId, ChartType.ThreeDArea, sheetNameResolver, out chart);
         else if (barChart is not null && scatterCharts.Count > 0)
             // A column chart with XY series, with or without line series too.
             read = TryReadBarLineComboChart(chartXml, plotArea, barCharts, lineCharts, scatterCharts, [], sheetId, sheetNameResolver, out chart);
+        else if (scatterCharts.Count > 0 && lineChart is not null && ReadLineGrouping(lineChart) == ChartLineGrouping.Standard)
+            // A line chart with XY series: the XY series ride over the line chart's category axis.
+            read = TryReadLineChart(chartXml, plotArea, lineCharts, sheetId, sheetNameResolver, out chart, scatterCharts);
         else if (scatterCharts.Count > 0)
             read = TryReadScatterChart(chartXml, plotArea, scatterCharts, sheetId, sheetNameResolver, out chart);
         else if (barChart is not null && lineChart is not null)
