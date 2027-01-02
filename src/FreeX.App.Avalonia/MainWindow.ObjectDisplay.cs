@@ -169,6 +169,6 @@ public sealed partial class MainWindow
             height,
             DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel(objectType, objectName, index),
             1,
-            $"WorksheetPlaceholder{drawingObject.Kind}{drawingObject.Id:N}", order);
+            $"WorksheetPlaceholder{drawingObject.Kind}{drawingObject.Id:N}", order, drawingObject.RotationDegrees);
     }
 }
