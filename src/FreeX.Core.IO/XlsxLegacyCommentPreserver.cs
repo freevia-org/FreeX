@@ -1431,6 +1431,8 @@ internal static class XlsxLegacyCommentPreserver
         var visibleElement = clientData.Element(ExcelVmlNs + "Visible");
         if (isPinned && visibleElement is null)
             clientData.Add(new XElement(ExcelVmlNs + "Visible"));
+        else if (isPinned && visibleElement!.Value.Length > 0)
+            visibleElement.Value = string.Empty; // Excel reads <x:Visible>False</x:Visible> as hidden.
         else if (!isPinned && visibleElement is not null)
             visibleElement.Remove();
 

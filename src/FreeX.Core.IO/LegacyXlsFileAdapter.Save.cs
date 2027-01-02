@@ -233,6 +233,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         if (Excel95SaveWarning(workbook) is { } excel95Warning)
             warnings.Add(excel95Warning);
 
+        // The Excel 97-2003 format has no threaded comments; Excel leaves them out of an .xls too.
+        foreach (var sheet in workbook.Sheets.Where(sheet => sheet.ThreadedComments.Count > 0))
+        {
+            var count = sheet.ThreadedComments.Count;
+            var cells = string.Join(", ", sheet.ThreadedComments.Keys.OrderBy(a => a.Row).ThenBy(a => a.Col)
+                .Take(10).Select(a => a.ToA1()));
+            warnings.Add($"[{sheet.Name}]: The Excel 97-2003 format has no threaded comments, so " +
+                         (count == 1 ? $"the threaded comment in {cells} is" : $"{count} threaded comments ({cells}) are") +
+                         " left out. Save as .xlsx to keep them.");
+        }
+
         // Excel then calculates every formula when it opens the file, a kept one's included.
         WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues || writer.KeptUnreadFormulas);
 
