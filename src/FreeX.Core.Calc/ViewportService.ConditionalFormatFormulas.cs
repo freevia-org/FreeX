@@ -73,8 +73,11 @@ public sealed partial class ViewportService
 
     private static bool MatchesConditionalFormulaResult(ScalarValue result)
     {
-        while (result is RangeValue { RowCount: 1, ColCount: 1 } singleCell)
-            result = singleCell.Cells[0, 0];
+        // Excel evaluates a rule's formula as an array formula and uses the top-left value of a
+        // range or array result: =$A$1:$A$5=$A1 applied to E1:E5 marks only E1 (A1=A1, then A1=A2...),
+        // and =TRANSPOSE($A$1:$A$5)=$A1 likewise, rather than treating every array as FALSE.
+        while (result is RangeValue { RowCount: > 0, ColCount: > 0 } range)
+            result = range.Cells[0, 0];
 
         return result switch
         {
