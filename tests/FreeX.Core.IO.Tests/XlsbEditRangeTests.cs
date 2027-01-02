@@ -60,8 +60,6 @@ public sealed class XlsbEditRangeTests
     [Fact]
     public void ListedUsers_AreWrittenToTheXlsb_AsExcelWritesThem()
     {
-        if (!OperatingSystem.IsWindows())
-            return; // users are converted between SDDL and binary with Windows' own conversion
         // An .xlsx from Excel: B2:C3 only listed users may edit, E2 has a password and listed
         // users, G2 has a password hash that is not base64 and is left out.
         var workbook = new Workbook("Book1");
@@ -89,8 +87,6 @@ public sealed class XlsbEditRangeTests
     [Fact]
     public void ListedUsersInAnXlsb_AreKept_AfterARowInsert()
     {
-        if (!OperatingSystem.IsWindows())
-            return; // users are converted between SDDL and binary with Windows' own conversion
         var workbook = new Workbook("Book1");
         var sheet = workbook.AddSheet("Sheet1");
         sheet.IsProtected = true;
