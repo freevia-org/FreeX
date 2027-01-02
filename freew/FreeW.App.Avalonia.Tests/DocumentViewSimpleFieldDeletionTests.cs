@@ -239,18 +239,21 @@ public sealed class DocumentViewSimpleFieldDeletionTests
             var (document, view) = CreateDocument();
             var paragraph = Assert.IsType<Paragraph>(document.Blocks[0]);
             var literal = paragraph.Runs[backward ? 0 : 2];
-            view.ToggleTrackChanges();
-            literal.Revision = RevisionKind.Inserted;
-            literal.RevisionAuthor = "Other reviewer";
             if (nested)
                 literal.NestedRevision = new NestedRevisionInfo(RevisionKind.Deleted, "Earlier reviewer", null);
+            else
+            {
+                view.ToggleTrackChanges();
+                literal.Revision = RevisionKind.Inserted;
+                literal.RevisionAuthor = "Other reviewer";
+            }
             view.MoveCaretToBlock(0, backward ? 1 : 2);
             if (backward) view.Backspace();
             else view.DeleteForwardForTest();
             Assert.Equal("A1B", paragraph.PlainText);
             Assert.Same(literal, paragraph.Runs[backward ? 0 : 2]);
-            Assert.Equal(RevisionKind.Inserted, literal.Revision);
-            Assert.Equal("Other reviewer", literal.RevisionAuthor);
+            Assert.Equal(nested ? RevisionKind.None : RevisionKind.Inserted, literal.Revision);
+            Assert.Equal(nested ? null : "Other reviewer", literal.RevisionAuthor);
             Assert.Equal(nested ? "Earlier reviewer" : null, literal.NestedRevision?.Author);
             Assert.False(view.CanUndo);
         }));

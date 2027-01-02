@@ -22,7 +22,10 @@ public static class NoteSeparatorReader
         {
             var paragraph = new Paragraph();
             if (element.Element(W + "pPr") is { } properties)
+            {
                 paragraph.Formatting = DocxReader.ReadParagraphFormatting(properties);
+                paragraph.StyleId = properties.Element(W + "pStyle")?.Attribute(W + "val")?.Value;
+            }
             foreach (var run in element.Descendants(W + "r"))
             {
                 var text = string.Concat(run.Elements().Select(node => node.Name == W + "t" ? node.Value
@@ -30,7 +33,11 @@ public static class NoteSeparatorReader
                     : node.Name == W + "br" || node.Name == W + "cr" ? "\n" : string.Empty));
                 if (text.Length == 0) continue;
                 hasText = true;
-                paragraph.Runs.Add(new Run(text, DocxReader.ReadRunFormatting(run.Element(W + "rPr"))));
+                var runProperties = run.Element(W + "rPr");
+                paragraph.Runs.Add(new Run(text, DocxReader.ReadRunFormatting(runProperties))
+                {
+                    StyleId = runProperties?.Element(W + "rStyle")?.Attribute(W + "val")?.Value
+                });
             }
             paragraphs.Add(paragraph);
         }
