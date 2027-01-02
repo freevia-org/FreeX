@@ -41,13 +41,20 @@ public sealed partial class SlideCanvas : Control
     // sessions, offscreen rasters) then throws. Build the decorations for the calling thread.
     internal static TextDecorationCollection? RunDecorations(ResolvedRun run)
     {
-        if (!run.Underline && !run.Strikethrough) return null;
+        var plan = TextRunDecorationPlanner.Plan(run);
+        if (plan.Count == 0) return null;
         var decorations = new TextDecorationCollection();
-        if (run.Underline) decorations.Add(new TextDecoration { Location = TextDecorationLocation.Underline });
-        if (run.Strikethrough) decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
-        if (run.Strikethrough && run.DoubleStrikethrough)
-            decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough,
-                StrokeOffset = 0.12, StrokeOffsetUnit = TextDecorationUnit.FontRenderingEmSize });
+        foreach (var item in plan)
+        {
+            var decoration = new TextDecoration { Location = item.Kind == TextRunDecorationKind.Underline
+                ? TextDecorationLocation.Underline : TextDecorationLocation.Strikethrough };
+            if (item.OffsetEm is double offset)
+            {
+                decoration.StrokeOffset = offset;
+                decoration.StrokeOffsetUnit = TextDecorationUnit.FontRenderingEmSize;
+            }
+            decorations.Add(decoration);
+        }
         return decorations;
     }
 
