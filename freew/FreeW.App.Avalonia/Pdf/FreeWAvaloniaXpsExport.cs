@@ -42,10 +42,10 @@ public static class FreeWAvaloniaXpsExport
             // portable vector writer cannot represent the document's text without an XPS font.
             var pngPages = SkiaPdfWriter.RenderPagesToPng(document);
             var rasterDocument = new PdfContentDocument(
-                document.Pages.Select((page, index) => new PdfContentPage(
-                    page.WidthPoints,
-                    page.HeightPoints,
-                    [new PdfImage(0, 0, page.WidthPoints, page.HeightPoints, pngPages[index], "image/png")]))
+                document.Pages.Select((page, index) => page with
+                {
+                    Ops = [new PdfImage(0, 0, page.WidthPoints, page.HeightPoints, pngPages[index], "image/png")]
+                })
                     .ToArray(),
                 document.Properties);
             bytes = PortableXpsWriter.WriteToBytes(rasterDocument, options);
