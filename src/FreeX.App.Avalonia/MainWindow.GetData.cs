@@ -563,7 +563,6 @@ public sealed partial class MainWindow
         if (refreshTarget is not null)
         {
             destination = refreshTarget.Anchor;
-            _session.SelectSheet(destination.Sheet);
         }
         else
         {
@@ -605,7 +604,7 @@ public sealed partial class MainWindow
             destination.Sheet,
             destination,
             command => _session.ExecuteImportCommand(command,
-                new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)),
+                new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata), preserveSelection: refreshTarget is not null),
             previousExtent,
             preserveSourceOrigin: true);
         if (!importResult.Succeeded)
@@ -614,7 +613,8 @@ public sealed partial class MainWindow
             return false;
         }
 
-        _session.SelectCell(destination);
+        if (refreshTarget is null)
+            _session.SelectCell(destination);
         // CSV positions are relative to A1, including leading empty rows and columns.
         var previousSource = refreshTarget is null ? null : EnumerateImportSources()
             .FirstOrDefault(source => ReferenceEquals(source.Target, refreshTarget));

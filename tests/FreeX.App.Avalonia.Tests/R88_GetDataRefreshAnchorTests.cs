@@ -201,6 +201,53 @@ public sealed class R88_GetDataRefreshAnchorTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task RefreshAll_PreservesActiveSheetAndMultipleSelectionsAcrossImportedSheets() =>
+        Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var session = window.Session;
+                var first = session.Workbook.AddSheet("FirstImport");
+                var second = session.Workbook.AddSheet("SecondImport");
+                var observer = session.Workbook.AddSheet("Observer");
+                var options = new ImportDataOptions
+                {
+                    Delimiter = ImportDelimiterKind.Comma, Destination = ImportDestinationKind.CurrentSheet
+                };
+                session.SelectSheet(first.Id);
+                session.SelectCell(new CellAddress(first.Id, 2, 2));
+                InvokeTryImportFromText(window, "/data/first.csv", "1,2", options).Should().BeTrue();
+                session.SelectSheet(second.Id);
+                session.SelectCell(new CellAddress(second.Id, 4, 3));
+                InvokeTryImportFromText(window, "/data/second.csv", "3,4", options).Should().BeTrue();
+
+                session.SelectSheet(observer.Id);
+                var primary = new GridRange(new CellAddress(observer.Id, 3, 2), new CellAddress(observer.Id, 5, 4));
+                var other = new GridRange(new CellAddress(observer.Id, 8, 1), new CellAddress(observer.Id, 9, 2));
+                var active = new CellAddress(observer.Id, 4, 3);
+                session.SelectRanges(primary, [primary, other], active);
+
+                await window.RefreshImportedDataFromPathAsync(path => Task.FromResult(
+                    new FileByteReadResult(FileByteReadOutcome.Succeeded,
+                        Encoding.UTF8.GetBytes(path == "/data/first.csv" ? "10,20" : "30,40"))));
+
+                first.GetValue(2, 2).Should().Be(new NumberValue(10));
+                second.GetValue(4, 3).Should().Be(new NumberValue(30));
+                session.ActiveSheet.Id.Should().Be(observer.Id);
+                session.ActiveCell.Should().Be(active);
+                session.SelectedRange.Should().Be(primary);
+                session.SelectedRanges.Should().Equal(primary, other);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
     public Task RefreshAll_UpdatesPivotAfterItsImportedSource()
     {
         return Session.Dispatch(async () =>
