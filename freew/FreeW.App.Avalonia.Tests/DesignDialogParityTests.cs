@@ -16,6 +16,15 @@ public sealed class DesignDialogParityTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public void DesignDialogs_SeedFromTheSectionTheyWillEdit()
+    {
+        var source = File.ReadAllText(RepositoryFile("freew", "FreeW.App.Avalonia", "MainWindow.cs"));
+        source.Should().Contain("new PageColorDialog(_editor.CurrentSectionPageSettings().BackgroundColorHex)");
+        source.Should().Contain("new PageBordersDialog(_editor.CurrentSectionPageSettings().PageBorder)");
+        source.Should().Contain("new WatermarkDialog(_editor.CurrentSectionPageSettings().EffectiveWatermark)");
+    }
+
+    [Fact]
     public void AvaloniaDesignDialogs_KeepDialogPolicyInPresentationPlanners()
     {
         var source = File.ReadAllText(RepositoryFile("freew", "FreeW.App.Avalonia", "DesignDialogParity.cs"));
