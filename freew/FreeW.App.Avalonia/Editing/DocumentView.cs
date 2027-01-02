@@ -7673,21 +7673,21 @@ public sealed partial class DocumentView : Control
                     nodeRect.Height, smartArt.UsesImportedDrawing ? node.CornerRadius / PxPerPoint : null)];
             }
 
-            if (node.ShadowOpacity > 0)
+            var shadowFillOpacity = node.NoFill ? 0 : node.FillOpacity;
+            var shadowOpacity = node.ShadowOpacity * (shadowFillOpacity > 0
+                ? shadowFillOpacity : node.BorderThickness > 0 ? node.BorderOpacity : 0);
+            if (shadowOpacity > 0)
             {
-                var depth = Math.Clamp(node.ShadowDepth / PxPerPoint, 0, 5 / PxPerPoint);
-                var shadowContours = contours.Select(contour => new PdfPathContour(
-                    new PdfPathPoint(contour.Start.X + depth, contour.Start.Y - depth),
-                    contour.Segments.Select(segment => segment with
-                    {
-                        End = new PdfPathPoint(segment.End.X + depth, segment.End.Y - depth),
-                        Control1 = new PdfPathPoint(segment.Control1.X + depth, segment.Control1.Y - depth),
-                        Control2 = new PdfPathPoint(segment.Control2.X + depth, segment.Control2.Y - depth),
-                    }).ToArray(),
-                    contour.Closed)).ToArray();
-                ops.Add(new PdfOpacityGroup(
-                    node.ShadowOpacity * 0.24,
-                    [new PdfPath(shadowContours, PdfColor.Black, null, 0)]));
+                // Match the screen's 315-degree shadow, including outline-only nodes.
+                var offset = Math.Max(0, node.ShadowDepth) / Math.Sqrt(2) / PxPerPoint;
+                var silhouette = shadowFillOpacity > 0
+                    ? new PdfPath(contours, PdfColor.Black, null, 0)
+                    : new PdfPath(contours, null, PdfColor.Black, strokeWidth, strokeDash);
+                ops.Add(new PdfEffectGroup(PdfEffectKind.Shadow,
+                    nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height,
+                    new PdfEffectParameters(PdfColor.Black, shadowOpacity,
+                        Math.Max(0, node.ShadowBlur) / PxPerPoint, offset, -offset),
+                    [silhouette]));
             }
 
             if (node.FillOpacity < 1 || node.BorderOpacity < 1)
