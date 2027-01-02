@@ -11872,6 +11872,9 @@ public sealed partial class DocumentView : Control
             if (text.Length == 0)
                 continue;
             var format = ResolveRunFmt(run, paragraph);
+            format = LinuxSymbolDisplay.Formatting(format, OperatingSystem.IsLinux());
+            if (format.SymbolFont == "Symbol")
+                text = new string(text.Select(ch => LinuxSymbolDisplay.Glyph(ch, format, OperatingSystem.IsLinux())).ToArray());
             if (!DocumentRunFormattingResolver.HasAuthoredFontSize(_doc, paragraph, run)
                 && format.FontSizePt == _doc.DefaultRun.FontSizePt)
                 format = format with { FontSizePt = NoteFontSizePt };
@@ -14278,7 +14281,11 @@ public sealed partial class DocumentView : Control
         // Resolve document defaults and named styles for display only; editing re-derives raw cells
         // from the model. Unstyled paragraphs still inherit DefaultRun, just as they do in Word.
         var cells = rawCells
-            .Select(c => c with { Fmt = ResolveDisplayRunFmt(c, paragraph), Ch = DisplayGlyph(c) })
+            .Select(c =>
+            {
+                var format = ResolveDisplayRunFmt(c, paragraph);
+                return c with { Fmt = format, Ch = DisplayGlyph(c with { Fmt = format }) };
+            })
             .ToList();
         PrepareDisplayTextElements(cells);
         var capRun = paragraph.DropCap is null ? null : paragraph.Runs.FirstOrDefault(run => run.Text.Length > 0);
@@ -17554,6 +17561,7 @@ public sealed partial class DocumentView : Control
         ImportedTableStyleCellFormat? tableStyle = null)
     {
         var format = DocumentRunFormattingResolver.Resolve(_doc, paragraph, run, tableStyle);
+        format = LinuxSymbolDisplay.Formatting(format, OperatingSystem.IsLinux());
         if (run.FootnoteId is not null || run.EndnoteId is not null)
             format = NoteReferencePresentation(format);
         return forceBold ? format with { Bold = true } : format;
@@ -37532,7 +37540,7 @@ public sealed partial class DocumentView : Control
     private static char DisplayGlyph(Cell cell) =>
         cell.Control is { Kind: ContentControlKind.CheckBox } control
             ? (control.Checked ? ModelContentControl.CheckedGlyph : ModelContentControl.UncheckedGlyph)[0]
-            : cell.Ch;
+            : LinuxSymbolDisplay.Glyph(cell.Ch, cell.Fmt, OperatingSystem.IsLinux());
 
     private static Paragraph CarryBlockRegion(Paragraph rebuilt, Paragraph source)
     {
@@ -38120,7 +38128,7 @@ public sealed partial class DocumentView : Control
             CurrentReviewDisplayPolicy.DisplayRunFormatting(run.Formatting, run.FormatRevision), run.StyleId);
 
     private RunFormatting ResolveDisplayRunFmt(Cell cell, Paragraph paragraph)
-        => ResolveRunFmt(CurrentReviewDisplayPolicy.DisplayRunFormatting(cell.Fmt, cell.FormatRevision), paragraph, cell.StyleId);
+        => LinuxSymbolDisplay.Formatting(ResolveRunFmt(CurrentReviewDisplayPolicy.DisplayRunFormatting(cell.Fmt, cell.FormatRevision), paragraph, cell.StyleId), OperatingSystem.IsLinux());
 
     /// <summary>Cascade the paragraph's named-style paragraph formatting (alignment + spacing)
     /// under the paragraph's own values; the paragraph's explicit values win.</summary>

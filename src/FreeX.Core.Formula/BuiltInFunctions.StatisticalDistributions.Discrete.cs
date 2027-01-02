@@ -193,7 +193,11 @@ public static partial class BuiltInFunctions
     private static ScalarValue PoissonDistScalar(ScalarValue xValue, double lambda, bool cum)
     {
         int x = (int)Math.Truncate(ToNumber(xValue));
-        if (x < 0 || lambda < 0) return ErrorValue.Num;
+        if (x < 0) return ErrorValue.Num;
+        // Excel computes a negative mean at x = 0 rather than refusing it: both the mass and the
+        // cumulative value are e^(-mean) there, so =POISSON.DIST(0,-1,TRUE) is 2.718. From x = 1 on,
+        // a negative mean is #NUM!.
+        if (lambda < 0) return x == 0 ? NumberResult(Math.Exp(-lambda)) : ErrorValue.Num;
         if (!cum)
         {
             // PMF: lambda^x * e^(-lambda) / x!
