@@ -216,7 +216,7 @@ public partial class MainWindow
         if (dialog.Result.Action != PasteNamesDialogAction.PasteList)
             return;
 
-        if (!PasteNamesPlanner.TryBuildPasteListEdits(range.Start, items, out var edits, out var error))
+        if (!PasteNamesPlanner.TryBuildPasteListEdits(SheetGrid.ActiveCell ?? range.Start, items, out var edits, out var error))
         {
             _messageService.ShowWarning(DescribePasteNamesListError(error), title);
             return;
