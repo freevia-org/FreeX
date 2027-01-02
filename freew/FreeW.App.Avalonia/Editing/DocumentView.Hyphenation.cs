@@ -1,4 +1,5 @@
 using System.Globalization;
+using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
@@ -14,7 +15,6 @@ public sealed partial class DocumentView
         if (!_doc.Page.AutoHyphenation || paragraph.SuppressAutoHyphens)
             return [];
 
-        var provider = LinuxHyphenationProvider.Default;
         var offsets = new List<int>();
         static bool WordChar(char c) => char.IsLetter(c) ||
             CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark;
@@ -30,14 +30,8 @@ public sealed partial class DocumentView
                 && (!_doc.Page.DoNotHyphenateCaps || !word.Where(char.IsLetter).All(char.IsUpper)))
             {
                 var language = languageAt(start);
-                var breaks = provider?.BreakPoints(word, language);
-                if (breaks is null && (string.IsNullOrWhiteSpace(language)
-                    || language.Equals("en", StringComparison.OrdinalIgnoreCase)
-                    || language.StartsWith("en-", StringComparison.OrdinalIgnoreCase)
-                    || language.StartsWith("en_", StringComparison.OrdinalIgnoreCase)))
-                    breaks = Hyphenator.BreakPoints(word);
-                if (breaks is not null)
-                    offsets.AddRange(breaks.Select(offset => start + offset));
+                var breaks = HostHyphenationBreakPoints(word, language);
+                offsets.AddRange(breaks.Select(offset => start + offset));
             }
             start = end;
         }
@@ -45,4 +39,18 @@ public sealed partial class DocumentView
     }
 
     private string? HyphenationLanguage(RunFormatting format) => format.LanguageTag ?? _doc.DefaultRun.LanguageTag;
+
+    internal ManualHyphenationSession CreateManualHyphenationSession() =>
+        ManualHyphenationPlanner.CreateSession(_doc, OperatingSystem.IsLinux() ? HostHyphenationBreakPoints : null);
+
+    private static IReadOnlyList<int> HostHyphenationBreakPoints(string word, string? language)
+    {
+        var breaks = LinuxHyphenationProvider.Default?.BreakPoints(word, language);
+        if (breaks is not null) return breaks;
+        return string.IsNullOrWhiteSpace(language)
+            || language.Equals("en", StringComparison.OrdinalIgnoreCase)
+            || language.StartsWith("en-", StringComparison.OrdinalIgnoreCase)
+            || language.StartsWith("en_", StringComparison.OrdinalIgnoreCase)
+            ? Hyphenator.BreakPoints(word) : [];
+    }
 }

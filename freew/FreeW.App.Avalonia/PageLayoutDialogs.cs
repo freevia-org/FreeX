@@ -578,7 +578,7 @@ public sealed class ManualHyphenationDialog : FreeWDialogWindow
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(report);
 
-        var session = ManualHyphenationPlanner.CreateSession(editor.Document);
+        var session = editor.CreateManualHyphenationSession();
         if (session.CandidateCount == 0)
         {
             report(ManualHyphenationPlanner.NoCandidatesMessage);
