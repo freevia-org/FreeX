@@ -19,6 +19,45 @@ public sealed class WorksheetChartZoomTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ChartScrollOffsetsFollowDisplayedFormulaColumnWidths(bool frozen)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.ColumnWidths[1] = 10;
+                sheet.ColumnWidths[2] = 12;
+                if (frozen)
+                {
+                    window.Session.SelectCell(new CellAddress(sheet.Id, 2, 2));
+                    window.Session.FreezePanesAtActiveCell().Success.Should().BeTrue();
+                }
+                window.Session.SetViewportOrigin(3, 3);
+                var getOffset = typeof(MainWindow).GetMethod("GetChartScrollOffset", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                ((double Body, double PinnedBand) Horizontal, (double Body, double PinnedBand) Vertical) ReadOffset() =>
+                    (((double Body, double PinnedBand) Horizontal, (double Body, double PinnedBand) Vertical))getOffset.Invoke(window, [sheet])!;
+                var normal = ReadOffset();
+                normal.Horizontal.Body.Should().BeGreaterThan(0);
+                window.Session.SetShowFormulas(true).Success.Should().BeTrue();
+                window.Session.SetViewportOrigin(3, 3);
+                var formulas = ReadOffset();
+                formulas.Horizontal.Body.Should().BeApproximately(normal.Horizontal.Body * 2, 0.001);
+                formulas.Horizontal.PinnedBand.Should().BeApproximately(normal.Horizontal.PinnedBand * 2, 0.001);
+                formulas.Vertical.Should().Be(normal.Vertical);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task RecordedDrawingOrderAppliesAcrossChartsAndShapes(bool frozen)
     {
         await Session.Dispatch(() =>
