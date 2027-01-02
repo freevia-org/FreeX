@@ -3,6 +3,39 @@ namespace FreeW.Core.Model.Tests;
 public class CrossReferencesTests
 {
     [Fact]
+    public void RefParagraphNumber_ResolvesNestedTableParagraphRatherThanTableBlock()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        Paragraph Item(int level) => new("item")
+        {
+            Formatting = ParagraphFormatting.Default with { ListKind = ListKind.MultiLevel, ListLevel = level }
+        };
+        doc.Blocks.Add(Item(0));
+        var first = Item(1);
+        var target = Item(1);
+        target.BookmarkNames.Add("nested");
+        var innerCell = new TableCell();
+        innerCell.Paragraphs.Add(first);
+        innerCell.Paragraphs.Add(target);
+        var innerRow = new TableRow();
+        innerRow.Cells.Add(innerCell);
+        var inner = new Table();
+        inner.Rows.Add(innerRow);
+        var outerCell = new TableCell();
+        outerCell.NestedTables.Add(inner);
+        var outerRow = new TableRow();
+        outerRow.Cells.Add(outerCell);
+        var outer = new Table();
+        outer.Rows.Add(outerRow);
+        doc.Blocks.Add(outer);
+
+        CrossReferences.ResolveField(doc,
+            new(CrossRefFieldKind.Ref, "nested", CrossRefInsertAs.ParagraphNumber, false), "cached", 0)
+            .Should().Be("1.2");
+    }
+
+    [Fact]
     public void ParagraphNumber_UsesTheTargetMultilevelDefinitionAndIgnoresOtherLists()
     {
         var doc = TextDocument.CreateEmpty();
