@@ -622,6 +622,50 @@ public static class ComplexFieldEngine
         return value is null ? cached : ApplyTextGeneralFormats(value, field.Instruction);
     }
 
+    private static string? ResolveRelativeRefNumber(TextDocument document, string name, int sourceBlock)
+    {
+        if (BookmarkPageResolution.Find(document, name) is not { StoryKind: DocumentFieldStoryKind.MainDocument } target
+            || target.BlockIndex < 0 || target.BlockIndex >= document.Blocks.Count
+            || !ReferenceEquals(document.Blocks[target.BlockIndex], target.Paragraph)
+            || sourceBlock < 0 || sourceBlock >= document.Blocks.Count
+            || document.Blocks[sourceBlock] is not Paragraph source)
+            return null;
+
+        var targetFormat = target.Paragraph.Formatting;
+        var sourceFormat = source.Formatting;
+        if (targetFormat.ListKind != ListKind.MultiLevel)
+            return null;
+        var definition = targetFormat.ImportedMultiLevelList;
+        var formats = definition?.Formats ?? document.MultiLevelList.NumberFormats;
+        var texts = definition?.Texts ?? document.MultiLevelList.LevelTexts;
+        var level = Math.Clamp(targetFormat.ListLevel, 0, MultiLevelListFormat.LevelCount - 1);
+        // Relative components are only meaningful for ordinary decimal dotted outlines.
+        for (var i = 0; i <= level; i++)
+        {
+            var pattern = i < texts.Count ? texts[i] : null;
+            var dotted = string.Join('.', Enumerable.Range(1, i + 1).Select(n => $"%{n}"));
+            if (i >= formats.Count || formats[i] != ListNumberFormat.Decimal
+                || (pattern is not null && pattern != dotted && pattern != dotted + "."))
+                return null;
+        }
+        var targetNumber = CrossReferences.AuthoredHeadingNumber(document, target.BlockIndex, false);
+        if (string.IsNullOrEmpty(targetNumber))
+            return null;
+        if (sourceFormat.ListKind != ListKind.MultiLevel
+            || !ReferenceEquals(sourceFormat.ImportedMultiLevelList, definition))
+            return targetNumber;
+        var sourceNumber = CrossReferences.AuthoredHeadingNumber(document, sourceBlock, false);
+        if (string.IsNullOrEmpty(sourceNumber))
+            return targetNumber;
+        var sourceParts = sourceNumber.Split('.');
+        var targetParts = targetNumber.Split('.');
+        var shared = 0;
+        while (shared < sourceParts.Length && shared < targetParts.Length - 1
+            && sourceParts[shared] == targetParts[shared])
+            shared++;
+        return string.Join('.', targetParts.Skip(shared));
+    }
+
     private static string ResolveDocVariable(TextDocument document, ComplexField field, string cached)
     {
         var name = Argument(field.Instruction);
@@ -1131,6 +1175,24 @@ public static class ComplexFieldEngine
         var name = Argument(field.Instruction);
         if (name.Length == 0)
             return cached;
+
+        if (HasSwitch(field.Instruction, 'r') && !HasSwitch(field.Instruction, 'w'))
+        {
+            var (paragraph, index) = FindOwningParagraphAndRunIndex(document, blockIndex, run, sourcePosition);
+            if (blockIndex < 0 || blockIndex >= document.Blocks.Count
+                || !ReferenceEquals(document.Blocks[blockIndex], paragraph))
+                return cached;
+            var relative = ResolveRelativeRefNumber(document, name, blockIndex);
+            if (relative is null)
+                return cached;
+            if (!HasSwitch(field.Instruction, 'p'))
+                return relative;
+            const string unresolved = "\0";
+            var position = CrossReferences.ResolveField(document,
+                new(CrossRefFieldKind.Ref, name, CrossRefInsertAs.AboveBelow, false), unresolved, blockIndex,
+                sourceRunIndex: index, sourceParagraph: paragraph);
+            return position == unresolved ? cached : relative + " " + position;
+        }
 
         var insertAs = HasSwitch(field.Instruction, 'w') ? CrossRefInsertAs.HeadingNumber
             : HasSwitch(field.Instruction, 'n') ? CrossRefInsertAs.ParagraphNumber

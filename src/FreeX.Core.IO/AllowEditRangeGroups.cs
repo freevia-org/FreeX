@@ -71,11 +71,17 @@ internal static class AllowEditRangeGroups
         return SddlFromBinary(info.UsersBinary!);
     }
 
-    /// <summary>A binary security descriptor as SDDL text, or null when it cannot be converted (not on Windows, or not a valid descriptor).</summary>
+    /// <summary>
+    /// A binary security descriptor as SDDL text, or null when it cannot be converted. Off Windows
+    /// the conversion is <see cref="SecurityDescriptorText"/>'s, which covers the descriptors Excel
+    /// stores for listed users.
+    /// </summary>
     public static string? SddlFromBinary(byte[] binary)
     {
-        if (!OperatingSystem.IsWindows() || binary.Length == 0)
+        if (binary.Length == 0)
             return null;
+        if (!OperatingSystem.IsWindows())
+            return SecurityDescriptorText.ToSddl(binary);
         try
         {
             return new RawSecurityDescriptor(binary, 0).GetSddlForm(AccessControlSections.All);
@@ -96,11 +102,13 @@ internal static class AllowEditRangeGroups
         return BinaryFromSddl(info.UsersSddl!);
     }
 
-    /// <summary>SDDL text as a binary security descriptor, or null when it cannot be converted (not on Windows, or not valid SDDL).</summary>
+    /// <summary>SDDL text as a binary security descriptor, or null when it cannot be converted (see <see cref="SddlFromBinary"/>).</summary>
     public static byte[]? BinaryFromSddl(string sddl)
     {
-        if (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(sddl))
+        if (string.IsNullOrEmpty(sddl))
             return null;
+        if (!OperatingSystem.IsWindows())
+            return SecurityDescriptorText.FromSddl(sddl);
         try
         {
             var descriptor = new RawSecurityDescriptor(sddl);

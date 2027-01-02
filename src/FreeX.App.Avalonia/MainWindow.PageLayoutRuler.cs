@@ -160,6 +160,7 @@ public sealed partial class MainWindow
         public PageMarginGuideLayout? Guide { get; private set; }
 
         public WorksheetPageMarginEdge? HitTestMargin(Point position) =>
+            position.X >= 0 && position.Y >= 0 && position.X < Width && position.Y < Height &&
             Guide is { } guide
                 ? PageMarginGuideLayoutPlanner.HitTestGuide(
                     guide, new LayoutPoint(position.X, position.Y), _handles, showRulers: true, PageLayoutMarginHitZone)

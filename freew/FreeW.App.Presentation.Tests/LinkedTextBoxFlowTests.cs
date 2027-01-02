@@ -4,6 +4,27 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class LinkedTextBoxFlowTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FinalLineMayUseTrailingLeadingWithoutAdvancingToNextFrame(bool unequalWidths)
+    {
+        var (doc, owner, next) = Chain();
+        owner.TextParagraphs[0].Runs[0].Text = "a\nb\nc\nd\ne\nf";
+        var story = LinkedTextBoxFlowPlanner.BuildTextPlan(owner, doc)! with { LinkedFrame = null };
+        var frame = new LinkedTextBoxFramePlan(0, [106.67, 106.67], 0, 0)
+        {
+            WidthsDip = [100, unequalWidths ? 110 : 100]
+        };
+        DrawingObjectTextLayoutPlan Layout(int index) => LinkedTextBoxFlowPlanner.Layout(
+            story, frame with { FrameIndex = index }, index == 0 ? 100 : frame.WidthsDip[1], 106.67,
+            (s, _) => s.Length * 5, _ => 20, defaultFontSizePt: 9);
+
+        Layout(0).Lines.Should().HaveCount(5);
+        Layout(1).Lines.Should().HaveCount(1);
+        Layout(1).CaretStops.First().Offset.Should().Be(10);
+    }
+
     [Fact]
     public void OriginalView_RestoresParagraphStyleAndFormattingInEveryLinkedFrame()
     {

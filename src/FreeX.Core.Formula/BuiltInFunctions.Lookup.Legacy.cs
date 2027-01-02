@@ -349,7 +349,7 @@ public static partial class BuiltInFunctions
         {
             var col = new ScalarValue[table.RowCount, 1];
             for (int r = 0; r < table.RowCount; r++)
-                col[r, 0] = colNum <= table.ColCount ? table.Cells[r, colNum - 1] : BlankValue.Instance;
+                col[r, 0] = colNum <= table.ColCount ? table.Cells[r, colNum - 1] : table.OmittedValue;
             // If the source table is a genuine worksheet reference, the selected column's
             // coordinates map to real cells too, so carry StartRow/StartCol/SheetName forward
             // (offset to the selected column) and mark it so ROW()/COLUMN() and
@@ -370,7 +370,7 @@ public static partial class BuiltInFunctions
         {
             var row = new ScalarValue[1, table.ColCount];
             for (int c = 0; c < table.ColCount; c++)
-                row[0, c] = rowNum <= table.RowCount ? table.Cells[rowNum - 1, c] : BlankValue.Instance;
+                row[0, c] = rowNum <= table.RowCount ? table.Cells[rowNum - 1, c] : table.OmittedValue;
             // Same reasoning as the whole-column branch above, offset to the selected row.
             return table.IsSheetReference
                 ? new RangeValue(row, table.StartRow + (uint)(rowNum - 1), table.StartCol)
@@ -384,7 +384,7 @@ public static partial class BuiltInFunctions
 
         return rowNum <= table.RowCount && colNum <= table.ColCount
             ? table.At(rowNum, colNum)
-            : BlankValue.Instance;
+            : table.OmittedValue;
     }
 
     private static ScalarValue Match(IReadOnlyList<ScalarValue> args, IEvalContext ctx)

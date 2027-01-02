@@ -18,7 +18,9 @@ public partial class MainWindow
     internal void OnGridContextMenuRequested(CellAddress clickedCell, System.Windows.Point gridPos)
     {
         var actualAddr = new CellAddress(_currentSheetId, clickedCell.Row, clickedCell.Col);
-        if (SheetGrid.SelectedRange is not { } selectedRange || !selectedRange.Contains(actualAddr))
+        if (SheetGrid.SelectedRange is not { } selectedRange ||
+            (!selectedRange.Contains(actualAddr) &&
+             SheetGrid.SelectedRanges?.Any(range => range.Contains(actualAddr)) != true))
             SetActiveCell(actualAddr);
 
         HideValidationDropdown();
@@ -274,7 +276,9 @@ public partial class MainWindow
         if (TryOpenFocusedSheetTabContextMenu())
             return;
 
-        var address = SheetGrid.SelectedRange?.Start ?? new CellAddress(_currentSheetId, 1, 1);
+        // A normalized selection's start can differ from the active cell after
+        // extending a selection backwards or cycling through selected areas.
+        var address = GetActiveSelectionCell() ?? new CellAddress(_currentSheetId, 1, 1);
         _suppressWorksheetContextMiniToolbar = true;
         try
         {

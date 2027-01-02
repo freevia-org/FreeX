@@ -234,19 +234,19 @@ public sealed partial class MainWindow
 
     private void PageBreakLinePointerPressed(object? sender, PointerPressedEventArgs args)
     {
+        var position = args.GetPosition(_sheetGridHost);
         if (!args.GetCurrentPoint(_sheetGridHost).Properties.IsLeftButtonPressed ||
-            !TryGetPageBreakLinePointerLayout(out var layout))
+            !TryGetPageBreakLinePointerLayout(position, out var layout, out var localPosition))
         {
             return;
         }
 
         var sheet = _session.ActiveSheet;
-        var position = args.GetPosition(_sheetGridHost);
         if (HitTestPageBreakLinePointer(
                 layout.DisplayViewport,
                 sheet.RowPageBreaks,
                 sheet.ColumnPageBreaks,
-                position,
+                localPosition,
                 layout.RowHeaderWidth,
                 layout.ColumnHeaderHeight,
                 layout.Width,
@@ -278,13 +278,13 @@ public sealed partial class MainWindow
             return;
 
         var originalIndex = _pageBreakLineDragIndex;
-        if (TryGetPageBreakLinePointerLayout(out var layout))
+        var position = args.GetPosition(_sheetGridHost);
+        if (TryGetPageBreakLinePointerLayout(position, out var layout, out var localPosition))
         {
-            var position = args.GetPosition(_sheetGridHost);
             var newIndex = CalculatePageBreakLineDragTarget(
                 layout.DisplayViewport,
                 axis,
-                position,
+                localPosition,
                 layout.RowHeaderWidth,
                 layout.ColumnHeaderHeight,
                 layout.Width,
@@ -328,8 +328,10 @@ public sealed partial class MainWindow
     /// row/column size projection). Returns false outside Page Break Preview or when the grid has no
     /// measured extent yet.
     /// </summary>
-    private bool TryGetPageBreakLinePointerLayout(out PageBreakLinePointerLayout layout)
+    private bool TryGetPageBreakLinePointerLayout(
+        Point position, out PageBreakLinePointerLayout layout, out Point localPosition)
     {
+        localPosition = position;
         if (_session.ViewMode != WorksheetViewMode.PageBreakPreview)
         {
             layout = default;
@@ -347,6 +349,26 @@ public sealed partial class MainWindow
         {
             layout = default;
             return false;
+        }
+
+        if (viewport.SplitPanes is not null)
+        {
+            var x = position.X - rowHeaderWidth;
+            var y = position.Y - columnHeaderHeight;
+            var pane = PageBreakPreviewSplitPaneProjection.Create(viewport, zoomFactor,
+                MinimumDisplayedColumnWidth, MinimumDisplayedRowHeight,
+                width - rowHeaderWidth, height - columnHeaderHeight)
+                .FirstOrDefault(candidate => candidate.Contains(x, y));
+            if (pane is not null)
+            {
+                localPosition = new Point(x - pane.Left, y - pane.Top);
+                layout = new PageBreakLinePointerLayout(pane.Viewport, 0, 0, pane.Width, pane.Height);
+                return true;
+            }
+
+            // A release outside a pane removes the dragged break.
+            layout = new PageBreakLinePointerLayout(viewport, 0, 0, -1, -1);
+            return true;
         }
 
         var displayViewport = PageBreakPreviewInstructionBuilder.ProjectToDisplaySpace(
@@ -468,15 +490,8 @@ public sealed partial class MainWindow
             return null;
 
         var isPageLayout = _session.ViewMode == WorksheetViewMode.PageLayout;
-        var layoutViewport = isPageLayout && viewport.SplitPanes is not null
-            ? viewport with
-            {
-                RowMetrics = CombineSplitRowMetrics(viewport),
-                ColMetrics = CombineSplitColumnMetrics(viewport),
-            }
-            : viewport;
         var displayViewport = PageBreakPreviewInstructionBuilder.ProjectToDisplaySpace(
-            layoutViewport,
+            viewport,
             zoomFactor,
             MinimumDisplayedColumnWidth,
             MinimumDisplayedRowHeight);
@@ -486,8 +501,9 @@ public sealed partial class MainWindow
         var actualWidth = CalculateDisplayedGridWidth(viewport, showHeadings, zoomFactor);
         var actualHeight = CalculateDisplayedGridHeight(viewport, showHeadings, zoomFactor);
 
-        var layout = PageBreakPreviewLayoutPlanner.Calculate(
-            displayViewport,
+        PageBreakPreviewLayout CalculateLayout(ViewportModel projected, double headerWidth, double headerHeight, double width, double height) =>
+            PageBreakPreviewLayoutPlanner.Calculate(
+            projected,
             printRanges,
             sheet.RowPageBreaks,
             sheet.ColumnPageBreaks,
@@ -498,10 +514,10 @@ public sealed partial class MainWindow
             sheet.PaperSize,
             sheet.PageOrientation,
             sheet.PageMargins,
-            rowHeaderWidth,
-            columnHeaderHeight,
-            actualWidth,
-            actualHeight,
+            headerWidth,
+            headerHeight,
+            width,
+            height,
             sheet.RowHeights,
             sheet.DefaultRowHeight,
             sheet.ColumnWidths,
@@ -521,34 +537,75 @@ public sealed partial class MainWindow
         if (isPageLayout)
         {
             AutomationProperties.SetAutomationId(overlay, "PageLayoutOverlay");
-            RenderPageLayoutPages(overlay, layout, _session.IsShowingRulers);
-            if (_session.IsShowingRulers)
+            void RenderLayout(Canvas target, ViewportModel projected, double headerWidth, double headerHeight,
+                double width, double height)
             {
+                var layout = CalculateLayout(projected, headerWidth, headerHeight, width, height);
+                RenderPageLayoutPages(target, layout, _session.IsShowingRulers);
+                if (!_session.IsShowingRulers)
+                    return;
+
                 foreach (var page in layout.Pages)
                 {
                     if (page.Range is not { } pageRange ||
-                        PageMarginGuideLayoutPlanner.CalculatePageBounds(displayViewport, sheet, pageRange,
-                            rowHeaderWidth, columnHeaderHeight, zoomFactor,
+                        PageMarginGuideLayoutPlanner.CalculatePageBounds(projected, sheet, pageRange,
+                            headerWidth, headerHeight, zoomFactor,
                             MinimumDisplayedColumnWidth, MinimumDisplayedRowHeight) is not { } pageBounds)
                         continue;
 
                     var ruler = new PageLayoutMarginRuler(sheet, pageBounds, _pageLayoutRulers.Count)
                     {
-                        Width = actualWidth,
-                        Height = actualHeight,
+                        Width = width,
+                        Height = height,
                     };
                     if (ruler.Guide is null)
                         continue;
 
                     _pageLayoutRulers.Add(ruler);
-                    overlay.Children.Add(ruler);
+                    target.Children.Add(ruler);
                 }
+            }
+
+            if (viewport.SplitPanes is not null)
+            {
+                foreach (var pane in PageBreakPreviewSplitPaneProjection.Create(viewport, zoomFactor,
+                    MinimumDisplayedColumnWidth, MinimumDisplayedRowHeight,
+                    actualWidth - rowHeaderWidth, actualHeight - columnHeaderHeight))
+                {
+                    var target = new Canvas { Width = pane.Width, Height = pane.Height, ClipToBounds = true };
+                    RenderLayout(target, pane.Viewport, 0, 0, pane.Width, pane.Height);
+                    Canvas.SetLeft(target, rowHeaderWidth + pane.Left);
+                    Canvas.SetTop(target, columnHeaderHeight + pane.Top);
+                    overlay.Children.Add(target);
+                }
+            }
+            else
+            {
+                RenderLayout(overlay, displayViewport, rowHeaderWidth, columnHeaderHeight, actualWidth, actualHeight);
             }
         }
         else
         {
             AutomationProperties.SetAutomationId(overlay, "PageBreakPreviewOverlay");
-            RenderPageBreakInstructions(overlay, PageBreakPreviewInstructionBuilder.Build(layout));
+            if (viewport.SplitPanes is not null)
+            {
+                foreach (var pane in PageBreakPreviewSplitPaneProjection.Create(viewport, zoomFactor,
+                    MinimumDisplayedColumnWidth, MinimumDisplayedRowHeight,
+                    actualWidth - rowHeaderWidth, actualHeight - columnHeaderHeight))
+                {
+                    var paneOverlay = new Canvas { Width = pane.Width, Height = pane.Height, ClipToBounds = true };
+                    var paneLayout = CalculateLayout(pane.Viewport, 0, 0, pane.Width, pane.Height);
+                    RenderPageBreakInstructions(paneOverlay, PageBreakPreviewInstructionBuilder.Build(paneLayout));
+                    Canvas.SetLeft(paneOverlay, rowHeaderWidth + pane.Left);
+                    Canvas.SetTop(paneOverlay, columnHeaderHeight + pane.Top);
+                    overlay.Children.Add(paneOverlay);
+                }
+            }
+            else
+            {
+                var layout = CalculateLayout(displayViewport, rowHeaderWidth, columnHeaderHeight, actualWidth, actualHeight);
+                RenderPageBreakInstructions(overlay, PageBreakPreviewInstructionBuilder.Build(layout));
+            }
         }
 
         return overlay.Children.Count == 0 ? null : overlay;
