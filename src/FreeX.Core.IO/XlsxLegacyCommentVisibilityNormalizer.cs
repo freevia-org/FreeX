@@ -155,6 +155,14 @@ internal static class XlsxLegacyCommentVisibilityNormalizer
                 clientData.Add(new XElement(ExcelVmlNs + "Visible"));
                 modified = true;
             }
+            else if (isPinned && visibleElement!.Value.Length > 0)
+            {
+                // Excel reads the element's text: <x:Visible>False</x:Visible>, which the
+                // generator writes for a note loaded from .xls, hides the note. Excel itself
+                // writes an empty <x:Visible/> for a shown note.
+                visibleElement.Value = string.Empty;
+                modified = true;
+            }
             else if (!isPinned && visibleElement is not null)
             {
                 visibleElement.Remove();

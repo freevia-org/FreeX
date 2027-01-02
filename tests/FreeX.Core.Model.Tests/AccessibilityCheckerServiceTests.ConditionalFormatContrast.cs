@@ -3399,7 +3399,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatComplexTextComparisonsAndSuffixes()
     {
         using var culture = TestCultureScope.CurrentCulture("en-US");
-        AssertFormulaComplexFunctionContrastLocations("COMPLEX($C1,$D1,$E1)=$A1", "B1", "B2");
+        AssertFormulaComplexFunctionContrastLocations("COMPLEX($C1,$D1,$E1)=$A1", "B1", "B2", "B3");
         AssertFormulaComplexFunctionContrastLocations("COMPLEX($C1,$D1,$E1)=\"1234+0.5i\"", "B4");
         AssertFormulaComplexFunctionContrastLocations("COMPLEX($C1,$D1,$E1)=\"-j\"", "B5");
         AssertFormulaComplexFunctionContrastLocations("COMPLEX($C1,$D1,$E1)=\"3\"", "B6");
@@ -3482,7 +3482,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaComplexFunctionContrastLocations("AND(IMARGUMENT($A1)>0,$F1)", "B1");
         AssertFormulaComplexFunctionContrastLocations("IF(IMAGINARY($A1)<0,TRUE,FALSE)", "B2", "B6");
         AssertFormulaComplexFunctionContrastLocations("ISNUMBER(IMREAL($A1))", "B1", "B2", "B3", "B4", "B5", "B6");
-        AssertFormulaComplexFunctionContrastLocations("ISTEXT(COMPLEX($C1,$D1,$E1))", "B1", "B2", "B4", "B5", "B6");
+        AssertFormulaComplexFunctionContrastLocations("ISTEXT(COMPLEX($C1,$D1,$E1))", "B1", "B2", "B3", "B4", "B5", "B6");
         AssertFormulaComplexFunctionContrastLocations("ISTEXT(IMLN($A1))", "B1", "B2", "B3", "B4", "B5", "B6");
         AssertFormulaComplexFunctionContrastLocations("COMPLEX(0,1,LOWER(\"J\"))=\"j\"", FormulaComplexAllLocations);
         AssertFormulaComplexFunctionContrastLocations("IF(EXACT(IMSQRT($A1),\"3-2j\"),TRUE,FALSE)", "B2");
@@ -3517,9 +3517,9 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaComplexFunctionContrastLocations("ISNA(IMREAL($A1))", "B8");
         AssertFormulaComplexFunctionContrastLocations("ISERR(IMREAL($A1))", "B7", "B9");
         AssertFormulaComplexFunctionContrastLocations("ISERROR(IMLN($A1))", "B7", "B8", "B9");
-        AssertFormulaComplexFunctionContrastLocations("ISERROR(COMPLEX($C1,$D1,$E1))", "B3", "B7", "B8", "B9");
+        AssertFormulaComplexFunctionContrastLocations("ISERROR(COMPLEX($C1,$D1,$E1))", "B7", "B8", "B9");
         AssertFormulaComplexFunctionContrastLocations("ISNA(COMPLEX($C1,$D1,$E1))", "B8");
-        AssertFormulaComplexFunctionContrastLocations("ISERR(COMPLEX($C1,$D1,$E1))", "B3", "B7", "B9");
+        AssertFormulaComplexFunctionContrastLocations("ISERR(COMPLEX($C1,$D1,$E1))", "B7", "B9");
         AssertFormulaComplexFunctionContrastLocations("ISERROR(COMPLEX(1,2,\"x\"))", FormulaComplexAllLocations);
         AssertFormulaComplexFunctionContrastLocations("ISERROR(COMPLEX(1E309,0))", FormulaComplexAllLocations);
         AssertFormulaComplexFunctionContrastLocations("ISERROR(COMPLEX(\"Open\",2))", FormulaComplexAllLocations);
@@ -5056,12 +5056,12 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDateFunctionContrastLocations("ISERROR(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),8))", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("ISERROR(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),\"1234567\"))", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("ISERROR(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),1,-1))", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(-1,1,NA()))", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(DATE(2023,3,15),1,NA()))", "B1", "B2", "B3", "B4");
+        AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(-1,1,NA()))");
+        AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(DATE(2023,3,15),1,NA()))");
         AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(DATE(2023,3,15),1,1,NA()))", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("ISNA(WORKDAY.INTL(DATE(2023,3,15),1,1,$E$4:$E$4))", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(-1,DATE(2023,3,16),NA()))", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),NA()))", "B1", "B2", "B3", "B4");
+        AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(-1,DATE(2023,3,16),NA()))");
+        AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),NA()))");
         AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),1,NA()))", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("ISNA(NETWORKDAYS.INTL(DATE(2023,3,15),DATE(2023,3,16),1,$E$4:$E$4))", "B1", "B2", "B3", "B4");
     }

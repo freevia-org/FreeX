@@ -637,7 +637,10 @@ public sealed partial class XlsxFileAdapter
                     {
                         xlComment.Author = string.Empty;
                     }
-                    xlComment.AddText(XmlTextSanitizer.Sanitize(commentText));
+                    if (sheet.GetCommentRuns(address) is { } commentRuns)
+                        AddCommentRuns(xlComment, commentRuns);
+                    else
+                        xlComment.AddText(XmlTextSanitizer.Sanitize(commentText));
                 }
                 catch (Exception ex)
                 {
@@ -1435,6 +1438,36 @@ public sealed partial class XlsxFileAdapter
     /// are round-tripped via
     /// <c>XLColor.FromTheme</c>/<c>XLColor.FromIndex</c>.
     /// </remarks>
+    // A note's formatting runs (see Sheet.CommentRuns). A property a run leaves unset keeps
+    // ClosedXML's note font, which is Excel's (Tahoma 9).
+    private static void AddCommentRuns(IXLComment xlComment, IReadOnlyList<CellTextRun> runs)
+    {
+        foreach (var run in runs)
+        {
+            if (run.Text.Length == 0)
+                continue;
+            var xlRun = xlComment.AddText(XmlTextSanitizer.Sanitize(run.Text));
+            if (run.Bold is { } bold) xlRun.Bold = bold;
+            if (run.Italic is { } italic) xlRun.Italic = italic;
+            if (run.Underline is { } underline)
+                xlRun.Underline = underline
+                    ? run.DoubleUnderline == true
+                        ? run.AccountingUnderline == true ? XLFontUnderlineValues.DoubleAccounting : XLFontUnderlineValues.Double
+                        : run.AccountingUnderline == true ? XLFontUnderlineValues.SingleAccounting : XLFontUnderlineValues.Single
+                    : XLFontUnderlineValues.None;
+            if (run.Strikethrough is { } strikethrough) xlRun.Strikethrough = strikethrough;
+            if (run.FontName is { } fontName) xlRun.FontName = fontName;
+            if (run.FontSize is { } fontSize) xlRun.FontSize = fontSize;
+            if (run.FontColor is { } color) xlRun.FontColor = MapRunColorToXLColor(color);
+            if (run.Charset is { } charset) xlRun.FontCharSet = (XLFontCharSet)charset;
+            if (run.Family is { } family) xlRun.FontFamilyNumbering = (XLFontFamilyNumberingValues)family;
+            if (run.VertAlign != CellTextRunVertAlign.None)
+                xlRun.VerticalAlignment = run.VertAlign == CellTextRunVertAlign.Superscript
+                    ? XLFontVerticalTextAlignmentValues.Superscript
+                    : XLFontVerticalTextAlignmentValues.Subscript;
+        }
+    }
+
     private static void ApplyRichTextRuns(
         IXLCell xlCell,
         IReadOnlyList<CellTextRun> runs,

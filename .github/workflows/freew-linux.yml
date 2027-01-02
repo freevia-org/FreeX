@@ -46,6 +46,7 @@ jobs:
       FREEW_ARCH: ${{ matrix.arch }}
       LIBGL_ALWAYS_SOFTWARE: "1"
       FREEW_REQUIRE_SYSTEM_SPELLING: "1"
+      FREEW_REQUIRE_SYSTEM_HYPHENATION: "1"
 
     steps:
       - name: Checkout
@@ -96,7 +97,9 @@ jobs:
             fonts-noto-core \
             librsvg2-bin \
             libenchant-2-2 \
-            hunspell-en-us
+            hunspell-en-us \
+            libhyphen0 \
+            hyphen-en-us
           sudo apt-get install -y --no-install-recommends \
             speech-dispatcher speech-dispatcher-espeak-ng pulseaudio pulseaudio-utils
 
