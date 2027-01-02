@@ -687,6 +687,13 @@ public sealed partial class Sheet
     /// <summary>Optional VBA/OOXML sheet code name metadata.</summary>
     public string? CodeName { get; set; }
 
+    /// <summary>
+    /// The code name of the sheet this one was copied from in this session, when the workbook
+    /// has a VBA project. Excel copies a sheet's macro code with the sheet; FreeX cannot write
+    /// VBA, so a macro-enabled save names a copy whose source had code (not saved, not cloned).
+    /// </summary>
+    public string? CopiedFromCodeName { get; set; }
+
     /// <summary>Worksheet custom-property metadata loaded from XLSX customPr elements.</summary>
     public List<WorksheetCustomProperty> CustomProperties { get; } = [];
     public List<WorksheetTextImportSource> TextImportSources { get; } = [];

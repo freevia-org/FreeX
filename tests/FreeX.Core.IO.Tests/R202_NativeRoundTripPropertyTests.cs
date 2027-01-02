@@ -48,6 +48,7 @@ public sealed class R202_NativeRoundTripPropertyTests
         ["Workbook.ExternalLinkSavePath"] = "not serialized (see R201's exemption list)",
         ["Workbook.HasPendingManualRecalculation"] = "not serialized (see R201's exemption list)",
         ["Workbook.NextStructuredTableIdWatermark"] = "deliberately not persisted -- see R109",
+        ["Sheet.CopiedFromCodeName"] = "not serialized (see R201's exemption list)",
         ["Cell.CachedAst"] = "an opaque parse cache, not serialized",
         ["Cell.FormulaText"] = "drives Value and the array fields; covered by dedicated tests",
         ["Cell.Value"] = "a ScalarValue, not a scalar this test can synthesise",
