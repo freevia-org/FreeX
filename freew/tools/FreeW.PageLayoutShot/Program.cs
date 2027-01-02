@@ -1699,8 +1699,10 @@ static FreeWVisualSectionGeometrySurfacePlan? ResolveInputDocxSectionPageSurface
     int pageNumber,
     int pageCount)
 {
-    // A single-page capture must retain document-owned notes and the complete body flow.
-    if (pageCount == 1)
+    // Ordinary pagination must use the live full-document layout. Section surface plans assign
+    // blocks by section breaks, not by physical page, and cannot split a paragraph or own notes
+    // on continuation pages. Isolate surfaces only when section geometry actually changes.
+    if (pageCount == 1 || !document.Blocks.OfType<Paragraph>().Any(p => p.SectionBreak is not null))
         return null;
 
     return FreeWVisualEvidencePlanner
