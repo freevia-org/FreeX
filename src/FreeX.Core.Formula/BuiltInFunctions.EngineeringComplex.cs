@@ -92,21 +92,21 @@ public static partial class BuiltInFunctions
         return double.IsFinite(number) ? new NumberValue(Erfc(number)) : ErrorValue.Num;
     }
 
-    private static ScalarValue ComplexFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
+    // Checked in Excel 365: the suffix is taken item by item like the other two arguments
+    // (=COMPLEX(1,2,{"i","k"}) is {"1+2i",#VALUE!}), and it is checked first, so a bad or error
+    // suffix gives its #VALUE! or error for every item (=COMPLEX({1,#N/A},3,"k") is
+    // {#VALUE!,#VALUE!}, =COMPLEX(#N/A,3,"") is #N/A). An empty suffix, typed as "", left out as
+    // in =COMPLEX(1,3,) or given by an empty cell, is "i".
+    private static ScalarValue ComplexFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx) =>
+        MapTernaryTextArgs(args[0], args[1], args.Count > 2 ? args[2] : BlankValue.Instance, ComplexItem);
+
+    private static ScalarValue ComplexItem(ScalarValue realValue, ScalarValue imaginaryValue, ScalarValue suffixValue)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
-
-        // The suffix default of "i" only applies when the argument slot is truly omitted
-        // (args.Count <= 2). When the slot is present but evaluates to a blank cell (e.g.
-        // COMPLEX(3,4,A1) with A1 empty), Excel treats the blank as "" — neither "i" nor
-        // "j" — and returns #VALUE!, rather than silently falling back to the default.
-        if (args.Count > 2 && args[2] is BlankValue) return ErrorValue.Value;
-        var suffix = args.Count > 2 ? ToText(args[2]) : "i";
+        if (suffixValue is ErrorValue suffixError) return suffixError;
+        var suffix = suffixValue is BlankValue ? "" : ToText(suffixValue);
+        if (suffix.Length == 0) suffix = "i";
         if (suffix is not ("i" or "j")) return ErrorValue.Value;
-
-        return MapBinaryMathArgs(args[0], args[1], (realValue, imaginaryValue) => ComplexScalar(realValue, imaginaryValue, suffix));
+        return ComplexScalar(realValue, imaginaryValue, suffix);
     }
 
     private static ScalarValue ComplexScalar(ScalarValue realValue, ScalarValue imaginaryValue, string suffix)
