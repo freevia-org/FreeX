@@ -2755,8 +2755,13 @@ public static partial class ChartRenderPlanner
                      .SelectMany((series, index) => new[] { series.ErrorBars, series.SecondaryErrorBars }
                          .OfType<ChartErrorBars>().Select(bars => (series, index, bars))))
         {
+            if (bars.LineStyle?.NoFill == true)
+                continue;
             var stroke = ResolveAuthoredSeriesStroke(series, seriesIndex, seriesColors, 1.0)
                 ?? ResolveSeriesStroke(seriesIndex, seriesColors, 1.0);
+            if (bars.LineStyle is { } line)
+                stroke = new ChartStrokePlan(line.Color?.Resolved ?? stroke.Color, 255,
+                    PointsToDip(line.WidthPt) ?? stroke.Thickness, line.Dash);
             bool statistical = bars.ValueType is ChartErrorValueType.StandardDeviation or ChartErrorValueType.StandardError;
             double? statisticalError = statistical ? ComputeStatisticalError(chart, series, bars, geometryKind) : null;
             if (statistical && !statisticalError.HasValue)
