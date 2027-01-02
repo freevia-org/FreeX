@@ -162,8 +162,8 @@ public sealed partial class MainWindow
         {
             oleIndex++;
             if (!ole.IsVisible || !OleObjectPreviewPlanner.TryCreateAnchorRange(ole, out var anchor) || anchor is null ||
-                !TryResolveDrawingAnchorBounds(sheet, viewport, anchor, showHeadings: false, zoomFactor,
-                    wholeCells: false, minimumWidth: 1, minimumHeight: 1, out var bounds))
+                !TryResolveScreenPictureAnchorBounds(viewport, anchor, zoomFactor, wholeCells: false,
+                    minimumWidth: 1, minimumHeight: 1, out var bounds))
                 continue;
 
             AddObjectPlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
@@ -187,7 +187,8 @@ public sealed partial class MainWindow
         foreach (var slicer in nativeFilters.Slicers)
         {
             if (slicer.DrawingAnchor is { } anchor &&
-                TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+                TryResolveScreenPictureAnchorBounds(viewport, anchor, zoomFactor, wholeCells: false,
+                    minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, out var bounds))
             {
                 var name = slicer.DrawingShapeName ?? slicer.Caption ?? slicer.Name;
                 var left = bounds.Left / zoomFactor;
@@ -208,7 +209,8 @@ public sealed partial class MainWindow
         foreach (var timeline in nativeFilters.Timelines)
         {
             if (timeline.DrawingAnchor is { } anchor &&
-                TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+                TryResolveScreenPictureAnchorBounds(viewport, anchor, zoomFactor, wholeCells: false,
+                    minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, out var bounds))
             {
                 var name = timeline.DrawingShapeName ?? timeline.Caption ?? timeline.Name;
                 var left = bounds.Left / zoomFactor;
@@ -433,7 +435,8 @@ public sealed partial class MainWindow
         foreach (var slicer in nativeFilters.Slicers)
         {
             if (slicer.DrawingAnchor is not { } anchor ||
-                !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+                !TryResolveScreenPictureAnchorBounds(viewport, anchor, zoomFactor, wholeCells: false,
+                    minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, out var bounds))
             {
                 continue;
             }
@@ -450,7 +453,8 @@ public sealed partial class MainWindow
         foreach (var timeline in nativeFilters.Timelines)
         {
             if (timeline.DrawingAnchor is not { } anchor ||
-                !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+                !TryResolveScreenPictureAnchorBounds(viewport, anchor, zoomFactor, wholeCells: false,
+                    minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, out var bounds))
             {
                 continue;
             }
@@ -476,8 +480,8 @@ public sealed partial class MainWindow
             if (!oleObject.IsVisible)
                 continue;
             if (!OleObjectPreviewPlanner.TryCreateAnchorRange(oleObject, out var anchor) || anchor is null ||
-                !TryResolveDrawingAnchorBounds(_session.ActiveSheet, viewport, anchor, showHeadings: false, zoomFactor,
-                    wholeCells: false, minimumWidth: 1, minimumHeight: 1, out var bounds))
+                !TryResolveScreenPictureAnchorBounds(viewport, anchor, zoomFactor, wholeCells: false,
+                    minimumWidth: 1, minimumHeight: 1, out var bounds))
             {
                 continue;
             }
@@ -495,6 +499,23 @@ public sealed partial class MainWindow
         }
     }
 
+    // Screen-picture viewports deliberately exclude frozen and split panes. Use the same
+    // anchor projection as the live worksheet so Show Formulas and whole-cell anchors agree.
+    private bool TryResolveScreenPictureAnchorBounds(
+        ViewportModel viewport,
+        DrawingAnchorRange anchor,
+        double zoomFactor,
+        bool wholeCells,
+        double minimumWidth,
+        double minimumHeight,
+        out (double Left, double Top, double Width, double Height) bounds)
+    {
+        var projected = ResolveDrawingPaneBounds(_session.ActiveSheet, viewport, anchor, showHeadings: false,
+            zoomFactor, wholeCells, minimumWidth, minimumHeight, showFormulas: _session.IsShowingFormulas);
+        bounds = projected.Count > 0 ? projected[0].Bounds : default;
+        return projected.Count > 0;
+    }
+
     private void AddScreenPictureFormControlVisuals(Canvas overlay, ViewportModel viewport, double zoomFactor)
     {
         FreeX.Core.Commands.FormControlInteractionService.SyncControlsFromLinkedCells(_session.ActiveSheet, _session.Workbook);
@@ -502,7 +523,9 @@ public sealed partial class MainWindow
         foreach (var control in _session.ActiveSheet.FormControls)
         {
             if (!FormControlRenderPlanner.IsRenderable(control.Kind) ||
-                !TryResolveFormControlBounds(_session.ActiveSheet, viewport, control, showHeadings: false, zoomFactor, out var bounds))
+                !FormControlRenderPlanner.TryCreateAnchorRange(control, out var anchor) || anchor is null ||
+                !TryResolveScreenPictureAnchorBounds(viewport, anchor, zoomFactor, wholeCells: control.AnchorOffsets is null,
+                    minimumWidth: 1, minimumHeight: 1, out var bounds))
             {
                 continue;
             }
