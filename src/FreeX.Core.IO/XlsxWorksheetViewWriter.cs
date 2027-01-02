@@ -243,7 +243,8 @@ internal static class XlsxWorksheetViewWriter
             // unrelated view-only save (e.g. zoom) never narrows it.
         }
 
-        if (sheet.FrozenRows == 0 && sheet.FrozenCols == 0 &&
+        // A split read with its own geometry (above) is written as it was read.
+        if (sheet.FrozenRows == 0 && sheet.FrozenCols == 0 && sheet.UnalignedSplitPane is null &&
             (sheet.SplitRow.HasValue || sheet.SplitColumn.HasValue))
         {
             // OOXML defines xSplit/ySplit under state="split" as twentieths-of-a-point pane-bar
