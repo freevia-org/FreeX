@@ -34,6 +34,7 @@ public partial class DocumentView
         var boundary = -1;
         var modelOffset = 0;
         var literalInterior = false;
+        Run? literalSource = null;
         var literalCandidate = -1;
         var literalCandidateBlocked = false;
         var consumedModel = 0;
@@ -58,6 +59,7 @@ public partial class DocumentView
                 boundary = index;
                 modelOffset = consumedModel + offset - displayOffset;
                 literalInterior = true;
+                literalSource = run;
                 break;
             }
             if (isField && displayLength > 0)
@@ -99,7 +101,18 @@ public partial class DocumentView
             HyperlinkUrl = link?.Url,
             HyperlinkAnchor = link?.Anchor,
             HyperlinkTooltip = link?.Tooltip,
+            StyleId = literalSource?.StyleId,
+            CommentId = literalSource?.CommentId,
         };
+        // Use the same interior-scope policy as ordinary body typing. Model offsets
+        // are essential here because a field's displayed and cached lengths differ.
+        if (literalInterior && InlineScopeAtInterior(paragraph, modelOffset) is { } scope)
+        {
+            inserted.InlineCustomXml = scope.InlineCustomXml;
+            inserted.SmartTag = scope.SmartTag;
+            inserted.BidiScope = scope.BidiScope;
+            inserted.BidiOriginalRtl = scope.BidiOriginalRtl;
+        }
         MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
         {
             if (literalInterior)

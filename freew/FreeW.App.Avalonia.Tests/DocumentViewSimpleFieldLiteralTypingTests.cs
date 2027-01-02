@@ -1,11 +1,122 @@
 using Avalonia;
+using System.IO;
+using System.IO.Compression;
+using System.Xml.Linq;
 using FreeW.App.Avalonia.Editing;
+using FreeW.Core.IO;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewSimpleFieldLiteralTypingTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TypingInsideStyledCommentedLiteralPreservesOwnershipOnSaveAndHistory(bool after)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, paragraph, _) = Create();
+            var source = paragraph.Runs[after ? 2 : 0];
+            source.StyleId = "Emphasis";
+            source.CommentId = 7;
+            view.Document.Comments[7] = new Comment(7, "Review", "Reviewer");
+            void CheckSaved(string expected)
+            {
+                using var output = new MemoryStream();
+                DocxWriter.Write(view.Document, output);
+                output.Position = 0;
+                using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+                using var stream = zip.GetEntry("word/document.xml")!.Open();
+                var xml = XDocument.Load(stream);
+                XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                var elements = xml.Descendants().ToList();
+                var start = elements.FindIndex(e => e.Name == w + "commentRangeStart");
+                var end = elements.FindIndex(e => e.Name == w + "commentRangeEnd");
+                Assert.True(start >= 0 && end > start);
+                Assert.Equal(expected, string.Concat(elements.Skip(start + 1).Take(end - start - 1)
+                    .Where(e => e.Name == w + "t").Select(e => e.Value)));
+                foreach (var run in xml.Descendants(w + "r").Where(r => r.Descendants(w + "t").Any()))
+                {
+                    if (run.Descendants(w + "t").Any(t => expected.Contains(t.Value, StringComparison.Ordinal)))
+                        Assert.Equal("Emphasis", (string?)run.Element(w + "rPr")?.Element(w + "rStyle")?.Attribute(w + "val"));
+                }
+            }
+            view.MoveCaretToBlock(0, after ? 7 : 2);
+            view.InsertText("X");
+            var typed = Assert.Single(paragraph.Runs, run => run.Text == "X");
+            Assert.Equal("Emphasis", typed.StyleId);
+            Assert.Equal(7, typed.CommentId);
+            CheckSaved(after ? "riXght" : "leXft");
+            view.Undo();
+            CheckSaved(after ? "right" : "left");
+            view.Redo();
+            CheckSaved(after ? "riXght" : "leXft");
+        }));
+    }
+
+    [Theory]
+    [InlineData("customXml", false)]
+    [InlineData("customXml", true)]
+    [InlineData("smartTag", false)]
+    [InlineData("smartTag", true)]
+    [InlineData("dir", false)]
+    [InlineData("dir", true)]
+    public async Task TypingInsideWrappedLiteralPreservesScopeOnSaveAndHistory(string kind, bool after)
+    {
+        Assert.True(await HeadlessUiThread.Run(() =>
+        {
+            var (view, paragraph, field) = Create();
+            var document = view.Document;
+            foreach (var run in new[] { paragraph.Runs[0], paragraph.Runs[2] })
+            {
+                if (kind == "customXml") run.InlineCustomXml = new BlockCustomXml("item", "urn:test");
+                if (kind == "smartTag") run.SmartTag = new InlineSmartTag("item", "urn:test");
+                if (kind == "dir")
+                {
+                    run.BidiScope = new InlineBidiScope(InlineBidiKind.Direction, "rtl");
+                    run.BidiOriginalRtl = false;
+                    run.Formatting = run.Formatting with { Rtl = true };
+                }
+            }
+            object? Scope(Run run) => kind switch
+            {
+                "customXml" => run.InlineCustomXml,
+                "smartTag" => run.SmartTag,
+                _ => run.BidiScope,
+            };
+            var expectedScope = Scope(paragraph.Runs[after ? 2 : 0]);
+            void CheckSaved(string left, string right)
+            {
+                using var output = new MemoryStream();
+                DocxWriter.Write(document, output);
+                output.Position = 0;
+                using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+                using var stream = zip.GetEntry("word/document.xml")!.Open();
+                var xml = XDocument.Load(stream);
+                XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                var wrappers = xml.Descendants(w + kind).ToArray();
+                Assert.Equal(2, wrappers.Length);
+                string Text(XElement element) => string.Concat(element.Descendants(w + "t").Select(t => t.Value));
+                Assert.Equal(left, Text(wrappers[0]));
+                Assert.Equal(right, Text(wrappers[1]));
+                if (kind == "dir")
+                    Assert.Empty(wrappers[0].Descendants(w + "rtl"));
+            }
+            view.MoveCaretToBlock(0, after ? 7 : 2);
+            view.InsertText("X");
+            var typed = Assert.Single(paragraph.Runs, run => run.Text == "X");
+            Assert.Same(expectedScope, Scope(typed));
+            Assert.Same(field, Assert.Single(paragraph.Runs, run => run.FieldKind == RunFieldKind.PageNumber));
+            CheckSaved(after ? "left" : "leXft", after ? "riXght" : "right");
+            view.Undo();
+            CheckSaved("left", "right");
+            view.Redo();
+            CheckSaved(after ? "left" : "leXft", after ? "riXght" : "right");
+        }));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
