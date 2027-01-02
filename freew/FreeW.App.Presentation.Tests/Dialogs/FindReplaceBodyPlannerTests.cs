@@ -68,6 +68,18 @@ public sealed class FindReplaceBodyPlannerTests
     private static FindReplaceReplaceRequest Request(string find, string replace) => new(find, replace, NoOptions);
 
     [Fact]
+    public void WildcardReplace_DoesNotCrossParagraphsUnlessExplicitlyRequested()
+    {
+        var document = Doc(new Paragraph("alpha"), new Paragraph("beta"));
+        var options = new FindReplaceSearchOptions(false, false, true);
+
+        Replace(document, new FindReplaceReplaceRequest("alpha*beta", "joined", options)).ReplacedCount.Should().Be(0);
+        Text(document).Should().Equal("alpha", "beta");
+        Replace(document, new FindReplaceReplaceRequest("alpha^13beta", "joined", options)).ReplacedCount.Should().Be(1);
+        Text(document).Should().Equal("joined");
+    }
+
+    [Fact]
     public void WildcardGroups_RetainSurroundingWordBoundaryContext()
     {
         var document = Doc(new Paragraph("red blue"));
