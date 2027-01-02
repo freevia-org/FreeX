@@ -420,16 +420,24 @@ public static class DrawingObjectTextLayoutPlanner
                     if (character == '\t')
                     {
                         var placement = PlaceTab(offset);
-                        if (current.Width > 0 && current.Width + placement.AdvanceDip > lineContentWidth)
+                        // Keep the first following word on this line when it can fit. A tab
+                        // alone must not create an invisible line at the right edge.
+                        var followingWord = MeasureWord(offset + element.Length);
+                        var required = Math.Min(followingWord, lineContentWidth);
+                        if (current.Glyphs.Count > 0
+                            && current.Width + placement.AdvanceDip + required > lineContentWidth)
                         {
                             FinishLine(justify: true);
                             StartLine(current.Alignment);
                             AddCaret(offset, false);
                             placement = PlaceTab(offset);
+                            required = Math.Min(followingWord, lineContentWidth);
                         }
 
                         AddCaret(offset, false);
-                        current.Width += Math.Min(placement.AdvanceDip, Math.Max(0, lineContentWidth - current.Width));
+                        current.HasTab = true;
+                        var room = Math.Max(0, lineContentWidth - current.Width - required);
+                        current.Width += Math.Min(placement.AdvanceDip, room);
                         offset += element.Length;
                         AddCaret(offset, true);
                         continue;
@@ -508,7 +516,8 @@ public static class DrawingObjectTextLayoutPlanner
                 _ => 0
             };
             var lastInk = line.Glyphs.FindLastIndex(g => !string.IsNullOrWhiteSpace(g.Text));
-            var spaces = line.Justify
+            // Expanding spaces would move glyphs away from their resolved tab stops.
+            var spaces = line.Justify && !line.HasTab
                 ? line.Glyphs.Take(Math.Max(0, lastInk)).Where(g => g.Text == " ").Select(g => g.X + g.Width).ToArray()
                 : [];
             var extra = spaces.Length > 0 ? Math.Max(0, availableWidth - line.Width) / spaces.Length : 0;
@@ -584,6 +593,7 @@ public static class DrawingObjectTextLayoutPlanner
         public double Right { get; set; }
         public double GapBefore { get; set; }
         public bool Justify { get; set; }
+        public bool HasTab { get; set; }
         public ParagraphFormatting Formatting { get; set; } = ParagraphFormatting.Default;
         public bool Rtl { get; set; }
         public TextLayoutMarker? Marker { get; set; }

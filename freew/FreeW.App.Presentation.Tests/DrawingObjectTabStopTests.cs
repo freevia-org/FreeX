@@ -76,4 +76,34 @@ public sealed class DrawingObjectTabStopTests
         glyph.Offset.Should().Be(8);
         layout.CaretStops.Should().Contain(c => c.Offset == 8);
     }
+
+    [Fact]
+    public void Justification_DoesNotMoveTextPastAnExplicitStop()
+    {
+        var plan = Plan(TabStopAlignment.Left, "a b\tX more more more more");
+        plan = plan with
+        {
+            Paragraphs = [plan.Paragraphs[0] with
+            {
+                Alignment = TextAlignment.Justify,
+                Formatting = new ParagraphFormatting { TabStops = [new TabStop(36)] }
+            }]
+        };
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 100, 100, (text, _) => text.Length * 5, _ => 12);
+        var x = layout.Glyphs.Single(g => g.Text == "X");
+        x.LineIndex.Should().Be(0);
+        x.X.Should().BeApproximately(4 + 36 * 96.0 / 72, 0.01);
+    }
+
+    [Fact]
+    public void TabNearRightEdge_DoesNotCreateAnEmptyVisualLine()
+    {
+        var plan = Plan(TabStopAlignment.Left, "N\tWord");
+        plan = plan with { Paragraphs = [plan.Paragraphs[0] with
+        {
+            Formatting = new ParagraphFormatting { TabStops = [new TabStop(60)] }
+        }] };
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 100, 100, (text, _) => text.Length * 5, _ => 12);
+        layout.Glyphs.Single(g => g.Text == "W").LineIndex.Should().BeLessThanOrEqualTo(1);
+    }
 }
