@@ -72,8 +72,8 @@ public sealed class SetPageSettingsCommand : IDocumentCommand
         dst.MarginTopPt = src.MarginTopPt;
         dst.MarginBottomPt = src.MarginBottomPt;
         dst.GutterPt = src.GutterPt;
-        dst.HeaderDistancePt = src.HeaderDistancePt;
-        dst.FooterDistancePt = src.FooterDistancePt;
+        dst.HeaderDistanceOverridePt = src.HeaderDistanceOverridePt;
+        dst.FooterDistanceOverridePt = src.FooterDistanceOverridePt;
         dst.MirrorMargins = src.MirrorMargins;
         dst.GutterAtTop = src.GutterAtTop;
         dst.ColumnCount = src.ColumnCount;

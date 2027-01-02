@@ -241,8 +241,8 @@ public sealed class VisualEvidenceFidelityRenderSourceTests
         source.Should().Contain("var box = panel.PageBoxes[i];");
         source.Should().Contain("box.HeaderSubEditor is not null");
         source.Should().Contain("box.FooterSubEditor is not null");
-        source.Should().Contain("var headerDistance = thisPageSettings.HeaderDistancePt > 0");
-        source.Should().Contain("var footerDistance = thisPageSettings.FooterDistancePt > 0");
+        source.Should().Contain("var headerDistance = PageLayout.PointsToDip(thisPageSettings.EffectiveHeaderDistancePt)");
+        source.Should().Contain("var footerDistance = PageLayout.PointsToDip(thisPageSettings.EffectiveFooterDistancePt)");
         source.Split("FooterTopDip(thisPixH, footerDistance, footerH)", StringSplitOptions.None)
             .Should().HaveCount(3, "normal and generated-page footer paths must share the calibrated origin");
         source.Should().Contain("pageHeightDip - footerDistanceDip - footerHeightDip + 3;");

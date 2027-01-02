@@ -3856,20 +3856,22 @@ public sealed class PageSettings
     public double GutterPt { get; set; }
 
     /// <summary>
-    /// The distance from the top of the page to the header (w:sectPr/w:pgMar/@w:header), in points. Defaults to
-    /// 0, meaning "unspecified" — the @w:header attribute is then not emitted, so existing documents round-trip
-    /// unchanged (Word's own default is 0.5"). When greater than 0 the writer emits @w:header and the reader maps
-    /// it back here. Word's Page Setup &gt; Layout dialog exposes this as "Header from edge". Always non-negative.
+    /// Header distance in points. An explicit zero is distinct from an absent
+    /// w:pgMar/@w:header; use EffectiveHeaderDistancePt for layout.
     /// </summary>
-    public double HeaderDistancePt { get; set; }
+    public double HeaderDistancePt { get => HeaderDistanceOverridePt ?? 0; set => HeaderDistanceOverridePt = value; }
+    public double? HeaderDistanceOverridePt { get; set; }
+    public double EffectiveHeaderDistancePt => ResolveEdgeDistance(HeaderDistanceOverridePt);
 
     /// <summary>
-    /// The distance from the bottom of the page to the footer (w:sectPr/w:pgMar/@w:footer), in points. Defaults to
-    /// 0, meaning "unspecified" — the @w:footer attribute is then not emitted, so existing documents round-trip
-    /// unchanged (Word's own default is 0.5"). When greater than 0 the writer emits @w:footer and the reader maps
-    /// it back here. Word's Page Setup &gt; Layout dialog exposes this as "Footer from edge". Always non-negative.
+    /// Footer distance in points. An explicit zero is distinct from an absent
+    /// w:pgMar/@w:footer; use EffectiveFooterDistancePt for layout.
     /// </summary>
-    public double FooterDistancePt { get; set; }
+    public double FooterDistancePt { get => FooterDistanceOverridePt ?? 0; set => FooterDistanceOverridePt = value; }
+    public double? FooterDistanceOverridePt { get; set; }
+    public double EffectiveFooterDistancePt => ResolveEdgeDistance(FooterDistanceOverridePt);
+
+    private static double ResolveEdgeDistance(double? distance) => distance is >= 0 ? distance.Value : 36;
 
     /// <summary>
     /// Whether the document uses mirror margins for double-sided printing (the document-level
@@ -4108,8 +4110,8 @@ public sealed class PageSettings
         MarginBottomPt = MarginBottomPt,
         Landscape = Landscape,
         GutterPt = GutterPt,
-        HeaderDistancePt = HeaderDistancePt,
-        FooterDistancePt = FooterDistancePt,
+        HeaderDistanceOverridePt = HeaderDistanceOverridePt,
+        FooterDistanceOverridePt = FooterDistanceOverridePt,
         MirrorMargins = MirrorMargins,
         GutterAtTop = GutterAtTop,
         ColumnCount = ColumnCount,

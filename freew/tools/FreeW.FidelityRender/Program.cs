@@ -354,9 +354,9 @@ static void RenderDocumentComposite(
     var bodyFootnoteReserveDip = hasMultiPageTable || usesFragmentedFootnoteFlow ? 0 : footnoteReserveDip;
     var reserveTableHeaderFrame = hasMultiPageTable
         && doc.Sections.Any(section => section.HeadersFooters.Header is { IsEmpty: false })
-        && page.HeaderDistancePt > 0;
+        && page.EffectiveHeaderDistancePt > 0;
     var tableHeaderReserveDip = reserveTableHeaderFrame
-        ? PageLayout.PointsToDip(page.HeaderDistancePt)
+        ? PageLayout.PointsToDip(page.EffectiveHeaderDistancePt)
         : 0;
     var backstageTopReserveDip =
         name is "backstage-pdf-export-fidelity" or "backstage-print-preview-fidelity"
@@ -831,13 +831,8 @@ static void RenderDocumentComposite(
 
             var ownerHf = box.OwnerSectionHf ?? doc.FinalSectionHeadersFooters;
             // Word uses a 0.5-inch edge distance when w:pgMar omits header/footer.
-            const double DefaultHeaderFooterDistanceDip = 48;
-            var headerDistance = thisPageSettings.HeaderDistancePt > 0
-                ? PageLayout.PointsToDip(thisPageSettings.HeaderDistancePt)
-                : DefaultHeaderFooterDistanceDip;
-            var footerDistance = thisPageSettings.FooterDistancePt > 0
-                ? PageLayout.PointsToDip(thisPageSettings.FooterDistancePt)
-                : DefaultHeaderFooterDistanceDip;
+            var headerDistance = PageLayout.PointsToDip(thisPageSettings.EffectiveHeaderDistancePt);
+            var footerDistance = PageLayout.PointsToDip(thisPageSettings.EffectiveFooterDistancePt);
             var headerTop = reserveTableHeaderFrame
                 ? thisMarginTop
                 : Math.Max(0, headerDistance - 1);
@@ -948,13 +943,8 @@ static void RenderDocumentComposite(
             const double headerH = 43;
             const double footerH = 36;
             var printableWidthDip = Math.Max(1, thisPageWDip - thisMarginLeft - thisMarginRight);
-            const double DefaultHeaderFooterDistanceDip = 48;
-            var headerDistance = thisPageSettings.HeaderDistancePt > 0
-                ? PageLayout.PointsToDip(thisPageSettings.HeaderDistancePt)
-                : DefaultHeaderFooterDistanceDip;
-            var footerDistance = thisPageSettings.FooterDistancePt > 0
-                ? PageLayout.PointsToDip(thisPageSettings.FooterDistancePt)
-                : DefaultHeaderFooterDistanceDip;
+            var headerDistance = PageLayout.PointsToDip(thisPageSettings.EffectiveHeaderDistancePt);
+            var footerDistance = PageLayout.PointsToDip(thisPageSettings.EffectiveFooterDistancePt);
             var headerTop = reserveTableHeaderFrame
                 ? thisMarginTop
                 : Math.Max(0, headerDistance - 1);

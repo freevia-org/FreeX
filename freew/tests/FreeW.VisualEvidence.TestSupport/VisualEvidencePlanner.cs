@@ -3576,8 +3576,8 @@ public static class FreeWVisualEvidencePlanner
         target.Landscape = copy.Landscape;
         target.GutterPt = copy.GutterPt;
         target.GutterAtTop = copy.GutterAtTop;
-        target.HeaderDistancePt = copy.HeaderDistancePt;
-        target.FooterDistancePt = copy.FooterDistancePt;
+        target.HeaderDistanceOverridePt = copy.HeaderDistanceOverridePt;
+        target.FooterDistanceOverridePt = copy.FooterDistanceOverridePt;
         target.MirrorMargins = copy.MirrorMargins;
         target.ColumnCount = copy.ColumnCount;
         target.ColumnSpacingPt = copy.ColumnSpacingPt;

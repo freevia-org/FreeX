@@ -1,5 +1,7 @@
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Xml.Linq;
 using FreeW.Core.Model;
 
 namespace FreeW.Core.IO.Tests;
@@ -107,17 +109,37 @@ public class HeaderFooterDesignRoundTripTests
     }
 
     [Fact]
-    public void HeaderDistancePt_ZeroDoesNotWriteMeasure()
+    public void ExplicitZeroDistances_AreWrittenAndSurviveRoundTrip()
     {
-        // Explicit zero for both distances: the writer should NOT emit a w:header / w:footer measure
-        // (or emit it as zero) and the reader must map it back to 0.
         var doc = new TextDocument();
         doc.Blocks.Add(new Paragraph("Body"));
         doc.Page.HeaderDistancePt = 0;
         doc.Page.FooterDistancePt = 0;
 
-        var read = RoundTrip(doc);
-        read.Page.HeaderDistancePt.Should().Be(0, "explicit zero distance must survive");
-        read.Page.FooterDistancePt.Should().Be(0, "explicit zero distance must survive");
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+        using (var xml = zip.GetEntry("word/document.xml")!.Open())
+        {
+            var ns = (XNamespace)"http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            var margins = XDocument.Load(xml).Descendants(ns + "pgMar").Single();
+            margins.Attribute(ns + "header")!.Value.Should().Be("0");
+            margins.Attribute(ns + "footer")!.Value.Should().Be("0");
+        }
+        stream.Position = 0;
+        var read = DocxReader.Read(stream);
+        read.Page.EffectiveHeaderDistancePt.Should().Be(0);
+        read.Page.EffectiveFooterDistancePt.Should().Be(0);
+    }
+
+    [Fact]
+    public void UnspecifiedDistances_KeepDefaultsDistinctFromZero()
+    {
+        var read = RoundTrip(new TextDocument());
+        read.Page.HeaderDistanceOverridePt.Should().BeNull();
+        read.Page.FooterDistanceOverridePt.Should().BeNull();
+        read.Page.EffectiveHeaderDistancePt.Should().Be(36);
+        read.Page.EffectiveFooterDistancePt.Should().Be(36);
     }
 }

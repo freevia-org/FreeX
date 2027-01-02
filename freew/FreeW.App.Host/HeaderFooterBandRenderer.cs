@@ -81,13 +81,12 @@ internal static class HeaderFooterBandRenderer
     private const double TabStopSlackDip = 1.5;
 
     /// <summary>Word's own "Header/Footer from edge" default (0.5") for a section that leaves it unspecified.</summary>
-    private const double DefaultEdgeDistancePt = 36;
 
     internal static double HeaderDistanceDip(PageSettings page) =>
-        PageLayout.PointsToDip(page.HeaderDistancePt > 0 ? page.HeaderDistancePt : DefaultEdgeDistancePt);
+        PageLayout.PointsToDip(page.EffectiveHeaderDistancePt);
 
     internal static double FooterDistanceDip(PageSettings page) =>
-        PageLayout.PointsToDip(page.FooterDistancePt > 0 ? page.FooterDistancePt : DefaultEdgeDistancePt);
+        PageLayout.PointsToDip(page.EffectiveFooterDistancePt);
 
     /// <summary>A header/footer can never claim more than this share of the sheet.</summary>
     internal static double MaxBandHeightDip(PageSettings page) =>
