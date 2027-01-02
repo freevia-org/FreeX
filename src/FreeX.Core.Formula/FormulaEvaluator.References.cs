@@ -1038,14 +1038,62 @@ public sealed partial class FormulaEvaluator
         string functionName,
         bool preservesReferenceProvenance)
     {
-        if (!range.IsSheetReference && IsStatisticalAFunction(functionName))
+        var arrayElements = !range.IsSheetReference && IsStatisticalAFunction(functionName);
+        if (arrayElements)
         {
             foreach (var value in range.Flatten())
                 expandedArgs.Add(value is ErrorValue or RangeMaterializationErrorValue ? value : new ArrayElementScalarValue(value));
+        }
+        else
+        {
+            AddRangeValues(expandedArgs, range.Flatten(), preservesReferenceProvenance);
+        }
+
+        AddOmittedCells(expandedArgs, range, functionName, arrayElements, preservesReferenceProvenance);
+    }
+
+    // The most cells past the held ones an aggregate without a run path (OmittedCellRunValue)
+    // gets one by one: past four whole columns, such an aggregate is #REF!.
+    private const long MaxListedOmittedCells = 1L << 22;
+
+    // An array computed from a reference past the used range, such as A:A="" or A:A+1, holds only
+    // the cells up to the used range; every cell past them has the same value
+    // (RangeValue.OmittedCellValue). SUM, COUNT, AVERAGE and the other aggregates get those cells
+    // too, as Excel's do, so SUM(--(A:A="")) counts every blank cell of the column: as one run of
+    // n copies of the value (OmittedCellRunValue, worked out in EvaluateWithOmittedCellRuns), or,
+    // for the aggregates without a run path, listed one by one. Blank cells past a plain
+    // reference add nothing to an aggregate and are left out, as before.
+    private static void AddOmittedCells(
+        List<ScalarValue> expandedArgs,
+        RangeValue range,
+        string functionName,
+        bool arrayElements,
+        bool preservesReferenceProvenance)
+    {
+        var omitted = range.OmittedCellValue;
+        var count = range.OmittedCellCount;
+        if (omitted is null or BlankValue || count <= 0 || !IsAggregateFunction(functionName))
+            return;
+
+        ScalarValue value = arrayElements && omitted is not ErrorValue ? new ArrayElementScalarValue(omitted)
+            : preservesReferenceProvenance ? new ReferencedScalarValue(omitted)
+            : omitted;
+        if (HasOmittedCellRunPath(functionName))
+        {
+            expandedArgs.Add(new OmittedCellRunValue(value, count));
             return;
         }
 
-        AddRangeValues(expandedArgs, range.Flatten(), preservesReferenceProvenance);
+        // Past the cap, a number from the held cells alone would be wrong: the result is #REF!,
+        // as for any other range too large to hold (FormulaSafetyLimits).
+        if (count > MaxListedOmittedCells)
+        {
+            expandedArgs.Add(new RangeMaterializationErrorValue(ErrorValue.Ref));
+            return;
+        }
+        expandedArgs.EnsureCapacity(expandedArgs.Count + (int)count);
+        for (long i = 0; i < count; i++)
+            expandedArgs.Add(value);
     }
 
     private static bool IsStatisticalAFunction(string name) =>

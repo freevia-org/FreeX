@@ -51,6 +51,41 @@ public sealed class ValidationInputMessageParityTests
     }
 
     [Fact]
+    public async Task ValidationStatusFollowsActiveCellWithinASelection()
+    {
+        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+        await session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var a1 = new CellAddress(sheet.Id, 1, 1);
+                var b1 = new CellAddress(sheet.Id, 1, 2);
+                var range = new GridRange(a1, b1);
+                sheet.DataValidations.Add(new DataValidation
+                {
+                    AppliesTo = new GridRange(b1, b1), ShowInputMessage = true,
+                    PromptTitle = "Input", PromptMessage = "Use a number"
+                });
+                var refresh = typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                window.Session.SelectRanges(range, [range], b1);
+                refresh.Invoke(window, ["Ready"]);
+                Assert.Equal("Input: Use a number", window.StatusTextForTest.Text);
+                window.Session.SelectRanges(range, [range], a1);
+                refresh.Invoke(window, ["Ready"]);
+                Assert.Equal(UiText.Get("MainLoc_Ready"), window.StatusTextForTest.Text);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SelectionShowsValidationPromptInStatusAndPreservesTransientMessages()
     {
         var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
