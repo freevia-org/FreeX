@@ -11,9 +11,14 @@ internal sealed class LinuxSystemSpellingProvider : IProofingSpellingProvider, I
     private readonly object _gate = new();
     private readonly Dictionary<string, IntPtr> _dictionaries = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string Language, string Word), ProofingSpellingResult?> _cache = [];
+    private readonly string[] _availableLanguages;
     private IntPtr _broker;
 
-    private LinuxSystemSpellingProvider(IntPtr broker) => _broker = broker;
+    private LinuxSystemSpellingProvider(IntPtr broker, string[] availableLanguages)
+    {
+        _broker = broker;
+        _availableLanguages = availableLanguages;
+    }
 
     internal static LinuxSystemSpellingProvider? Default => Instance.Value;
 
@@ -26,7 +31,21 @@ internal sealed class LinuxSystemSpellingProvider : IProofingSpellingProvider, I
             var broker = Native.BrokerInit();
             if (broker == IntPtr.Zero)
                 return null;
-            var provider = new LinuxSystemSpellingProvider(broker);
+            var languages = new List<string>();
+            try
+            {
+                Native.ListDictionaries(broker, (tag, _, _, _, _) =>
+                {
+                    if (Marshal.PtrToStringUTF8(tag) is { Length: > 0 } language)
+                        languages.Add(language);
+                }, IntPtr.Zero);
+            }
+            catch
+            {
+                Native.FreeBroker(broker);
+                throw;
+            }
+            var provider = new LinuxSystemSpellingProvider(broker, languages.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
             AppDomain.CurrentDomain.ProcessExit += (_, _) => provider.Dispose();
             return provider;
         }
@@ -38,10 +57,9 @@ internal sealed class LinuxSystemSpellingProvider : IProofingSpellingProvider, I
 
     public ProofingSpellingResult? Check(string word, string? languageTag)
     {
-        var language = (string.IsNullOrWhiteSpace(languageTag) ? CultureInfo.CurrentCulture.Name : languageTag)
-            .Replace('-', '_');
-        if (language.Length == 0)
-            language = "en_US";
+        var language = ResolveLanguage(languageTag, CultureInfo.CurrentCulture.Name, _availableLanguages);
+        if (language is null)
+            return null;
 
         lock (_gate)
         {
@@ -72,6 +90,34 @@ internal sealed class LinuxSystemSpellingProvider : IProofingSpellingProvider, I
             _cache[key] = result;
             return result;
         }
+    }
+
+    internal static string? ResolveLanguage(string? requested, string? preferred, IReadOnlyList<string> available)
+    {
+        static string Normalize(string tag) => tag.Trim().Replace('-', '_');
+        var tag = Normalize(string.IsNullOrWhiteSpace(requested)
+            ? string.IsNullOrWhiteSpace(preferred) ? "en_US" : preferred
+            : requested);
+        var exact = available.FirstOrDefault(item => string.Equals(Normalize(item), tag, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null || tag.Contains('_'))
+            return exact;
+
+        // A neutral language may use a regional dictionary, but an explicitly requested
+        // region must never silently use a different spelling convention.
+        var candidates = available.Where(item => Normalize(item).StartsWith(tag + "_", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var preferredTag = Normalize(preferred ?? "");
+        var preferredMatch = candidates.FirstOrDefault(item => string.Equals(Normalize(item), preferredTag, StringComparison.OrdinalIgnoreCase));
+        if (preferredMatch is not null)
+            return preferredMatch;
+        try
+        {
+            var specific = Normalize(CultureInfo.CreateSpecificCulture(tag).Name);
+            var defaultMatch = candidates.FirstOrDefault(item => string.Equals(Normalize(item), specific, StringComparison.OrdinalIgnoreCase));
+            if (defaultMatch is not null)
+                return defaultMatch;
+        }
+        catch (CultureNotFoundException) { }
+        return candidates.Length == 1 ? candidates[0] : null;
     }
 
     private static IReadOnlyList<string> GetSuggestions(IntPtr dictionary, string word)
@@ -112,6 +158,12 @@ internal sealed class LinuxSystemSpellingProvider : IProofingSpellingProvider, I
     private static class Native
     {
         private const string Library = "libenchant-2.so.2";
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void DescribeDictionary(IntPtr tag, IntPtr provider, IntPtr description, IntPtr file, IntPtr userData);
+
+        [DllImport(Library, EntryPoint = "enchant_broker_list_dicts")]
+        internal static extern void ListDictionaries(IntPtr broker, DescribeDictionary callback, IntPtr userData);
 
         [DllImport(Library, EntryPoint = "enchant_broker_init")]
         internal static extern IntPtr BrokerInit();
