@@ -163,7 +163,9 @@ public static class TextSearch
         }
     }
 
-    public static string WildcardToRegex(string pattern)
+    public static string WildcardToRegex(string pattern) => WildcardToRegex(pattern, captureGroups: false);
+
+    private static string WildcardToRegex(string pattern, bool captureGroups)
     {
         ArgumentNullException.ThrowIfNull(pattern);
 
@@ -195,7 +197,7 @@ public static class TextSearch
                     canRepeat = true;
                     break;
                 case '(':
-                    sb.Append("(?:");
+                    sb.Append(captureGroups ? "(" : "(?:");
                     groups++;
                     canRepeat = false;
                     i++;
@@ -276,6 +278,34 @@ public static class TextSearch
         if (groups != 0)
             throw new ArgumentException("Unclosed wildcard group.", nameof(pattern));
         return sb.ToString();
+    }
+
+    /// <summary>Recovers captures at the original search position, retaining word-boundary context.</summary>
+    public static IReadOnlyList<string>? GetWildcardCaptures(
+        string pattern, string searchText, int start, int length, bool matchCase)
+    {
+        try
+        {
+            var options = matchCase ? RegexOptions.None : RegexOptions.IgnoreCase;
+            var regexPattern = WildcardToRegex(pattern, captureGroups: true);
+            var regex = new Regex(regexPattern, options, WildcardMatchTimeout);
+            var match = regex.Match(searchText, start);
+            if (!match.Success || match.Index != start || match.Length != length)
+                return null;
+
+            var captures = new string[match.Groups.Count];
+            for (var i = 0; i < captures.Length; i++)
+                captures[i] = match.Groups[i].Value;
+            return captures;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
     }
 
     private static bool TryReadRepeat(string pattern, int start, out int end)

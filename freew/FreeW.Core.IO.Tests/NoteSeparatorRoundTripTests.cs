@@ -9,6 +9,30 @@ public class NoteSeparatorRoundTripTests
 {
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
+    [Fact]
+    public void TextProjection_DistinguishesRuleBlankAndFormattedText()
+    {
+        string Separator(string content) => $"<w:footnote xmlns:w='{W}'><w:p>{content}</w:p></w:footnote>";
+        NoteSeparatorReader.ReadText(Separator(new XElement(W + "r", new XElement(W + "separator")).ToString()))
+            .Should().BeNull();
+        NoteSeparatorReader.ReadText(Separator("")).Should().BeEmpty();
+        var text = NoteSeparatorReader.ReadText(Separator(new XElement(W + "r",
+            new XElement(W + "rPr", new XElement(W + "b")), new XElement(W + "t", "Divider")).ToString()));
+        text!.Single().Runs.Single().Text.Should().Be("Divider");
+        text!.Single().Runs.Single().Formatting.Bold.Should().BeTrue();
+        NoteSeparatorReader.ReadText("<invalid").Should().BeNull();
+    }
+
+    [Fact]
+    public void TextProjection_PreservesParagraphAndCharacterStyleIds()
+    {
+        var xml = $"<w:footnote xmlns:w='{W}'><w:p><w:pPr><w:pStyle w:val='DividerPara'/></w:pPr>"
+            + "<w:r><w:rPr><w:rStyle w:val='DividerChar'/></w:rPr><w:t>Divider</w:t></w:r></w:p></w:footnote>";
+        var paragraph = NoteSeparatorReader.ReadText(xml)!.Single();
+        paragraph.StyleId.Should().Be("DividerPara");
+        paragraph.Runs.Single().StyleId.Should().Be("DividerChar");
+    }
+
     [Theory]
     [InlineData(false, "separator")]
     [InlineData(false, "continuationSeparator")]

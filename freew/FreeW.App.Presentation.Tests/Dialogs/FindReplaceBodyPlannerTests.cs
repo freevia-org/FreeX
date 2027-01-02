@@ -67,6 +67,41 @@ public sealed class FindReplaceBodyPlannerTests
 
     private static FindReplaceReplaceRequest Request(string find, string replace) => new(find, replace, NoOptions);
 
+    [Fact]
+    public void WildcardGroups_RetainSurroundingWordBoundaryContext()
+    {
+        var document = Doc(new Paragraph("red blue"));
+        var request = new FindReplaceReplaceRequest("([a-z]@) <", @"\1!", new(false, false, true));
+
+        Replace(document, request).ReplacedCount.Should().Be(1);
+        Text(document).Should().Equal("red!blue");
+    }
+
+    [Fact]
+    public void WildcardGroups_AreExpandedPerMatch_AndUndoRestoresTheOriginalBlocks()
+    {
+        var document = Doc(new Paragraph("red blue; green gold"));
+        var original = document.Blocks[0];
+        var context = new Context(document);
+        var request = new FindReplaceReplaceRequest("(<[a-z]@>) (<[a-z]@>)", @"\2/\1", new(false, false, true));
+
+        var command = Replace(document, request);
+        Text(document).Should().Equal("blue/red; gold/green");
+        command.ReplacedCount.Should().Be(2);
+        command.Revert(context);
+        document.Blocks[0].Should().BeSameAs(original);
+        Text(document).Should().Equal("red blue; green gold");
+    }
+
+    [Theory]
+    [InlineData(true, @"\1^t\\1", "^p\t\\1")]
+    [InlineData(false, @"\1", @"\1")]
+    public void ReplacementEscapes_DoNotReinterpretCapturedText(bool wildcards, string replacement, string expected)
+    {
+        var request = new FindReplaceReplaceRequest("(??)", replacement, new(false, false, wildcards));
+        FindReplaceDialogPlanner.PlanReplacement(request, "^p").Text.Should().Be(expected);
+    }
+
     [Theory]
     [InlineData("aaaa", "aa", "b", "bb", 2)]
     [InlineData("aaaaa", "aa", "b", "bba", 2)]
