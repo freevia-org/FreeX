@@ -150,7 +150,7 @@ public sealed partial class MainWindow
             CalculationModeIsManual, _session.Workbook.HasPendingManualRecalculation);
         if (string.Equals(normalized, normalReady, StringComparison.Ordinal))
             normalized = StatusBarReadyTextPlanner.BuildReadyText(
-                _session.ActiveSheet, _session.SelectedRange.Start, normalized);
+                _session.ActiveSheet, _session.ActiveCell, normalized);
 
         return FreeXStatusBarRendererPlanner.BuildModel(
             _session.SelectionStats,
