@@ -602,6 +602,7 @@ public sealed partial class DocumentView : Control
     private Func<double, int, double>? _verticalWrapOffsetForLine;
     private DocumentViewSurfacePlan _surfacePlan =
         DocumentViewLayoutPlanner.BuildSurfacePlan(new PageSettings(), DocumentViewLayoutKind.PrintLayout, FallbackWidth);
+    private FloatingTablePlacementSession _floatingTablePlacements = new();
 
     // ── AV-COL: multi-column body text layout fields ────────────────────────────────────────────────
     // Number of body-text columns for the current layout (1 = single-column, the default).
@@ -10062,6 +10063,7 @@ public sealed partial class DocumentView : Control
     private void RunBodyLayoutBlocksCore(
         double baseTextWidth, double baseLeft, double baseWidth, double baseColumnWidth)
     {
+        _floatingTablePlacements = new();
         _slotBodySections.Clear();
         _flowSegmentTops.Clear();
         _flowBalanceRequests.Clear();
@@ -15930,6 +15932,12 @@ public sealed partial class DocumentView : Control
                 ColumnLeftFor(floatingAnchorContentY),
                 textWidth)
             : null;
+        if (floatingPlacement is not null && tableLayoutPlan.FloatingPosition is { } collisionPosition
+            && _colCount == 1)
+        {
+            floatingPlacement = _floatingTablePlacements.Place(
+                _surfacePlan, floatingPlacement, running, rowHeights.Sum(), collisionPosition);
+        }
         double? floatingVisualYOffsetDip = null;
 
         // WPF suppresses synthetic table page segments when a vertical merge is present. The

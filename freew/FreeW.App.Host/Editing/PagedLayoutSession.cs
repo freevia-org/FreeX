@@ -496,6 +496,10 @@ internal sealed class PagedLayoutSession
         IReadOnlyDictionary<int, string>? wrapSignatures = null)
     {
         var blocks = model.Blocks;
+        // A later table's placement depends on earlier floating tables, not just its own
+        // render signature. Until page checkpoints carry that state, use full pagination.
+        if (DocumentView.HasFloatingTableCollisionDependencies(model))
+            throw new UnsupportedException("floating-table collision placement requires full pagination");
         var plans = new List<UnitPlan>();
         // One pass for every table's leading-content estimate (it was one pass over the prefix per table).
         var leadingHeights = DocumentViewLayoutPlanner.EstimateLeadingContentHeightsDip(model);
