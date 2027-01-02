@@ -54,6 +54,21 @@ public sealed class TextSearchWildcardTests
     }
 
     [Theory]
+    [InlineData("the the cat cat dog", @"(<[a-z]@>) \1", "the the|cat cat", true)]
+    [InlineData("The the THE fox", @"(<[a-z]@>) \1", "The the", false)]
+    [InlineData("aabb abab abba", @"(a(b))\2\1", "", true)]
+    [InlineData("abbab", @"(a(b))\2\1", "abbab", true)]
+    [InlineData(@"x\1 x1", @"x\\1", @"x\1", true)]
+    [InlineData("cat cat Cat CAT", @"(<[a-z]@>) \1", "cat cat|Cat CAT", false)]
+    public void FindAll_WordBackreferencesUseClosedGroups(
+        string text, string pattern, string expected, bool matchCase)
+    {
+        var matches = TextSearch.FindAll(text, pattern, matchCase, wholeWord: false, useWildcards: true)
+            .Select(m => text.Substring(m.Start, m.Length));
+        Assert.Equal(expected, string.Join("|", matches));
+    }
+
+    [Theory]
     [InlineData("(abc")]
     [InlineData("abc)")]
     [InlineData(@"abc\")]
