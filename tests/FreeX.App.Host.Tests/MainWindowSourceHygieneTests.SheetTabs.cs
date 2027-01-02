@@ -486,6 +486,8 @@ public sealed partial class MainWindowSourceHygieneTests
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.WorksheetContextMenu.cs");
 
         source.Should().Contain("OpenKeyboardContextMenu()");
+        source.Should().Contain("var address = GetActiveSelectionCell() ?? new CellAddress(_currentSheetId, 1, 1);");
+        source.Should().Contain("SheetGrid.SelectedRanges?.Any(range => range.Contains(actualAddr)) != true");
         source.Should().Contain("TryGetCellOverlayRect(address)");
         source.Should().Contain("menu.Placement = System.Windows.Controls.Primitives.PlacementMode.AbsolutePoint");
         source.Should().Contain("menu.HorizontalOffset = screenPoint.X");
