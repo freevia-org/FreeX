@@ -6,6 +6,35 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class LinuxHyphenationTests
 {
     [Fact]
+    public void DictionaryEncodings_RejectAmbiguousMultibyteFormatsAndUnrepresentableText()
+    {
+        var latin = LinuxHyphenationProvider.DictionaryEncoding("ISO8859-1");
+        Assert.NotNull(latin);
+        Assert.True(latin!.IsSingleByte);
+        Assert.Equal(new byte[] { 0xe9 }, latin.GetBytes("é"));
+        Assert.Throws<System.Text.EncoderFallbackException>(() => latin.GetBytes("Ж"));
+        Assert.NotNull(LinuxHyphenationProvider.DictionaryEncoding("UTF-8"));
+        Assert.Null(LinuxHyphenationProvider.DictionaryEncoding("UTF-16"));
+        Assert.Null(LinuxHyphenationProvider.DictionaryEncoding("not-an-encoding"));
+    }
+
+    [Theory]
+    [InlineData("Silbentrennung", "de")]
+    [InlineData("éléphant", "fr")]
+    public void InstalledLanguageDictionaries_ProvideValidSourceOffsets(string word, string language)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var offsets = LinuxHyphenationProvider.Default?.BreakPoints(word, language);
+        if (offsets is null)
+        {
+            Assert.NotEqual("1", Environment.GetEnvironmentVariable("FREEW_REQUIRE_SYSTEM_HYPHENATION"));
+            return;
+        }
+        Assert.NotEmpty(offsets);
+        Assert.All(offsets, offset => Assert.InRange(offset, 1, word.Length - 1));
+    }
+
+    [Fact]
     public async System.Threading.Tasks.Task SystemDictionary_UsesRunLanguageAndRespectsDocumentSettings()
     {
         if (!OperatingSystem.IsLinux()) return;

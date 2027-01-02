@@ -99,7 +99,9 @@ jobs:
             libenchant-2-2 \
             hunspell-en-us \
             libhyphen0 \
-            hyphen-en-us
+            hyphen-en-us \
+            hyphen-de \
+            hyphen-fr
           sudo apt-get install -y --no-install-recommends \
             speech-dispatcher speech-dispatcher-espeak-ng pulseaudio pulseaudio-utils
 
