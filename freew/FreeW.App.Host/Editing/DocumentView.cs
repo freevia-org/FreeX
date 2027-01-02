@@ -5966,12 +5966,14 @@ public sealed partial class DocumentView : RichTextBox
         IReadOnlyDictionary<int, IReadOnlyList<LeadingWrapReservation>> LeadingWrapReservations,
         IReadOnlySet<ModelRun> SuppressedFloatingWrapRuns,
         IReadOnlyDictionary<int, PreservedNumberingMarkerPlan> PreservedNumberingMarkers,
+        IReadOnlyDictionary<int, DocumentFloatingObjectPlacementPlan> FloatingTablePlacements,
         DocumentListMarkerSequencePlanner ListMarkerSequence);
 
     // While a range-render batch is open (see BeginRangeRenderBatch) the whole-document parts of the render
     // context are computed once: the model does not change between the batch's renders.
     private (TextDocument Model, IReadOnlyDictionary<int, IReadOnlyList<LeadingWrapReservation>> Wraps,
-        IReadOnlySet<ModelRun> Suppressed, IReadOnlyDictionary<int, PreservedNumberingMarkerPlan> Preserved)? _rangeRenderBatch;
+        IReadOnlySet<ModelRun> Suppressed, IReadOnlyDictionary<int, PreservedNumberingMarkerPlan> Preserved,
+        IReadOnlyDictionary<int, DocumentFloatingObjectPlacementPlan> FloatingTables)? _rangeRenderBatch;
     private bool _rangeRenderBatchOpen;
 
     /// <summary>
@@ -5999,17 +6001,19 @@ public sealed partial class DocumentView : RichTextBox
         IReadOnlyDictionary<int, IReadOnlyList<LeadingWrapReservation>> leadingWrapReservations;
         IReadOnlySet<ModelRun> suppressedFloatingWrapRuns;
         IReadOnlyDictionary<int, PreservedNumberingMarkerPlan> preservedMarkers;
+        IReadOnlyDictionary<int, DocumentFloatingObjectPlacementPlan> floatingTables;
         if (_rangeRenderBatchOpen && _rangeRenderBatch is { } cached && ReferenceEquals(cached.Model, model))
         {
-            (_, leadingWrapReservations, suppressedFloatingWrapRuns, preservedMarkers) = cached;
+            (_, leadingWrapReservations, suppressedFloatingWrapRuns, preservedMarkers, floatingTables) = cached;
         }
         else
         {
             leadingWrapReservations = BuildLeadingWrapReservations(model, out var suppressed);
             suppressedFloatingWrapRuns = suppressed;
             preservedMarkers = PreservedNumberingMarkerPlanner.Build(model);
+            floatingTables = BuildFloatingTablePlacements(model);
             if (_rangeRenderBatchOpen)
-                _rangeRenderBatch = (model, leadingWrapReservations, suppressedFloatingWrapRuns, preservedMarkers);
+                _rangeRenderBatch = (model, leadingWrapReservations, suppressedFloatingWrapRuns, preservedMarkers, floatingTables);
         }
         var sequence = new DocumentListMarkerSequencePlanner(
             model.MultiLevelList.NumberFormats, model.MultiLevelList.LevelTexts);
@@ -6032,7 +6036,42 @@ public sealed partial class DocumentView : RichTextBox
             leadingWrapReservations,
             suppressedFloatingWrapRuns,
             preservedMarkers,
+            floatingTables,
             sequence);
+    }
+
+    // Resolve in document order even for a range render starting after an earlier floating table.
+    private static IReadOnlyDictionary<int, DocumentFloatingObjectPlacementPlan> BuildFloatingTablePlacements(TextDocument document)
+    {
+        var result = new Dictionary<int, DocumentFloatingObjectPlacementPlan>();
+        if (!HasFloatingTableCollisionDependencies(document))
+            return result;
+
+        var leadingHeights = DocumentViewLayoutPlanner.EstimateLeadingContentHeightsDip(document);
+        var session = new FloatingTablePlacementSession();
+        for (var index = 0; index < document.Blocks.Count; index++)
+        {
+            if (document.Blocks[index] is not ModelTable { FloatingPosition: not null } table)
+                continue;
+
+            var plan = DocumentViewLayoutPlanner.BuildTableLayoutPlan(table, page: document.Page,
+                firstPageLeadingContentHeightDip: leadingHeights[index]);
+            if (plan.FloatingPosition is not { } position || plan.Pagination.Pages.Count != 1)
+                continue;
+
+            var geometry = BuildFloatingTableGeometry(table, document, leadingHeights[index], plan);
+            result[index] = session.Place(geometry.Surface, geometry.Placement,
+                geometry.Width, geometry.Height, position);
+        }
+        return result;
+    }
+
+    internal static bool HasFloatingTableCollisionDependencies(TextDocument document)
+    {
+        var tables = document.Blocks.OfType<ModelTable>()
+            .Where(table => table.FloatingPosition?.VerticalAnchor is TableVerticalAnchor.Page or TableVerticalAnchor.Margin)
+            .ToArray();
+        return tables.Length > 1 && tables.Any(table => table.FloatingTableAllowsOverlap == false);
     }
 
     /// <summary>
@@ -6350,6 +6389,14 @@ public sealed partial class DocumentView : RichTextBox
             || HasLeadingWrapReservations())
         {
             LastBodyRefreshRefusal = "r1"; return false;
+        }
+
+        // Removing the last conflicting table also changes the placement of retained tables.
+        // Inspect the previous units as well as the new model before reusing any visuals.
+        if (HasFloatingTableCollisionDependencies(_model)
+            || old.Any(unit => unit.Blocks.OfType<ModelTable>().Any(table => table.FloatingPosition is not null)))
+        {
+            LastBodyRefreshRefusal = "floating-table placement requires full render"; return false;
         }
 
         PagedLayoutSession.UnitPlan[] plans;
@@ -6819,7 +6866,8 @@ public sealed partial class DocumentView : RichTextBox
                     preservedNumberingMarkers.TryGetValue(i, out var numberingMarker)
                         ? numberingMarker
                         : null,
-                    RenderInlineFlowBreakFragmentsForPagination).ToList();
+                    RenderInlineFlowBreakFragmentsForPagination,
+                    context.FloatingTablePlacements.TryGetValue(i, out var tablePlacement) ? tablePlacement : null).ToList();
                 var isBodyParagraph = blocks[i] is ModelParagraph
                     && renderedBlocks.Count == 1
                     && renderedBlocks[0] is WpfParagraph;
@@ -11164,9 +11212,10 @@ public sealed partial class DocumentView : RichTextBox
         IReadOnlyList<LeadingWrapReservation>? leadingWrapReservations = null,
         IReadOnlySet<ModelRun>? suppressedFloatingWrapRuns = null,
         PreservedNumberingMarkerPlan? preservedNumberingMarker = null,
-        bool splitInlineFlowBreaksForPagination = false) => block switch
+        bool splitInlineFlowBreaksForPagination = false,
+        DocumentFloatingObjectPlacementPlan? floatingTablePlacement = null) => block switch
     {
-        ModelTable table => BuildTableBlocks(table, document, sourceBlockIndex),
+        ModelTable table => BuildTableBlocks(table, document, sourceBlockIndex, floatingTablePlacement),
         ModelParagraph paragraph => BuildParagraphBlocks(
             paragraph,
             document,
@@ -11505,7 +11554,8 @@ public sealed partial class DocumentView : RichTextBox
     private static IReadOnlyList<System.Windows.Documents.Block> BuildTableBlocks(
         ModelTable table,
         TextDocument document,
-        int sourceBlockIndex)
+        int sourceBlockIndex,
+        DocumentFloatingObjectPlacementPlan? floatingTablePlacement)
     {
         var leadingContentHeightDip = DocumentViewLayoutPlanner.EstimateLeadingContentHeightDip(
             document,
@@ -11549,7 +11599,8 @@ public sealed partial class DocumentView : RichTextBox
                 document,
                 sourceBlockIndex,
                 leadingContentHeightDip,
-                tableLayoutPlan)];
+                tableLayoutPlan,
+                floatingTablePlacement)];
         }
 
         return [BuildTable(table, document, sourceBlockIndex, tableLayoutPlan)];
@@ -11560,7 +11611,35 @@ public sealed partial class DocumentView : RichTextBox
         TextDocument document,
         int sourceBlockIndex,
         double anchorContentYDip,
-        DocumentTableLayoutPlan tableLayoutPlan)
+        DocumentTableLayoutPlan tableLayoutPlan,
+        DocumentFloatingObjectPlacementPlan? resolvedPlacement)
+    {
+        var geometry = BuildFloatingTableGeometry(table, document, anchorContentYDip, tableLayoutPlan);
+        var surface = geometry.Surface;
+        var tableWidth = geometry.Width;
+        var placement = resolvedPlacement ?? geometry.Placement;
+        var textDistanceMargin = ResolveFloatingTableTextDistanceMargin(tableLayoutPlan.FloatingPosition!);
+
+        var renderedTable = BuildTable(table, document, sourceBlockIndex, tableLayoutPlan);
+        renderedTable.Margin = new Thickness(0);
+        var figure = new Figure(renderedTable)
+        {
+            Width = new FigureLength(tableWidth, FigureUnitType.Pixel),
+            HorizontalAnchor = FigureHorizontalAnchor.PageLeft,
+            VerticalAnchor = FigureVerticalAnchor.PageTop,
+            HorizontalOffset = placement.XDip - surface.PageLeftDip - textDistanceMargin.Left,
+            VerticalOffset = placement.YDip - surface.PageTopDip(placement.AnchorPageIndex) - textDistanceMargin.Top,
+            WrapDirection = WrapDirection.Both,
+            CanDelayPlacement = false,
+            Margin = textDistanceMargin,
+            Tag = new WpfFloatingTableFigureTag(sourceBlockIndex),
+        };
+        return new WpfParagraph(figure) { Margin = new Thickness(0), Padding = new Thickness(0) };
+    }
+
+    private static (DocumentViewSurfacePlan Surface, double Width, double Height,
+        DocumentFloatingObjectPlacementPlan Placement) BuildFloatingTableGeometry(
+        ModelTable table, TextDocument document, double anchorContentYDip, DocumentTableLayoutPlan tableLayoutPlan)
     {
         var metrics = DocumentViewLayoutPlanner.BuildPageMetrics(document.Page);
         var surface = DocumentViewLayoutPlanner.BuildSurfacePlan(
@@ -11587,28 +11666,7 @@ public sealed partial class DocumentView : RichTextBox
             tableLayoutPlan.FloatingPosition!,
             surface.ContentLeftDip,
             contentWidth);
-        var textDistanceMargin = ResolveFloatingTableTextDistanceMargin(tableLayoutPlan.FloatingPosition!);
-
-        var renderedTable = BuildTable(table, document, sourceBlockIndex, tableLayoutPlan);
-        renderedTable.Margin = new Thickness(0);
-        var figure = new Figure(renderedTable)
-        {
-            Width = new FigureLength(tableWidth, FigureUnitType.Pixel),
-            HorizontalAnchor = FigureHorizontalAnchor.PageLeft,
-            VerticalAnchor = FigureVerticalAnchor.PageTop,
-            HorizontalOffset = placement.XDip - surface.PageLeftDip - textDistanceMargin.Left,
-            VerticalOffset = placement.YDip - surface.PageTopDip(placement.AnchorPageIndex) - textDistanceMargin.Top,
-            WrapDirection = WrapDirection.Both,
-            CanDelayPlacement = false,
-            Margin = textDistanceMargin,
-            Tag = new WpfFloatingTableFigureTag(sourceBlockIndex),
-        };
-        var wrapper = new WpfParagraph(figure)
-        {
-            Margin = new Thickness(0),
-            Padding = new Thickness(0),
-        };
-        return wrapper;
+        return (surface, tableWidth, tableHeight, placement);
     }
 
     private static Thickness ResolveFloatingTableTextDistanceMargin(

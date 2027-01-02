@@ -2303,6 +2303,42 @@ public sealed class DocumentViewRoundTripTests
         committed.FloatingTableAllowsOverlap.Should().BeFalse();
     }
 
+    [StaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PageAnchoredFloatingTables_RespectOverlapWithoutChangingAuthoredPositions(bool allowsOverlap)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        for (var index = 0; index < 2; index++)
+        {
+            var table = Table.Create(1, 1);
+            table.ColumnWidthsPt.Add(120);
+            table.FloatingPosition = new TableFloatingPosition(
+                HorizontalAnchor: TableHorizontalAnchor.Page,
+                VerticalAnchor: TableVerticalAnchor.Page,
+                HorizontalOffsetPt: 80,
+                VerticalOffsetPt: 100);
+            table.FloatingTableAllowsOverlap = allowsOverlap;
+            doc.Blocks.Add(table);
+        }
+
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        var figures = RenderedFloatingTableFigures(view.Document);
+        figures.Should().HaveCount(2);
+        if (allowsOverlap)
+            figures[1].VerticalOffset.Should().BeApproximately(figures[0].VerticalOffset, 0.01);
+        else
+            figures[1].VerticalOffset.Should().BeGreaterThan(figures[0].VerticalOffset);
+
+        view.CommitToModel();
+        view.Model.Blocks.OfType<Table>().Select(table => table.FloatingPosition)
+            .Distinct().Should().ContainSingle();
+        view.Model.Blocks.OfType<Table>().Select(table => table.FloatingTableAllowsOverlap)
+            .Should().Equal(allowsOverlap, allowsOverlap);
+    }
+
     [StaFact]
     public void FloatingTableAllowOverlap_RemainsMetadataWithoutInventingFigureCollisionBehavior()
     {

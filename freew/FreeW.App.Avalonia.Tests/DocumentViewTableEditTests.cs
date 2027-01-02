@@ -89,6 +89,47 @@ public sealed class DocumentViewTableEditTests
         floatingRect.Height.Should().BeApproximately(inlineRect.Height, 0.01);
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    [InlineData(false, 2)]
+    public async Task Page_anchored_floating_tables_respect_overlap_setting(bool allowsOverlap, int columns)
+    {
+        Rect[] cells = [];
+        var ran = await OnUiThread(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Page.ColumnCount = columns;
+            for (var index = 0; index < 2; index++)
+            {
+                var table = Table.Create(1, 1);
+                table.ColumnWidthsPt.Add(120);
+                table.FloatingPosition = new TableFloatingPosition(
+                    HorizontalAnchor: TableHorizontalAnchor.Page,
+                    VerticalAnchor: TableVerticalAnchor.Page,
+                    HorizontalOffsetPt: 80,
+                    VerticalOffsetPt: 100);
+                table.FloatingTableAllowsOverlap = allowsOverlap;
+                document.Blocks.Add(table);
+            }
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 2000));
+            cells = view.TableCellRects.Select(cell => cell.Rect).ToArray();
+        });
+
+        if (!ran) return;
+        cells.Should().HaveCount(2);
+        cells[1].Left.Should().BeApproximately(cells[0].Left, 0.01);
+        if (allowsOverlap)
+            cells[1].Top.Should().BeApproximately(cells[0].Top, 0.01);
+        else
+            cells[1].Top.Should().BeGreaterThanOrEqualTo(cells[0].Bottom - 0.01);
+    }
+
     // ── test 1: PlaceCaretInCell sets _cellCaret ─────────────────────────────────────────────────
 
     [Fact]
