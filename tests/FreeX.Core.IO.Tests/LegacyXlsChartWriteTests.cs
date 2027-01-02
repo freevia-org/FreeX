@@ -118,11 +118,14 @@ public sealed class LegacyXlsChartWriteTests
     {
         var workbook = WorkbookWithData(out var sheet);
         sheet.Charts.Add(Chart(sheet, "Columns", ChartType.Column));
-        // A Pie of Pie split by chosen points has no BIFF form this writer makes.
-        var ofPie = Chart(sheet, "Pie of Pie", ChartType.PieOfPie, top: 400);
-        ofPie.OfPieSplitType = ChartOfPieSplitType.Custom;
-        ofPie.OfPieCustomSplitPoints = [2];
-        sheet.Charts.Add(ofPie);
+        // A column chart with both line and XY series, three groups, has no BIFF form this writer
+        // makes.
+        var combo = Chart(sheet, "Combo", ChartType.Column, top: 400);
+        combo.DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 4, 4));
+        combo.UseComboLineForSecondarySeries = true;
+        combo.ComboLineSeriesIndexes = [1];
+        combo.ComboScatterSeriesIndexes = [2];
+        sheet.Charts.Add(combo);
 
         var (bytes, warnings) = Save(workbook);
 

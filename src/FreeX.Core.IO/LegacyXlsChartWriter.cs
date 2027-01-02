@@ -29,7 +29,7 @@ internal static class LegacyXlsChartWriter
         ChartFormat = 0x1014, Bar = 0x1017, Line = 0x1018, Pie = 0x1019, Area = 0x101A, Scatter = 0x101B,
         Radar = 0x103E, RadarArea = 0x1040, Legend = 0x1015, Text = 0x1025, ObjectLink = 0x1027,
         SiIndex = 0x1065, Number = 0x0203, Label = 0x0204, PrintSize = 0x0033, SerFmt = 0x105D, Chart3DBarShape = 0x105F, PieFormat = 0x100B, AxcExt = 0x1062, Dimensions = 0x0200,
-        Chart3d = 0x103A, SeriesList = 0x1016, Surface = 0x103F, BopPop = 0x1061, CrtLine = 0x101C, DropBar = 0x103D;
+        Chart3d = 0x103A, CrtLink = 0x1022, SeriesList = 0x1016, Surface = 0x103F, BopPop = 0x1061, BopPopCustom = 0x1067, CrtLine = 0x101C, DropBar = 0x103D;
 
     /// <summary>The records of the chart's substream, BOF to EOF, or null when it cannot be written.</summary>
     public static List<(ushort Sid, byte[] Data)>? TryBuild(
@@ -74,12 +74,10 @@ internal static class LegacyXlsChartWriter
             .ToList();
         if (groups.Count is 0 or > 2 || groups.Any(group => !IsWritableKind(group.Kind)))
             return null;
-        // A combination chart: a 2-D column, bar, line or area group with another, on the same
-        // axes or on a secondary pair; a volume stock chart is a column group with a stock group.
-        if (groups.Count == 2 && groups.Any(group => group.Kind is not ("barChart" or "lineChart" or "areaChart" or "stockChart")))
-            return null;
-        if (groups.Any(group => group.Kind == "ofPieChart" &&
-                                group.Element.Element(C + "splitType")?.Attribute("val")?.Value == "cust"))
+        // A combination chart: a 2-D column, bar, line, area or XY (scatter) group with another, on
+        // the same axes or on a secondary pair; a volume stock chart is a column group with a stock
+        // group.
+        if (groups.Count == 2 && groups.Any(group => group.Kind is not ("barChart" or "lineChart" or "areaChart" or "stockChart" or "scatterChart")))
             return null;
 
         var firstKind = BaseKind(groups[0].Kind);
@@ -150,6 +148,7 @@ internal static class LegacyXlsChartWriter
             }
             chartGroupIndex++;
         }
+
         if (series.Count == 0 || series.Count > 255)
             return null;
 
@@ -175,8 +174,9 @@ internal static class LegacyXlsChartWriter
         Add(PlotGrowth, [0, 0, 1, 0, 0, 0, 1, 0]);
         AddFrame(records, border: false, chartArea: true);
 
+        var xyCombination = groups.Count == 2 && groups.Any(group => group.Kind == "scatterChart");
         for (var index = 0; index < series.Count; index++)
-            AddSeries(records, series[index].Data, index, series[index].Kind, series[index].ChartGroup);
+            AddSeries(records, series[index].Data, index, series[index].Kind, series[index].ChartGroup, xyCombination);
 
         var plotVisibleOnly = BoolValue(chart.Element(C + "plotVisOnly"), true);
         var blanks = chart.Element(C + "dispBlanksAs")?.Attribute("val")?.Value switch
@@ -211,7 +211,9 @@ internal static class LegacyXlsChartWriter
                 var planeAxes = parent.Axes.Where(axis => axis.Name != C + "serAx").ToList();
                 var categoryAxis = planeAxes.FirstOrDefault(axis => axis.Name != C + "valAx") ?? planeAxes[0];
                 var valueAxis = planeAxes.First(axis => axis != categoryAxis);
-                if (firstKind is "scatterChart" or "bubbleChart")
+                // An XY group's axes are both value axes, also for an XY group on the secondary axes
+                // of a combination chart.
+                if (parent.Groups.All(group => group.Kind is "scatterChart" or "bubbleChart"))
                 {
                     // Both are value axes; the one at the bottom (or the first) is X.
                     categoryAxis = planeAxes.FirstOrDefault(axis => axis.Element(C + "axPos")?.Attribute("val")?.Value is "b" or "t") ?? planeAxes[0];
@@ -253,7 +255,8 @@ internal static class LegacyXlsChartWriter
                     w.Write((ushort)currentGroup);
                 }));
                 Add(Begin, []);
-                AddChartGroup(records, group.Element, group.Kind, chart.Element(C + "view3D"));
+                AddChartGroup(records, group.Element, group.Kind, chart.Element(C + "view3D"),
+                    groupSeries.Count > 0 ? groupSeries[0].Data.ValueCount : 0);
                 // Excel lists every series of a volume stock chart on its price group; without the
                 // list it draws the first price series as a column.
                 if (group.Kind == "stockChart" && groups.Count == 2)
@@ -262,6 +265,15 @@ internal static class LegacyXlsChartWriter
                         w.Write((ushort)series.Count);
                         for (var item = 1; item <= series.Count; item++)
                             w.Write((ushort)item);
+                    }));
+                if (group.Kind == "scatterChart" && groups.Count == 2)
+                    Add(SeriesList, Bytes(w =>
+                    {
+                        var members = series.Select((item, position) => (item, position))
+                            .Where(pair => pair.item.ChartGroup == currentGroup).Select(pair => pair.position + 1).ToList();
+                        w.Write((ushort)members.Count);
+                        foreach (var member in members)
+                            w.Write((ushort)(member - 1));
                     }));
                 if (chartGroupIndex == 0 && chart.Element(C + "legend") is { } legend)
                     AddLegend(records, legend, widthPixels * 0.75, heightPixels * 0.75);
@@ -386,7 +398,8 @@ internal static class LegacyXlsChartWriter
             _ => 0
         });
 
-    private static void AddSeries(List<(ushort Sid, byte[] Data)> records, SeriesData series, int index, string kind, int chartGroup)
+    private static void AddSeries(
+        List<(ushort Sid, byte[] Data)> records, SeriesData series, int index, string kind, int chartGroup, bool xyCombination)
     {
         var scatter = kind is "scatterChart" or "bubbleChart";
         records.Add((Series, Bytes(w =>
@@ -426,6 +439,7 @@ internal static class LegacyXlsChartWriter
                 : [0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0x4D, 0x00, 0x4D, 0x00, 0x3C, 0, 0, 0]));
             records.Add((End, []));
         }
+
         records.Add((SerToCrt, BitConverter.GetBytes((ushort)chartGroup)));
         records.Add((End, []));
     }
@@ -580,7 +594,8 @@ internal static class LegacyXlsChartWriter
         });
     }
 
-    private static void AddChartGroup(List<(ushort Sid, byte[] Data)> records, XElement group, string groupKind, XElement? view3D)
+    private static void AddChartGroup(
+        List<(ushort Sid, byte[] Data)> records, XElement group, string groupKind, XElement? view3D, int pointCount)
     {
         var kind = BaseKind(groupKind);
         var grouping = group.Element(C + "grouping")?.Attribute("val")?.Value;
@@ -651,7 +666,11 @@ internal static class LegacyXlsChartWriter
         }
 
         if (groupKind == "ofPieChart")
+        {
             records.Add((BopPop, OfPieData(group)));
+            if (group.Element(C + "splitType")?.Attribute("val")?.Value == "cust")
+                records.Add((BopPopCustom, OfPieCustomSplit(group, pointCount)));
+        }
         if (groupKind is "bar3DChart" or "line3DChart" or "pie3DChart" or "area3DChart" or "surfaceChart" or "surface3DChart")
             records.Add((Chart3d, Chart3dData(group, groupKind, view3D)));
     }
@@ -694,6 +713,7 @@ internal static class LegacyXlsChartWriter
         {
             "val" => (ushort)1,
             "percent" => (ushort)2,
+            "cust" => (ushort)3,
             _ => (ushort)0
         };
         return Bytes(w =>
@@ -707,6 +727,29 @@ internal static class LegacyXlsChartWriter
             w.Write((short)Math.Clamp(IntValue(group.Element(C + "gapWidth"), 150), 0, 500));
             w.Write(split == 1 ? splitValue : 0d);
             w.Write((ushort)0);
+        });
+    }
+
+    // BOPPOPCUSTOM: the points a custom split puts in the second plot. As Excel writes it, the
+    // field has a bit for each point and one more, with the first point in its highest bit, and
+    // is stored high byte first.
+    private static byte[] OfPieCustomSplit(XElement group, int pointCount)
+    {
+        var second = group.Element(C + "custSplit")?.Elements(C + "secondPiePt")
+            .Select(point => IntValue(point, -1))
+            .Where(index => index >= 0 && index < pointCount)
+            .ToHashSet() ?? [];
+        var bits = Math.Clamp(pointCount + 1, 1, 32000);
+        var field = new byte[(bits + 7) / 8];
+        foreach (var index in second)
+        {
+            var bit = bits - 1 - index;
+            field[field.Length - 1 - bit / 8] |= (byte)(1 << (bit % 8));
+        }
+        return Bytes(w =>
+        {
+            w.Write((ushort)bits);
+            w.Write(field);
         });
     }
 
