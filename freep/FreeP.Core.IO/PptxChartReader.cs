@@ -1391,7 +1391,7 @@ internal static class PptxChartReader
         series.MarkerStyle = ReadMarkerStyle(serEl.Element(C + "marker"), scheme);
         series.SmoothLine = ParseNullableBoolElement(serEl.Element(C + "smooth"));
         series.InvertIfNegative = ParseNullableBoolElement(serEl.Element(C + "invertIfNegative"));
-        ReadSeriesErrorBars(serEl, series);
+        ReadSeriesErrorBars(serEl, series, scheme);
         series.Trendline = ReadTrendline(serEl.Element(C + "trendline"), scheme);
 
         // Fall back to the OOXML series index in the theme accent cycle. Combo-chart
@@ -1450,7 +1450,7 @@ internal static class PptxChartReader
             series.MarkerStyle = ReadMarkerStyle(serEl.Element(C + "marker"), scheme);
             series.SmoothLine = ParseNullableBoolElement(serEl.Element(C + "smooth"));
             series.InvertIfNegative = ParseNullableBoolElement(serEl.Element(C + "invertIfNegative"));
-            ReadSeriesErrorBars(serEl, series);
+            ReadSeriesErrorBars(serEl, series, scheme);
             series.Trendline = ReadTrendline(serEl.Element(C + "trendline"), scheme);
 
             // Combo-chart plot groups can arrive out of visual order. Use c:idx
@@ -1544,15 +1544,15 @@ internal static class PptxChartReader
             .ToList();
     }
 
-    private static void ReadSeriesErrorBars(XElement element, ChartSeries series)
+    private static void ReadSeriesErrorBars(XElement element, ChartSeries series, PresentationColorScheme scheme)
     {
-        var sets = element.Elements(C + "errBars").Take(2).Select(ReadErrorBars).ToArray();
+        var sets = element.Elements(C + "errBars").Take(2).Select(el => ReadErrorBars(el, scheme)).ToArray();
         series.ErrorBars = sets.FirstOrDefault();
         if (sets.Length == 2 && sets[0]!.Direction != sets[1]!.Direction)
             series.SecondaryErrorBars = sets[1];
     }
 
-    private static ChartErrorBars? ReadErrorBars(XElement? element)
+    private static ChartErrorBars? ReadErrorBars(XElement? element, PresentationColorScheme scheme)
     {
         if (element is null)
             return null;
@@ -1564,6 +1564,7 @@ internal static class PptxChartReader
         var minus = element.Element(C + "minus");
         var bars = new ChartErrorBars
         {
+            LineStyle = ReadLineStyle(element.Element(C + "spPr")?.Element(A + "ln"), scheme),
             Direction = direction == "x" ? ChartErrorDirection.X : ChartErrorDirection.Y,
             BarType = barType switch
             {
