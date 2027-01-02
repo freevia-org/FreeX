@@ -23,6 +23,16 @@ public class NoteSeparatorRoundTripTests
         NoteSeparatorReader.ReadText("<invalid").Should().BeNull();
     }
 
+    [Fact]
+    public void TextProjection_PreservesParagraphAndCharacterStyleIds()
+    {
+        var xml = $"<w:footnote xmlns:w='{W}'><w:p><w:pPr><w:pStyle w:val='DividerPara'/></w:pPr>"
+            + "<w:r><w:rPr><w:rStyle w:val='DividerChar'/></w:rPr><w:t>Divider</w:t></w:r></w:p></w:footnote>";
+        var paragraph = NoteSeparatorReader.ReadText(xml)!.Single();
+        paragraph.StyleId.Should().Be("DividerPara");
+        paragraph.Runs.Single().StyleId.Should().Be("DividerChar");
+    }
+
     [Theory]
     [InlineData(false, "separator")]
     [InlineData(false, "continuationSeparator")]
