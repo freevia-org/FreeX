@@ -5,6 +5,28 @@ namespace FreeP.App.Avalonia.Tests;
 
 public sealed class SlideShowAnimationTimingParityTests
 {
+    [Fact]
+    public void ScalarBlinkRetimesItsTransitionOnce()
+    {
+        var playback = SlideShowPlaybackPlanner.PlanShapeAnimation(new ShapeAnimation
+        {
+            Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Blink, DurationMs = 400,
+            Acceleration = 25000, Deceleration = 35000
+        }, 0);
+        var track = SlideShowAnimationEffectTrackPlanner.Build(playback)!.Tracks.Single();
+        var retimed = track with
+        {
+            KeyFrames = track.KeyFrames.Select(key => key with
+            {
+                Progress = AvaloniaSlideShowAnimationTiming.RetimedKeyframeProgress(
+                    key.Progress, playback.Acceleration, playback.Deceleration)
+            }).ToArray()
+        };
+        var transition = SlideShowPlaybackPlanner.InvertHostTimingEasing(0.25, 25000, 35000);
+        SlideShowAnimationEffectTrackPlanner.Sample(retimed, transition - 1e-5).Should().Be(1);
+        SlideShowAnimationEffectTrackPlanner.Sample(retimed, transition).Should().Be(0.15);
+    }
+
     [Theory]
     [InlineData(AnimationPreset.Pulse)]
     [InlineData(AnimationPreset.Grow)]

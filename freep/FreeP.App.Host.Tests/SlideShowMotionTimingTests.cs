@@ -10,6 +10,28 @@ namespace FreeP.App.Host.Tests;
 
 public sealed class SlideShowMotionTimingTests
 {
+    [StaFact]
+    public void ScalarBlinkRetimesItsTransitionOnce()
+    {
+        var playback = SlideShowPlaybackPlanner.PlanShapeAnimation(new ShapeAnimation
+        {
+            Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Blink, DurationMs = 400,
+            Acceleration = 25000, Deceleration = 35000
+        }, 0);
+        var track = SlideShowAnimationEffectTrackPlanner.Build(playback)!.Tracks.Single();
+        var animation = new DoubleAnimationUsingKeyFrames();
+        foreach (var key in track.KeyFrames)
+            animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(key.Value, KeyTime.FromPercent(key.Progress)));
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(animation);
+        SlideShowWindow.ApplyHostTimingEasing(storyboard, playback);
+        var transition = animation.KeyFrames.Cast<DoubleKeyFrame>()
+            .Single(key => key.Value == 0.15 && Math.Abs(key.KeyTime.Percent -
+                SlideShowPlaybackPlanner.InvertHostTimingEasing(0.25, 25000, 35000)) < 1e-8);
+        transition.KeyTime.Percent.Should().BeApproximately(
+            SlideShowPlaybackPlanner.InvertHostTimingEasing(0.25, 25000, 35000), 1e-9);
+    }
+
     [StaTheory]
     [InlineData(AnimationPreset.Pulse)]
     [InlineData(AnimationPreset.Grow)]
