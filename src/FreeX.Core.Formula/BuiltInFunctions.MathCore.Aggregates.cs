@@ -8,6 +8,10 @@ public static partial class BuiltInFunctions
     private static ScalarValue Sumproduct(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         var arrays = new List<IReadOnlyList<ScalarValue>>();
+        // The arguments' cells past the held ones, when every argument is a reference past the
+        // used range (or an array computed from one) of the same size (RangeValue.OmittedCellCount).
+        var omitted = new List<ScalarValue>();
+        long omittedCount = -1;
         int firstRows = -1, firstCols = -1;
         bool shapeMismatch = false;
         foreach (var a in args)
@@ -23,10 +27,16 @@ public static partial class BuiltInFunctions
                 if (firstRows == -1) { firstRows = rv.RowCount; firstCols = rv.ColCount; }
                 else if (rv.RowCount != firstRows || rv.ColCount != firstCols) shapeMismatch = true;
                 arrays.Add(rv.Flatten());
+                omittedCount = omittedCount == -1 || omittedCount == rv.OmittedCellCount ? rv.OmittedCellCount : 0;
+                omitted.Add(rv.OmittedValue);
             }
             // SUMPRODUCT treats nonnumeric entries as zero, including direct
             // logical arguments and single-cell references.
-            else arrays.Add([value]);
+            else
+            {
+                arrays.Add([value]);
+                omittedCount = 0;
+            }
         }
         if (shapeMismatch) return ErrorValue.Value;
         if (arrays.Count == 0) return new NumberValue(0);
@@ -48,6 +58,17 @@ public static partial class BuiltInFunctions
                 if (!double.IsFinite(product)) return ErrorValue.Num;
             }
             total += product;
+            if (!double.IsFinite(total)) return ErrorValue.Num;
+        }
+        if (omittedCount > 0)
+        {
+            double product = 1;
+            foreach (var v in omitted)
+            {
+                if (v is ErrorValue ev) return ev;
+                product *= TryCellNumber(v, out double value) ? value : 0;
+            }
+            total += product * omittedCount;
             if (!double.IsFinite(total)) return ErrorValue.Num;
         }
         // Match the 15-significant-digit rounding applied after every +,-,*,/,^ binary
