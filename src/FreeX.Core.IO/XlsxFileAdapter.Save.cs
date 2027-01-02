@@ -915,6 +915,7 @@ public sealed partial class XlsxFileAdapter
             ApplyDynamicArrayCollapsedMetadataMarkers(package, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
             RestoreUnparsedFormulaText(package, unparsedFormulasBySheet);
             XlsxExternalLinkPathRebaser.Apply(package, workbook);
+            XlsxChartsheetPartWriter.Apply(package, workbook);
             sourcePackage?.RestoreWorkbookDefinedNames(package, workbook);
             // The source's template type is merged back like any other part's; a plain target
             // must not keep it (or a macroEnabled one), or Excel will not open the .xlsx.
