@@ -134,7 +134,7 @@ public sealed class XlsxPackagePreservingSaveValidationTests
             var sheet = workbook.GetSheet("Data");
             sheet.Should().NotBeNull();
             sheet!.SetCell(new CellAddress(sheet.Id, 4, 2), new TextValue("sidecars retained"));
-        });
+        }, asXlsm: true);
 
         AssertRoundTripCellValue(savedBytes, "Data", 4, 2, new TextValue("sidecars retained"));
 
@@ -880,7 +880,9 @@ public sealed class XlsxPackagePreservingSaveValidationTests
         return package.ToArray();
     }
 
-    private static byte[] SaveAfterLoadingAndEditing(byte[] sourceBytes, Action<Workbook> edit)
+    // A macro sheet is kept by an .xlsm save; a plain .xlsx cannot hold one (Excel refuses such a
+    // file, and its own Save As .xlsx leaves the macro sheet out), so those saves leave it out.
+    private static byte[] SaveAfterLoadingAndEditing(byte[] sourceBytes, Action<Workbook> edit, bool asXlsm = false)
     {
         var adapter = new XlsxFileAdapter();
         using var source = new MemoryStream(sourceBytes, writable: false);
@@ -888,7 +890,10 @@ public sealed class XlsxPackagePreservingSaveValidationTests
         edit(workbook);
 
         using var saved = new MemoryStream();
-        adapter.Save(workbook, saved);
+        if (asXlsm)
+            new XlsmFileAdapter().Save(workbook, saved);
+        else
+            adapter.Save(workbook, saved);
         return saved.ToArray();
     }
 

@@ -50,11 +50,17 @@ public partial class XlsxCorpusRunnerTests
             saved.Position = 0;
             var after = CapturePackageSummary(saved);
 
-            after.CriticalParts.Should().Contain(before.CriticalParts, row.Id);
-            after.CriticalRelationshipTargets.Should().Contain(before.CriticalRelationshipTargets, row.Id);
-            after.CriticalRelationshipDetails.Should().Contain(before.CriticalRelationshipDetails, row.Id);
-            after.CriticalContentTypeOverrides.Should().Contain(before.CriticalContentTypeOverrides, row.Id);
-            after.CriticalContentTypeOverrides.Should().Contain(fixtureContentTypeOverrides, row.Id);
+            // A plain .xlsx cannot hold an Excel 4.0 macro sheet: Excel refuses such a file, and its
+            // own Save As .xlsx leaves the macro sheet out, as this save now does. Its parts are
+            // expected gone; every other part is expected kept.
+            static bool IsMacroSheetPart(string value) => value.Contains("macroSheets/", StringComparison.OrdinalIgnoreCase) ||
+                value.Contains("xlMacrosheet", StringComparison.OrdinalIgnoreCase) || value.Contains("macrosheet+xml", StringComparison.OrdinalIgnoreCase);
+            after.CriticalParts.Where(IsMacroSheetPart).Should().BeEmpty(row.Id);
+            after.CriticalParts.Should().Contain(before.CriticalParts.Where(part => !IsMacroSheetPart(part)), row.Id);
+            after.CriticalRelationshipTargets.Should().Contain(before.CriticalRelationshipTargets.Where(part => !IsMacroSheetPart(part)), row.Id);
+            after.CriticalRelationshipDetails.Should().Contain(before.CriticalRelationshipDetails.Where(part => !IsMacroSheetPart(part)), row.Id);
+            after.CriticalContentTypeOverrides.Should().Contain(before.CriticalContentTypeOverrides.Where(part => !IsMacroSheetPart(part)), row.Id);
+            after.CriticalContentTypeOverrides.Should().Contain(fixtureContentTypeOverrides.Where(part => !IsMacroSheetPart(part)), row.Id);
         }
     }
 

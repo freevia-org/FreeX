@@ -202,12 +202,12 @@ internal sealed class XlsbFormulaDecompiler
                 _stack.Push(ReadArray());
                 break;
             case 0x01: // PtgFunc
-                PushFunction(reader.U16() & 0x7FFF, argumentCount: null);
+                PushFunction(reader.U16(), argumentCount: null);
                 break;
             case 0x02: // PtgFuncVar
             {
                 var count = reader.U8() & 0x7F;
-                PushFunction(reader.U16() & 0x7FFF, count);
+                PushFunction(reader.U16(), count);
                 break;
             }
             case 0x03: // PtgName
@@ -348,6 +348,8 @@ internal sealed class XlsbFormulaDecompiler
         return builder.Append('}').ToString();
     }
 
+    // index is the token's whole field: a command equivalent of a macro sheet (SELECT, FORMULA)
+    // has the fCeFunc bit (0x8000) set, and is not the built-in function of the index below it.
     private void PushFunction(int index, int? argumentCount)
     {
         if (index == XlsbFunctionTable.NamedCallIndex)
@@ -359,7 +361,8 @@ internal sealed class XlsbFormulaDecompiler
             return;
         }
 
-        if (!XlsbFunctionTable.TryGetByIndex(index, out var info))
+        if (!((index & 0x8000) == 0 && XlsbFunctionTable.TryGetByIndex(index, out var info)) &&
+            !XlsbMacroFunctionTable.TryGetByIndex(index, out info))
             throw new XlsbFormulaException($"Unknown function index {index}.");
         var arguments = PopArguments(argumentCount ?? info.MinArguments);
         _stack.Push(info.Name + "(" + string.Join(',', arguments) + ")");

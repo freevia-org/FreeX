@@ -115,6 +115,15 @@ public sealed partial class XlsxFileAdapter
         // Once that save completes, the new source-package snapshot it captures is VBA-free, so
         // subsequent unchanged saves of the same workbook safely resume using the fast paths.
         var mustDropVbaProject = !preserveVbaProject && hasSourcePackage && workbook.HasVbaProjectPackage;
+        // Excel 4.0 macro sheets cannot be in a plain .xlsx either: both fast paths would keep them.
+        var droppedMacroSheets = !preserveVbaProject && hasSourcePackage ? GetSourceMacroSheets(workbook) : [];
+        if (droppedMacroSheets.Count > 0)
+        {
+            mustDropVbaProject = true;
+            foreach (var (name, _) in droppedMacroSheets)
+                warnings?.Add($"[macro-sheet]: The Excel 4.0 macro sheet '{name}' was left out: an .xlsx file cannot hold macro sheets, " +
+                    "as in Excel. Save as .xlsm or .xlsb to keep it.");
+        }
         var modelUnchanged = hasSourcePackage && sourcePackage!.Matches(workbook, out currentModelFingerprint);
 
         // A macro-enabled source with no VBA project (an .xlsm without macros, or an .xlsb, whose

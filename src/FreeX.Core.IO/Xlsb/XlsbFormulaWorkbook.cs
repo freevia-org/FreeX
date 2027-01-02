@@ -66,6 +66,11 @@ internal sealed class XlsbFormulaWorkbook : IXlsbFormulaWorkbook
 
     public IReadOnlyList<string> Sheets => _sheets;
 
+    /// <summary>The Excel 4.0 macro sheets, by tab index.</summary>
+    public HashSet<int> MacroSheets { get; } = [];
+
+    public bool IsMacroSheet(int sheetIndex) => MacroSheets.Contains(sheetIndex);
+
     public IReadOnlyList<(int First, int Last)> ExternSheets => _externSheets;
 
     public IReadOnlyList<XlsbDefinedName> Names => _names;

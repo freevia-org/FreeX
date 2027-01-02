@@ -61,6 +61,7 @@ public sealed partial class XlsxFileAdapter
             .Concat(XlsxWorksheetThreadedCommentMapper.GetSourcePackagePartExclusions(sourceArchive, workbook))
             .Concat(XlsxDigitalSignaturePackagePolicy.GetEditedSaveExclusions(sourceArchive))
             .Concat(preserveVbaProject ? Array.Empty<string>() : VbaProjectPackagePartPaths)
+            .Concat(preserveVbaProject ? Array.Empty<string>() : MacroSheetPackageParts(sourceArchive))
             .Concat(GetExcludedDeletedChartPartPaths(sourceArchive, context, workbook))
             .Concat(GetExcludedDeletedPicturePartPaths(sourceArchive, context, workbook))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);

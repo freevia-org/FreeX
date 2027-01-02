@@ -54,6 +54,9 @@ internal interface IXlsbFormulaWorkbook
     /// </summary>
     int GetOrAddNameIndex(string name, int scopeSheet);
 
+    /// <summary>Whether the sheet is an Excel 4.0 macro sheet, whose formulas can call macro functions.</summary>
+    bool IsMacroSheet(int sheetIndex) => false;
+
     /// <summary>1-based index of the hidden name a named function call goes through.</summary>
     int GetOrAddFunctionNameIndex(string functionName);
 
@@ -489,7 +492,8 @@ internal sealed class XlsbFormulaCompiler
             return;
         }
 
-        if (XlsbFunctionTable.TryGetByName(bareName, out var info))
+        if (XlsbFunctionTable.TryGetByName(bareName, out var info) ||
+            _workbook.IsMacroSheet(_sheetIndex) && XlsbMacroFunctionTable.TryGetByName(bareName, out info))
         {
             EmitBuiltInFunction(function, info, cls, forceArray);
             return;
