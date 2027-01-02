@@ -262,7 +262,7 @@ public partial class MainWindow
         if (_formulaEditCell is not null ||
             _inlineEditor?.IsVisible == true ||
             _formulaRangeEditingSession.IsFormulaText(formulaText) ||
-            SheetGrid.SelectedRange?.Start is not { } address)
+            (SheetGrid.ActiveCell ?? SheetGrid.SelectedRange?.Start) is not { } address)
         {
             return false;
         }
