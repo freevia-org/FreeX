@@ -171,6 +171,14 @@ internal static partial class XlsxChartXmlWriter
         var comboAreaIndexes = chart.Type == ChartType.Column
             ? chart.ComboAreaSeriesIndexes.Where(index => index >= 0 && index < seriesCount && !comboLineIndexes.Contains(index)).ToHashSet()
             : [];
+        // XY series of a column or area chart, as the renderer draws them
+        // (ChartRenderPolicyPlanner.IsComboScatterSeries); without their own group they were
+        // written as columns or areas.
+        var comboScatterIndexes = ChartTypeSupport.SupportsComboLineOverlay(chart)
+            ? chart.ComboScatterSeriesIndexes
+                .Where(index => index >= 0 && index < seriesCount && !comboLineIndexes.Contains(index) && !comboAreaIndexes.Contains(index))
+                .ToHashSet()
+            : [];
         if (chart.Type == ChartType.Stock && IsVolumeStockSubtype(chart.StockSubtype))
         {
             yield return (CreateStockVolumeBarChart(chart, workbook, sheet, chartNs, drawingNs), false);
@@ -200,16 +208,19 @@ internal static partial class XlsxChartXmlWriter
             yield break;
         }
 
-        if ((secondaryIndexes.Count > 0 || comboLineIndexes.Count > 0 || comboAreaIndexes.Count > 0) &&
+        if ((secondaryIndexes.Count > 0 || comboLineIndexes.Count > 0 || comboAreaIndexes.Count > 0 || comboScatterIndexes.Count > 0) &&
             chart.Type is ChartType.Column or ChartType.StackedColumn or ChartType.PercentStackedColumn
                 or ChartType.Area or ChartType.StackedArea or ChartType.PercentStackedArea or ChartType.ThreeDArea)
         {
             var primaryBase = Enumerable.Range(0, seriesCount)
-                .Where(index => !secondaryIndexes.Contains(index) && !comboLineIndexes.Contains(index) && !comboAreaIndexes.Contains(index))
+                .Where(index => !secondaryIndexes.Contains(index) && !comboLineIndexes.Contains(index) &&
+                                !comboAreaIndexes.Contains(index) && !comboScatterIndexes.Contains(index))
                 .ToHashSet();
             var secondaryBase = secondaryIndexes
-                .Where(index => !comboLineIndexes.Contains(index) && !comboAreaIndexes.Contains(index))
+                .Where(index => !comboLineIndexes.Contains(index) && !comboAreaIndexes.Contains(index) && !comboScatterIndexes.Contains(index))
                 .ToHashSet();
+            var primaryScatter = comboScatterIndexes.Where(index => !secondaryIndexes.Contains(index)).ToHashSet();
+            var secondaryScatter = comboScatterIndexes.Where(secondaryIndexes.Contains).ToHashSet();
             var primaryArea = comboAreaIndexes.Where(index => !secondaryIndexes.Contains(index)).ToHashSet();
             var secondaryArea = comboAreaIndexes.Where(secondaryIndexes.Contains).ToHashSet();
             var primaryLine = comboLineIndexes
@@ -219,7 +230,7 @@ internal static partial class XlsxChartXmlWriter
                 .Where(secondaryIndexes.Contains)
                 .ToHashSet();
 
-            // Excel writes the area group first (z-order: area, column, line).
+            // Excel writes the area group first (z-order: area, column, line, XY).
             if (primaryArea.Count > 0)
                 yield return (CreateAreaPlotChart(chart, workbook, sheet, chartNs, drawingNs, primaryArea.Contains), false);
             if (secondaryArea.Count > 0)
@@ -232,6 +243,10 @@ internal static partial class XlsxChartXmlWriter
                 yield return (CreateLinePlotChart(chart, workbook, sheet, chartNs, drawingNs, primaryLine.Contains), false);
             if (secondaryLine.Count > 0)
                 yield return (CreateLinePlotChart(chart, workbook, sheet, chartNs, drawingNs, secondaryLine.Contains), true);
+            if (primaryScatter.Count > 0)
+                yield return (CreateScatterPlotChart(chart, workbook, sheet, chartNs, drawingNs, primaryScatter.Contains), false);
+            if (secondaryScatter.Count > 0)
+                yield return (CreateScatterPlotChart(chart, workbook, sheet, chartNs, drawingNs, secondaryScatter.Contains), true);
 
             yield break;
         }

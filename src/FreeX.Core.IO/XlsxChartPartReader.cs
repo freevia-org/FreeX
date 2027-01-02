@@ -66,7 +66,8 @@ public static partial class XlsxChartPartReader
             read = TryReadAreaChart(chartXml, plotArea, areaCharts, sheetId, ReadAreaChartType(areaChart), sheetNameResolver, out chart);
         else if (threeDAreaChart is not null)
             read = TryReadAreaChart(chartXml, plotArea, threeDAreaCharts, sheetId, ChartType.ThreeDArea, sheetNameResolver, out chart);
-        else if (barChart is not null && lineChart is not null && scatterCharts.Count > 0)
+        else if (barChart is not null && scatterCharts.Count > 0)
+            // A column chart with XY series, with or without line series too.
             read = TryReadBarLineComboChart(chartXml, plotArea, barCharts, lineCharts, scatterCharts, [], sheetId, sheetNameResolver, out chart);
         else if (scatterCharts.Count > 0)
             read = TryReadScatterChart(chartXml, plotArea, scatterCharts, sheetId, sheetNameResolver, out chart);

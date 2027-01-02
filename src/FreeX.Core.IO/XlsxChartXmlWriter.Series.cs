@@ -903,9 +903,16 @@ internal static partial class XlsxChartXmlWriter
         var dataPointFormatLookup = ChartDataPointFormatLookup.Create(chart);
         var metadataLookup = ChartSeriesMetadataLookup.Create(chart);
         var xValueStrip = chart.SeriesInRows ? chart.DataRange.Start.Row : chart.DataRange.Start.Col;
-        var xValueRange = FormatStripRange(layout, sheet.Name, xValueStrip);
+        // The XY series of a column or area chart (ComboScatterSeriesIndexes) take their strips as
+        // the chart's other series do, and its categories, if any, as their X values.
+        var comboSeries = chart.Type != ChartType.Scatter;
+        var hasXValues = !comboSeries || chart.FirstColIsCategories;
+        if (comboSeries)
+            xValueStrip = layout.CategoryStrip;
+        var xValueRange = hasXValues ? FormatStripRange(layout, sheet.Name, xValueStrip) : null;
+        var strips = comboSeries ? GetChartSeriesStripSequence(chart, layout) : GetXySeriesStripSequence(chart, layout, 1);
 
-        foreach (var (strip, seriesIndex) in GetXySeriesStripSequence(chart, layout, 1))
+        foreach (var (strip, seriesIndex) in strips)
         {
             if (includeSeries is not null && !includeSeries(seriesIndex))
             {
@@ -916,9 +923,11 @@ internal static partial class XlsxChartXmlWriter
             var effectiveXValueRange = verbatim?.CatFormula ?? xValueRange;
             var yValueRange = verbatim?.ValFormula
                 ?? FormatStripRange(layout, sheet.Name, strip);
-            var xValueCache = verbatim?.CatFormula is null
-                ? BuildNumCacheXml(GetStripPointValues(sheet, layout, xValueStrip), GetStripNumberFormatCode(workbook, sheet, layout, xValueStrip), chartNs)
-                : ResolveVerbatimValueCacheXml(workbook, sheet.Id, verbatim.CatFormula, verbatim.CatCacheXml, chartNs);
+            var xValueCache = verbatim?.CatFormula is not null
+                ? ResolveVerbatimValueCacheXml(workbook, sheet.Id, verbatim.CatFormula, verbatim.CatCacheXml, chartNs)
+                : hasXValues
+                    ? BuildNumCacheXml(GetStripPointValues(sheet, layout, xValueStrip), GetStripNumberFormatCode(workbook, sheet, layout, xValueStrip), chartNs)
+                    : null;
             var yValueCache = verbatim?.ValFormula is null
                 ? BuildNumCacheXml(GetStripPointValues(sheet, layout, strip), GetStripNumberFormatCode(workbook, sheet, layout, strip), chartNs)
                 : ResolveVerbatimValueCacheXml(workbook, sheet.Id, verbatim.ValFormula, verbatim.ValCacheXml, chartNs);
@@ -937,7 +946,9 @@ internal static partial class XlsxChartXmlWriter
                 ToAdditionalTrendlinesXml(chart, seriesIndex),
                 ToErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
                 ToAdditionalErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
-                ReferenceOrLiteralXml(chart, verbatim, seriesIndex, "xVal", effectiveXValueRange, xValueCache, chartNs),
+                effectiveXValueRange is null
+                    ? null
+                    : ReferenceOrLiteralXml(chart, verbatim, seriesIndex, "xVal", effectiveXValueRange, xValueCache, chartNs),
                 new XElement(chartNs + "yVal",
                     new XElement(chartNs + "numRef",
                         new XElement(chartNs + "f", yValueRange),
