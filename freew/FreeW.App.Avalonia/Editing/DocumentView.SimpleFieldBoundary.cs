@@ -1,4 +1,5 @@
 using FreeW.App.Presentation.DocumentView;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -9,27 +10,56 @@ public partial class DocumentView
     // length from its displayed result, so locate the run boundary before editing the model.
     private bool TryInsertAtSimpleFieldBoundary(Paragraph paragraph, int block, int offset, string text)
     {
-        if (string.IsNullOrEmpty(text) || IsEditingLocked || HasLockedContentControl(paragraph)
+        if (string.IsNullOrEmpty(text) || IsEditingLocked
+            || !AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit)
+            || HasLockedContentControl(paragraph)
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
             return false;
 
-        // Leave other structured display mappings to their existing editing paths.
+        // Only simple fields and literal runs have the display/model mapping below.
         if (paragraph.Runs.Any(run => run.ComplexField is not null || run.TableFormula is not null
             || run.CrossReference is not null || run.Image is not null || run.Equation is not null
             || run.Shape is not null || run.WordArt is not null || run.Chart is not null
             || run.SmartArt is not null || run.EmbeddedObject is not null || run.DrawingGroup is not null
-            || run.FootnoteId is not null || run.EndnoteId is not null || IsFloatingDrawingRun(run)))
+            || run.FootnoteId is not null || run.EndnoteId is not null || IsFloatingDrawingRun(run)
+            || run.FieldCodeVisible || run.Control is not null || run.Ruby is not null
+            || run.PreservedDrawing is not null || run.SubDocument is not null || run.PositionalTab is not null
+            || run.IsCommentReference || run.IsPageBreak || run.IsColumnBreak))
+            return false;
+
+        if (!paragraph.Runs.Any(run => run.FieldKind != RunFieldKind.None))
             return false;
 
         var displayOffset = 0;
         var boundary = -1;
         var modelOffset = 0;
+        var literalInterior = false;
+        var literalCandidate = -1;
+        var literalCandidateBlocked = false;
         var consumedModel = 0;
         for (var index = 0; index < paragraph.Runs.Count; index++)
         {
             var run = paragraph.Runs[index];
             var isField = run.FieldKind != RunFieldKind.None;
             var displayLength = isField ? ResolveSimpleFieldDisplayText(run).Length : run.Text.Length;
+            if (!isField && displayLength > 0 && offset >= displayOffset
+                && offset <= displayOffset + displayLength)
+            {
+                literalCandidate = consumedModel + offset - displayOffset;
+                literalCandidateBlocked = run.NestedRevision is not null || run.MoveRevisionId is not null
+                    || run.Revision == RevisionKind.Deleted
+                    || TrackChangesEnabled && run.Revision == RevisionKind.Inserted
+                        && !string.Equals(run.RevisionAuthor, RevisionAuthor, StringComparison.Ordinal);
+            }
+            if (!isField && offset > displayOffset && offset < displayOffset + displayLength)
+            {
+                if (literalCandidateBlocked)
+                    return false;
+                boundary = index;
+                modelOffset = consumedModel + offset - displayOffset;
+                literalInterior = true;
+                break;
+            }
             if (isField && displayLength > 0)
             {
                 if (offset == displayOffset)
@@ -49,6 +79,12 @@ public partial class DocumentView
             consumedModel += run.Text.Length;
         }
 
+        if (boundary < 0 && literalCandidate >= 0 && !literalCandidateBlocked)
+        {
+            boundary = 0;
+            modelOffset = literalCandidate;
+            literalInterior = true;
+        }
         if (boundary < 0)
             return false;
 
@@ -66,6 +102,11 @@ public partial class DocumentView
         };
         MutationBus.Execute(new ReplaceParagraphRunsCommand(block, p =>
         {
+            if (literalInterior)
+            {
+                RevisionEditPlanner.InsertRunWithBoundaries(p, modelOffset, inserted);
+                return;
+            }
             p.Runs.Insert(boundary, inserted);
             for (var index = 0; index < p.BookmarkBoundaries.Count; index++)
             {
