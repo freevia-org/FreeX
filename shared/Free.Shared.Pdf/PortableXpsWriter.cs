@@ -1024,7 +1024,7 @@ public static class PortableXpsWriter
                 page.Add(new XElement(Xps + "PageContent.LinkTargets", names.Select(t =>
                     new XElement(Xps + "LinkTarget", new XAttribute("Name", t.Name)))));
             return page;
-        })));
+        }));
 
     private static void WriteEntry(ZipArchive archive, string path, XElement content) =>
         WriteEntry(archive, path, Encoding.UTF8.GetBytes(content.ToString(SaveOptions.DisableFormatting)));
