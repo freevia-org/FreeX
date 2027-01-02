@@ -9,14 +9,15 @@ public partial class MainWindow
         new(new PresentationReviewSessionAdapter(
             () => _workbook,
             () => _currentSheetId,
-            () => SheetGrid.SelectedRange,
+            // Notes and comments go on the active cell, as in Excel, not the selection's corner.
+            () => ReviewTargetCellPlanner.Resolve(SheetGrid.SelectedRange, SheetGrid.ActiveCell),
             () => AppOptions.NormalizeUserName(_options.UserName),
             (plan, fallbackRange) =>
             {
                 if (!TryExecuteRepeatableCurrentRangeCommand(
                         plan.Label,
                         fallbackRange,
-                        plan.CreateCommand,
+                        range => plan.CreateCommand(ReviewTargetCellPlanner.Resolve(range, SheetGrid.ActiveCell)),
                         out var outcome))
                 {
                     return new PresentationCommentMutationExecutionResult(
