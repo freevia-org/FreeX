@@ -191,8 +191,9 @@ public static partial class BuiltInFunctions
         ["CODE"]        = (Code, 1, 1),
         ["CHAR"]        = (Char, 1, 1),
         ["ASC"]         = (Asc, 1, 1),
+        // JIS is only the Japanese Excel UI name of DBCS: files store DBCS, and English Excel gives
+        // #NAME? for a typed JIS, so it is not a function here either.
         ["DBCS"]        = (Dbcs, 1, 1),
-        ["JIS"]         = (Dbcs, 1, 1),
         ["PHONETIC"]    = (Phonetic, 1, 1),
         ["VALUETOTEXT"] = (ValueToText, 1, 2),
         ["ARRAYTOTEXT"] = (ArrayToText, 1, 2),
