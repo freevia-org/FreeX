@@ -146,6 +146,12 @@ public sealed record DrawingObjectTextCaretStopPlan(
     double Y,
     double Height);
 
+public sealed record DrawingObjectTabDecoration(
+    double X1, double Y1, double X2, double Y2, TabLeader Leader, bool IsBar, int LineIndex)
+{
+    public RunFormatting Formatting { get; init; } = RunFormatting.Default;
+}
+
 public sealed record DrawingObjectTextLayoutPlan(
     double Width,
     double Height,
@@ -154,6 +160,7 @@ public sealed record DrawingObjectTextLayoutPlan(
 {
     public IReadOnlyList<DrawingObjectTextLineBounds> Lines { get; init; } = [];
     public IReadOnlyList<DrawingObjectParagraphDecoration> Decorations { get; init; } = [];
+    public IReadOnlyList<DrawingObjectTabDecoration> TabDecorations { get; init; } = [];
     public IReadOnlyList<DrawingObjectCharacterDecoration> CharacterDecorations { get; } =
         DrawingObjectCharacterDecorations.Build(Glyphs, Width, Height);
 }
@@ -437,7 +444,10 @@ public static class DrawingObjectTextLayoutPlanner
                         AddCaret(offset, false);
                         current.HasTab = true;
                         var room = Math.Max(0, lineContentWidth - current.Width - required);
-                        current.Width += Math.Min(placement.AdvanceDip, room);
+                        var advance = Math.Min(placement.AdvanceDip, room);
+                        if (placement.Leader != TabLeader.None && advance > ParagraphTabStopLayoutPlanner.SameStopToleranceDip)
+                            current.TabLeaders.Add(new(current.Width, current.Width + advance, placement.Leader, run.Formatting));
+                        current.Width += advance;
                         offset += element.Length;
                         AddCaret(offset, true);
                         continue;
@@ -492,6 +502,7 @@ public static class DrawingObjectTextLayoutPlanner
 
         var glyphs = new List<DrawingObjectTextGlyphPlan>();
         var carets = new List<DrawingObjectTextCaretStopPlan>();
+        var tabDecorations = new List<DrawingObjectTabDecoration>();
         var paragraphBounds = new Dictionary<int, (double Top, double Bottom)>();
         var lineBounds = new List<DrawingObjectTextLineBounds>();
         var y = 0d;
@@ -515,6 +526,28 @@ public static class DrawingObjectTextLayoutPlanner
                 TextAlignment.Right => Math.Max(0, availableWidth - line.Width),
                 _ => 0
             };
+            var lineTop = TextInsetDip + y;
+            if (lineTop < heightDip)
+            {
+                var lineBottom = Math.Min(heightDip, lineTop + effectiveHeight);
+                foreach (var leader in line.TabLeaders)
+                {
+                    var x1 = Math.Clamp(TextInsetDip + line.Left + alignmentOffset + leader.Start, 0, widthDip);
+                    var x2 = Math.Clamp(TextInsetDip + line.Left + alignmentOffset + leader.End, 0, widthDip);
+                    var strokeY = Math.Min(lineBottom, lineTop + effectiveHeight * (leader.Leader == TabLeader.MiddleDot ? 0.5 : 0.82));
+                    if (x2 > x1)
+                        tabDecorations.Add(new(x1, strokeY, x2, strokeY, leader.Leader, false, line.Index)
+                            { Formatting = leader.Formatting });
+                }
+
+                foreach (var bar in ParagraphTabStopLayoutPlanner.BarPositionsDip(line.Formatting.TabStops, 96.0 / 72.0))
+                {
+                    var x = TextInsetDip + bar;
+                    if (x >= 0 && x <= widthDip)
+                        tabDecorations.Add(new(x, lineTop, x, lineBottom, TabLeader.None, true, line.Index)
+                            { Formatting = plan.Paragraphs[line.ParagraphIndex].Runs.FirstOrDefault()?.Formatting ?? RunFormatting.Default });
+                }
+            }
             var lastInk = line.Glyphs.FindLastIndex(g => !string.IsNullOrWhiteSpace(g.Text));
             // Expanding spaces would move glyphs away from their resolved tab stops.
             var spaces = line.Justify && !line.HasTab
@@ -581,7 +614,7 @@ public static class DrawingObjectTextLayoutPlanner
                 decorations.Add(decoration);
         }
         return new DrawingObjectTextLayoutPlan(widthDip, heightDip, glyphs, carets)
-        { Decorations = DrawingObjectParagraphDecorations.Merge(decorations), Lines = lineBounds };
+        { Decorations = DrawingObjectParagraphDecorations.Merge(decorations), Lines = lineBounds, TabDecorations = tabDecorations };
     }
 
     private sealed class TextLayoutLine(int index, double lineHeight, TextAlignment alignment)
@@ -600,10 +633,12 @@ public static class DrawingObjectTextLayoutPlanner
         public double LineHeight { get; set; } = Math.Max(1, lineHeight);
         public TextAlignment Alignment { get; set; } = alignment;
         public List<TextLayoutGlyph> Glyphs { get; } = [];
+        public List<TextLayoutTabLeader> TabLeaders { get; } = [];
         public List<TextLayoutCaret> CaretStops { get; } = [];
     }
 
     private sealed record TextLayoutMarker(string Text, int ParagraphIndex, double Width, RunFormatting Formatting);
+    private sealed record TextLayoutTabLeader(double Start, double End, TabLeader Leader, RunFormatting Formatting);
 
     private sealed record TextLayoutGlyph(
         string Text,

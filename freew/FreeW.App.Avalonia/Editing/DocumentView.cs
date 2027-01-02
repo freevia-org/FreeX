@@ -8495,6 +8495,7 @@ public sealed partial class DocumentView : Control
         var currentX = 0.0;
         var currentY = 0.0;
         var currentHeight = 0.0;
+        var currentRight = 0.0;
         var textStartIndex = ops.Count;
 
         foreach (var p in layout.Decorations.Concat(
@@ -8528,6 +8529,18 @@ public sealed partial class DocumentView : Control
                     [PdfPathSegment.LineTo(new PdfPathPoint(PdfPageX(originX + s.X2), PdfY(s.Y2)))], false)],
                     null, ParseColor(s.ColorHex), width, dash));
             }
+        }
+
+        foreach (var tab in layout.TabDecorations)
+        {
+            var width = DrawingObjectTabDecorationStroke.Thickness(tab) / PxPerPoint;
+            var pattern = DrawingObjectTabDecorationStroke.DashPattern(tab);
+            var dash = pattern is null ? null : new PdfDashPattern(pattern.Select(n => n * width).ToArray());
+            double PdfY(double y) => pageHeightPt - (originY + y - pageTopDip) / PxPerPoint;
+            ops.Add(new PdfPath([new PdfPathContour(
+                new PdfPathPoint(PdfPageX(originX + tab.X1), PdfY(tab.Y1)),
+                [PdfPathSegment.LineTo(new PdfPathPoint(PdfPageX(originX + tab.X2), PdfY(tab.Y2)))], false)],
+                null, ParseColor(tab.Formatting.ColorHex), width, dash));
         }
 
         void Flush()
@@ -8622,7 +8635,8 @@ public sealed partial class DocumentView : Control
                 }
                 var startsNewRun = currentFormatting is null
                     || currentLine != glyph.LineIndex
-                    || currentFormatting != glyph.Formatting;
+                    || currentFormatting != glyph.Formatting
+                    || originX + glyph.X > currentRight + 0.5;
                 if (startsNewRun)
                 {
                     Flush();
@@ -8634,6 +8648,7 @@ public sealed partial class DocumentView : Control
                 }
 
                 currentText.Append(glyph.Text);
+                currentRight = originX + glyph.X + glyph.Width;
                 if (RunCharacterSpacingPlanner.ResolveAdvanceDip(glyph.Formatting) != 0
                     || glyph.Text == " "
                     && glyph.Width > Build(" ", glyph.Formatting).WidthIncludingTrailingWhitespace + 0.5)
@@ -8664,9 +8679,18 @@ public sealed partial class DocumentView : Control
         List<DrawingObjectTextGlyphPlan>? group = null;
         foreach (var glyph in glyphs)
         {
+            if (glyph.Text == "\t")
+            {
+                if (group is not null)
+                    yield return group;
+                group = null;
+                continue;
+            }
             if (group is null || group[0].LineIndex != glyph.LineIndex
                 || group[0].Formatting != glyph.Formatting || group[0].RightToLeft != glyph.RightToLeft
                 || group[0].IsListMarker || glyph.IsListMarker
+                || Math.Abs(glyph.X - (group[^1].X + group[^1].Width)) > 0.5
+                    && Math.Abs(group[^1].X - (glyph.X + glyph.Width)) > 0.5
                 || group[^1].Text == " " || glyph.Text == " ")
             {
                 if (group is not null)
@@ -20031,6 +20055,15 @@ public sealed partial class DocumentView : Control
                     context.DrawLine(pen, new Point(origin.X + s.X1, origin.Y + s.Y1),
                         new Point(origin.X + s.X2, origin.Y + s.Y2));
                 }
+            }
+            foreach (var tab in layout.TabDecorations)
+            {
+                var width = DrawingObjectTabDecorationStroke.Thickness(tab);
+                var pattern = DrawingObjectTabDecorationStroke.DashPattern(tab);
+                var pen = pattern is null ? new Pen(BrushFor(tab.Formatting.ColorHex), width)
+                    : new Pen(BrushFor(tab.Formatting.ColorHex), width, new DashStyle(pattern, 0));
+                context.DrawLine(pen, new Point(origin.X + tab.X1, origin.Y + tab.Y1),
+                    new Point(origin.X + tab.X2, origin.Y + tab.Y2));
             }
         }
         finally { rotation?.Dispose(); }

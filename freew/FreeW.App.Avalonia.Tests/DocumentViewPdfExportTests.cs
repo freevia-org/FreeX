@@ -4002,6 +4002,37 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExportsTextBoxTabLeaderWithoutCollapsingTextGap() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph
+            {
+                Formatting = new ParagraphFormatting { TabStops = [new TabStop(72, TabStopAlignment.Left, TabLeader.Dashes)] }
+            };
+            text.Runs.Add(new Run("A\tB", RunFormatting.Default with { ColorHex = "#C00000" }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).ToArray();
+            var leader = ops.OfType<PdfPath>().Single(p => p.StrokeColor == new PdfColor(0xC0, 0, 0));
+            leader.StrokeDash.Should().NotBeNull();
+            var letters = ops.OfType<PdfText>().Where(p => p.Text is "A" or "B").OrderBy(p => p.X).ToArray();
+            letters.Should().HaveCount(2);
+            (letters[1].X - letters[0].X).Should().BeGreaterThan(50);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsNativeShapedTextBoxDisplayCapitals() =>
         Session.Dispatch(() =>
         {
