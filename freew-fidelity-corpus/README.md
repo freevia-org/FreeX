@@ -171,3 +171,12 @@ For truly messy real-world documents that cannot be redistributed, drop files in
 `url=local://files/<relative-path-under-files>`. The downloader skips local rows but future FreeW
 fidelity tooling can still run them from the ignored folder. Do not commit private/local-only
 documents unless they are repo-generated or otherwise redistribution-safe and manifest-described.
+# Linked frame visual control
+
+`files/linked-frames.docx` contains two unequal-width floating text frames
+sharing one story. It is included in the WPF/Linux visual capture workflow.
+The capture comparison is diagnostic, not a Word-certified baseline.
+
+```powershell
+pwsh -NoProfile -File freew-fidelity-corpus/tools/New-FreeWLinkedFrameFixture.ps1 -Check
+```
