@@ -44,11 +44,12 @@ public sealed partial class LegacyXlsFileAdapter
     }
 
     private static void WriteLegacyAnnotations(
-        Sheet model, HSSFSheet sheet, LegacyAnnotationSnapshot source, List<string> warnings)
+        Sheet model, HSSFSheet sheet, LegacyAnnotationSnapshot source, List<string> warnings,
+        Func<Sheet, CellAddress, string, HSSFRichTextString> commentString)
     {
         var lost = new List<string>();
         var protectedComments = new HashSet<(int Row, int Col)>();
-        var comments = new Dictionary<(int Row, int Col), (string Text, string Author, bool Visible)>();
+        var comments = new Dictionary<(int Row, int Col), (string Text, string Author, bool Visible, CellAddress Address)>();
         foreach (var (address, text) in source.DrawingKept ? [] : model.Comments)
         {
             if (address.Row is < 1 or > BiffMaxRows || address.Col is < 1 or > BiffMaxColumns)
@@ -68,7 +69,7 @@ public sealed partial class LegacyXlsFileAdapter
 
             model.CommentAuthors.TryGetValue(address, out var author);
             comments[((int)address.Row - 1, (int)address.Col - 1)] =
-                (text, author ?? "", model.ShownComments.Contains(address));
+                (text, author ?? "", model.ShownComments.Contains(address), address);
         }
 
         foreach (var (position, comment) in source.Comments)
@@ -84,7 +85,7 @@ public sealed partial class LegacyXlsFileAdapter
             }
 
             if (comment.String?.String != desired.Text)
-                comment.String = new HSSFRichTextString(desired.Text);
+                comment.String = commentString(model, desired.Address, desired.Text);
             if ((comment.Author ?? "") != desired.Author)
                 comment.Author = desired.Author;
             if (comment.Visible != desired.Visible)
@@ -104,7 +105,7 @@ public sealed partial class LegacyXlsFileAdapter
             var anchor = new HSSFClientAnchor(0, 0, 0, 0,
                 (short)left, top, (short)(left + 1), top + 2);
             var comment = (HSSFComment)drawing.CreateCellComment(anchor);
-            comment.String = new HSSFRichTextString(desired.Text);
+            comment.String = commentString(model, desired.Address, desired.Text);
             comment.Author = desired.Author;
             comment.Visible = desired.Visible;
             cell.CellComment = comment;

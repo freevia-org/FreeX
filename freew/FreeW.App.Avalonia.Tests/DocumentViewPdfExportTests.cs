@@ -3301,6 +3301,31 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_SmartArtShadowsRetainBlurAndDiagonalDepth() =>
+        Session.Dispatch(() =>
+        {
+            var art = SmartArt.Create(SmartArtKind.List, ["Alpha", "Beta"]);
+            art.LayoutId = "list1";
+            art.StyleId = "moderate1";
+            var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+            var document = TextDocument.CreateEmpty();
+            document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var shadows = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+                .OfType<PdfEffectGroup>().Where(effect => effect.Kind == PdfEffectKind.Shadow).ToList();
+            shadows.Should().HaveCount(2);
+            var node = plan.Nodes[0];
+            var shadow = shadows[0].Parameters;
+            shadow.Opacity.Should().BeApproximately(node.ShadowOpacity * node.FillOpacity, 0.0001);
+            shadow.Radius.Should().BeApproximately(node.ShadowBlur * 0.75, 0.0001);
+            shadow.OffsetX.Should().BeApproximately(node.ShadowDepth / Math.Sqrt(2) * 0.75, 0.0001);
+            shadow.OffsetY.Should().BeApproximately(-shadow.OffsetX, 0.0001);
+            shadows[0].Ops.Should().ContainSingle().Which.Should().BeOfType<PdfPath>();
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_NativeColorfulProcessUsesFullAnchorWithoutDiagnosticChrome() =>
         Session.Dispatch(() =>
         {

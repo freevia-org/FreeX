@@ -88,9 +88,10 @@ The requested capture count is not a page-count assertion: the renderers may emi
 repeat empty surfaces. The structural tests assert package relationships and anchors, not page placement. Inspect both
 hosts' page images for orientation, section headers, note placement and nested-cell content.
 For a Word comparison, capture the same DOCX files on a Word-equipped machine using the baseline
-tools and record Word version, fonts and capture settings alongside the local results. The existing
-`Export-WordPdf.ps1` readiness timeout does not bound a blocked COM call; use a separately supervised
-owned instance before attempting unattended Word capture. No Word
+tools and record Word version, fonts and capture settings alongside the local results. The capture
+runners supervise each `Export-WordPdf.ps1` worker with a 120-second timeout. A blocked worker is
+stopped and the batch aborts; Word itself is never terminated automatically. Inspect Word for pending
+dialogs or orphaned instances before retrying. Direct worker calls lack this protection. No Word
 baseline or visual equivalence is asserted by these tests. Do not commit raw captures or manifests
 with machine-local paths.
 

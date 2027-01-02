@@ -130,6 +130,8 @@ public sealed partial class Sheet
             copy.Comments[RemapAddress(address, newId)] = comment;
         foreach (var (address, author) in CommentAuthors)
             copy.CommentAuthors[RemapAddress(address, newId)] = author;
+        foreach (var (address, runs) in CommentRuns)
+            copy.CommentRuns[RemapAddress(address, newId)] = runs;
         foreach (var address in ShownComments)
             copy.ShownComments.Add(RemapAddress(address, newId));
         foreach (var (address, comment) in ThreadedComments)

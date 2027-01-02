@@ -233,6 +233,17 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         if (Excel95SaveWarning(workbook) is { } excel95Warning)
             warnings.Add(excel95Warning);
 
+        // The Excel 97-2003 format has no threaded comments; Excel leaves them out of an .xls too.
+        foreach (var sheet in workbook.Sheets.Where(sheet => sheet.ThreadedComments.Count > 0))
+        {
+            var count = sheet.ThreadedComments.Count;
+            var cells = string.Join(", ", sheet.ThreadedComments.Keys.OrderBy(a => a.Row).ThenBy(a => a.Col)
+                .Take(10).Select(a => a.ToA1()));
+            warnings.Add($"[{sheet.Name}]: The Excel 97-2003 format has no threaded comments, so " +
+                         (count == 1 ? $"the threaded comment in {cells} is" : $"{count} threaded comments ({cells}) are") +
+                         " left out. Save as .xlsx to keep them.");
+        }
+
         // Excel then calculates every formula when it opens the file, a kept one's included.
         WriteRecalculationId(hssf, workbook, writer.StoredFormulasAsValues || writer.KeptUnreadFormulas);
 
@@ -1170,7 +1181,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
             _dataTablesNotSaved += LegacyXlsDataTables.Write(modelSheet, target, ToBiffSerial);
-            WriteLegacyAnnotations(modelSheet, target, annotations, Warnings);
+            WriteLegacyAnnotations(modelSheet, target, annotations, Warnings, CommentString);
             WriteDrawingObjects(modelSheet, target, drawingKept);
             // The controls of an .xls are kept as the file has them; others are written here.
             if (_source is null)
@@ -1839,7 +1850,7 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             {
                 if (!TryWriteLinkedNameFormula(cell, formulaText))
                 {
-                    cell.SetCellFormula(ToBiffFormula(formulaText));
+                    SetFormulaAddingUndefinedNames(cell, ToBiffFormula(formulaText));
                     if (((HSSFCell)cell).CellValueRecord is NPOI.HSSF.Record.Aggregates.FormulaRecordAggregate formula)
                     {
                         var parsed = formula.FormulaTokens;
@@ -1866,6 +1877,48 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             }
 
             WriteCachedFormulaValue(cell, cachedValue);
+        }
+
+        // A formula on a name the workbook doesn't define, such as one whose name was deleted, is
+        // kept by Excel: it writes an empty NAME record for the name, and the formula shows #NAME?.
+        // NPOI refuses such a formula, so the empty names are made here and the formula written.
+        private void SetFormulaAddingUndefinedNames(ICell cell, string formula)
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    cell.SetCellFormula(formula);
+                    return;
+                }
+                catch (NPOI.SS.Formula.FormulaParseException exception) when (attempt < 32 &&
+                    UndefinedNameIn(exception.Message) is { } name && _hssf.GetName(name) is null && !IsWorkbookName(name))
+                {
+                    // The parser takes a name only with a definition; it is emptied once every
+                    // formula is written (ClearUndefinedFunctionFlags).
+                    var created = (HSSFName)_hssf.CreateName();
+                    created.NameName = name;
+                    created.RefersToFormula = $"'{_hssf.GetSheetName(0).Replace("'", "''", StringComparison.Ordinal)}'!$A$1";
+                    _undefinedReferenceNames.Add(name);
+                }
+            }
+        }
+
+        private readonly HashSet<string> _undefinedReferenceNames = new(StringComparer.OrdinalIgnoreCase);
+
+        // NPOI: "Specified named range 'Delta' does not exist in the current workbook."
+        private string? UndefinedNameIn(string message)
+        {
+            const string prefix = "Specified named range '";
+            var start = message.IndexOf(prefix, StringComparison.Ordinal);
+            if (start < 0)
+                return null;
+            start += prefix.Length;
+            var end = message.IndexOf('\'', start);
+            if (end <= start)
+                return null;
+            var name = message[start..end];
+            return _workbook.ValidateNamedRangeName(name) is null ? name : null;
         }
 
         // The name a by-name call's first token refers to, such as _xlfn.DECIMAL.
@@ -2606,6 +2659,15 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         // Clears the function flag AddUndefinedFunctionNames set, as Excel writes these names.
         private void ClearUndefinedFunctionFlags()
         {
+            foreach (var name in _undefinedReferenceNames)
+            {
+                if (_hssf.GetName(name) is HSSFName definedName &&
+                    NameRecordField.GetValue(definedName) is NPOI.HSSF.Record.NameRecord record)
+                {
+                    record.NameDefinition = [];
+                }
+            }
+
             foreach (var name in _undefinedFunctionNames)
             {
                 if (_hssf.GetName(name) is HSSFName definedName &&
@@ -2933,6 +2995,42 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
             run.Bold is not null || run.Italic is not null || run.Underline is not null || run.Strikethrough is not null ||
             run.FontName is not null || run.FontSize is not null || run.FontColor is not null ||
             run.VertAlign != CellTextRunVertAlign.None || run.DoubleUnderline is not null || run.AccountingUnderline is not null;
+
+        // A note's text with its formatting runs (see Sheet.CommentRuns); runs fill in from Excel's
+        // note font, Tahoma 9.
+        private HSSFRichTextString CommentString(Sheet modelSheet, CellAddress address, string text)
+        {
+            var rich = new HSSFRichTextString(text);
+            if (modelSheet.GetCommentRuns(address) is not { } runs)
+                return rich;
+
+            var theme = _workbook.Theme;
+            var baseStyle = _workbook.GetStyle(StyleId.Default).Clone();
+            baseStyle.FontName = "Tahoma";
+            baseStyle.FontScheme = CellFontScheme.None;
+            baseStyle.FontSize = 9;
+            baseStyle.FontThemeColor = null;
+            baseStyle.FontColor = new CellColor(0, 0, 0);
+            var start = 0;
+            foreach (var run in runs)
+            {
+                var end = start + run.Text.Length;
+                if (end > start && HasFontProperties(run))
+                {
+                    var runStyle = RunStyle(baseStyle, run, theme);
+                    if (FindFont(runStyle, theme) is { } font)
+                        rich.ApplyFont(start, end, font);
+                    else if (_hssf.NumberOfFonts < MaxRunFonts)
+                        rich.ApplyFont(start, end, ResolveFont(runStyle, theme));
+                    else
+                        _runFontsOverLimit++;
+                }
+
+                start = end;
+            }
+
+            return rich;
+        }
 
         private ModelCellStyle RunStyle(ModelCellStyle baseStyle, CellTextRun run, WorkbookTheme theme)
         {

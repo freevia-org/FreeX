@@ -285,12 +285,21 @@ public sealed class R88_GetDataRefreshAnchorTests
                     sheet.GetValue((uint)row, 5) is NumberValue number && number.Value == value);
                 HasTotal(30).Should().BeTrue();
 
+                var observer = window.Session.Workbook.AddSheet("Observer");
+                window.Session.SelectSheet(observer.Id);
+                var selection = new GridRange(new CellAddress(observer.Id, 3, 2), new CellAddress(observer.Id, 5, 4));
+                window.Session.SelectRange(selection);
+                var active = window.Session.ActiveCell;
+
                 await window.RefreshImportedDataFromPathAsync(_ => Task.FromResult(
                     new FileByteReadResult(FileByteReadOutcome.Succeeded,
                         Encoding.UTF8.GetBytes("Region,Amount\r\nEast,30\r\nEast,40"))));
 
                 sheet.GetValue(2, 2).Should().Be(new NumberValue(30));
                 HasTotal(70).Should().BeTrue("the pivot must read the refreshed import");
+                window.Session.ActiveSheet.Id.Should().Be(observer.Id);
+                window.Session.ActiveCell.Should().Be(active);
+                window.Session.SelectedRange.Should().Be(selection);
             }
             finally
             {

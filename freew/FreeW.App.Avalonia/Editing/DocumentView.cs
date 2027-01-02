@@ -7673,21 +7673,21 @@ public sealed partial class DocumentView : Control
                     nodeRect.Height, smartArt.UsesImportedDrawing ? node.CornerRadius / PxPerPoint : null)];
             }
 
-            if (node.ShadowOpacity > 0)
+            var shadowFillOpacity = node.NoFill ? 0 : node.FillOpacity;
+            var shadowOpacity = node.ShadowOpacity * (shadowFillOpacity > 0
+                ? shadowFillOpacity : node.BorderThickness > 0 ? node.BorderOpacity : 0);
+            if (shadowOpacity > 0)
             {
-                var depth = Math.Clamp(node.ShadowDepth / PxPerPoint, 0, 5 / PxPerPoint);
-                var shadowContours = contours.Select(contour => new PdfPathContour(
-                    new PdfPathPoint(contour.Start.X + depth, contour.Start.Y - depth),
-                    contour.Segments.Select(segment => segment with
-                    {
-                        End = new PdfPathPoint(segment.End.X + depth, segment.End.Y - depth),
-                        Control1 = new PdfPathPoint(segment.Control1.X + depth, segment.Control1.Y - depth),
-                        Control2 = new PdfPathPoint(segment.Control2.X + depth, segment.Control2.Y - depth),
-                    }).ToArray(),
-                    contour.Closed)).ToArray();
-                ops.Add(new PdfOpacityGroup(
-                    node.ShadowOpacity * 0.24,
-                    [new PdfPath(shadowContours, PdfColor.Black, null, 0)]));
+                // Match the screen's 315-degree shadow, including outline-only nodes.
+                var offset = Math.Max(0, node.ShadowDepth) / Math.Sqrt(2) / PxPerPoint;
+                var silhouette = shadowFillOpacity > 0
+                    ? new PdfPath(contours, PdfColor.Black, null, 0)
+                    : new PdfPath(contours, null, PdfColor.Black, strokeWidth, strokeDash);
+                ops.Add(new PdfEffectGroup(PdfEffectKind.Shadow,
+                    nodeRect.X, nodeRect.Y, nodeRect.Width, nodeRect.Height,
+                    new PdfEffectParameters(PdfColor.Black, shadowOpacity,
+                        Math.Max(0, node.ShadowBlur) / PxPerPoint, offset, -offset),
+                    [silhouette]));
             }
 
             if (node.FillOpacity < 1 || node.BorderOpacity < 1)
@@ -12423,10 +12423,10 @@ public sealed partial class DocumentView : Control
                 var coreLength = word.TrimEnd(' ').Length;
                 var core = word[..coreLength];
                 var trailing = word[coreLength..];
-                var automaticOffsets = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
+                var automaticOffsets = BuildHostHyphenationOffsets(
                         core,
-                        _doc.Page,
-                        ResolveParagraphFmt(para))
+                        ResolveParagraphFmt(para),
+                        offset => HyphenationLanguage(SliceNoteSpans(spans, wordStart + offset, 1).First().Format))
                     .Where(offset => offset > 0 && offset < core.Length)
                     .Distinct()
                     .OrderBy(offset => offset)
@@ -13834,8 +13834,8 @@ public sealed partial class DocumentView : Control
                 cell.EquationElement is null && !IsTextHiddenInCurrentView(cell.Fmt) && reviewPolicy.RevisionDecision(cell.Revision).IsTextVisible
                     ? cell.Ch
                     : ' ').ToArray());
-            var nextAutomaticHyphenWidths = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
-                    nextAutomaticHyphenationText, _doc.Page, nextPf)
+            var nextAutomaticHyphenWidths = BuildHostHyphenationOffsets(
+                    nextAutomaticHyphenationText, nextPf, offset => HyphenationLanguage(nextCells[offset].Fmt))
                 .Where(offset => offset > 0 && offset < nextCells.Count)
                 .Distinct()
                 .ToDictionary(
@@ -14562,10 +14562,10 @@ public sealed partial class DocumentView : Control
             && cell.EquationElement is null
                 ? cell.Ch
                 : ' ').ToArray());
-        var automaticHyphenWidths = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
+        var automaticHyphenWidths = BuildHostHyphenationOffsets(
                 automaticHyphenationText,
-                _doc.Page,
-                pf)
+                pf,
+                offset => HyphenationLanguage(cells[offset].Fmt))
             .Where(offset => offset > 0 && offset < cells.Count)
             .Distinct()
             .ToDictionary(
@@ -17816,10 +17816,12 @@ public sealed partial class DocumentView : Control
 
         var displayText = new string(items.Select(item => item.Hidden ? ' ' : item.Ch).ToArray());
         var measured = items.Select(item => item.Width).ToArray();
-        var automaticHyphenWidths = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
+        var automaticHyphenWidths = BuildHostHyphenationOffsets(
                 displayText,
-                _doc.Page,
-                ResolveParagraphFmt(paragraph))
+                ResolveParagraphFmt(paragraph),
+                offset => items[offset].RunIndex >= 0 && items[offset].RunIndex < paragraph.Runs.Count
+                    ? HyphenationLanguage(ResolveCellRunFmt(paragraph.Runs[items[offset].RunIndex], paragraph, forceBold, tableStyle))
+                    : _doc.DefaultRun.LanguageTag)
             .Where(offset => offset > 0 && offset < items.Count)
             .Distinct()
             .ToDictionary(
@@ -28529,6 +28531,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: true))
+            return;
+
         if (MutationSession.Body.TryApplyDeletion(
                 CurrentBodyTextRange(),
                 DocumentBodyDeleteDirection.Backward,
@@ -28552,7 +28557,6 @@ public sealed partial class DocumentView : Control
         }
 
         if (NormalizedSelection() is not null) { DeleteSelection(); return; }
-
         // Structurally special paragraphs stay on the renderer-owned path.
         if (_caret.Offset > 0)
         {
@@ -28725,6 +28729,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (NormalizedSelection() is null && TryDeleteLiteralBesideSimpleField(backward: false))
+            return;
+
         if (MutationSession.Body.TryApplyDeletion(
                 CurrentBodyTextRange(),
                 DocumentBodyDeleteDirection.Forward,
@@ -28743,7 +28750,6 @@ public sealed partial class DocumentView : Control
         }
 
         if (NormalizedSelection() is not null) { DeleteSelection(); return; }
-
         // Structurally special paragraphs stay on the renderer-owned path.
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;

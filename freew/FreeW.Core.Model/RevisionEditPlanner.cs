@@ -102,6 +102,60 @@ public static class RevisionEditPlanner
                 hyperlinkAnchor,
                 hyperlinkTooltip));
 
+    /// <summary>
+    /// Deletes a validated literal range while retaining positional boundaries and untouched
+    /// structured runs. Tracked deletions retain text except for the author's own insertions.
+    /// </summary>
+    public static void DeleteLiteralRangePreservingBoundaries(
+        Paragraph paragraph, int start, int end, bool trackChanges, string author, string? dateXml)
+    {
+        if (end <= start || !CanReplacePlainTextRange(paragraph, start, end - start))
+            return;
+
+        var boundaries = BookmarkBoundaryMapper.Capture(paragraph);
+        var rebuilt = new List<Run>();
+        var removed = new List<(int Start, int Length)>();
+        var position = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var runStart = position;
+            var runEnd = runStart + run.Text.Length;
+            position = runEnd;
+            var lo = Math.Max(start, runStart);
+            var hi = Math.Min(end, runEnd);
+            if (hi <= lo)
+            {
+                rebuilt.Add(run);
+                continue;
+            }
+
+            var localStart = lo - runStart;
+            var localEnd = hi - runStart;
+            if (localStart > 0)
+                rebuilt.Add(CloneRunWithText(run, run.Text[..localStart]));
+
+            var remove = !trackChanges || run.Revision == RevisionKind.Inserted
+                && string.Equals(run.RevisionAuthor, author, StringComparison.Ordinal);
+            if (remove)
+                removed.Add((lo, hi - lo));
+            else
+            {
+                var deleted = CloneRunWithText(run, run.Text[localStart..localEnd]);
+                deleted.Revision = RevisionKind.Deleted;
+                deleted.RevisionAuthor = author;
+                deleted.RevisionDateXml = dateXml;
+                rebuilt.Add(deleted);
+            }
+
+            if (localEnd < run.Text.Length)
+                rebuilt.Add(CloneRunWithText(run, run.Text[localEnd..]));
+        }
+
+        paragraph.Runs.Clear();
+        paragraph.Runs.AddRange(rebuilt);
+        BookmarkBoundaryMapper.RestoreAfterRemovingRanges(paragraph, boundaries, removed);
+    }
+
     public static DeleteResult DeleteRangeAsRevision(
         Paragraph paragraph,
         int startOffset,
@@ -305,6 +359,8 @@ public static class RevisionEditPlanner
 
     public static Run CloneRunWithText(Run source, string text) => new(text, source.Formatting)
     {
+        PositionalTab = text == source.Text ? source.PositionalTab : null,
+        NestedRevision = source.NestedRevision,
         Image = source.Image,
         Equation = source.Equation,
         Shape = source.Shape,

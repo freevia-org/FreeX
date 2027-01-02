@@ -138,7 +138,7 @@ public sealed partial class FormulaEvaluator
         "SUBSTITUTE", "REPT", "CONCATENATE",
         "FIXED", "DOLLAR", "T", "HYPERLINK", "ENCODEURL", "FILTERXML", "BAHTTEXT",
         "VALUETOTEXT", "ARRAYTOTEXT",
-        "ASC", "DBCS", "JIS",
+        "ASC", "DBCS",
         "UNICHAR", "UNICODE", "NUMBERVALUE",
         "ABS", "SQRT", "INT", "SIGN",
         "MOD", "POWER", "LOG", "LOG10", "QUOTIENT", "CEILING", "FLOOR", "MROUND",

@@ -47,6 +47,38 @@ internal static class XlsxWorksheetCommentReader
         return comments;
     }
 
+    /// <summary>Each note's <c>&lt;text&gt;</c> element (CT_Rst), by its cell, for its formatting runs.</summary>
+    public static IReadOnlyList<(uint Row, uint Col, XElement Text)> ReadTextElements(ZipArchive archive, string worksheetPath)
+    {
+        var relationshipsEntry = archive.GetEntry(XlsxPackagePath.GetRelationshipPartPath(worksheetPath));
+        if (relationshipsEntry is null)
+            return [];
+
+        var result = new List<(uint Row, uint Col, XElement Text)>();
+        XNamespace worksheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        foreach (var path in ReadCommentPartPaths(archive, relationshipsEntry, worksheetPath))
+        {
+            try
+            {
+                var commentsXml = LoadXml(archive.GetEntry(path)!);
+                foreach (var comment in commentsXml.Root?.Element(worksheetNs + "commentList")?.Elements(worksheetNs + "comment") ?? [])
+                {
+                    if (comment.Element(worksheetNs + "text") is { } text &&
+                        CellAddress.TryParse(comment.Attribute("ref")?.Value ?? "", SheetId.New(), out var address))
+                    {
+                        result.Add((address.Row, address.Col, text));
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // A malformed part only costs its notes their formatting, as in ReadComments.
+            }
+        }
+
+        return result;
+    }
+
     private static IReadOnlyList<string> ReadCommentPartPaths(
         ZipArchive archive,
         ZipArchiveEntry relationshipsEntry,
