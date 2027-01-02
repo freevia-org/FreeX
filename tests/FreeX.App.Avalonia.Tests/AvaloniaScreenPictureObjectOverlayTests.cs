@@ -96,6 +96,22 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
                 Canvas.GetLeft(chartVisual).Should().BeApproximately(17, 0.001);
                 Canvas.GetTop(chartVisual).Should().BeApproximately(23, 0.001);
                 AutomationProperties.GetAutomationId(chartVisual).Should().NotContain("SelectionAdorner");
+                foreach (var zoom in new[] { 0.5, 2d })
+                {
+                    var scaledOverlay = (Canvas)InvokePrivate(window, "CreateScreenPictureObjectOverlay",
+                        viewport, plan, zoom, ownedResources)!;
+                    var scaledChart = scaledOverlay.Children.Single(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty)
+                        .StartsWith("ScreenPictureChart", StringComparison.Ordinal));
+                    var viewbox = scaledChart.Should().BeOfType<Viewbox>().Subject;
+                    viewbox.Width.Should().Be(100 * zoom);
+                    viewbox.Height.Should().Be(80 * zoom);
+                    var logicalChart = viewbox.Child.Should().BeOfType<Canvas>().Subject;
+                    logicalChart.Width.Should().Be(100);
+                    logicalChart.Height.Should().Be(80);
+                    Canvas.GetLeft(viewbox).Should().BeApproximately(17 * zoom, 0.001);
+                    Canvas.GetTop(viewbox).Should().BeApproximately(23 * zoom, 0.001);
+                }
                 var shapeVisual = overlay.Children.Single(child =>
                     (AutomationProperties.GetAutomationId(child) ?? string.Empty)
                     .StartsWith("ScreenPictureDrawingObjectShape", StringComparison.Ordinal));
