@@ -5,6 +5,18 @@ namespace FreeX.App.Host.Tests;
 public sealed class DataValidationActiveDropdownSourceTests
 {
     [Fact]
+    public void TextEntryPickList_UsesActiveCellForItemsAndPlacement()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("MainWindow.EditingDropdowns.cs");
+        var method = SourceMethodExtractor.ExtractMethodSource(source, "private void OpenTextEntryPickListDropdown(");
+
+        method.Should().Contain("GetActiveSelectionCell() is not { } activeCell");
+        method.Should().Contain("TryGetCellOverlayRect(activeCell)");
+        method.Should().Contain("BuildTextEntryPickListItems(sheet, activeCell)");
+        method.Should().NotContain("SelectedRange?.Start");
+    }
+
+    [Fact]
     public void ValidationDropdown_UsesActiveCellForPlanningAndPlacement()
     {
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.EditingDropdowns.cs");
